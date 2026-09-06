@@ -1,10 +1,24 @@
-# 控制台截图
+# 文档配图
 
-用于 README 与对外介绍的产品截图（本地控制台录制）。
+## 架构图（来自 archify）
+
+预览 PNG 由 [`docs/archify`](../archify) 交互图导出（浅色主题），供 GitHub README 展示；点图可回到对应 HTML。
+
+| 文件 | 交互源 |
+|------|--------|
+| `arch-runtime.png` | [devops-runtime.html](../archify/devops-runtime.html) |
+| `arch-release.png` | [mdeploy-release.html](../archify/mdeploy-release.html) |
+| `arch-authz.png` | [mcenter-authz.html](../archify/mcenter-authz.html) |
+| `arch-pipeline.png` | [pipeline-run.workflow.html](../archify/pipeline-run.workflow.html) |
+| `arch-agent-dispatch.png` | [agent-dispatch.sequence.html](../archify/agent-dispatch.sequence.html) |
+
+更新架构图：在 archify HTML 中导出/截取浅色预览，覆盖上述文件名即可。
+
+## 控制台截图
 
 | 文件 | 页面 |
 |------|------|
-| `console-release-sessions.png` | 发布会话（直发/蓝绿/金丝雀/灰度/全链路） |
+| `console-release-sessions.png` | 发布会话 |
 | `console-plugin-market.png` | 插件市场 |
 | `console-agent-gateway.png` | Agent 接入看板 |
 | `console-agents.png` | Agent 管理 |

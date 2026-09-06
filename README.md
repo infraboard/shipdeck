@@ -98,21 +98,25 @@ ShipDeck 把这四块焊回一条可控的产品面——不是又一个 CI 插�
 
 ## 架构总览
 
-```text
-┌─────────────────────────────────────────────────────────────────┐
-│                     ShipDeck Console (Vue)                       │
-└────────────────────────────┬────────────────────────────────────┘
-                             │ HTTP / SSE
-┌────────────────────────────▼────────────────────────────────────┐
-│                      Control Plane (Go)                          │
-│  mcenter │ flow │ mdeploy │ cmdb │ secrets │ events              │
-└──────┬───────────────────────┬──────────────────────────────────┘
-       │ outbound WS / DAGP    │ APISIX / K8s / Cloud APIs
-┌──────▼──────────┐   ┌────────▼────────┐
-│  ShipDeck Agent │   │ Env · Facility  │
-│  (edge runner)  │   │ DeployUnit      │
-└─────────────────┘   └─────────────────┘
-```
+架构图来自 [`docs/archify`](./docs/archify)（可交互 HTML，浏览器本地打开）。
+
+<p align="center">
+  <a href="./docs/archify/devops-runtime.html">
+    <img src="docs/images/arch-runtime.png" alt="ShipDeck 运行时架构" width="900" />
+  </a>
+  <br/>
+  <sub>运行时架构 · <a href="./docs/archify/devops-runtime.html">打开交互图</a></sub>
+</p>
+
+| 发布中心 | 权限管理 |
+|:---:|:---:|
+| <a href="./docs/archify/mdeploy-release.html"><img src="docs/images/arch-release.png" alt="发布中心架构" width="420" /></a> | <a href="./docs/archify/mcenter-authz.html"><img src="docs/images/arch-authz.png" alt="权限管理架构" width="420" /></a> |
+| [mdeploy 发布 · 交互图](./docs/archify/mdeploy-release.html) | [mcenter 授权 · 交互图](./docs/archify/mcenter-authz.html) |
+
+| Pipeline 执行 | Agent 调度 |
+|:---:|:---:|
+| <a href="./docs/archify/pipeline-run.workflow.html"><img src="docs/images/arch-pipeline.png" alt="Pipeline 工作流" width="420" /></a> | <a href="./docs/archify/agent-dispatch.sequence.html"><img src="docs/images/arch-agent-dispatch.png" alt="Agent 调度时序" width="420" /></a> |
+| [Pipeline 工作流 · 交互图](./docs/archify/pipeline-run.workflow.html) | [Agent 调度 · 交互图](./docs/archify/agent-dispatch.sequence.html) |
 
 | 组件 | 路径 | 职责 |
 |------|------|------|
@@ -123,11 +127,7 @@ ShipDeck 把这四块焊回一条可控的产品面——不是又一个 CI 插�
 | 边缘 Agent | `agent` | 出站接入 · Docker/K8s 等 Runner |
 | 控制台 | `web` | Vue 3 + Arco Design |
 
-详细说明与交互架构图：
-
-- [架构说明](./docs/ARCHITECTURE.md)
-- [产品说明](./docs/产品说明.md)
-- 可交互图：[`docs/archify`](./docs/archify)（运行时 / 发布 / 授权 / Pipeline / Agent 调度）
+详细说明：[架构说明](./docs/ARCHITECTURE.md) · [产品说明](./docs/产品说明.md)
 
 ---
 

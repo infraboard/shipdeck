@@ -16,27 +16,9 @@
 
 ## 2. 逻辑架构
 
-```text
-                    ┌──────────────────────┐
-                    │   Console (web/)     │
-                    │  Vue3 + Arco Design  │
-                    └──────────┬───────────┘
-                               │ REST / SSE
-        ┌──────────────────────▼──────────────────────┐
-        │              Control Plane                   │
-        │──────────────────────────────────────────────│
-        │  mcenter   身份 · 角色 · 权限 · Namespace     │
-        │  flow      Job · Template · Pipeline · Artifact│
-        │  mdeploy   DeployUnit · Session · Program    │
-        │  cmdb      Environment · Facility            │
-        │  secret    交付/运维域密钥                    │
-        └───────┬──────────────────────────┬───────────┘
-                │ DAGP / WS                │ Provider API
-        ┌───────▼────────┐         ┌───────▼──────────┐
-        │ ShipDeck Agent │         │ K8s / APISIX /   │
-        │ runners…       │         │ 云主机 / 网关    │
-        └────────────────┘         └──────────────────┘
-```
+图源：[`archify/devops-runtime.html`](./archify/devops-runtime.html)（可交互）。
+
+[![运行时架构](./images/arch-runtime.png)](./archify/devops-runtime.html)
 
 ### 域职责速查
 
@@ -52,6 +34,10 @@
 
 ### 3.1 构建 → 制品
 
+图源：[`archify/pipeline-run.workflow.html`](./archify/pipeline-run.workflow.html)
+
+[![Pipeline 执行工作流](./images/arch-pipeline.png)](./archify/pipeline-run.workflow.html)
+
 ```text
 Trigger / Manual
     → Template.Expand
@@ -61,6 +47,10 @@ Trigger / Manual
 ```
 
 ### 3.2 发版 → 放量
+
+图源：[`archify/mdeploy-release.html`](./archify/mdeploy-release.html)
+
+[![发布中心架构](./images/arch-release.png)](./archify/mdeploy-release.html)
 
 ```text
 ApplicationRelease（意图）
@@ -78,14 +68,16 @@ ApplicationRelease（意图）
 
 ### 3.3 Agent 调度
 
+图源：[`archify/agent-dispatch.sequence.html`](./archify/agent-dispatch.sequence.html)
+
+[![Agent 调度时序](./images/arch-agent-dispatch.png)](./archify/agent-dispatch.sequence.html)
+
 ```text
 Agent 出站注册 → Presence
     → 控制面按环境 / 空闲 / 能力标签派活
     → 多副本时 Fabric 转发
     → 可 Drain / Rebalance（见接入看板）
 ```
-
-时序细节见 [archify/agent-dispatch.sequence.html](./archify/agent-dispatch.sequence.html)。
 
 ## 4. 部署拓扑（典型）
 
@@ -105,7 +97,9 @@ Agent 出站注册 → Presence
 - Secret：分域存储；列表不明文回显  
 - API Key：**无超管旁路**，按声明的权限集合生效  
 
-详见 [archify/mcenter-authz.html](./archify/mcenter-authz.html)。
+图源：[`archify/mcenter-authz.html`](./archify/mcenter-authz.html)
+
+[![权限管理架构](./images/arch-authz.png)](./archify/mcenter-authz.html)
 
 ## 6. 源码地图
 
@@ -121,14 +115,14 @@ web/           # 控制台
 docs/examples/ # 无 DB 演示应用（全场景演练）
 ```
 
-## 7. 相关图册
+## 7. 相关图册（archify）
 
-| 图 | 文件 |
-|----|------|
-| 运行时架构 | [archify/devops-runtime.html](./archify/devops-runtime.html) |
-| 发布中心 | [archify/mdeploy-release.html](./archify/mdeploy-release.html) |
-| 权限管理 | [archify/mcenter-authz.html](./archify/mcenter-authz.html) |
-| Pipeline 工作流 | [archify/pipeline-run.workflow.html](./archify/pipeline-run.workflow.html) |
-| Agent 调度时序 | [archify/agent-dispatch.sequence.html](./archify/agent-dispatch.sequence.html) |
+| 图 | 预览 | 交互 HTML |
+|----|------|-----------|
+| 运行时架构 | [arch-runtime.png](./images/arch-runtime.png) | [devops-runtime.html](./archify/devops-runtime.html) |
+| 发布中心 | [arch-release.png](./images/arch-release.png) | [mdeploy-release.html](./archify/mdeploy-release.html) |
+| 权限管理 | [arch-authz.png](./images/arch-authz.png) | [mcenter-authz.html](./archify/mcenter-authz.html) |
+| Pipeline 工作流 | [arch-pipeline.png](./images/arch-pipeline.png) | [pipeline-run.workflow.html](./archify/pipeline-run.workflow.html) |
+| Agent 调度时序 | [arch-agent-dispatch.png](./images/arch-agent-dispatch.png) | [agent-dispatch.sequence.html](./archify/agent-dispatch.sequence.html) |
 
-本地用浏览器打开即可交互浏览（主题 / 导出等）。
+本地用浏览器打开 HTML 即可交互浏览（主题 / 导出等）。预览 PNG 供 GitHub README 展示。
