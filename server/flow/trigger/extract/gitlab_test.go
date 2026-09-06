@@ -13,7 +13,8 @@ func TestGitLabExtractor_Push(t *testing.T) {
 		"ref":"refs/heads/main",
 		"after":"abc123",
 		"user_username":"alice",
-		"project":{"path_with_namespace":"group/proj"}
+		"project":{"path_with_namespace":"group/proj"},
+		"commits":[{"added":["services/a.go"],"modified":["README.md"],"removed":[]}]
 	}`)
 	ev, err := (&GitLabExtractor{}).Extract(context.Background(), map[string][]string{
 		"X-Gitlab-Event": {"Push Hook"},
@@ -26,6 +27,9 @@ func TestGitLabExtractor_Push(t *testing.T) {
 	}
 	if ev.RepoPath != "group/proj" {
 		t.Fatalf("repo=%s", ev.RepoPath)
+	}
+	if len(ev.ChangedPaths) != 2 {
+		t.Fatalf("changed_paths=%v", ev.ChangedPaths)
 	}
 }
 

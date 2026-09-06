@@ -127,6 +127,49 @@
                             {{ detail.target?.env_name || detail.target?.agent_label?.env_name || '-' }}
                           </div>
                         </div>
+                        <div
+                          v-if="detail.target_type === 'trigger_policy' && detail.target?.policy_id"
+                          class="detail-field is-full"
+                        >
+                          <div class="detail-field-label">触发策略</div>
+                          <div class="detail-field-value">
+                            <a
+                              class="primary-link"
+                              href="javascript:;"
+                              @click.prevent="goTriggerPolicy(detail.target.policy_id)"
+                            >
+                              {{ triggerPolicyName || detail.target.policy_id }}
+                            </a>
+                          </div>
+                        </div>
+                        <div
+                          v-if="detail.target_type === 'trigger_policy' && detail.target?.service_id"
+                          class="detail-field is-full"
+                        >
+                          <div class="detail-field-label">服务</div>
+                          <div class="detail-field-value">
+                            <template v-if="triggerServiceLabel">
+                              {{ triggerServiceLabel }}
+                              <span class="is-muted"> · <code>{{ detail.target.service_id }}</code></span>
+                            </template>
+                            <code v-else>{{ detail.target.service_id }}</code>
+                          </div>
+                        </div>
+                        <div
+                          v-else-if="detail.target_type === 'pipeline_template' && detail.target?.template_id"
+                          class="detail-field is-full"
+                        >
+                          <div class="detail-field-label">流水线模板</div>
+                          <div class="detail-field-value">
+                            <a
+                              class="primary-link"
+                              href="javascript:;"
+                              @click.prevent="goTemplate(detail.target.template_id)"
+                            >
+                              {{ detail.target.template_id }}
+                            </a>
+                          </div>
+                        </div>
                         <div class="detail-field is-full">
                           <div class="detail-field-label">配置</div>
                           <div class="detail-field-value">
@@ -284,6 +327,8 @@ const detail = ref(null)
 const records = ref([])
 const recordStatus = ref(undefined)
 const activeTab = ref(String(route.query.tab || 'basic'))
+const triggerPolicyName = ref('')
+const triggerServiceLabel = ref('')
 
 const recordPager = reactive({
   current: 1,
@@ -309,13 +354,37 @@ const shortId = (id) => {
 const goEdit = () => router.push({ name: 'CronScheduleEdit', params: { id: route.params.id } })
 const goTask = (id) => router.push({ name: 'TaskDetail', params: { id } })
 const goPipeline = (id) => router.push({ name: 'PipelineTaskDetail', params: { id } })
+const goTriggerPolicy = (id) => router.push({ name: 'TriggerPolicyDetail', params: { id } })
+const goTemplate = (id) => router.push({ name: 'PipelineTemplateDetail', params: { id } })
+
+const resolveTriggerTargetLabels = async () => {
+  triggerPolicyName.value = ''
+  triggerServiceLabel.value = ''
+  const target = detail.value?.target
+  if (detail.value?.target_type !== 'trigger_policy' || !target?.policy_id) return
+  try {
+    const pol = await API.flow.TriggerPolicyDetail(target.policy_id, { with_services: true })
+    triggerPolicyName.value = pol?.name || ''
+    const sid = String(target.service_id || '').trim()
+    if (!sid) return
+    const svc = (pol?.services || []).find((s) => s.id === sid)
+    if (svc) {
+      triggerServiceLabel.value = `${svc.display_name || svc.name || sid}${svc.path ? ` (${svc.path})` : ''}`
+    }
+  } catch {
+    // keep ids as fallback
+  }
+}
 
 const loadDetail = async () => {
   try {
     loading.value = true
     detail.value = await API.flow.ScheduleDetail(route.params.id)
+    await resolveTriggerTargetLabels()
   } catch {
     detail.value = null
+    triggerPolicyName.value = ''
+    triggerServiceLabel.value = ''
   } finally {
     loading.value = false
   }

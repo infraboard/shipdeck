@@ -565,7 +565,7 @@ Pipeline 层展示：
 
 ### 示范插件
 
-- [x] [`plugins/stateful_demo`](../../plugins/stateful_demo/)：ticket / batch / gate 三种 mode
+- [x] [`plugins/stateful_demo`](../../../plugins/stateful_demo/)：ticket / batch / gate 三种 mode
 
 ---
 

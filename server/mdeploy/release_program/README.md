@@ -28,7 +28,7 @@
 
 ## Pipeline
 
-Job 插件 [`release_program_open`](../../plugins/mdeploy/release_program_open/) 对应 `release_program.open`；创建时写 `pipeline_task_id` + `task_id` 可关联任务 output。
+Job 插件 [`release_program_open`](../../../plugins/mdeploy/release_program_open/) 对应 `release_program.open`；创建时写 `pipeline_task_id` + `task_id` 可关联任务 output。
 
 ## 网关联调
 

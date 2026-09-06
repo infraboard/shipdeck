@@ -46,3 +46,8 @@
     kv_mount = "secret"
     path_prefix = "devops/mflow"
     timeout_seconds = 10
+
+# 流水线 Webhook 触发鉴权（生产务必配置 secret；本地默认可不配）
+# [trigger]
+# webhook_secret = "change-me"
+# allow_insecure_webhook = false

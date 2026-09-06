@@ -21,6 +21,8 @@ func DefaultCrontabCatalog() *CrontabCatalog {
 		TargetTypes: []*CatalogOption{
 			catalog.Opt(string(TARGET_TYPE_JOB), "Job"),
 			catalog.Opt(string(TARGET_TYPE_PIPELINE_TEMPLATE), "流水线模板"),
+			catalog.Opt(string(TARGET_TYPE_TRIGGER_POLICY), "Webhook 触发策略",
+				catalog.Hint("复用 trigger Policy 的模板与参数 overlay")),
 		},
 		OverlapPolicies: []*CatalogOption{
 			catalog.Opt(string(OVERLAP_FORBID), "禁止重叠",

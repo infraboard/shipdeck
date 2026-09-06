@@ -171,7 +171,7 @@ exit 0</pre>
 Content-Type: application/json
 
 {
-  "token": "<callback_token>",
+  "token": "&lt;callback_token&gt;",
   "action": "resume",
   "state": { "ticket_status": "approved" },
   "message": "optional",
@@ -404,8 +404,10 @@ const policyRows = [
 }
 
 .handbook-section {
-  max-width: 920px;
+  width: 100%;
+  max-width: none;
   padding: 8px 0 16px;
+  box-sizing: border-box;
 }
 
 .handbook-section h2 {

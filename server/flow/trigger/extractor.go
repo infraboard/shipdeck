@@ -13,9 +13,17 @@ type ExtractedEvent struct {
 	RepoPath  string         `json:"repo_path,omitempty"`
 	AppId     string         `json:"app_id,omitempty"`
 	AppName   string         `json:"app_name,omitempty"`
-	Branch    string         `json:"branch,omitempty"`
-	Tag       string         `json:"tag,omitempty"`
-	Commit    string         `json:"git_commit,omitempty"`
+	// Service*：按 AppService.Path 解析后的构建单元（monorepo 多服务）。
+	ServiceId        string `json:"service_id,omitempty"`
+	ServiceName      string `json:"service_name,omitempty"`
+	ServicePath      string `json:"service_path,omitempty"`
+	ServiceLanguage  string `json:"service_language,omitempty"`
+	ServiceTechStack string `json:"service_tech_stack,omitempty"`
+	Branch           string `json:"branch,omitempty"`
+	Tag              string `json:"tag,omitempty"`
+	Commit           string `json:"git_commit,omitempty"`
+	// ChangedPaths 变更文件路径（相对仓库根）；空表示事件未提供，path filter 跳过。
+	ChangedPaths []string `json:"changed_paths,omitempty"`
 
 	MRSourceBranch string `json:"mr_source_branch,omitempty"`
 	MRTargetBranch string `json:"mr_target_branch,omitempty"`
@@ -58,10 +66,18 @@ func DefaultEventParams(ev *ExtractedEvent) map[string]any {
 	}
 	set("app_id", ev.AppId)
 	set("app_name", ev.AppName)
+	set("service_id", ev.ServiceId)
+	set("service_name", ev.ServiceName)
+	set("service_path", ev.ServicePath)
+	set("service_language", ev.ServiceLanguage)
+	set("service_tech_stack", ev.ServiceTechStack)
 	set("repo_path", ev.RepoPath)
 	set("git_branch", ev.Branch)
 	set("git_tag", ev.Tag)
 	set("git_commit", ev.Commit)
+	if len(ev.ChangedPaths) > 0 {
+		out["changed_paths"] = append([]string(nil), ev.ChangedPaths...)
+	}
 	set("mr_source_branch", ev.MRSourceBranch)
 	set("mr_target_branch", ev.MRTargetBranch)
 	set("mr_source_commit", ev.MRSourceCommit)

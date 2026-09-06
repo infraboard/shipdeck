@@ -12,6 +12,7 @@ import (
 	"github.com/infraboard/shipdeck/server/flow/secret"
 	"github.com/infraboard/shipdeck/server/flow/task"
 	"github.com/infraboard/shipdeck/server/flow/template"
+	"github.com/infraboard/shipdeck/server/flow/trigger"
 	"github.com/infraboard/shipdeck/server/mcenter/namespace"
 
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
@@ -57,6 +58,8 @@ func (i *CrontabServiceImpl) executeTarget(ctx context.Context, s *crontab.Sched
 		return i.executeJobTarget(ctx, s, rec, t)
 	case *crontab.PipelineTemplateTarget:
 		return i.executePipelineTemplateTarget(ctx, s, rec, t)
+	case *crontab.TriggerPolicyTarget:
+		return i.executeTriggerPolicyTarget(ctx, s, rec, t)
 	default:
 		return fmt.Errorf("unsupported target type: %s", s.TargetType)
 	}
@@ -219,6 +222,35 @@ func (i *CrontabServiceImpl) executePipelineTemplateTarget(ctx context.Context, 
 		return pipeline.AnnotateBusyConflict(err)
 	}
 	rec.PipelineTaskId = pt.Id
+	return nil
+}
+
+func (i *CrontabServiceImpl) executeTriggerPolicyTarget(ctx context.Context, s *crontab.Schedule, rec *crontab.CronRecord, tgt *crontab.TriggerPolicyTarget) error {
+	ns := strings.TrimSpace(s.Namespace)
+	if ns == "" {
+		ns = namespace.DEFAULT_NS_NAME
+	}
+	out, err := trigger.GetService().FirePolicy(ctx, &trigger.FirePolicyRequest{
+		PolicyId:    strings.TrimSpace(tgt.PolicyId),
+		Namespace:   ns,
+		TriggerUser: rec.TriggerUser,
+		TriggerType: trigger.TRIGGER_TYPE_CRON,
+		EventParams: tgt.EventParams,
+		ServiceId:   strings.TrimSpace(tgt.ServiceId),
+		EnvName:     tgt.EnvName,
+		ExtraLabels: map[string]string{
+			"source":             "cron_schedule",
+			"cron_schedule_id":   s.ID,
+			"cron_schedule_name": s.Name,
+			"cron_record_id":     rec.ID,
+		},
+	})
+	if err != nil {
+		return err
+	}
+	if out != nil {
+		rec.PipelineTaskId = out.PipelineTaskId
+	}
 	return nil
 }
 

@@ -1,8 +1,17 @@
 {
+  "go.toolsEnvVars": {
+    "GOWORK": "off"
+  },
   "go.testEnvVars": {
+    "GOWORK": "off",
     "workspaceFolder": "${workspaceFolder}",
     "API_CONFIG_PATH": "${workspaceFolder}/server/etc/application.toml",
     "AGENT_CONFIG_PATH": "${workspaceFolder}/agent/etc/application.toml",
     "PROXY_CONFIG_PATH": "${workspaceFolder}/proxy/etc/application.toml"
+  },
+  "gopls": {
+    "build.env": {
+      "GOWORK": "off"
+    }
   }
 }

@@ -27,6 +27,7 @@ import {
   IconClockCircle,
   IconHistory,
   IconCheckCircle,
+  IconThunderbolt,
 } from '@arco-design/web-vue/es/icon'
 
 const iconMap = {
@@ -58,6 +59,7 @@ const iconMap = {
   IconUser,
   IconUserGroup,
   IconClockCircle,
+  IconThunderbolt,
 }
 
 export function resolveMenuIcon(name) {

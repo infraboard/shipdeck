@@ -8,13 +8,14 @@ type TARGET_TYPE string
 const (
 	TARGET_TYPE_JOB               TARGET_TYPE = "job"
 	TARGET_TYPE_PIPELINE_TEMPLATE TARGET_TYPE = "pipeline_template"
+	TARGET_TYPE_TRIGGER_POLICY    TARGET_TYPE = "trigger_policy"
 )
 
 func (t TARGET_TYPE) String() string { return string(t) }
 
 func (t TARGET_TYPE) Validate() error {
 	switch t {
-	case TARGET_TYPE_JOB, TARGET_TYPE_PIPELINE_TEMPLATE:
+	case TARGET_TYPE_JOB, TARGET_TYPE_PIPELINE_TEMPLATE, TARGET_TYPE_TRIGGER_POLICY:
 		return nil
 	default:
 		return fmt.Errorf("unsupported target_type: %s", t)

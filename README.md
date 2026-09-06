@@ -198,6 +198,7 @@ make push-all  TAG=v1.0.0
 shipdeck/
 ├── server/          # 控制面（mcenter / flow / mdeploy / cmdb …）
 ├── agent/           # 边缘执行 Agent
+├── plugins/         # Job 插件（Docker 镜像，与 server/agent 平级）
 ├── web/             # 管理控制台
 ├── docs/            # 产品说明、架构图、示例应用、截图
 ├── proxy/           # 辅助代理

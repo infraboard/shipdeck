@@ -20,6 +20,7 @@ type Policy struct {
 	UpdateAt      *time.Time     `gorm:"column:update_at;autoUpdateTime" json:"update_at,omitempty" yaml:"update_at,omitempty" description:"更新时间"`
 	PolicySpec
 	PipelineTemplateRef *PolicyPipelineTemplateRef `json:"pipeline_template,omitempty" gorm:"-" description:"流水线模板快照"`
+	Services            []*PolicyServiceRef        `json:"services,omitempty" gorm:"-" description:"绑定服务摘要（with_services）"`
 }
 
 func (e *Policy) String() string { return pretty.ToJSON(e) }
@@ -39,14 +40,20 @@ func (e *Policy) InitDefaults() {
 	if e.CustomParams == nil {
 		e.CustomParams = []*job.RunParam{}
 	}
-	if e.AppIds == nil {
-		e.AppIds = []string{}
+	if e.ServiceIds == nil {
+		e.ServiceIds = []string{}
 	}
 	if e.BranchPatterns == nil {
 		e.BranchPatterns = []string{}
 	}
 	if e.TagPatterns == nil {
 		e.TagPatterns = []string{}
+	}
+	if e.PathPatterns == nil {
+		e.PathPatterns = []string{}
+	}
+	if e.PathIgnorePatterns == nil {
+		e.PathIgnorePatterns = []string{}
 	}
 	if e.SubEventTypes == nil {
 		e.SubEventTypes = []SUB_EVENT_TYPE{}
@@ -60,11 +67,25 @@ type PolicyPipelineTemplateRef struct {
 	Description string `json:"description,omitempty" description:"描述"`
 }
 
+// PolicyServiceRef 绑定服务摘要（列表/详情装配，不落库）。
+type PolicyServiceRef struct {
+	ID            string `json:"id" description:"服务 Id"`
+	Name          string `json:"name,omitempty" description:"服务名称"`
+	DisplayName   string `json:"display_name,omitempty" description:"展示名称"`
+	Path          string `json:"path,omitempty" description:"仓库内路径"`
+	Status        string `json:"status,omitempty" description:"状态"`
+	ApplicationID string `json:"application_id,omitempty" description:"所属应用 Id"`
+	Language      string `json:"language,omitempty" description:"语言"`
+	TechStack     string `json:"tech_stack,omitempty" description:"技术栈"`
+}
+
 type PolicySpec struct {
 	Enabled            *bool             `gorm:"column:enabled;type:boolean;default:true" json:"enabled,omitempty" yaml:"enabled,omitempty" description:"是否启用"`
 	IsPublic           *bool             `gorm:"column:is_public;type:boolean;default:false" json:"is_public,omitempty" yaml:"is_public,omitempty" description:"是否公开"`
 	Name               string            `json:"name,omitempty" gorm:"column:name;type:varchar(200);not null;default:''" yaml:"name,omitempty" description:"名称"`
 	Description        string            `json:"description,omitempty" gorm:"column:description;type:text" yaml:"description,omitempty" description:"描述"`
+	// Priority 匹配优先级，数值越大越优先；同优先级按创建时间升序。
+	Priority           int               `json:"priority,omitempty" gorm:"column:priority;type:int;not null;default:0" yaml:"priority,omitempty" description:"匹配优先级，越大越优先"`
 	PolicyMatch        `yaml:",inline" json:",inline"`
 	PipelineTemplateID string            `json:"pipeline_template_id,omitempty" gorm:"column:pipeline_template_id;type:varchar(100)" yaml:"pipeline_template_id,omitempty" description:"流水线模板 Id"`
 	CustomParams       []*job.RunParam   `gorm:"column:custom_params;type:json;serializer:json" json:"custom_params,omitempty" yaml:"custom_params,omitempty" description:"自定义运行参数"`
@@ -125,14 +146,20 @@ func MergePolicySpecBoolsFromStored(spec *PolicySpec, stored *PolicySpec) {
 
 // PolicyMatch 策略匹配维度。
 type PolicyMatch struct {
-	AppIds         []string        `json:"app_ids,omitempty" gorm:"column:app_ids;type:json;serializer:json" yaml:"app_ids,omitempty" description:"应用 Id 列表"`
-	BranchPatterns []string        `json:"branch_patterns,omitempty" gorm:"column:branch_patterns;type:json;serializer:json" yaml:"branch_patterns,omitempty" description:"分支匹配模式"`
-	TagPatterns    []string        `json:"tag_patterns,omitempty" gorm:"column:tag_patterns;type:json;serializer:json" yaml:"tag_patterns,omitempty" description:"标签匹配模式"`
-	EventType      EVENT_TYPE      `json:"event_type" gorm:"column:event_type;type:varchar(100);not null;default:''" yaml:"event_type" description:"事件类型"`
-	SubEventTypes  []SUB_EVENT_TYPE `json:"sub_event_types,omitempty" gorm:"column:sub_event_types;type:json;serializer:json" yaml:"sub_event_types,omitempty" description:"子事件类型列表"`
+	// ServiceIds 绑定的应用内服务（必填）；构建策略核心绑定对象。
+	ServiceIds     []string `json:"service_ids,omitempty" gorm:"column:service_ids;type:json;serializer:json" yaml:"service_ids,omitempty" description:"服务 Id 列表（必填）"`
+	BranchPatterns []string `json:"branch_patterns,omitempty" gorm:"column:branch_patterns;type:json;serializer:json" yaml:"branch_patterns,omitempty" description:"分支匹配模式"`
+	TagPatterns    []string `json:"tag_patterns,omitempty" gorm:"column:tag_patterns;type:json;serializer:json" yaml:"tag_patterns,omitempty" description:"标签匹配模式"`
+	// PathPatterns 变更路径 include（glob）；仅当事件带 changed_paths 时生效。
+	// 通常可空：由 Webhook 按 AppService.Path 解析命中服务。
+	PathPatterns []string `json:"path_patterns,omitempty" gorm:"column:path_patterns;type:json;serializer:json" yaml:"path_patterns,omitempty" description:"变更路径 include glob"`
+	// PathIgnorePatterns 变更路径 exclude；全部命中 ignore 则不匹配。
+	PathIgnorePatterns []string        `json:"path_ignore_patterns,omitempty" gorm:"column:path_ignore_patterns;type:json;serializer:json" yaml:"path_ignore_patterns,omitempty" description:"变更路径 exclude glob"`
+	EventType          EVENT_TYPE      `json:"event_type" gorm:"column:event_type;type:varchar(100);not null;default:''" yaml:"event_type" description:"事件类型"`
+	SubEventTypes      []SUB_EVENT_TYPE `json:"sub_event_types,omitempty" gorm:"column:sub_event_types;type:json;serializer:json" yaml:"sub_event_types,omitempty" description:"子事件类型列表"`
 }
 
-func NormalizedPolicyAppIDs(ids []string) []string {
+func NormalizedPolicyServiceIDs(ids []string) []string {
 	if len(ids) == 0 {
 		return nil
 	}
@@ -206,12 +233,15 @@ func ApplyTriggerRecordIsPublicFromPolicy(rec *TriggerRecord, pol *Policy) {
 }
 
 type MatchSnapshot struct {
-	AppId     string `json:"app_id,omitempty" gorm:"column:app_id;type:varchar(64);not null;default:'';index" yaml:"app_id,omitempty" description:"匹配到的应用 Id"`
-	AppName   string `json:"app_name,omitempty" gorm:"column:app_name;type:varchar(200);not null;default:''" yaml:"app_name,omitempty" description:"应用名称"`
-	RepoPath  string `json:"repo_path,omitempty" gorm:"column:repo_path;type:varchar(255);not null;default:''" yaml:"repo_path,omitempty" description:"仓库路径"`
-	GitBranch string `json:"git_branch,omitempty" gorm:"column:git_branch;type:varchar(255);not null;default:''" yaml:"git_branch,omitempty" description:"Git 分支"`
-	GitTag    string `json:"git_tag,omitempty" gorm:"column:git_tag;type:varchar(255);not null;default:''" yaml:"git_tag,omitempty" description:"Git Tag"`
-	GitCommit string `json:"git_commit,omitempty" gorm:"column:git_commit;type:varchar(64);not null;default:''" yaml:"git_commit,omitempty" description:"Git commit SHA"`
+	AppId       string `json:"app_id,omitempty" gorm:"column:app_id;type:varchar(64);not null;default:'';index" yaml:"app_id,omitempty" description:"匹配到的应用 Id"`
+	AppName     string `json:"app_name,omitempty" gorm:"column:app_name;type:varchar(200);not null;default:''" yaml:"app_name,omitempty" description:"应用名称"`
+	ServiceId   string `json:"service_id,omitempty" gorm:"column:service_id;type:varchar(64);not null;default:'';index" yaml:"service_id,omitempty" description:"匹配到的服务 Id"`
+	ServiceName string `json:"service_name,omitempty" gorm:"column:service_name;type:varchar(128);not null;default:''" yaml:"service_name,omitempty" description:"服务名称"`
+	ServicePath string `json:"service_path,omitempty" gorm:"column:service_path;type:varchar(512);not null;default:''" yaml:"service_path,omitempty" description:"服务仓库内路径"`
+	RepoPath    string `json:"repo_path,omitempty" gorm:"column:repo_path;type:varchar(255);not null;default:''" yaml:"repo_path,omitempty" description:"仓库路径"`
+	GitBranch   string `json:"git_branch,omitempty" gorm:"column:git_branch;type:varchar(255);not null;default:''" yaml:"git_branch,omitempty" description:"Git 分支"`
+	GitTag      string `json:"git_tag,omitempty" gorm:"column:git_tag;type:varchar(255);not null;default:''" yaml:"git_tag,omitempty" description:"Git Tag"`
+	GitCommit   string `json:"git_commit,omitempty" gorm:"column:git_commit;type:varchar(64);not null;default:''" yaml:"git_commit,omitempty" description:"Git commit SHA"`
 }
 
 type TriggerRecordTemplateRef struct {

@@ -289,6 +289,7 @@ const go = (name) => {
     JobList: 'DevelopSystem',
     JobDetail: 'DevelopSystem',
     CronScheduleList: 'DevelopSystem',
+    TriggerPolicyList: 'DevelopSystem',
     CronScheduleDetail: 'DevelopSystem',
     ProfilePage: 'ProfileSystem',
     MyFavorites: 'ProfileSystem',

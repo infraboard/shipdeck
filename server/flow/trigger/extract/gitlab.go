@@ -54,6 +54,7 @@ func (e *GitLabExtractor) Extract(ctx context.Context, headers map[string][]stri
 		if user, ok := raw["user_username"].(string); ok {
 			ev.TriggerUser = user
 		}
+		ev.ChangedPaths = collectGitLabPushChangedPaths(raw)
 	case objectKind == "merge_request" || strings.Contains(strings.ToLower(eventHeader), "merge request"):
 		ev.EventType = trigger.EVENT_TYPE_MERGE_REQUEST
 		attrs, _ := raw["object_attributes"].(map[string]any)
@@ -101,6 +102,39 @@ func mapGitLabMRAction(action string) trigger.SUB_EVENT_TYPE {
 	default:
 		return trigger.SUB_EVENT_TYPE(action)
 	}
+}
+
+func collectGitLabPushChangedPaths(raw map[string]any) []string {
+	commits, _ := raw["commits"].([]any)
+	if len(commits) == 0 {
+		return nil
+	}
+	seen := map[string]struct{}{}
+	var out []string
+	add := func(v any) {
+		s := strings.TrimSpace(strings.TrimPrefix(strAny(v), "/"))
+		if s == "" {
+			return
+		}
+		if _, ok := seen[s]; ok {
+			return
+		}
+		seen[s] = struct{}{}
+		out = append(out, s)
+	}
+	for _, c := range commits {
+		cm, ok := c.(map[string]any)
+		if !ok || cm == nil {
+			continue
+		}
+		for _, key := range []string{"added", "modified", "removed"} {
+			arr, _ := cm[key].([]any)
+			for _, item := range arr {
+				add(item)
+			}
+		}
+	}
+	return out
 }
 
 func strAny(v any) string {

@@ -310,6 +310,7 @@ import {
   flowToTasks,
   tasksToFlow,
 } from '@/utils/pipelineTemplate'
+import { takePipelineImportDraft } from '@/utils/pipelineImportExport'
 import { EDITOR_OVERLAY_KEY } from '@/composables/useEditorOverlay'
 import { usePipelineFlowEditor } from './pipeline/usePipelineFlowEditor'
 
@@ -518,8 +519,31 @@ const loadRoles = async () => {
   }
 }
 
+const applyImportDraft = (draft) => {
+  if (!draft) return
+  form.name = draft.name || ''
+  form.description = draft.description || ''
+  form.enabled = draft.enabled !== false
+  form.catalog = draft.catalog || '*'
+  form.strict = !!draft.strict
+  form.run_roles = [...(draft.run_roles || [])]
+  form.audit_roles = [...(draft.audit_roles || [])]
+  form.notify_webhook_url = draft.notify_webhook_url || ''
+  form.timeout_second = Number(draft.timeout_second) > 0 ? Number(draft.timeout_second) : 0
+  form.concurrency_group = String(draft.concurrency_group || '').trim()
+  runParams.value = (draft.params || []).map((item) => ({ ...item }))
+  const flow = tasksToFlow(draft.tasks || [])
+  nodes.value = flow.nodes
+  edges.value = flow.edges
+}
+
 const bootstrap = async () => {
   if (!isEditMode.value) {
+    const draft = takePipelineImportDraft()
+    if (draft) {
+      applyImportDraft(draft)
+      Message.success(`已载入导入草稿「${draft.name}」，请确认后保存`)
+    }
     bootLoading.value = false
     graphEpoch.value += 1
     return
@@ -527,20 +551,7 @@ const bootstrap = async () => {
   try {
     bootLoading.value = true
     const detail = await API.flow.PipelineTemplateDetail(editId.value)
-    form.name = detail.name || ''
-    form.description = detail.description || ''
-    form.enabled = detail.enabled !== false
-    form.catalog = detail.catalog || '*'
-    form.strict = !!detail.strict
-    form.run_roles = [...(detail.run_roles || [])]
-    form.audit_roles = [...(detail.audit_roles || [])]
-    form.notify_webhook_url = detail.notify_webhook_url || ''
-    form.timeout_second = Number(detail.timeout_second) > 0 ? Number(detail.timeout_second) : 0
-    form.concurrency_group = String(detail.concurrency_group || '').trim()
-    runParams.value = (detail.params || []).map((item) => ({ ...item }))
-    const flow = tasksToFlow(detail.tasks || [])
-    nodes.value = flow.nodes
-    edges.value = flow.edges
+    applyImportDraft(detail)
   } catch (err) {
     Message.error(err?.message || '加载模板失败')
     goBack()

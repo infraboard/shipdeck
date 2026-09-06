@@ -1,0 +1,134 @@
+{
+  "name": "debug_task",
+  "display_name": "Debug Task",
+  "runner_type": "docker_runner",
+  "description": "用于验证 docker_runner 的正常调度运行：容器按 sleep_time_second 休眠后退出",
+  "icon": "",
+  "document_url": "",
+  "readme": "## debug_task\n\n用于验证 Docker Runner 调度。\n\n1. 构建镜像：`cd plugins/debug_task && docker build -t debug_task:latest .`\n2. 导入本 JSON 创建 Job\n3. 运行时传入 `sleep_time_second`（默认 5）\n",
+  "runner_spec": [
+    {
+      "number": 1,
+      "name": "image",
+      "name_desc": "容器镜像",
+      "value_type": "text",
+      "required": true,
+      "is_hidden": false,
+      "example": "debug_task:latest",
+      "value": "debug_task:latest",
+      "value_desc": "本地构建的 debug_task 镜像"
+    },
+    {
+      "number": 2,
+      "name": "container_command",
+      "name_desc": "容器命令",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "example": "",
+      "value": "",
+      "value_desc": "留空，使用镜像默认 ENTRYPOINT"
+    },
+    {
+      "number": 3,
+      "name": "container_workdir",
+      "name_desc": "工作目录",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "example": "/workspace",
+      "value": "/workspace",
+      "value_desc": "容器内工作目录"
+    },
+    {
+      "number": 4,
+      "name": "platform",
+      "name_desc": "CPU 平台",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "example": "linux/amd64",
+      "value": "",
+      "value_desc": "docker --platform"
+    },
+    {
+      "number": 5,
+      "name": "network",
+      "name_desc": "网络模式",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "example": "host",
+      "value": "",
+      "value_desc": "docker --network"
+    },
+    {
+      "number": 6,
+      "name": "privileged",
+      "name_desc": "特权模式",
+      "value_type": "boolean",
+      "required": false,
+      "is_hidden": true,
+      "example": "false",
+      "value": "false",
+      "value_desc": "是否 privileged"
+    },
+    {
+      "number": 7,
+      "name": "remove",
+      "name_desc": "结束后删除容器",
+      "value_type": "boolean",
+      "required": false,
+      "is_hidden": true,
+      "example": "true",
+      "value": "true",
+      "value_desc": "对应 docker --rm"
+    }
+  ],
+  "input_params": [
+    {
+      "number": 1,
+      "name": "sleep_time_second",
+      "name_desc": "Sleep 秒数",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "5",
+      "example": "5"
+    }
+  ],
+  "output_result": [
+    {
+      "number": 1,
+      "name": "status",
+      "name_desc": "执行状态",
+      "value_type": "text",
+      "value_example": "ok"
+    },
+    {
+      "number": 2,
+      "name": "sleep_time_second",
+      "name_desc": "实际 sleep 秒数",
+      "value_type": "text",
+      "value_example": "5"
+    },
+    {
+      "number": 3,
+      "name": "started_at",
+      "name_desc": "开始时间 (UTC)",
+      "value_type": "text",
+      "value_example": "2026-07-19T08:00:00Z"
+    },
+    {
+      "number": 4,
+      "name": "finished_at",
+      "name_desc": "结束时间 (UTC)",
+      "value_type": "text",
+      "value_example": "2026-07-19T08:00:05Z"
+    }
+  ],
+  "labels": {
+    "plugin": "debug_task"
+  },
+  "extension": {}
+}

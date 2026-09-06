@@ -90,7 +90,7 @@ func BuiltinPermissions() []Spec {
 		spec(PermFlowCrontabRead, "flow", "crontab", "read", r, n, "查看定时任务", false),
 		withApply(spec(PermFlowCrontabManage, "flow", "crontab", "manage", w, n, "管理定时任务", false), role.ROLE_BIZ_DEV, "需要管理定时任务"),
 		spec(PermFlowTriggerRead, "flow", "trigger", "read", r, n, "查看触发器", false),
-		spec(PermFlowTriggerManage, "flow", "trigger", "manage", w, n, "管理触发器", false),
+            withApply(spec(PermFlowTriggerManage, "flow", "trigger", "manage", w, n, "管理触发器", false), role.ROLE_BIZ_DEV, "需要管理 Webhook 触发策略"),
 		withDesc(spec(PermFlowEventRead, "flow", "event", "read", r, n, "查看事件", false),
 			"读取交付事件流；审计与同步脚本可用。"),
 		withDesc(spec(PermFlowTaskLogRead, "flow", "task_log", "read", r, n, "查看任务日志", false),

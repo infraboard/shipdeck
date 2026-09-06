@@ -8,13 +8,14 @@ type EVENT_PROVIDER string
 const (
 	EVENT_PROVIDER_CUSTOM EVENT_PROVIDER = "custom"
 	EVENT_PROVIDER_GITLAB EVENT_PROVIDER = "gitlab"
+	EVENT_PROVIDER_GITHUB EVENT_PROVIDER = "github"
 )
 
 func (p EVENT_PROVIDER) String() string { return string(p) }
 
 func (p EVENT_PROVIDER) Validate() error {
 	switch p {
-	case EVENT_PROVIDER_CUSTOM, EVENT_PROVIDER_GITLAB:
+	case EVENT_PROVIDER_CUSTOM, EVENT_PROVIDER_GITLAB, EVENT_PROVIDER_GITHUB:
 		return nil
 	default:
 		return errInvalid("event_provider", string(p))
@@ -50,6 +51,7 @@ type TRIGGER_TYPE string
 const (
 	TRIGGER_TYPE_WEBHOOK TRIGGER_TYPE = "webhook"
 	TRIGGER_TYPE_MANUAL  TRIGGER_TYPE = "manual"
+	TRIGGER_TYPE_CRON    TRIGGER_TYPE = "cron"
 )
 
 func (t TRIGGER_TYPE) String() string { return string(t) }

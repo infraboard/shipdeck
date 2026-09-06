@@ -154,6 +154,36 @@ const FLOW_API = {
   CronRecordDetail: (id) => {
     return client.get(`/api/devops-server/v1/crontab/records/${id}`)
   },
+  TriggerCatalog: () => {
+    return client.get('/api/devops-server/v1/trigger/catalog')
+  },
+  TriggerPolicyList: (params) => {
+    return client.get('/api/devops-server/v1/trigger', { params })
+  },
+  TriggerPolicyDetail: (id, params) => {
+    return client.get(`/api/devops-server/v1/trigger/${id}`, { params })
+  },
+  CreateTriggerPolicy: (data) => {
+    return client.post('/api/devops-server/v1/trigger', data)
+  },
+  UpdateTriggerPolicy: (id, data) => {
+    return client.put(`/api/devops-server/v1/trigger/${id}`, data)
+  },
+  DeleteTriggerPolicy: (id) => {
+    return client.delete(`/api/devops-server/v1/trigger/${id}`)
+  },
+  ManualTriggerPolicy: (data) => {
+    return client.post('/api/devops-server/v1/trigger/manual', data)
+  },
+  TriggerRecordList: (params) => {
+    return client.get('/api/devops-server/v1/trigger/records', { params })
+  },
+  TriggerRecordDetail: (id) => {
+    return client.get(`/api/devops-server/v1/trigger/records/${id}`)
+  },
+  RetryTriggerRecord: (id) => {
+    return client.post(`/api/devops-server/v1/trigger/records/${id}/retry`)
+  },
   JobList: (params) => {
     return client.get('/api/devops-server/v1/job', { params })
   },

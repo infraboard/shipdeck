@@ -34,7 +34,7 @@
 - 服务表单：`criticality`（见 `flow/application`）  
 - **CreateServiceDeploy**：有 `artifact_id` 时评估门禁；`on_fail=block` 且未通过 → BadRequest 拒绝  
 - 删除制品 / 保留策略物理删除时清理关联证据；`POST /artifact/gc` 额外扫尾 **孤儿证据**（无制品引用的 digest / artifact_id）
-- 示范插件：[`sbom`](../../plugins/artifact_evidence/sbom/)、[`signature`](../../plugins/artifact_evidence/signature/)（另有六项 Go + image_scan）
+- 示范插件：[`sbom`](../../../plugins/artifact_evidence/sbom/)、[`signature`](../../../plugins/artifact_evidence/signature/)（另有六项 Go + image_scan）
 - 上报 / 登记：`RequiredAPI(ROLE_USER)`；handler **强制** token 当前 `namespace`；有 `artifact_id` 时校验归属并回填 digest
 - 档位 `enabled=false` 或环境 `gate_enabled=false` / `on_fail=off` → 评估结果为 `off`（不阻断）
 - 聚合 `Latest`：每 kind **优先最新 succeeded**（不依赖「最近 20 条任意状态」窗口）
@@ -46,4 +46,4 @@
 4. Job 调 `POST /artifact/evidence/{kind}` 与 `POST /artifact/register`（均开放 ROLE_API）  
 5. 禁止把 Token 写进 Git；轮转走 Secret 轮转
 
-示范插件：[`server/plugins/artifact_evidence`](../../plugins/artifact_evidence/)
+示范插件：[`plugins/artifact_evidence`](../../../plugins/artifact_evidence/)

@@ -48,6 +48,7 @@ func UIActionCatalog() []UIActionSpec {
 		{Code: "ui.flow:template", RequiredPerm: permission.PermFlowTemplateRead, DisplayName: "流水线模板", Group: "flow", Menu: true},
 		{Code: "ui.flow:secret", RequiredPerm: permission.PermFlowSecretRead, DisplayName: "凭证管理", Group: "flow", Menu: true},
 		{Code: "ui.flow:crontab", RequiredPerm: permission.PermFlowCrontabRead, DisplayName: "定时任务", Group: "flow", Menu: true},
+		{Code: "ui.flow:trigger", RequiredPerm: permission.PermFlowTriggerRead, DisplayName: "Webhook 触发", Group: "flow", Menu: true},
 		{Code: "ui.flow:agent", RequiredPerm: permission.PermFlowAgentRead, DisplayName: "Agent 管理", Group: "flow", Menu: true},
 
 		// 运维部署

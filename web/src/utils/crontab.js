@@ -105,6 +105,8 @@ export function defaultScheduleForm() {
       job_name: '',
       env_name: '',
       template_id: '',
+      policy_id: '',
+      service_id: '',
       params: {},
       agent_label: {},
       input_params: {},
@@ -139,6 +141,8 @@ export function hydrateScheduleForm(detail) {
       job_name: target.job_name || '',
       env_name: target.env_name || target.agent_label?.env_name || '',
       template_id: target.template_id || '',
+      policy_id: target.policy_id || '',
+      service_id: target.service_id || '',
       params: target.params || {},
       agent_label: target.agent_label || {},
       input_params: target.input_params || {},
@@ -163,6 +167,13 @@ export function buildSchedulePayload(form) {
       input_params: form.target.input_params || {},
       runner_values: form.target.runner_values || {},
       agent_label: { env_name: form.target.env_name },
+    }
+  } else if (targetType === 'trigger_policy') {
+    target = {
+      policy_id: form.target.policy_id,
+      service_id: form.target.service_id || undefined,
+      env_name: form.target.env_name || undefined,
+      event_params: form.target.event_params || form.target.params || {},
     }
   } else {
     target = {

@@ -16,7 +16,7 @@ Job 定义（流水线可复用的任务模板）。产品面称 **插件市场*
 | POST | `/{id}/status` | 变更生命周期状态 |
 | DELETE | `/` | 删除（**仅草案或已废弃**；body: `{"id_or_name":"..."}`） |
 
-> 前端支持 Job JSON 导入/导出：列表页导入会预填创建表单；导出不含 id/状态等运行时字段。示例见 `server/plugins/debug_task/debug_task.json`。
+> 前端支持 Job JSON 导入/导出：列表页导入会预填创建表单；导出不含 id/状态等运行时字段。示例见 `plugins/debug_task/debug_task.json`。
 
 ## 分类字段
 

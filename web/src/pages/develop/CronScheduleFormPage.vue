@@ -88,6 +88,39 @@
                 </a-select>
               </a-form-item>
             </template>
+            <template v-else-if="form.target_type === 'trigger_policy'">
+              <a-form-item label="触发策略" required>
+                <a-select
+                  v-model="form.target.policy_id"
+                  placeholder="选择 Webhook 触发策略"
+                  allow-search
+                  :loading="policyLoading"
+                  @change="onPolicyChange"
+                >
+                  <a-option v-for="p in policyOptions" :key="p.id" :value="p.id">
+                    {{ formatPolicyOption(p) }}
+                  </a-option>
+                </a-select>
+              </a-form-item>
+              <a-form-item
+                v-if="policyServiceOptions.length"
+                label="服务"
+                :required="policyServiceOptions.length > 1"
+                help="策略绑定多个服务时须指定；单个服务可自动填充"
+              >
+                <a-select
+                  v-model="form.target.service_id"
+                  :placeholder="policyServiceOptions.length > 1 ? '选择服务' : '默认使用该服务'"
+                  allow-search
+                  allow-clear
+                  :loading="policyServiceLoading"
+                >
+                  <a-option v-for="svc in policyServiceOptions" :key="svc.id" :value="svc.id">
+                    {{ svc.display_name || svc.name }} ({{ svc.path || '/' }})
+                  </a-option>
+                </a-select>
+              </a-form-item>
+            </template>
             <template v-else>
               <a-form-item label="流水线模板 ID" required>
                 <a-input v-model="form.target.template_id" placeholder="template uuid" allow-clear />
@@ -95,9 +128,9 @@
             </template>
 
             <a-form-item
-              label="Agent 环境 (env_name)"
-              required
-              extra="调度时按 agent_lable.env_name 匹配在线 Agent"
+              :label="form.target_type === 'job' ? 'Agent 环境 (env_name)' : 'Agent 环境 (可选)'"
+              :required="form.target_type === 'job'"
+              extra="调度时按 agent_lable.env_name 匹配在线 Agent；触发策略/模板可留空沿用策略或步骤配置"
             >
               <div class="env-field-row">
                 <a-select
@@ -192,8 +225,12 @@ const loading = ref(false)
 const submitting = ref(false)
 const jobLoading = ref(false)
 const agentLoading = ref(false)
+const policyLoading = ref(false)
+const policyServiceLoading = ref(false)
 const jobOptions = ref([])
 const agentOptions = ref([])
+const policyOptions = ref([])
+const policyServiceOptions = ref([])
 const form = ref(defaultScheduleForm())
 
 const isEditMode = computed(() => !!route.params.id && route.name === 'CronScheduleEdit')
@@ -204,6 +241,18 @@ const formatJobOption = (j) => {
   if (!j?.purpose || j.purpose === 'general') return name
   return `${name} · ${jobPurposeLabel(j.purpose)}`
 }
+
+const formatPolicyOption = (p) => {
+  const name = p?.name || p?.id || '-'
+  const n = (p?.service_ids || []).length
+  const svc = n ? ` · ${n} 服务` : ''
+  const provider = p?.event_provider ? ` · ${p.event_provider}` : ''
+  return `${name}${svc}${provider}`
+}
+
+const selectedPolicy = computed(() =>
+  policyOptions.value.find((p) => p.id === form.value.target.policy_id),
+)
 
 const loadJobs = async () => {
   try {
@@ -222,6 +271,42 @@ const loadJobs = async () => {
 const onJobChange = (id) => {
   const j = jobOptions.value.find((item) => item.id === id)
   if (j) form.value.target.job_name = j.name
+}
+
+const loadPolicyServices = async (policy) => {
+  const refs = policy?.services || []
+  if (refs.length) {
+    policyServiceOptions.value = refs
+    const ids = policy?.service_ids || []
+    if (ids.length === 1 && !form.value.target.service_id) {
+      form.value.target.service_id = ids[0]
+    }
+    return
+  }
+  const ids = policy?.service_ids || []
+  if (!ids.length) {
+    policyServiceOptions.value = []
+    return
+  }
+  try {
+    policyServiceLoading.value = true
+    // fallback：策略未带 services 时再拉一次带摘要的详情
+    const detail = await API.flow.TriggerPolicyDetail(policy.id, { with_services: true })
+    policyServiceOptions.value = detail?.services || []
+    if (ids.length === 1 && !form.value.target.service_id) {
+      form.value.target.service_id = ids[0]
+    }
+  } catch {
+    policyServiceOptions.value = []
+  } finally {
+    policyServiceLoading.value = false
+  }
+}
+
+const onPolicyChange = async (policyId) => {
+  form.value.target.service_id = ''
+  const p = policyOptions.value.find((item) => item.id === policyId)
+  await loadPolicyServices(p)
 }
 
 const loadAgents = async ({ preserveSelection = false } = {}) => {
@@ -260,6 +345,23 @@ const loadAgents = async ({ preserveSelection = false } = {}) => {
 
 const refreshAgents = () => loadAgents({ preserveSelection: true })
 
+const loadPolicies = async () => {
+  try {
+    policyLoading.value = true
+    const resp = await API.flow.TriggerPolicyList({
+      page_size: 200,
+      page_number: 1,
+      enabled: true,
+      with_services: true,
+    })
+    policyOptions.value = resp?.items || []
+  } catch {
+    policyOptions.value = []
+  } finally {
+    policyLoading.value = false
+  }
+}
+
 const loadDetail = async () => {
   if (!isEditMode.value) return
   try {
@@ -290,7 +392,19 @@ const handleSubmit = async () => {
     Message.error('请填写流水线模板 ID')
     return
   }
-  if (!form.value.target.env_name?.trim()) {
+  if (form.value.target_type === 'trigger_policy' && !form.value.target.policy_id?.trim()) {
+    Message.error('请填写触发策略 ID')
+    return
+  }
+  if (
+    form.value.target_type === 'trigger_policy' &&
+    (selectedPolicy.value?.service_ids || []).length > 1 &&
+    !form.value.target.service_id?.trim()
+  ) {
+    Message.error('请选择要触发的服务')
+    return
+  }
+  if (form.value.target_type === 'job' && !form.value.target.env_name?.trim()) {
     Message.error('请选择 Agent 环境')
     return
   }
@@ -314,7 +428,11 @@ const handleSubmit = async () => {
 
 onMounted(async () => {
   await ensureCrontabCatalog()
-  await Promise.all([loadJobs(), loadAgents(), loadDetail()])
+  await Promise.all([loadJobs(), loadAgents(), loadPolicies(), loadDetail()])
+  if (form.value.target_type === 'trigger_policy' && form.value.target.policy_id) {
+    const p = policyOptions.value.find((item) => item.id === form.value.target.policy_id)
+    await loadPolicyServices(p)
+  }
 })
 </script>
 

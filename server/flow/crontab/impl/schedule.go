@@ -7,6 +7,7 @@ import (
 
 	"github.com/infraboard/shipdeck/server/flow/crontab"
 	"github.com/infraboard/shipdeck/server/flow/event"
+	"github.com/infraboard/shipdeck/server/flow/trigger"
 	"github.com/infraboard/shipdeck/server/mcenter/namespace"
 
 	"github.com/infraboard/mcube/v2/exception"
@@ -25,6 +26,9 @@ func (i *CrontabServiceImpl) CreateSchedule(ctx context.Context, req *crontab.Cr
 	}
 	if err := req.Validate(); err != nil {
 		return nil, exception.NewBadRequest("%s", err.Error())
+	}
+	if err := validateTriggerPolicyTargetService(ctx, req.Namespace, req.TargetType, req.Target); err != nil {
+		return nil, err
 	}
 
 	next, err := crontab.ResolveNextTriggeredAt(&req.ScheduleSpec, time.Now())
@@ -61,6 +65,13 @@ func (i *CrontabServiceImpl) UpdateSchedule(ctx context.Context, req *crontab.Up
 
 	ins, err := i.DescribeSchedule(ctx, crontab.NewDescribeScheduleRequest(req.ID))
 	if err != nil {
+		return nil, err
+	}
+	ns := strings.TrimSpace(ins.Namespace)
+	if ns == "" {
+		ns = namespace.DEFAULT_NS_NAME
+	}
+	if err := validateTriggerPolicyTargetService(ctx, ns, req.TargetType, req.Target); err != nil {
 		return nil, err
 	}
 
@@ -171,4 +182,43 @@ func (i *CrontabServiceImpl) QuerySchedule(ctx context.Context, req *crontab.Que
 		return nil, err
 	}
 	return set, nil
+}
+
+// validateTriggerPolicyTargetService：策略绑多个服务时 Cron target 必须带 service_id。
+func validateTriggerPolicyTargetService(ctx context.Context, ns string, targetType crontab.TARGET_TYPE, raw map[string]any) error {
+	if targetType != crontab.TARGET_TYPE_TRIGGER_POLICY {
+		return nil
+	}
+	parsed, err := crontab.ParseTarget(targetType, raw)
+	if err != nil {
+		return exception.NewBadRequest("%s", err.Error())
+	}
+	tgt, ok := parsed.(*crontab.TriggerPolicyTarget)
+	if !ok || tgt == nil {
+		return nil
+	}
+	pol, err := trigger.GetService().DescribePolicy(ctx, &trigger.DescribePolicyRequest{
+		Id:        strings.TrimSpace(tgt.PolicyId),
+		Namespace: ns,
+	})
+	if err != nil {
+		return exception.NewBadRequest("trigger policy: %s", err.Error())
+	}
+	svcIDs := trigger.NormalizedPolicyServiceIDs(pol.ServiceIds)
+	if len(svcIDs) == 0 {
+		return exception.NewBadRequest("trigger policy has no service_ids")
+	}
+	sid := strings.TrimSpace(tgt.ServiceId)
+	if sid == "" {
+		if len(svcIDs) == 1 {
+			return nil
+		}
+		return exception.NewBadRequest("target.service_id required: policy binds %d services", len(svcIDs))
+	}
+	for _, id := range svcIDs {
+		if id == sid {
+			return nil
+		}
+	}
+	return exception.NewBadRequest("target.service_id %s not in policy.service_ids", sid)
 }

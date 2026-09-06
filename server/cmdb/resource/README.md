@@ -248,7 +248,7 @@ Attr：真源 `cmdb_resource_attrs`（`resource_id`+`key` 唯一）；写入整�
 
 ### 单资源同步约定
 
-1. **只维护一套适配**：`server/plugins/tencent_sync/lighthouse/sync`；Docker Job 与 `POST /{id}/sync` 都走 `sync.Run`，仅 Upserter 不同（HTTP vs 进程内 Upsert）。
+1. **只维护一套适配**：`plugins/tencent_sync/lighthouse/sync`；Docker Job 与 `POST /{id}/sync` 都走 `sync.Run`，仅 Upserter 不同（HTTP vs 进程内 Upsert）。
 2. 凭证：`Resource.credential_id` 优先，否则环境 `cloud_account_secret_id`。
 3. Region：资源 `region`，否则环境 `region`。
 4. 仅当云 API **成功**且指定 `external_id` 未返回时标记 `deleted`；API 失败只报错。
@@ -258,4 +258,4 @@ Attr：真源 `cmdb_resource_attrs`（`resource_id`+`key` 唯一）；写入整�
 - [CMDB 总览](../READM.md)
 - [环境](../environment/README.md)
 - [公共设施](../facility/README.md)
-- 腾讯轻量同步参考（适配侧）：[plugins/tencent_sync/lighthouse](../../plugins/tencent_sync/lighthouse/README.md)
+- 腾讯轻量同步参考（适配侧）：[plugins/tencent_sync/lighthouse](../../../plugins/tencent_sync/lighthouse/README.md)

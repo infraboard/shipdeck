@@ -147,6 +147,12 @@ const DEFAULT_APP = {
               title: '定时任务',
               perm: 'ui.flow:crontab',
             },
+            {
+              key: 'TriggerPolicyList',
+              icon: 'IconThunderbolt',
+              title: 'Webhook 触发',
+              perm: 'ui.flow:trigger',
+            },
           ],
         },
         {

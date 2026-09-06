@@ -71,6 +71,7 @@ func MenuCatalog() []*MenuSystem {
 					Key: "AutoTrigger", Title: "自动触发", Icon: "IconClockCircle",
 					Children: []*MenuNode{
 						{Key: "CronScheduleList", Title: "定时任务", Icon: "IconClockCircle", Perm: "ui.flow:crontab"},
+						{Key: "TriggerPolicyList", Title: "Webhook 触发", Icon: "IconThunderbolt", Perm: "ui.flow:trigger"},
 					},
 				},
 				{

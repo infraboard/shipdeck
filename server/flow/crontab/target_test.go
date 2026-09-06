@@ -49,11 +49,14 @@ func TestParseTarget_PipelineTemplateEnvOverlay(t *testing.T) {
 	}
 }
 
-func TestValidateTarget_RejectTriggerPolicy(t *testing.T) {
-	if err := ValidateTarget(TARGET_TYPE("trigger_policy"), map[string]any{
+func TestValidateTarget_TriggerPolicy(t *testing.T) {
+	if err := ValidateTarget(TARGET_TYPE_TRIGGER_POLICY, map[string]any{
 		"policy_id": "pol-1",
-	}); err == nil {
-		t.Fatal("expected unsupported target_type")
+	}); err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if err := ValidateTarget(TARGET_TYPE_TRIGGER_POLICY, map[string]any{}); err == nil {
+		t.Fatal("expected policy_id required")
 	}
 }
 

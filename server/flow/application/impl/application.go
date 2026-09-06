@@ -501,6 +501,47 @@ func (i *ApplicationServiceImpl) describeApplicationByIdOrName(ctx context.Conte
 	return ins, nil
 }
 
+// ResolveActiveByRepoPath 按 path_with_namespace 匹配启用应用的 repo_url（HTTPS/SSH）。
+func (i *ApplicationServiceImpl) ResolveActiveByRepoPath(ctx context.Context, req *application.ResolveByRepoPathRequest) (*application.Application, error) {
+	if req == nil {
+		return nil, nil
+	}
+	req.Normalize()
+	if req.RepoPath == "" {
+		return nil, nil
+	}
+	ns := req.Namespace
+	if ns == "" {
+		ns = namespace.DEFAULT_NS_NAME
+	}
+
+	var items []*application.Application
+	err := datasource.DBFromCtx(ctx).
+		Where("namespace = ? AND status = ? AND LOWER(repo_url) LIKE ?", ns, application.STATUS_ACTIVE, "%"+strings.ToLower(req.RepoPath)+"%").
+		Find(&items).Error
+	if err != nil {
+		return nil, err
+	}
+
+	var matched []*application.Application
+	for _, app := range items {
+		if app == nil {
+			continue
+		}
+		if application.MatchRepoURLPath(app.RepoURL, req.RepoPath) {
+			matched = append(matched, app)
+		}
+	}
+	switch len(matched) {
+	case 0:
+		return nil, nil
+	case 1:
+		return matched[0], nil
+	default:
+		return nil, exception.NewConflict("multiple applications match repo path %s in namespace %s", req.RepoPath, ns)
+	}
+}
+
 func (i *ApplicationServiceImpl) getService(ctx context.Context, applicationId, serviceId, ns string) (*application.AppService, error) {
 	if _, err := i.getApplication(ctx, applicationId, ns); err != nil {
 		return nil, err

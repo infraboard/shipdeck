@@ -1231,7 +1231,7 @@ Job 职责边界（每个上报类 Job 固定三步）：
 
 #### 12.10.6 插件骨架（已落库）
 
-仓库路径：[`server/plugins/artifact_evidence/`](../../../plugins/artifact_evidence/)
+仓库路径：[`plugins/artifact_evidence/`](../../../plugins/artifact_evidence/)
 
 **目录约定：** 语言强相关放 `{lang}/`（现有 `go/`）；跨语言通用（如镜像扫描）放 `artifact_evidence/` 直下。
 

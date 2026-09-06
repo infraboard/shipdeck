@@ -25,12 +25,29 @@ type Service interface {
 	QueryApplication(ctx context.Context, req *QueryApplicationRequest) (*types.Set[*Application], error)
 	DescribeApplication(ctx context.Context, req *DescribeApplicationRequest) (*Application, error)
 	DeleteApplication(ctx context.Context, req *DeleteApplicationRequest) (*Application, error)
+	// ResolveActiveByRepoPath 按 GitLab path_with_namespace（或等价路径）解析唯一启用应用。
+	// 0 命中返回 (nil, nil)；多命中返回 Conflict。
+	ResolveActiveByRepoPath(ctx context.Context, req *ResolveByRepoPathRequest) (*Application, error)
 
 	CreateService(ctx context.Context, req *CreateServiceRequest) (*AppService, error)
 	UpdateService(ctx context.Context, req *UpdateServiceRequest) (*AppService, error)
 	QueryService(ctx context.Context, req *QueryServiceRequest) (*types.Set[*AppService], error)
 	DescribeService(ctx context.Context, req *DescribeServiceRequest) (*AppService, error)
 	DeleteService(ctx context.Context, req *DeleteServiceRequest) (*AppService, error)
+}
+
+// ResolveByRepoPathRequest Webhook 用：namespace + path_with_namespace → Application。
+type ResolveByRepoPathRequest struct {
+	Namespace string `json:"namespace" description:"所属空间 code"`
+	RepoPath  string `json:"repo_path" description:"GitLab path_with_namespace 或仓库路径"`
+}
+
+func (r *ResolveByRepoPathRequest) Normalize() {
+	if r == nil {
+		return
+	}
+	r.Namespace = strings.TrimSpace(r.Namespace)
+	r.RepoPath = NormalizeRepoPath(r.RepoPath)
 }
 
 func NewUpdateApplicationRequest(id string) *UpdateApplicationRequest {

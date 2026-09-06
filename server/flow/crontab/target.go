@@ -38,6 +38,17 @@ type PipelineTemplateTarget struct {
 	AgentLabel map[string]string `json:"agent_label,omitempty" description:"AgentLabel 额外 Agent 标签"`
 }
 
+// TriggerPolicyTarget target_type=trigger_policy：复用 Webhook 触发策略（模板 + 参数 overlay）。
+type TriggerPolicyTarget struct {
+	PolicyId string `json:"policy_id" description:"触发策略 Id"`
+	// ServiceId 策略绑定多个服务时必填；仅绑一个时可空（FirePolicy 自动填充）。
+	ServiceId string `json:"service_id,omitempty" description:"服务 Id"`
+	// EnvName 覆盖 Agent 环境（可选）。
+	EnvName string `json:"env_name,omitempty" description:"覆盖 Agent 环境名"`
+	// EventParams 合并进策略派发参数。
+	EventParams map[string]any `json:"event_params,omitempty" description:"事件/运行参数 overlay"`
+}
+
 // ParseTarget 将 Target JSON 按类型反序列化为具体结构。
 func ParseTarget(targetType TARGET_TYPE, raw map[string]any) (any, error) {
 	if err := targetType.Validate(); err != nil {
@@ -61,6 +72,12 @@ func ParseTarget(targetType TARGET_TYPE, raw map[string]any) (any, error) {
 		var t PipelineTemplateTarget
 		if err := json.Unmarshal(b, &t); err != nil {
 			return nil, fmt.Errorf("parse pipeline_template target: %w", err)
+		}
+		return &t, nil
+	case TARGET_TYPE_TRIGGER_POLICY:
+		var t TriggerPolicyTarget
+		if err := json.Unmarshal(b, &t); err != nil {
+			return nil, fmt.Errorf("parse trigger_policy target: %w", err)
 		}
 		return &t, nil
 	default:
@@ -88,6 +105,11 @@ func ValidateTarget(targetType TARGET_TYPE, raw map[string]any) error {
 			return fmt.Errorf("pipeline_template target 需要 template_id")
 		}
 		return nil // env_name 可由模板步骤提供，或运行时 EnvName/AgentLabel 覆盖
+	case *TriggerPolicyTarget:
+		if strings.TrimSpace(t.PolicyId) == "" {
+			return fmt.Errorf("trigger_policy target 需要 policy_id")
+		}
+		return nil
 	default:
 		return fmt.Errorf("unsupported target")
 	}

@@ -1,6 +1,6 @@
 # crontab
 
-定时调度：按 cron 表达式触发 Job 或流水线模板。支持多实例分布式锁协调、Overlap / Misfire / History 策略，以及后台「定时任务」UI。
+定时调度：按 cron 表达式触发 Job、流水线模板或 Webhook 触发策略。支持多实例分布式锁协调、Overlap / Misfire / History 策略，以及后台「定时任务」UI。
 
 **设计文档**：[DESIGN.md](./DESIGN.md)
 
@@ -66,7 +66,19 @@ API 前缀：`/api/devops-server/v1/crontab`
 }
 ```
 
-不支持 `trigger_policy`。
+不强制 `env_name`（可由模板步骤提供）。
+
+### trigger_policy
+
+```json
+{
+  "policy_id": "trigger-policy-uuid",
+  "env_name": "dev",
+  "event_params": { "git_branch": "main" }
+}
+```
+
+复用 Webhook 触发策略的模板与参数 overlay；流水线 `trigger_source=cron`。
 
 ## 与 Secret 轮转
 

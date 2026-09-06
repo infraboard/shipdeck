@@ -208,6 +208,7 @@ const props = defineProps({
   environmentId: { type: String, default: '' },
   facilityId: { type: String, default: '' },
   cronScheduleId: { type: String, default: '' },
+  triggerPolicyId: { type: String, default: '' },
   deployUnitId: { type: String, default: '' },
   resourceKind: { type: String, default: '' },
   /** 按事件类型过滤，如 secret.rotated */
@@ -299,6 +300,7 @@ const buildParams = () => {
   if (props.environmentId) params.environment_id = props.environmentId
   if (props.facilityId) params.facility_id = props.facilityId
   if (props.cronScheduleId) params.cron_schedule_id = props.cronScheduleId
+  if (props.triggerPolicyId) params.trigger_policy_id = props.triggerPolicyId
   if (props.deployUnitId) params.deploy_unit_id = props.deployUnitId
   if (props.eventType) params.type = props.eventType
 
@@ -358,6 +360,7 @@ watch(
     props.environmentId,
     props.facilityId,
     props.cronScheduleId,
+    props.triggerPolicyId,
     props.deployUnitId,
     props.resourceKind,
     props.eventType,

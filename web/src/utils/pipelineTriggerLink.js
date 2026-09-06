@@ -10,13 +10,24 @@ export function resolvePipelineTriggerLink(task) {
 
   if (source === 'cron') {
     const scheduleId = refId || String(labels.cron_schedule_id || '').trim()
-    if (!scheduleId) return null
-    return {
-      routeName: 'CronScheduleDetail',
-      params: { id: scheduleId },
-      query: labels.cron_record_id ? { tab: 'records' } : undefined,
-      label: labels.cron_schedule_name || '定时任务',
+    if (scheduleId) {
+      return {
+        routeName: 'CronScheduleDetail',
+        params: { id: scheduleId },
+        query: labels.cron_record_id ? { tab: 'records' } : undefined,
+        label: labels.cron_schedule_name || '定时任务',
+      }
     }
+    // 无 schedule_id 时回落到策略详情（定时·策略）
+    const policyId = String(labels.trigger_policy_id || '').trim()
+    if (policyId) {
+      return {
+        routeName: 'TriggerPolicyDetail',
+        params: { id: policyId },
+        label: '定时·策略',
+      }
+    }
+    return null
   }
 
   if (source === 'deploy') {
@@ -41,12 +52,21 @@ export function resolvePipelineTriggerLink(task) {
     }
   }
 
-  if (source === 'webhook') {
+  if (source === 'webhook' || source === 'manual') {
     const recordId = refId || String(labels.trigger_record_id || '').trim()
+    const policyId = String(labels.trigger_policy_id || '').trim()
+    if (policyId) {
+      return {
+        routeName: 'TriggerPolicyDetail',
+        params: { id: policyId },
+        query: recordId ? { tab: 'records' } : undefined,
+        label: source === 'manual' ? '手动触发' : 'Webhook 触发',
+      }
+    }
     if (!recordId) return null
     return {
       routeName: null,
-      label: 'Webhook 触发',
+      label: source === 'manual' ? '手动触发' : 'Webhook 触发',
       disabled: true,
       hint: `触发记录 ${recordId.slice(0, 8)}…`,
     }

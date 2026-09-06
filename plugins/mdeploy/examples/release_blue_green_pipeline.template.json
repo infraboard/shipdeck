@@ -1,0 +1,78 @@
+{
+  "namespace": "default",
+  "name": "release-blue-green",
+  "description": "示例：预发直发 → 生产蓝绿发布会话（需先导入 Job release_session_open / service_deploy_roll）",
+  "catalog": "deploy",
+  "sub_catalog": ["mdeploy"],
+  "enabled": true,
+  "is_public": false,
+  "labels": {
+    "module": "mdeploy",
+    "doc": "plugins/mdeploy/examples/README.md"
+  },
+  "params": [
+    {
+      "name": "service_id",
+      "value": "",
+      "required": true,
+      "description": "目标服务 Id"
+    },
+    {
+      "name": "environment_id",
+      "value": "",
+      "required": true,
+      "description": "目标环境 Id"
+    },
+    {
+      "name": "lane_id",
+      "value": "",
+      "required": true,
+      "description": "蓝绿泳道 Id（与 DeployUnit 发布档案一致）"
+    },
+    {
+      "name": "artifact_tag",
+      "value": "",
+      "required": false,
+      "description": "制品标签，传给发布会话"
+    },
+    {
+      "name": "pre_deploy_unit_id",
+      "value": "",
+      "required": false,
+      "description": "预发 DeployUnit Id（可选直发步骤）"
+    }
+  ],
+  "tasks": [
+    {
+      "name": "docker_runner",
+      "node_name": "pre_deploy",
+      "ref_job_name": "service_deploy_roll",
+      "description": "预发环境原子滚动（可选）",
+      "agent_lable": { "env_name": "dev" },
+      "when_condition": "params.pre_deploy_unit_id != ''",
+      "input_params": {
+        "deploy_unit_id": "${pre_deploy_unit_id}",
+        "strategy": "rolling",
+        "artifact_tag": "${artifact_tag}",
+        "deploy_source": "blueprint"
+      }
+    },
+    {
+      "name": "docker_runner",
+      "node_name": "prod_blue_green_session",
+      "ref_job_name": "release_session_open",
+      "description": "生产蓝绿发布会话：阻塞直至人工办结",
+      "depends_tasks": ["pre_deploy"],
+      "agent_lable": { "env_name": "prod" },
+      "input_params": {
+        "service_id": "${service_id}",
+        "environment_id": "${environment_id}",
+        "session_type": "blue_green",
+        "lane_id": "${lane_id}",
+        "artifact_tag": "${artifact_tag}",
+        "pipeline_task_id": "${pipeline_task_id}",
+        "task_id": "${task_id}"
+      }
+    }
+  ]
+}

@@ -818,7 +818,7 @@ Pipeline 模板示例
 - Pipeline **不**在 Step C 内逐步调用 switch/promote API。  
 - 会话 **未** `complete` 时，Pipeline **不得**进入 Step D。
 
-**Flow 落地（P2）**：官方 Job 插件 `server/plugins/mdeploy/release_session_open` 对应 `release_session.open`——创建会话、可选 `pipeline_wait_token` 回调，或默认轮询直至 `complete`；任务 `output` 回写 `release_session_id` 供详情页跳转工作台。Flow 原生 `awaiting_session` 节点可后续补齐，当前以插件为推荐挂起方式。
+**Flow 落地（P2）**：官方 Job 插件 `plugins/mdeploy/release_session_open` 对应 `release_session.open`——创建会话、可选 `pipeline_wait_token` 回调，或默认轮询直至 `complete`；任务 `output` 回写 `release_session_id` 供详情页跳转工作台。Flow 原生 `awaiting_session` 节点可后续补齐，当前以插件为推荐挂起方式。
 
 ### 6.1.1 全链路发布（ReleaseProgram）
 

@@ -182,9 +182,11 @@ func (p *PipelineTask) backfillTriggerRefId() {
 		if labels != nil {
 			p.TriggerRefId = strings.TrimSpace(labels["service_deploy_id"])
 		}
-	case TRIGGER_SOURCE_WEBHOOK:
+	case TRIGGER_SOURCE_WEBHOOK, TRIGGER_SOURCE_MANUAL:
 		if labels != nil {
-			p.TriggerRefId = strings.TrimSpace(labels["trigger_record_id"])
+			if id := strings.TrimSpace(labels["trigger_record_id"]); id != "" {
+				p.TriggerRefId = id
+			}
 		}
 	case TRIGGER_SOURCE_BLUEPRINT:
 		p.TriggerRefId = strings.TrimSpace(p.RefBlueprintId)

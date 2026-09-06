@@ -71,8 +71,8 @@ func TestBuildUIActions_GuestVsUserMenuGap(t *testing.T) {
 	if !user["ui.flow:pipeline"] || !user["ui.mdeploy:deploy"] || !user["ui.cmdb:env"] {
 		t.Fatal("user should see delivery/ops/asset browse menus")
 	}
-	if user["ui.flow:job"] || user["ui.flow:agent"] || user["ui.flow:crontab"] {
-		t.Fatal("baseline user should not see job/agent/crontab (need biz roles)")
+	if user["ui.flow:job"] || user["ui.flow:agent"] || user["ui.flow:crontab"] || user["ui.flow:trigger"] {
+		t.Fatal("baseline user should not see job/agent/crontab/trigger (need biz roles)")
 	}
 	if user["ui.settings:view"] {
 		t.Fatal("baseline user must not see settings top nav")

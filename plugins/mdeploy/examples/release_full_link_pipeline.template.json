@@ -1,0 +1,77 @@
+{
+  "namespace": "default",
+  "name": "release-full-link-canary",
+  "description": "示例：全链路金丝雀发布（需先导入 Job release_program_open）",
+  "catalog": "deploy",
+  "sub_catalog": ["mdeploy", "release_program"],
+  "enabled": true,
+  "is_public": false,
+  "labels": {
+    "module": "mdeploy",
+    "doc": "plugins/mdeploy/examples/README.md"
+  },
+  "params": [
+    {
+      "name": "environment_id",
+      "value": "",
+      "required": true,
+      "description": "目标环境 Id"
+    },
+    {
+      "name": "session_type",
+      "value": "canary",
+      "required": true,
+      "description": "canary | gray | blue_green"
+    },
+    {
+      "name": "members_json",
+      "value": "[{\"service_id\":\"\",\"lane_id\":\"\",\"order\":1},{\"service_id\":\"\",\"lane_id\":\"\",\"order\":2}]",
+      "required": true,
+      "description": "全链路成员 JSON（至少 2 个 service_id+lane_id）"
+    },
+    {
+      "name": "program_name",
+      "value": "",
+      "required": false,
+      "description": "全链路发布展示名"
+    },
+    {
+      "name": "entry_service_id",
+      "value": "",
+      "required": false,
+      "description": "入口服务 Id（须出现在 members_json 中）"
+    },
+    {
+      "name": "entry_lane_id",
+      "value": "",
+      "required": false,
+      "description": "入口泳道 Id"
+    },
+    {
+      "name": "artifact_tag",
+      "value": "",
+      "required": false,
+      "description": "默认制品 tag"
+    }
+  ],
+  "tasks": [
+    {
+      "name": "docker_runner",
+      "node_name": "full_link_program",
+      "ref_job_name": "release_program_open",
+      "description": "创建全链路发布并阻塞直至 Program 办结",
+      "agent_lable": { "env_name": "prod" },
+      "input_params": {
+        "environment_id": "${environment_id}",
+        "session_type": "${session_type}",
+        "members_json": "${members_json}",
+        "name": "${program_name}",
+        "entry_service_id": "${entry_service_id}",
+        "entry_lane_id": "${entry_lane_id}",
+        "artifact_tag": "${artifact_tag}",
+        "pipeline_task_id": "${pipeline_task_id}",
+        "task_id": "${task_id}"
+      }
+    }
+  ]
+}

@@ -955,6 +955,45 @@ const router = createRouter({
           },
         },
         {
+          path: 'triggers',
+          name: 'TriggerPolicyList',
+          component: () => import('@/pages/develop/TriggerPolicyList.vue'),
+          meta: {
+            title: 'Webhook 触发',
+            parentTitle: '自动触发',
+          },
+        },
+        {
+          path: 'triggers/create',
+          name: 'TriggerPolicyCreate',
+          component: () => import('@/pages/develop/TriggerPolicyFormPage.vue'),
+          meta: {
+            title: '新建触发策略',
+            parentTitle: '自动触发',
+            activeMenu: 'TriggerPolicyList',
+          },
+        },
+        {
+          path: 'triggers/:id/edit',
+          name: 'TriggerPolicyEdit',
+          component: () => import('@/pages/develop/TriggerPolicyFormPage.vue'),
+          meta: {
+            title: '编辑触发策略',
+            parentTitle: '自动触发',
+            activeMenu: 'TriggerPolicyList',
+          },
+        },
+        {
+          path: 'triggers/:id',
+          name: 'TriggerPolicyDetail',
+          component: () => import('@/pages/develop/TriggerPolicyDetailPage.vue'),
+          meta: {
+            title: '触发策略详情',
+            parentTitle: '自动触发',
+            activeMenu: 'TriggerPolicyList',
+          },
+        },
+        {
           path: 'tasks',
           name: 'TaskList',
           component: () => import('@/pages/develop/TaskList.vue'),
