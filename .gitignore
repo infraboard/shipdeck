@@ -1,8 +1,10 @@
 # Go 依赖目录：本地 go mod vendor 生成，不提交仓库
 vendor/
 
+# ---------- 本地运行时 / 密钥 ----------
 # MLE 平台请求加密私钥（本地自动生成）
 **/data/mle_platform_private.pem
+data/
 server/data/
 
 # 本地 Vault 联调凭证（scripts/vault-dev-up.sh 生成）
@@ -12,17 +14,40 @@ server/etc/vault.dev.env
 server/etc/apisix.dev.env
 server/etc/apisix-dev/
 
-# Node / frontend
+# Agent 任务工作区（运行时产物，勿入库）
+agent/workspace/
+
+# ---------- 前端 ----------
 web/node_modules/
 web/dist/
+web/.tmp/
+# 根目录临时截图 / 量测图（非产品资源）
+web/tabs-*.png
+web/*.local
+web/.eslintcache
+web/coverage/
+web/__screenshots__/
+web/cypress/videos/
+web/cypress/screenshots/
 
-# Build outputs
+# ---------- 构建产物 ----------
 dist/
 *.exe
 /bin/
+*.test
+*.out
+coverage.out
+coverage.html
 
-# Agent local workspaces
-agent/workspace/
+# ---------- 文档生成物 / 视觉回归 ----------
+# archify 导出的 visual-check 截图与报告（可本地再生）
+docs/archify/*.visual-check.*
 
-# OS / IDE
+# ---------- 通用 ----------
 .DS_Store
+*.log
+*.swp
+*~
+.idea/
+.vscode/*
+!.vscode/extensions.json
