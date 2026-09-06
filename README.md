@@ -147,6 +147,9 @@ ShipDeck 把这四块焊回一条可控的产品面——不是又一个 CI 插�
 
 ## 快速开始
 
+> **日常开发请在本仓库目录进行**：`/Users/yumaojun/Projects/infraboard/shipdeck`（或你 clone 的路径）。  
+> 旧目录 `go-course/.../devops` 仅作归档，勿再双开改代码。
+
 > 需要 Go 1.26+、Node 22+、以及本地 MySQL/Redis（见 `server/etc/application.toml`）。
 
 ```bash
@@ -160,8 +163,15 @@ make run-server
 make run-agent
 
 # 控制台
-cd web && npm install && npm run dev
+make run-web
 # 默认 http://localhost:5173
+```
+
+Makefile 已设置 `GOWORK=off`，避免被上层目录的 `go.work` 干扰。若你刻意要用 workspace 联调 `mcube` 等，可临时：
+
+```bash
+GOWORK=auto make run-server
+# 或在上级 go.work 中保留 use ./shipdeck
 ```
 
 Go module：`github.com/infraboard/shipdeck`

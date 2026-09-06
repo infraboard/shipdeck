@@ -1,6 +1,11 @@
-PKG := "shipdeck"
+# Module path (must match go.mod)
+PKG := github.com/infraboard/shipdeck
+# Parent folders (e.g. infraboard/go.work) must not hijack this repo's builds.
+# Use a make variable so every recipe can prefix commands (more reliable than export alone).
+GOWORK_ENV := GOWORK=off
+
 MOD_DIR := $(shell go env GOPATH)/pkg/mod
-PKG_LIST := $(shell go list ${PKG}/... | grep -v /vendor/ | grep -v redis)
+PKG_LIST := $(shell $(GOWORK_ENV) go list ${PKG}/... 2>/dev/null | grep -v /vendor/ | grep -v redis)
 GO_FILES := $(shell find . -name '*.go' | grep -v /vendor/ | grep -v _test.go)
 
 GIT_TAG := $(shell git describe --tags --exact-match 2>/dev/null || echo "UnTag")
@@ -9,7 +14,7 @@ BUILD_COMMIT := ${shell git rev-parse HEAD}
 BUILD_TIME := ${shell date '+%Y-%m-%d %H:%M:%S'}
 BUILD_GO_VERSION := $(shell go version | grep -o  'go[0-9].[0-9].*')
 VERSION_PATH := "github.com/infraboard/mcube/v2/ioc/config/application"
-OUTPUT_NAME := "devops-server"
+OUTPUT_NAME := "shipdeck-server"
 MAIN_FILE ?= ./server
 
 .PHONY: all dep lint vet test test-coverage build clean apisix-up apisix-down test-apisix test-apisix-integration test-traffic-integration test-gateway-metrics-integration
@@ -17,52 +22,52 @@ MAIN_FILE ?= ./server
 all: build
 
 dep: ## Get the dependencies
-	@go mod tidy && go mod verify
+	@$(GOWORK_ENV) go mod tidy && $(GOWORK_ENV) go mod verify
 
 lint: ## Lint Golang files
 	@golint -set_exit_status ${PKG_LIST}
 
 vet: ## Run go vet
-	@go vet ${PKG_LIST}
+	@$(GOWORK_ENV) go vet ${PKG_LIST}
 
 init: ## Init the project
-	@go run server/main.go init -f server/etc/application.toml
+	@$(GOWORK_ENV) go run ./server init -f server/etc/application.toml
 
-run-server: ## Run DevOps Server
-	@go run server/main.go start -f server/etc/application.toml
+run-server: ## Run ShipDeck Server
+	@$(GOWORK_ENV) go run ./server start -f server/etc/application.toml
 
-run-agent: ## Run DevOps Agent
-	@go run agent/main.go start -f agent/etc/application.toml
+run-agent: ## Run ShipDeck Agent
+	@$(GOWORK_ENV) go run ./agent start -f agent/etc/application.toml
 
 smoke-agent-dispatch: ## HTTP smoke: Agent 调度面 + debug_task(docker_runner)
 	./server/scripts/agent-dispatch-smoke.sh
 
-run-proxy: ## Run DevOps Proxy
-	@go run proxy/main.go start -f proxy/etc/application.toml
+run-proxy: ## Run ShipDeck Proxy
+	@$(GOWORK_ENV) go run ./proxy start -f proxy/etc/application.toml
 
-run-web: ## Run DevOps Web
+run-web: ## Run ShipDeck Web
 	@cd web && npm run dev
 
 build: dep ## Build the binary file
-	@go build -a -o dist/${OUTPUT_NAME} -ldflags "-s -w" -ldflags "-X '${VERSION_PATH}.GIT_BRANCH=${BUILD_BRANCH}' -X '${VERSION_PATH}.GIT_COMMIT=${BUILD_COMMIT}' -X '${VERSION_PATH}.BUILD_TIME=${BUILD_TIME}' -X '${VERSION_PATH}.GO_VERSION=${BUILD_GO_VERSION}' -X '${VERSION_PATH}.GIT_TAG=${GIT_TAG}'" ${MAIN_FILE}
+	@$(GOWORK_ENV) go build -a -o dist/${OUTPUT_NAME} -ldflags "-s -w" -ldflags "-X '${VERSION_PATH}.GIT_BRANCH=${BUILD_BRANCH}' -X '${VERSION_PATH}.GIT_COMMIT=${BUILD_COMMIT}' -X '${VERSION_PATH}.BUILD_TIME=${BUILD_TIME}' -X '${VERSION_PATH}.GO_VERSION=${BUILD_GO_VERSION}' -X '${VERSION_PATH}.GIT_TAG=${GIT_TAG}'" ${MAIN_FILE}
 
 linux: dep ## Build the linux binary file
-	@GOOS=linux GOARCH=amd64 go build -a -o dist/${OUTPUT_NAME} -ldflags "-s -w" -ldflags "-X '${VERSION_PATH}.GIT_BRANCH=${BUILD_BRANCH}' -X '${VERSION_PATH}.GIT_COMMIT=${BUILD_COMMIT}' -X '${VERSION_PATH}.BUILD_TIME=${BUILD_TIME}' -X '${VERSION_PATH}.GO_VERSION=${BUILD_GO_VERSION}' -X '${VERSION_PATH}.GIT_TAG=${GIT_TAG}'" ${MAIN_FILE}
+	@$(GOWORK_ENV) GOOS=linux GOARCH=amd64 go build -a -o dist/${OUTPUT_NAME} -ldflags "-s -w" -ldflags "-X '${VERSION_PATH}.GIT_BRANCH=${BUILD_BRANCH}' -X '${VERSION_PATH}.GIT_COMMIT=${BUILD_COMMIT}' -X '${VERSION_PATH}.BUILD_TIME=${BUILD_TIME}' -X '${VERSION_PATH}.GO_VERSION=${BUILD_GO_VERSION}' -X '${VERSION_PATH}.GIT_TAG=${GIT_TAG}'" ${MAIN_FILE}
 
 image: dep ## Build the docker image
 	@docker build -t ${IMAGE_VERSION} -f Dockerfile .
 
 test: ## Run unittests
-	@go test -short ${PKG_LIST}
+	@$(GOWORK_ENV) go test -short ${PKG_LIST}
 
 test-secret-lifecycle: ## Secret lifecycle notify acceptance unit tests (§11)
-	go test ./server/flow/secret -run 'TestAcceptance|TestEffective|TestExpiry|TestValidate|TestUpcoming|TestNotifyPreview' -count=1
+	$(GOWORK_ENV) go test ./server/flow/secret -run 'TestAcceptance|TestEffective|TestExpiry|TestValidate|TestUpcoming|TestNotifyPreview' -count=1
 
 smoke-secret-lifecycle: ## HTTP smoke: lifecycle preview/stats/scan + webhook fail (#7)
 	./server/scripts/secret-lifecycle-smoke.sh
 
 test-coverage: ## Run tests with coverage
-	@go test -short -coverprofile cover.out -covermode=atomic ${PKG_LIST} 
+	@$(GOWORK_ENV) go test -short -coverprofile cover.out -covermode=atomic ${PKG_LIST} 
 	@cat cover.out >> coverage.txt
 
 APISIX_COMPOSE := server/pkg/apisix/testdata/docker-compose.yml
@@ -74,16 +79,16 @@ apisix-down: ## Stop local APISIX
 	docker compose -f ${APISIX_COMPOSE} down -v
 
 test-apisix: ## Unit-test APISIX Admin client (no Docker)
-	go test ./server/pkg/apisix -count=1
+	$(GOWORK_ENV) go test ./server/pkg/apisix -count=1
 
 test-apisix-integration: ## Integration-test APISIX client (needs make apisix-up)
-	go test -tags=integration ./server/pkg/apisix -count=1 -timeout 120s
+	$(GOWORK_ENV) go test -tags=integration ./server/pkg/apisix -count=1 -timeout 120s
 
 test-traffic-integration: ## Integration-test traffic APISIX adapter (needs make apisix-up)
-	go test -tags=integration ./server/mdeploy/traffic -count=1 -timeout 120s
+	$(GOWORK_ENV) go test -tags=integration ./server/mdeploy/traffic -count=1 -timeout 120s
 
 test-gateway-metrics-integration: ## Integration-test gateway metrics scrape (needs make apisix-up)
-	go test -tags=integration ./server/mdeploy/gateway -count=1 -timeout 60s -run TestFetchGatewayMetrics_LocalAPISIXScrape
+	$(GOWORK_ENV) go test -tags=integration ./server/mdeploy/gateway -count=1 -timeout 60s -run TestFetchGatewayMetrics_LocalAPISIXScrape
 
 smoke-apisix-gateway: ## HTTP smoke: register/probe gateway against local APISIX (needs devops-server + apisix-dev-up)
 	./server/scripts/apisix-gateway-smoke.sh
