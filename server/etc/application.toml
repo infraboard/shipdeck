@@ -1,0 +1,48 @@
+[app]
+  name = "devops-server"
+  encrypt_key = "wbOcrlU8MgBtkc01AOhWxHj/7+mVZnFMIUG+UBGn11E="
+
+[http]
+  port = 8080
+
+[datasource]
+  host     = "127.0.0.1"
+  port     = 3306
+  database = "go20"
+  username = "root"
+  password = "123456"
+  auto_migrate = true
+  debug = true
+
+[redis]
+  endpoints = ["127.0.0.1:6379"]
+  db = 0
+  username = ""
+  password = ""
+
+[lock]
+  # 分布式锁后端：redis（多实例生产默认）| gocache（本地单机）
+  provider = "redis"
+
+[cache]
+  # 使用换成提供方, 默认使用GoCache提供的内存缓存, 如果配置为redis 还需要配置redis的配置
+  provider = "redis"
+  # 单位秒, 默认5分钟
+  ttl = 300
+
+# 请求加密 MLE（可选）：平台 RSA；空则首次启动自动生成并写入 auto_persist_file
+# [mle_platform]
+# private_key_file = ""
+# auto_persist_file = "data/mle_platform_private.pem"
+# kid = "pk_platform_v1"
+
+# Secret 存储后端 — 本地 Vault 联调（容器 devops-vault；勿把生产 Token 提交仓库）
+[secret.storage]
+  default_engine = "vault"
+  [secret.storage.vault]
+    enabled = true
+    address = "http://127.0.0.1:8200"
+    token = "devops-root"
+    kv_mount = "secret"
+    path_prefix = "devops/mflow"
+    timeout_seconds = 10

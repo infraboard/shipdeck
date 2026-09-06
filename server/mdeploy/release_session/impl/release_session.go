@@ -1,0 +1,887 @@
+package impl
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
+	"github.com/infraboard/shipdeck/server/mdeploy/apprelease"
+	"github.com/infraboard/shipdeck/server/mdeploy/discovery"
+	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"
+	servicedeploy "github.com/infraboard/shipdeck/server/mdeploy/service_deploy"
+	mtraffic "github.com/infraboard/shipdeck/server/mdeploy/traffic"
+	"github.com/infraboard/shipdeck/server/mdeploy/release_program_notify"
+
+	"github.com/infraboard/mcube/v2/exception"
+	"github.com/infraboard/mcube/v2/ioc/config/datasource"
+	"github.com/infraboard/mcube/v2/types"
+	"gorm.io/gorm"
+)
+
+func (i *ReleaseSessionServiceImpl) CreateReleaseSession(ctx context.Context, in *releasesession.CreateReleaseSessionRequest) (*releasesession.ReleaseSession, error) {
+	if in == nil {
+		return nil, exception.NewBadRequest("request is required")
+	}
+	in.Normalize()
+	if err := in.Validate(); err != nil {
+		return nil, exception.NewBadRequest("参数校验错误: %s", err)
+	}
+	if err := i.assertNoActiveSessionOnLane(ctx, in.Namespace, in.ServiceId, in.EnvironmentId, in.LaneId, in.SessionType); err != nil {
+		return nil, err
+	}
+	if err := i.assertNoActiveSessionOnServiceScope(ctx, in.Namespace, in.ServiceId, in.EnvironmentId, in.SessionType, in.LaneId, in.DeployUnitId); err != nil {
+		return nil, err
+	}
+	if du := strings.TrimSpace(in.DeployUnitId); du != "" {
+		if err := i.assertDeployUnitMatchesSession(ctx, in.Namespace, in.ServiceId, in.EnvironmentId, du); err != nil {
+			return nil, err
+		}
+		if err := i.assertNoActiveSessionOnUnit(ctx, in.Namespace, du); err != nil {
+			return nil, err
+		}
+	}
+	if strings.TrimSpace(in.LaneId) != "" {
+		units, err := i.queryLaneUnits(ctx, in.Namespace, in.ServiceId, in.EnvironmentId, in.LaneId)
+		if err != nil {
+			return nil, err
+		}
+		if err := releasesession.ValidateSessionLane(in.SessionType, units); err != nil {
+			return nil, err
+		}
+	}
+
+	ins := releasesession.NewReleaseSession(in.CreateReleaseSessionSpec)
+	if discovery.SessionTypesWithReleaseTag(ins.SessionType) {
+		if tag := strings.TrimSpace(in.SharedReleaseTag); tag != "" {
+			ins.Progress.ReleaseTag = tag
+		} else {
+			ins.Progress.ReleaseTag = discovery.GenerateReleaseTag(ins.Id)
+		}
+	}
+	rp := strings.TrimSpace(in.ReleaseProgramId)
+	if rp != "" {
+		ins.Progress.ReleaseProgramId = rp
+	}
+	ins.Message = "等待人工推进下一步"
+	if err := datasource.DBFromCtx(ctx).Create(ins).Error; err != nil {
+		return nil, err
+	}
+	if ins.SessionType == releasesession.SESSION_GRAY {
+		if err := i.provisionEphemeralGrayUnit(ctx, ins, in.CreateBy); err != nil {
+			_ = datasource.DBFromCtx(ctx).Delete(ins)
+			return nil, err
+		}
+		refreshed, err := i.getByID(ctx, ins.Id, in.Namespace)
+		if err != nil {
+			return nil, err
+		}
+		ins = refreshed
+	}
+	i.linkSessionToPipelineTask(ctx, ins)
+	i.refreshUnitSnapshots(ctx, ins)
+	if err := i.saveSession(ctx, ins); err != nil {
+		return nil, err
+	}
+	return i.enrichSession(ins), nil
+}
+
+func (i *ReleaseSessionServiceImpl) QueryReleaseSession(ctx context.Context, in *releasesession.QueryReleaseSessionRequest) (*types.Set[*releasesession.ReleaseSession], error) {
+	if in == nil {
+		return nil, exception.NewBadRequest("request is required")
+	}
+	set := types.New[*releasesession.ReleaseSession]()
+	query := datasource.DBFromCtx(ctx).Model(&releasesession.ReleaseSession{})
+	if ns := strings.TrimSpace(in.Namespace); ns != "" {
+		query = query.Where("namespace = ?", ns)
+	}
+	if v := strings.TrimSpace(in.ServiceId); v != "" {
+		query = query.Where("service_id = ?", v)
+	}
+	if v := strings.TrimSpace(in.EnvironmentId); v != "" {
+		query = query.Where("environment_id = ?", v)
+	}
+	if v := strings.TrimSpace(in.LaneId); v != "" {
+		query = query.Where("lane_id = ?", v)
+	}
+	if v := strings.TrimSpace(in.DeployUnitId); v != "" {
+		query = query.Where("deploy_unit_id = ?", v)
+	}
+	if v := strings.TrimSpace(in.PipelineTaskId); v != "" {
+		query = query.Where("pipeline_task_id = ?", v)
+	}
+	if v := strings.TrimSpace(string(in.SessionType)); v != "" {
+		query = query.Where("session_type = ?", v)
+	}
+	if in.ActiveOnly {
+		query = query.Where("status IN ?", []string{
+			string(releasesession.SESSION_STATUS_OPEN),
+			string(releasesession.SESSION_STATUS_AWAITING_USER),
+		})
+	} else if v := strings.TrimSpace(string(in.Status)); v != "" {
+		query = query.Where("status = ?", v)
+	}
+	if kw := strings.TrimSpace(in.Keywords); kw != "" {
+		like := "%" + kw + "%"
+		query = query.Where("lane_id LIKE ? OR remark LIKE ? OR id LIKE ?", like, like, like)
+	}
+	if err := query.Count(&set.Total).Error; err != nil {
+		return nil, err
+	}
+	if err := query.Order("create_at desc").
+		Offset(int(in.ComputeOffset())).
+		Limit(int(in.PageSize)).
+		Find(&set.Items).Error; err != nil {
+		return nil, err
+	}
+	for _, item := range set.Items {
+		i.enrichSession(item)
+	}
+	return set, nil
+}
+
+func (i *ReleaseSessionServiceImpl) DescribeReleaseSession(ctx context.Context, in *releasesession.DescribeReleaseSessionRequest) (*releasesession.ReleaseSession, error) {
+	if in == nil {
+		return nil, exception.NewBadRequest("request is required")
+	}
+	if err := in.Validate(); err != nil {
+		return nil, exception.NewBadRequest("参数校验错误: %s", err)
+	}
+	ins, err := i.getByID(ctx, in.ReleaseSessionId, in.Namespace)
+	if err != nil {
+		return nil, err
+	}
+	return i.enrichSessionDetail(ctx, ins), nil
+}
+
+func (i *ReleaseSessionServiceImpl) ExecuteSessionAction(ctx context.Context, in *releasesession.ExecuteSessionActionRequest) (*releasesession.SessionActionResult, error) {
+	if in == nil {
+		return nil, exception.NewBadRequest("request is required")
+	}
+	in.Normalize()
+	if err := in.Validate(); err != nil {
+		return nil, exception.NewBadRequest("参数校验错误: %s", err)
+	}
+
+	sess, err := i.getByID(ctx, in.ReleaseSessionId, in.Namespace)
+	if err != nil {
+		return nil, err
+	}
+	if !sess.Status.IsActive() {
+		return nil, exception.NewBadRequest("release session %s is not active", sess.Id)
+	}
+
+	out := &releasesession.SessionActionResult{Session: sess}
+	switch in.Action {
+	case releasesession.ACTION_COMPLETE:
+		completed, err := i.CompleteReleaseSession(ctx, &releasesession.CompleteReleaseSessionRequest{
+			ReleaseSessionId: sess.Id,
+			Namespace:        sess.Namespace,
+			Operator:         in.Operator,
+			Remark:           in.Remark,
+		})
+		if err != nil {
+			return nil, err
+		}
+		out.Session = completed
+		return out, nil
+
+	case releasesession.ACTION_DEPLOY_ROLL, releasesession.ACTION_DEPLOY_CONFIG_ONLY:
+		deploy, err := i.actionDeployRoll(ctx, sess, in)
+		if err != nil {
+			return nil, err
+		}
+		out.ServiceDeploy = deploy
+		out.Session = i.enrichSessionDetail(ctx, sess)
+
+	case releasesession.ACTION_DEPLOY_CONTINUE_BATCH:
+		deploy, err := i.actionContinueBatch(ctx, sess, in)
+		if err != nil {
+			return nil, err
+		}
+		out.ServiceDeploy = deploy
+		out.Session = i.enrichSessionDetail(ctx, sess)
+
+	case releasesession.ACTION_SWITCH_TRAFFIC:
+		top, err := i.actionSwitchTraffic(ctx, sess, in)
+		if err != nil {
+			return nil, err
+		}
+		out.TrafficOp = top
+		out.Session = i.enrichSessionDetail(ctx, sess)
+
+	case releasesession.ACTION_PROMOTE_WEIGHT:
+		top, err := i.actionPromoteWeight(ctx, sess, in)
+		if err != nil {
+			return nil, err
+		}
+		out.TrafficOp = top
+		out.Session = i.enrichSessionDetail(ctx, sess)
+
+	case releasesession.ACTION_APPLY_WHITELIST:
+		top, err := i.actionApplyWhitelist(ctx, sess, in)
+		if err != nil {
+			return nil, err
+		}
+		out.TrafficOp = top
+		out.Session = i.enrichSessionDetail(ctx, sess)
+
+	case releasesession.ACTION_SYNC_GATEWAY_TAG:
+		top, err := i.actionSyncGatewayTag(ctx, sess, in)
+		if err != nil {
+			return nil, err
+		}
+		out.TrafficOp = top
+		out.Session = i.enrichSessionDetail(ctx, sess)
+
+	case releasesession.ACTION_ACK_VERIFY:
+		sess.Progress.Verified = true
+		sess.Progress.PhaseHint = "验证已通过"
+		sess.Progress.LastAction = string(in.Action)
+		sess.Message = "验证已确认"
+		if err := i.saveSession(ctx, sess); err != nil {
+			return nil, err
+		}
+		out.Session = i.enrichSessionDetail(ctx, sess)
+
+	default:
+		return nil, exception.NewBadRequest("unsupported session action: %s", in.Action)
+	}
+	return out, nil
+}
+
+func (i *ReleaseSessionServiceImpl) CompleteReleaseSession(ctx context.Context, in *releasesession.CompleteReleaseSessionRequest) (*releasesession.ReleaseSession, error) {
+	if in == nil {
+		return nil, exception.NewBadRequest("request is required")
+	}
+	if err := in.Validate(); err != nil {
+		return nil, exception.NewBadRequest("参数校验错误: %s", err)
+	}
+	sess, err := i.getByID(ctx, in.ReleaseSessionId, in.Namespace)
+	if err != nil {
+		return nil, err
+	}
+	if !sess.Status.IsActive() {
+		return nil, exception.NewBadRequest("release session %s is not active", sess.Id)
+	}
+	if err := i.assertCanCompleteSession(ctx, sess); err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	sess.Status = releasesession.SESSION_STATUS_COMPLETED
+	sess.UpdateAt = &now
+	if remark := strings.TrimSpace(in.Remark); remark != "" {
+		sess.Message = remark
+	} else {
+		sess.Message = "已办结"
+	}
+	sess.Progress.LastAction = string(releasesession.ACTION_COMPLETE)
+	i.refreshUnitSnapshots(ctx, sess)
+	i.clearGatewayReleaseTag(ctx, sess, in.Operator)
+	if err := i.releaseEphemeralGrayUnit(ctx, sess, in.Operator); err != nil {
+		return nil, err
+	}
+	if err := i.saveSession(ctx, sess); err != nil {
+		return nil, err
+	}
+	i.resumePipelineWait(ctx, sess, true)
+	i.notifyReleaseProgramIfNeeded(ctx, sess)
+	i.notifyApplicationReleaseIfNeeded(ctx, sess, true, in.Operator)
+	return i.enrichSessionDetail(ctx, sess), nil
+}
+
+func (i *ReleaseSessionServiceImpl) CancelReleaseSession(ctx context.Context, in *releasesession.CancelReleaseSessionRequest) (*releasesession.ReleaseSession, error) {
+	if in == nil {
+		return nil, exception.NewBadRequest("request is required")
+	}
+	if err := in.Validate(); err != nil {
+		return nil, exception.NewBadRequest("参数校验错误: %s", err)
+	}
+	sess, err := i.getByID(ctx, in.ReleaseSessionId, in.Namespace)
+	if err != nil {
+		return nil, err
+	}
+	if !sess.Status.IsActive() {
+		return nil, exception.NewBadRequest("release session %s is not active", sess.Id)
+	}
+	now := time.Now()
+	sess.Status = releasesession.SESSION_STATUS_CANCELLED
+	sess.UpdateAt = &now
+	if remark := strings.TrimSpace(in.Remark); remark != "" {
+		sess.Message = remark
+	} else {
+		sess.Message = "已取消"
+	}
+	i.refreshUnitSnapshots(ctx, sess)
+	i.clearGatewayReleaseTag(ctx, sess, in.Operator)
+	if err := i.releaseEphemeralGrayUnit(ctx, sess, in.Operator); err != nil {
+		return nil, err
+	}
+	if err := i.saveSession(ctx, sess); err != nil {
+		return nil, err
+	}
+	i.resumePipelineWait(ctx, sess, false)
+	i.notifyReleaseProgramIfNeeded(ctx, sess)
+	i.notifyApplicationReleaseIfNeeded(ctx, sess, false, in.Operator)
+	return i.enrichSessionDetail(ctx, sess), nil
+}
+
+func (i *ReleaseSessionServiceImpl) FailReleaseSession(ctx context.Context, in *releasesession.FailReleaseSessionRequest) (*releasesession.ReleaseSession, error) {
+	if in == nil {
+		return nil, exception.NewBadRequest("request is required")
+	}
+	if err := in.Validate(); err != nil {
+		return nil, exception.NewBadRequest("参数校验错误: %s", err)
+	}
+	sess, err := i.getByID(ctx, in.ReleaseSessionId, in.Namespace)
+	if err != nil {
+		return nil, err
+	}
+	if !sess.Status.IsActive() {
+		return nil, exception.NewBadRequest("release session %s is not active", sess.Id)
+	}
+	now := time.Now()
+	sess.Status = releasesession.SESSION_STATUS_FAILED
+	sess.UpdateAt = &now
+	if remark := strings.TrimSpace(in.Remark); remark != "" {
+		sess.Message = remark
+	} else {
+		sess.Message = "发布失败"
+	}
+	sess.Progress.PhaseHint = "发布失败"
+	sess.Progress.LastAction = "fail"
+	i.refreshUnitSnapshots(ctx, sess)
+	i.clearGatewayReleaseTag(ctx, sess, in.Operator)
+	if err := i.releaseEphemeralGrayUnit(ctx, sess, in.Operator); err != nil {
+		return nil, err
+	}
+	if err := i.saveSession(ctx, sess); err != nil {
+		return nil, err
+	}
+	i.resumePipelineWait(ctx, sess, false)
+	i.notifyReleaseProgramIfNeeded(ctx, sess)
+	i.notifyApplicationReleaseIfNeeded(ctx, sess, false, in.Operator)
+	return i.enrichSessionDetail(ctx, sess), nil
+}
+
+func (i *ReleaseSessionServiceImpl) actionDeployRoll(ctx context.Context, sess *releasesession.ReleaseSession, in *releasesession.ExecuteSessionActionRequest) (*servicedeploy.ServiceDeploy, error) {
+	unitID := strings.TrimSpace(in.DeployUnitId)
+	if unitID == "" {
+		unitID = strings.TrimSpace(sess.DeployUnitId)
+	}
+	if unitID == "" {
+		return nil, exception.NewBadRequest("deploy_unit_id is required for deploy.roll")
+	}
+	if err := i.assertUnitInSession(ctx, sess, unitID); err != nil {
+		return nil, err
+	}
+
+	spec := servicedeploy.CreateServiceDeploySpec{
+		Namespace:        sess.Namespace,
+		DeployUnitId:     unitID,
+		CreateBy:         in.Operator,
+		ArtifactId:       firstNonEmpty(in.ArtifactId, sess.ArtifactId),
+		ArtifactRef:      firstNonEmpty(in.ArtifactRef, sess.ArtifactRef),
+		ArtifactTag:      firstNonEmpty(in.ArtifactTag, sess.ArtifactTag),
+		ConfigReleaseNo:  sess.ConfigReleaseNo,
+		Strategy:         in.Strategy,
+		StrategySpec:     in.StrategySpec,
+		Remark:           in.Remark,
+		BlueprintRunId:   sess.BlueprintRunId,
+		ReleaseSessionId: sess.Id,
+	}
+	if src := strings.TrimSpace(in.DeploySource); src != "" {
+		spec.DeploySource = src
+	} else if sess.ApplicationReleaseId != "" {
+		spec.DeploySource = "application_release"
+	} else if sess.BlueprintRunId != "" {
+		spec.DeploySource = "blueprint"
+	} else {
+		spec.DeploySource = "direct"
+	}
+	spec.BreakglassReason = in.BreakglassReason
+	if in.Action == releasesession.ACTION_DEPLOY_CONFIG_ONLY {
+		spec.ArtifactId = ""
+		spec.ArtifactRef = ""
+		spec.ArtifactTag = ""
+		if spec.ConfigReleaseNo == nil {
+			return nil, exception.NewBadRequest("config_release_no is required for deploy.config_only")
+		}
+	}
+	if spec.Strategy == "" {
+		if sess.SessionType == releasesession.SESSION_SEQUENTIAL {
+			spec.Strategy = servicedeploy.STRATEGY_SEQUENTIAL
+		} else {
+			spec.Strategy = servicedeploy.STRATEGY_ROLLING
+		}
+	}
+
+	req := &servicedeploy.CreateServiceDeployRequest{CreateServiceDeploySpec: spec}
+	deploy, err := servicedeploy.GetService().CreateServiceDeploy(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+
+	sess.Progress.DeployIds = append(sess.Progress.DeployIds, deploy.Id)
+	sess.Progress.LastAction = string(in.Action)
+	sess.Progress.PhaseHint = "已创建部署记录"
+	sess.Message = fmt.Sprintf("部署记录 %s 已创建", deploy.Id)
+	i.refreshUnitSnapshots(ctx, sess)
+	if err := i.saveSession(ctx, sess); err != nil {
+		return nil, err
+	}
+	return deploy, nil
+}
+
+func (i *ReleaseSessionServiceImpl) actionContinueBatch(ctx context.Context, sess *releasesession.ReleaseSession, in *releasesession.ExecuteSessionActionRequest) (*servicedeploy.ServiceDeploy, error) {
+	deployID := strings.TrimSpace(in.ServiceDeployId)
+	if deployID == "" && len(sess.Progress.DeployIds) > 0 {
+		deployID = sess.Progress.DeployIds[len(sess.Progress.DeployIds)-1]
+	}
+	if deployID == "" {
+		return nil, exception.NewBadRequest("service_deploy_id is required for deploy.continue_batch")
+	}
+
+	deploy, err := servicedeploy.GetService().AdvanceServiceDeploy(ctx, &servicedeploy.AdvanceServiceDeployRequest{
+		ServiceDeployId: deployID,
+		Namespace:       sess.Namespace,
+		Operator:        in.Operator,
+		Action:          servicedeploy.ADVANCE_CONTINUE_BATCH,
+		Remark:          in.Remark,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if deploy.ReleaseSessionId != "" && deploy.ReleaseSessionId != sess.Id {
+		return nil, exception.NewBadRequest("service_deploy %s does not belong to session %s", deployID, sess.Id)
+	}
+
+	sess.Progress.LastAction = string(in.Action)
+	sess.Progress.PhaseHint = fmt.Sprintf("批次已推进（%s）", deployID)
+	sess.Message = deploy.Message
+	if err := i.saveSession(ctx, sess); err != nil {
+		return nil, err
+	}
+	return deploy, nil
+}
+
+func (i *ReleaseSessionServiceImpl) actionSwitchTraffic(ctx context.Context, sess *releasesession.ReleaseSession, in *releasesession.ExecuteSessionActionRequest) (*mtraffic.TrafficOp, error) {
+	if sess.SessionType != releasesession.SESSION_BLUE_GREEN && sess.SessionType != releasesession.SESSION_GRAY {
+		return nil, exception.NewBadRequest("switch_traffic only for blue_green/gray session")
+	}
+	toRole := in.ToSlotRole
+	if toRole == "" {
+		return nil, exception.NewBadRequest("to_slot_role is required")
+	}
+	// 灰度临时槽走白名单旁路，不能作为 serving switch 目标（否则会把主 Upstream 权重切成全 0）。
+	if toRole == deployunit.SLOT_GRAY || toRole == deployunit.SLOT_PRE_RELEASE {
+		return nil, exception.NewBadRequest("to_slot_role 不能是 gray/pre_release；灰度验证用 apply_whitelist，切流请选 slot_a/slot_b（或 blue/green）")
+	}
+	top, err := mtraffic.GetService().SwitchTraffic(ctx, &mtraffic.SwitchTrafficRequest{
+		Namespace:        sess.Namespace,
+		ServiceId:        sess.ServiceId,
+		EnvironmentId:    sess.EnvironmentId,
+		LaneId:           sess.LaneId,
+		ToSlotRole:       toRole,
+		ReleaseSessionId: sess.Id,
+		Operator:         in.Operator,
+		Remark:           in.Remark,
+	})
+	if err != nil {
+		return nil, err
+	}
+	sess.Progress.TrafficOpIds = append(sess.Progress.TrafficOpIds, top.Id)
+	sess.Progress.ActiveSlotRole = string(toRole)
+	sess.Progress.LastAction = string(in.Action)
+	sess.Progress.PhaseHint = "流量已切至 " + string(toRole)
+	sess.Message = top.Message
+	i.refreshUnitSnapshots(ctx, sess)
+	if err := i.saveSession(ctx, sess); err != nil {
+		return nil, err
+	}
+	return top, nil
+}
+
+func (i *ReleaseSessionServiceImpl) actionPromoteWeight(ctx context.Context, sess *releasesession.ReleaseSession, in *releasesession.ExecuteSessionActionRequest) (*mtraffic.TrafficOp, error) {
+	if sess.SessionType != releasesession.SESSION_CANARY {
+		return nil, exception.NewBadRequest("promote_weight only for canary session")
+	}
+	var weight int
+	if in.WeightPercent != nil {
+		weight = *in.WeightPercent
+		if weight < 0 || weight > 100 {
+			return nil, exception.NewBadRequest("weight_percent must be 0..100")
+		}
+	} else {
+		// 未传 weight 时步进 +10%，便于会话连续放量
+		weight = sess.Progress.CanaryWeight + 10
+		if weight > 100 {
+			weight = 100
+		}
+	}
+	top, err := mtraffic.GetService().PromoteWeight(ctx, &mtraffic.PromoteWeightRequest{
+		Namespace:        sess.Namespace,
+		ServiceId:        sess.ServiceId,
+		EnvironmentId:    sess.EnvironmentId,
+		LaneId:           sess.LaneId,
+		WeightPercent:    weight,
+		ReleaseSessionId: sess.Id,
+		Operator:         in.Operator,
+		Remark:           in.Remark,
+	})
+	if err != nil {
+		return nil, err
+	}
+	sess.Progress.CanaryWeight = weight
+	sess.Progress.TrafficOpIds = append(sess.Progress.TrafficOpIds, top.Id)
+	sess.Progress.LastAction = string(in.Action)
+	sess.Progress.PhaseHint = fmt.Sprintf("金丝雀权重 %d%%", weight)
+	sess.Message = top.Message
+	i.refreshUnitSnapshots(ctx, sess)
+	if err := i.saveSession(ctx, sess); err != nil {
+		return nil, err
+	}
+	return top, nil
+}
+
+func (i *ReleaseSessionServiceImpl) actionApplyWhitelist(ctx context.Context, sess *releasesession.ReleaseSession, in *releasesession.ExecuteSessionActionRequest) (*mtraffic.TrafficOp, error) {
+	if sess.SessionType != releasesession.SESSION_GRAY {
+		return nil, exception.NewBadRequest("apply_whitelist only for gray session")
+	}
+	top, err := mtraffic.GetService().ApplyWhitelist(ctx, &mtraffic.ApplyWhitelistRequest{
+		Namespace:        sess.Namespace,
+		ServiceId:        sess.ServiceId,
+		EnvironmentId:    sess.EnvironmentId,
+		LaneId:           sess.LaneId,
+		Whitelist:        in.Whitelist,
+		GrayDeployUnitId: sess.Progress.EphemeralGrayUnitId,
+		ReleaseSessionId: sess.Id,
+		Operator:         in.Operator,
+		Remark:           in.Remark,
+	})
+	if err != nil {
+		return nil, err
+	}
+	sess.Progress.TrafficOpIds = append(sess.Progress.TrafficOpIds, top.Id)
+	sess.Progress.LastAction = string(in.Action)
+	sess.Message = top.Message
+	i.refreshUnitSnapshots(ctx, sess)
+	if err := i.saveSession(ctx, sess); err != nil {
+		return nil, err
+	}
+	return top, nil
+}
+
+func (i *ReleaseSessionServiceImpl) actionSyncGatewayTag(ctx context.Context, sess *releasesession.ReleaseSession, in *releasesession.ExecuteSessionActionRequest) (*mtraffic.TrafficOp, error) {
+	if !discovery.SessionTypesWithReleaseTag(sess.SessionType) {
+		return nil, exception.NewBadRequest("sync_gateway_tag only for canary/gray/blue_green session")
+	}
+	tag := strings.TrimSpace(sess.Progress.ReleaseTag)
+	if tag == "" {
+		return nil, exception.NewBadRequest("release_tag is empty")
+	}
+	if strings.TrimSpace(sess.LaneId) == "" {
+		return nil, exception.NewBadRequest("lane_id is required for sync_gateway_tag")
+	}
+	top, err := mtraffic.GetService().SyncGatewayReleaseTag(ctx, &mtraffic.SyncGatewayReleaseTagRequest{
+		Namespace:        sess.Namespace,
+		ServiceId:        sess.ServiceId,
+		EnvironmentId:    sess.EnvironmentId,
+		LaneId:           sess.LaneId,
+		ReleaseTag:       tag,
+		ReleaseSessionId: sess.Id,
+		Operator:         in.Operator,
+		Remark:           in.Remark,
+	})
+	if err != nil {
+		return nil, err
+	}
+	sess.Progress.GatewayTagSynced = top.Executed
+	if !top.Executed {
+		sess.Progress.PhaseHint = "网关染色已登记（未执行 adapter）"
+	} else {
+		sess.Progress.PhaseHint = "网关入口已注入染色 Header"
+	}
+	sess.Progress.TrafficOpIds = append(sess.Progress.TrafficOpIds, top.Id)
+	sess.Progress.LastAction = string(in.Action)
+	sess.Message = top.Message
+	i.refreshUnitSnapshots(ctx, sess)
+	if err := i.saveSession(ctx, sess); err != nil {
+		return nil, err
+	}
+	return top, nil
+}
+
+func (i *ReleaseSessionServiceImpl) clearGatewayReleaseTag(ctx context.Context, sess *releasesession.ReleaseSession, operator string) {
+	if sess == nil || !sess.Progress.GatewayTagSynced || strings.TrimSpace(sess.LaneId) == "" {
+		return
+	}
+	top, err := mtraffic.GetService().SyncGatewayReleaseTag(ctx, &mtraffic.SyncGatewayReleaseTagRequest{
+		Namespace:        sess.Namespace,
+		ServiceId:        sess.ServiceId,
+		EnvironmentId:    sess.EnvironmentId,
+		LaneId:           sess.LaneId,
+		Clear:            true,
+		ReleaseSessionId: sess.Id,
+		Operator:         operator,
+	})
+	if err != nil {
+		i.log.Warn().Err(err).Str("session_id", sess.Id).Msg("clear gateway release tag failed")
+		return
+	}
+	if top != nil && top.Executed {
+		sess.Progress.GatewayTagSynced = false
+	} else if top != nil && !top.Executed {
+		sess.Progress.GatewayTagSynced = false
+	}
+}
+
+func (i *ReleaseSessionServiceImpl) listLaneUnits(ctx context.Context, sess *releasesession.ReleaseSession) ([]*deployunit.DeployUnit, error) {
+	if sess == nil {
+		return nil, nil
+	}
+	return i.queryLaneUnits(ctx, sess.Namespace, sess.ServiceId, sess.EnvironmentId, sess.LaneId)
+}
+
+func (i *ReleaseSessionServiceImpl) queryLaneUnits(ctx context.Context, namespace, serviceID, environmentID, laneID string) ([]*deployunit.DeployUnit, error) {
+	if strings.TrimSpace(laneID) == "" {
+		return nil, nil
+	}
+	req := deployunit.NewQueryDeployUnitRequest()
+	req.Namespace = namespace
+	req.ServiceId = serviceID
+	req.EnvironmentId = environmentID
+	req.LaneId = laneID
+	req.PageSize = 100
+	set, err := deployunit.GetService().QueryDeployUnit(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return set.Items, nil
+}
+
+func (i *ReleaseSessionServiceImpl) assertUnitInSession(ctx context.Context, sess *releasesession.ReleaseSession, unitID string) error {
+	desc := deployunit.NewDescribeDeployUnitRequest(unitID)
+	desc.Namespace = sess.Namespace
+	unit, err := deployunit.GetService().DescribeDeployUnit(ctx, desc)
+	if err != nil {
+		return err
+	}
+	if unit.ServiceId != sess.ServiceId || unit.EnvironmentId != sess.EnvironmentId {
+		return exception.NewBadRequest("deploy unit %s does not match session service/environment", unitID)
+	}
+	if bound := strings.TrimSpace(sess.DeployUnitId); bound != "" && unitID != bound {
+		return exception.NewBadRequest("deploy unit %s is not bound to this session (expected %s)", unitID, bound)
+	}
+	if ephemeral := strings.TrimSpace(sess.Progress.EphemeralGrayUnitId); unitID == ephemeral {
+		return nil
+	}
+	if lane := strings.TrimSpace(sess.LaneId); lane != "" {
+		persistent := releasesession.PersistentStandardLaneUnits([]*deployunit.DeployUnit{unit})
+		if len(persistent) == 0 {
+			// validation / ephemeral lane unit already handled above
+			if unit.LaneId != lane && !strings.HasPrefix(unit.LaneId, lane+"-gray-") {
+				return exception.NewBadRequest("deploy unit %s is not in session lane scope", unitID)
+			}
+			return nil
+		}
+		if unit.LaneId != lane {
+			return exception.NewBadRequest("deploy unit %s is not in lane %s", unitID, lane)
+		}
+	}
+	return nil
+}
+
+func (i *ReleaseSessionServiceImpl) assertDeployUnitMatchesSession(ctx context.Context, namespace, serviceID, environmentID, unitID string) error {
+	desc := deployunit.NewDescribeDeployUnitRequest(unitID)
+	desc.Namespace = namespace
+	unit, err := deployunit.GetService().DescribeDeployUnit(ctx, desc)
+	if err != nil {
+		return err
+	}
+	if unit.ServiceId != serviceID || unit.EnvironmentId != environmentID {
+		return exception.NewBadRequest("deploy unit %s does not match service/environment", unitID)
+	}
+	return nil
+}
+
+func (i *ReleaseSessionServiceImpl) assertNoActiveSessionOnUnit(ctx context.Context, namespace, unitID string) error {
+	unitID = strings.TrimSpace(unitID)
+	if unitID == "" {
+		return nil
+	}
+	var count int64
+	active := []string{
+		string(releasesession.SESSION_STATUS_OPEN),
+		string(releasesession.SESSION_STATUS_AWAITING_USER),
+	}
+	q := datasource.DBFromCtx(ctx).Model(&releasesession.ReleaseSession{}).
+		Where("deploy_unit_id = ? AND status IN ?", unitID, active)
+	if ns := strings.TrimSpace(namespace); ns != "" {
+		q = q.Where("namespace = ?", ns)
+	}
+	if err := q.Count(&count).Error; err != nil {
+		return err
+	}
+	if count > 0 {
+		return exception.NewConflict("deploy unit %s already has an active direct release session", unitID)
+	}
+	return nil
+}
+
+func (i *ReleaseSessionServiceImpl) assertNoActiveSessionOnLane(ctx context.Context, namespace, serviceID, environmentID, laneID string, sessionType releasesession.SESSION_TYPE) error {
+	laneID = strings.TrimSpace(laneID)
+	if laneID == "" && sessionType == releasesession.SESSION_DIRECT {
+		return nil
+	}
+	if laneID == "" {
+		return nil
+	}
+	var count int64
+	active := []string{
+		string(releasesession.SESSION_STATUS_OPEN),
+		string(releasesession.SESSION_STATUS_AWAITING_USER),
+	}
+	q := datasource.DBFromCtx(ctx).Model(&releasesession.ReleaseSession{}).
+		Where("lane_id = ? AND status IN ?", laneID, active)
+	if ns := strings.TrimSpace(namespace); ns != "" {
+		q = q.Where("namespace = ?", ns)
+	}
+	if v := strings.TrimSpace(serviceID); v != "" {
+		q = q.Where("service_id = ?", v)
+	}
+	if v := strings.TrimSpace(environmentID); v != "" {
+		q = q.Where("environment_id = ?", v)
+	}
+	if err := q.Count(&count).Error; err != nil {
+		return err
+	}
+	if count > 0 {
+		return exception.NewConflict("lane %s already has an active release session for this service and environment", laneID)
+	}
+	return nil
+}
+
+func (i *ReleaseSessionServiceImpl) ValidateReleaseSessionComplete(ctx context.Context, in *releasesession.CompleteReleaseSessionRequest) error {
+	if in == nil {
+		return exception.NewBadRequest("request is required")
+	}
+	if err := in.Validate(); err != nil {
+		return exception.NewBadRequest("参数校验错误: %s", err)
+	}
+	sess, err := i.getByID(ctx, in.ReleaseSessionId, in.Namespace)
+	if err != nil {
+		return err
+	}
+	if !sess.Status.IsActive() {
+		return nil
+	}
+	return i.assertCanCompleteSession(ctx, sess)
+}
+
+func (i *ReleaseSessionServiceImpl) notifyReleaseProgramIfNeeded(ctx context.Context, sess *releasesession.ReleaseSession) {
+	if sess == nil {
+		return
+	}
+	programID := strings.TrimSpace(sess.Progress.ReleaseProgramId)
+	if programID == "" {
+		programID = strings.TrimSpace(sess.Progress.DyeGroupId)
+	}
+	if programID == "" {
+		return
+	}
+	releaseprogramnotify.Reconcile(ctx, programID, sess.Namespace)
+}
+
+// notifyApplicationReleaseIfNeeded 仅独立 Session（非 Program 成员）回写发版单阶段（C4）
+func (i *ReleaseSessionServiceImpl) notifyApplicationReleaseIfNeeded(
+	ctx context.Context,
+	sess *releasesession.ReleaseSession,
+	success bool,
+	operator string,
+) {
+	if sess == nil {
+		return
+	}
+	rid := strings.TrimSpace(sess.ApplicationReleaseId)
+	if rid == "" {
+		return
+	}
+	if strings.TrimSpace(sess.Progress.ReleaseProgramId) != "" ||
+		strings.TrimSpace(sess.Progress.DyeGroupId) != "" {
+		// Program 办结时统一同步，避免成员 Session 提前把阶段标 verified
+		return
+	}
+	outcome := apprelease.ExecutionTerminalFailed
+	if success {
+		outcome = apprelease.ExecutionTerminalVerified
+	}
+	apprelease.SyncExecutionTerminal(ctx, &apprelease.SyncExecutionTerminalRequest{
+		ApplicationReleaseId: rid,
+		Namespace:            sess.Namespace,
+		ReleaseSessionId:     sess.Id,
+		Outcome:              outcome,
+		Operator:             operator,
+	})
+}
+
+func (i *ReleaseSessionServiceImpl) getByID(ctx context.Context, id, namespace string) (*releasesession.ReleaseSession, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil, exception.NewBadRequest("release_session_id is required")
+	}
+	var ins releasesession.ReleaseSession
+	q := datasource.DBFromCtx(ctx).Where("id = ?", id)
+	if ns := strings.TrimSpace(namespace); ns != "" {
+		q = q.Where("namespace = ?", ns)
+	}
+	if err := q.First(&ins).Error; err != nil {
+		if err == gorm.ErrRecordNotFound {
+			return nil, exception.NewNotFound("release session %s not found", id)
+		}
+		return nil, err
+	}
+	return &ins, nil
+}
+
+func (i *ReleaseSessionServiceImpl) saveSession(ctx context.Context, sess *releasesession.ReleaseSession) error {
+	now := time.Now()
+	sess.UpdateAt = &now
+	return datasource.DBFromCtx(ctx).Where("id = ?", sess.Id).Save(sess).Error
+}
+
+func (i *ReleaseSessionServiceImpl) enrichSession(sess *releasesession.ReleaseSession) *releasesession.ReleaseSession {
+	if sess == nil {
+		return nil
+	}
+	normalizeSessionProgress(sess)
+	sess.AvailableActions = releasesession.ComputeAvailableActions(sess)
+	return sess
+}
+
+func (i *ReleaseSessionServiceImpl) enrichSessionDetail(ctx context.Context, sess *releasesession.ReleaseSession) *releasesession.ReleaseSession {
+	out := i.enrichSession(sess)
+	i.hydrateVisibility(ctx, out)
+	return out
+}
+
+func normalizeSessionProgress(sess *releasesession.ReleaseSession) {
+	if sess == nil {
+		return
+	}
+	p := &sess.Progress
+	if strings.TrimSpace(p.ReleaseProgramId) == "" {
+		p.ReleaseProgramId = strings.TrimSpace(p.DyeGroupId)
+	}
+	p.DyeGroupId = ""
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if s := strings.TrimSpace(v); s != "" {
+			return s
+		}
+	}
+	return ""
+}

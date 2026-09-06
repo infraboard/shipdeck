@@ -1,0 +1,425 @@
+package traffic_test
+
+import (
+	"context"
+	"sync"
+	"testing"
+
+	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
+	"github.com/infraboard/shipdeck/server/mdeploy/traffic"
+	"github.com/infraboard/shipdeck/server/pkg/apisix"
+)
+
+type fakeAdmin struct {
+	mu        sync.Mutex
+	routes    map[string]*apisix.Route
+	upstreams map[string]*apisix.Upstream
+}
+
+func newFakeAdmin() *fakeAdmin {
+	return &fakeAdmin{
+		routes:    map[string]*apisix.Route{},
+		upstreams: map[string]*apisix.Upstream{},
+	}
+}
+
+func notFound() error {
+	return &apisix.Error{StatusCode: 404, Message: "not found"}
+}
+
+func cloneLabels(in map[string]string) map[string]string {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
+func (f *fakeAdmin) GetRoute(_ context.Context, id string) (*apisix.Route, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r, ok := f.routes[id]
+	if !ok {
+		return nil, notFound()
+	}
+	cp := *r
+	cp.Labels = cloneLabels(r.Labels)
+	cp.Hosts = append([]string{}, r.Hosts...)
+	return &cp, nil
+}
+
+func (f *fakeAdmin) PutRoute(_ context.Context, id string, in *apisix.Route) (*apisix.Route, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	cp := *in
+	cp.ID = id
+	cp.Labels = cloneLabels(in.Labels)
+	cp.Hosts = append([]string{}, in.Hosts...)
+	f.routes[id] = &cp
+	out := cp
+	return &out, nil
+}
+
+func (f *fakeAdmin) PatchRoute(_ context.Context, id string, patch map[string]any) (*apisix.Route, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r, ok := f.routes[id]
+	if !ok {
+		return nil, notFound()
+	}
+	if v, ok := patch["vars"].([]any); ok {
+		r.Vars = v
+	}
+	if v, ok := patch["priority"].(int); ok {
+		r.Priority = v
+	}
+	if v, ok := patch["upstream_id"].(string); ok {
+		r.UpstreamID = v
+	}
+	cp := *r
+	return &cp, nil
+}
+
+func (f *fakeAdmin) DeleteRoute(_ context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.routes[id]; !ok {
+		return notFound()
+	}
+	delete(f.routes, id)
+	return nil
+}
+
+func (f *fakeAdmin) GetUpstream(_ context.Context, id string) (*apisix.Upstream, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	u, ok := f.upstreams[id]
+	if !ok {
+		return nil, notFound()
+	}
+	cp := *u
+	cp.Labels = cloneLabels(u.Labels)
+	if u.Nodes != nil {
+		cp.Nodes = apisix.Nodes{}
+		for k, v := range u.Nodes {
+			cp.Nodes[k] = v
+		}
+	}
+	return &cp, nil
+}
+
+func (f *fakeAdmin) PutUpstream(_ context.Context, id string, in *apisix.Upstream) (*apisix.Upstream, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	cp := *in
+	cp.ID = id
+	cp.Labels = cloneLabels(in.Labels)
+	if in.Nodes != nil {
+		cp.Nodes = apisix.Nodes{}
+		for k, v := range in.Nodes {
+			cp.Nodes[k] = v
+		}
+	}
+	f.upstreams[id] = &cp
+	out := cp
+	return &out, nil
+}
+
+func (f *fakeAdmin) SetUpstreamNodes(_ context.Context, id string, nodes apisix.Nodes) (*apisix.Upstream, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	u, ok := f.upstreams[id]
+	if !ok {
+		return nil, notFound()
+	}
+	u.Nodes = apisix.Nodes{}
+	for k, v := range nodes {
+		u.Nodes[k] = v
+	}
+	cp := *u
+	return &cp, nil
+}
+
+func (f *fakeAdmin) DeleteUpstream(_ context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.upstreams[id]; !ok {
+		return notFound()
+	}
+	delete(f.upstreams, id)
+	return nil
+}
+
+func sampleLaneUnits() []*deployunit.DeployUnit {
+	return []*deployunit.DeployUnit{
+		{
+			Id: "u-blue",
+			CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{
+				AppId:     "app-1",
+				ServiceId: "svc-1",
+				SlotRole:  deployunit.SLOT_BLUE,
+				Exposure:  deployunit.ExposureSpec{Enabled: true, PathPrefix: "/api/*", Hosts: []string{"api.example.com"}},
+				TrafficBinding: &deployunit.TrafficBinding{
+					Provider:   deployunit.TRAFFIC_PROVIDER_APISIX,
+					BackendRef: "10.0.1.11:8080",
+					IsActive:   true,
+				},
+			},
+		},
+		{
+			Id: "u-green",
+			CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{
+				AppId:     "app-1",
+				ServiceId: "svc-1",
+				SlotRole:  deployunit.SLOT_GREEN,
+				Exposure:  deployunit.ExposureSpec{Enabled: true, PathPrefix: "/api/*", Hosts: []string{"api.example.com"}},
+				TrafficBinding: &deployunit.TrafficBinding{
+					Provider:   deployunit.TRAFFIC_PROVIDER_APISIX,
+					BackendRef: "10.0.1.12:8080",
+				},
+			},
+		},
+	}
+}
+
+func TestAPISIXAdapter_SwitchBlueGreen(t *testing.T) {
+	fake := newFakeAdmin()
+	ad := traffic.APISIXAdapter{Client: fake}
+	route := traffic.BuildRouteContext("ns", "svc-1", "env", "lane-1", sampleLaneUnits())
+	if err := ad.SwitchBlueGreen(context.Background(), route, deployunit.SLOT_BLUE, deployunit.SLOT_GREEN); err != nil {
+		t.Fatal(err)
+	}
+	up, err := fake.GetUpstream(context.Background(), "lane-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if up.Nodes["10.0.1.12:8080"] != 100 {
+		t.Fatalf("green weight=%d", up.Nodes["10.0.1.12:8080"])
+	}
+	if up.Nodes["10.0.1.11:8080"] != 0 {
+		t.Fatalf("blue weight=%d", up.Nodes["10.0.1.11:8080"])
+	}
+	if !traffic.IsManagedLabels(up.Labels) {
+		t.Fatal("expected managed labels")
+	}
+	rt, err := fake.GetRoute(context.Background(), "lane-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rt.URI != "/api/*" {
+		t.Fatalf("uri=%s", rt.URI)
+	}
+}
+
+func TestAPISIXAdapter_RefuseUnmanaged(t *testing.T) {
+	fake := newFakeAdmin()
+	_, _ = fake.PutUpstream(context.Background(), "lane-1", &apisix.Upstream{
+		ID:    "lane-1",
+		Nodes: apisix.Nodes{"1.1.1.1:80": 1},
+	})
+	ad := traffic.APISIXAdapter{Client: fake}
+	route := traffic.BuildRouteContext("ns", "svc-1", "env", "lane-1", sampleLaneUnits())
+	err := ad.SwitchBlueGreen(context.Background(), route, deployunit.SLOT_BLUE, deployunit.SLOT_GREEN)
+	if err == nil {
+		t.Fatal("expected refuse unmanaged")
+	}
+}
+
+func TestAPISIXAdapter_SetWeightsAndObserve(t *testing.T) {
+	fake := newFakeAdmin()
+	ad := traffic.APISIXAdapter{Client: fake}
+	route := traffic.BuildRouteContext("ns", "svc-1", "env", "lane-1", sampleLaneUnits())
+	if err := ad.SetWeights(context.Background(), route, map[string]int{"blue": 80, "green": 20}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ad.Observe(context.Background(), route)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["blue"] != 80 || got["green"] != 20 {
+		t.Fatalf("observe=%v", got)
+	}
+}
+
+func TestAPISIXAdapter_ApplyWhitelistPreservesCanaryWeights(t *testing.T) {
+	fake := newFakeAdmin()
+	ad := traffic.APISIXAdapter{Client: fake}
+	units := sampleLaneUnits()
+	units = append(units, &deployunit.DeployUnit{
+		Id: "u-gray",
+		CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{
+			SlotRole: deployunit.SLOT_GRAY,
+			TrafficBinding: &deployunit.TrafficBinding{
+				Provider:   deployunit.TRAFFIC_PROVIDER_APISIX,
+				BackendRef: "10.0.1.99:8080",
+			},
+		},
+	})
+	route := traffic.BuildRouteContext("ns", "svc-1", "env", "lane-1", units)
+	if err := ad.SetWeights(context.Background(), route, map[string]int{"blue": 80, "green": 20}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ad.ApplyWhitelist(context.Background(), route, &deployunit.TrafficPolicy{
+		Uids: []string{"u1"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ad.Observe(context.Background(), route)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["blue"] != 80 || got["green"] != 20 {
+		t.Fatalf("whitelist must not reset canary weights, observe=%v", got)
+	}
+}
+
+func TestAPISIXAdapter_ApplyWhitelistAndRelease(t *testing.T) {
+	fake := newFakeAdmin()
+	ad := traffic.APISIXAdapter{Client: fake}
+	units := sampleLaneUnits()
+	units = append(units, &deployunit.DeployUnit{
+		Id: "u-gray",
+		CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{
+			SlotRole: deployunit.SLOT_GRAY,
+			TrafficBinding: &deployunit.TrafficBinding{
+				Provider:   deployunit.TRAFFIC_PROVIDER_APISIX,
+				BackendRef: "10.0.1.99:8080",
+			},
+		},
+	})
+	route := traffic.BuildRouteContext("ns", "svc-1", "env", "lane-1", units)
+	if err := ad.ApplyWhitelist(context.Background(), route, &deployunit.TrafficPolicy{
+		Uids: []string{"u1", "u2"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	gray, err := fake.GetRoute(context.Background(), "lane-1--gray")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gray.Priority != 10 {
+		t.Fatalf("priority=%d", gray.Priority)
+	}
+	if len(gray.Vars) == 0 {
+		t.Fatal("expected vars")
+	}
+	if err := ad.ApplyWhitelist(context.Background(), route, &deployunit.TrafficPolicy{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fake.GetRoute(context.Background(), "lane-1--gray"); !apisix.IsNotFound(err) {
+		t.Fatalf("expected gray route deleted, err=%v", err)
+	}
+	if err := ad.ApplyWhitelist(context.Background(), route, &deployunit.TrafficPolicy{Uids: []string{"u1"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ad.ReleaseGray(context.Background(), route); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fake.GetUpstream(context.Background(), "lane-1--gray"); !apisix.IsNotFound(err) {
+		t.Fatalf("expected gray upstream deleted, err=%v", err)
+	}
+}
+
+func TestParseBackendNodes_RejectURL(t *testing.T) {
+	if _, err := traffic.ParseBackendNodes("https://hook.example"); err == nil {
+		t.Fatal("expected url reject")
+	}
+	got, err := traffic.ParseBackendNodes("10.0.1.11:8080,10.0.1.12:8080")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("nodes=%v", got)
+	}
+}
+
+func TestRouteID_Invalid(t *testing.T) {
+	_, err := traffic.RouteID(&traffic.RouteContext{LaneId: "lane/1"})
+	if err == nil {
+		t.Fatal("expected invalid id")
+	}
+}
+
+func TestExecuteSwitch_ApisixFailClosed(t *testing.T) {
+	orig, _ := traffic.GetAdapter(deployunit.TRAFFIC_PROVIDER_APISIX)
+	t.Cleanup(func() { traffic.RegisterAdapter(deployunit.TRAFFIC_PROVIDER_APISIX, orig) })
+	traffic.RegisterAdapter(deployunit.TRAFFIC_PROVIDER_APISIX, failAdapter{})
+
+	route := traffic.BuildRouteContext("ns", "svc", "env", "lane-1", sampleLaneUnits())
+	executed, err := traffic.ExecuteSwitch(context.Background(), route, deployunit.SLOT_BLUE, deployunit.SLOT_GREEN)
+	if err == nil {
+		t.Fatal("expected fail closed")
+	}
+	if !executed {
+		t.Fatal("adapter should have been invoked")
+	}
+}
+
+func TestExecuteSwitch_ManualSkipped(t *testing.T) {
+	route := traffic.BuildRouteContext("ns", "svc", "env", "lane-1", []*deployunit.DeployUnit{
+		{CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{
+			SlotRole: deployunit.SLOT_STABLE,
+			TrafficBinding: &deployunit.TrafficBinding{
+				Provider: deployunit.TRAFFIC_PROVIDER_MANUAL,
+			},
+		}},
+	})
+	executed, err := traffic.ExecuteSwitch(context.Background(), route, deployunit.SLOT_STABLE, deployunit.SLOT_STABLE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if executed {
+		t.Fatal("manual should skip")
+	}
+}
+
+func TestBuildRouteContext_HostPortIsNotGatewayRef(t *testing.T) {
+	route := traffic.BuildRouteContext("ns", "svc", "env", "lane", []*deployunit.DeployUnit{
+		{CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{
+			AppId: "app-1",
+			TrafficBinding: &deployunit.TrafficBinding{
+				Provider:           deployunit.TRAFFIC_PROVIDER_APISIX,
+				GatewayFacilityRef: "gw-1",
+				GatewayRef:         "custom-route",
+				BackendRef:         "10.0.1.11:8080",
+			},
+		}},
+	})
+	if route.GatewayRef != "custom-route" {
+		t.Fatalf("gateway_ref=%q", route.GatewayRef)
+	}
+	if route.GatewayFacilityRef != "gw-1" {
+		t.Fatalf("facility=%q", route.GatewayFacilityRef)
+	}
+	if route.WebhookURL != "" && route.WebhookURL == "10.0.1.11:8080" {
+		t.Fatal("backend_ref should not be webhook")
+	}
+}
+
+type failAdapter struct{}
+
+func (failAdapter) SwitchBlueGreen(context.Context, *traffic.RouteContext, deployunit.SLOT_ROLE, deployunit.SLOT_ROLE) error {
+	return apisixErr("no gateway")
+}
+func (failAdapter) SetWeights(context.Context, *traffic.RouteContext, map[string]int) error {
+	return nil
+}
+func (failAdapter) ApplyWhitelist(context.Context, *traffic.RouteContext, *deployunit.TrafficPolicy) error {
+	return nil
+}
+func (failAdapter) SyncReleaseTagHeader(context.Context, *traffic.RouteContext, string) error {
+	return nil
+}
+func (failAdapter) Observe(context.Context, *traffic.RouteContext) (map[string]int, error) {
+	return nil, nil
+}
+func (failAdapter) ReleaseGray(context.Context, *traffic.RouteContext) error { return nil }
+
+func apisixErr(msg string) error { return &failErr{msg: msg} }
+
+type failErr struct{ msg string }
+
+func (e failErr) Error() string { return e.msg }

@@ -1,0 +1,24 @@
+{
+  "apiVersion": "mdeploy.devops/v1",
+  "kind": "AwsAsg",
+  "metadata": {
+    "name": "{{ .Unit.Name }}",
+    "labels": {
+      "mdeploy.io/service": "{{ .Service.Name }}",
+      "mdeploy.io/app": "{{ .App.Name }}",
+      "env": "{{ .Env.Name }}"
+    }
+  },
+  "spec": {
+    "asg_name": "{{ .Service.Name }}-{{ .Env.Name }}",
+    "region": "{{ .Target.Region }}",
+    "account_ref": "{{ .Target.AccountRef }}",
+    "desired_capacity": {{ .Workload.Replicas }},
+    "min_size": {{ .Params.min_size }},
+    "max_size": {{ .Params.max_size }},
+    "artifact": {
+      "ref": "{{ .Workload.ArtifactRef }}",
+      "tag": "{{ .Workload.ArtifactTag }}"
+    }
+  }
+}

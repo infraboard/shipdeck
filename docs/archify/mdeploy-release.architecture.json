@@ -1,0 +1,320 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "mdeploy 发布中心架构",
+    "locale": "zh-CN",
+    "output": "mdeploy-release.html",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    {
+      "id": "console",
+      "type": "frontend",
+      "label": "Vue Console",
+      "sublabel": "服务部署 · 应用发布",
+      "pos": [
+        36,
+        250
+      ],
+      "size": [
+        128,
+        54
+      ],
+      "tag": "web/"
+    },
+    {
+      "id": "apprelease",
+      "type": "backend",
+      "label": "ApplicationRelease",
+      "sublabel": "发版意图 · 阶段准入",
+      "pos": [
+        220,
+        250
+      ],
+      "size": [
+        148,
+        54
+      ],
+      "tag": "apprelease"
+    },
+    {
+      "id": "flow",
+      "type": "backend",
+      "label": "flow",
+      "sublabel": "Pipeline · Artifact",
+      "pos": [
+        220,
+        95
+      ],
+      "size": [
+        140,
+        54
+      ],
+      "tag": "构建/晋升"
+    },
+    {
+      "id": "control",
+      "type": "security",
+      "label": "Deploy Control",
+      "sublabel": "窗口 · 封网 · Evaluate",
+      "pos": [
+        440,
+        95
+      ],
+      "size": [
+        140,
+        54
+      ],
+      "tag": "客观门"
+    },
+    {
+      "id": "session",
+      "type": "backend",
+      "label": "Session / Program",
+      "sublabel": "人工放量工作区",
+      "pos": [
+        440,
+        250
+      ],
+      "size": [
+        140,
+        54
+      ],
+      "tag": "SESSION_ACTION"
+    },
+    {
+      "id": "traffic",
+      "type": "backend",
+      "label": "Traffic / Gateway",
+      "sublabel": "切流 · 调权 · 账本",
+      "pos": [
+        650,
+        250
+      ],
+      "size": [
+        140,
+        54
+      ],
+      "tag": "流量轴"
+    },
+    {
+      "id": "platforms",
+      "type": "cloud",
+      "label": "外部平台",
+      "sublabel": "K8s · APISIX · Metrics",
+      "pos": [
+        850,
+        250
+      ],
+      "size": [
+        148,
+        54
+      ]
+    },
+    {
+      "id": "service_deploy",
+      "type": "backend",
+      "label": "ServiceDeploy",
+      "sublabel": "容量/版本原子审计",
+      "pos": [
+        440,
+        380
+      ],
+      "size": [
+        140,
+        54
+      ],
+      "tag": "容量轴"
+    },
+    {
+      "id": "deploy_unit",
+      "type": "backend",
+      "label": "DeployUnit",
+      "sublabel": "载体 · Config · Spec",
+      "pos": [
+        440,
+        490
+      ],
+      "size": [
+        140,
+        54
+      ],
+      "tag": "长期形态"
+    },
+    {
+      "id": "instance",
+      "type": "cloud",
+      "label": "ServiceInstance",
+      "sublabel": "成员同步 · Ops",
+      "pos": [
+        650,
+        380
+      ],
+      "size": [
+        140,
+        54
+      ]
+    },
+    {
+      "id": "cmdb",
+      "type": "database",
+      "label": "cmdb",
+      "sublabel": "Env · Facility",
+      "pos": [
+        220,
+        490
+      ],
+      "size": [
+        148,
+        54
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Client",
+      "wraps": [
+        "console"
+      ],
+      "pad": 16
+    },
+    {
+      "kind": "security-group",
+      "label": "mdeploy 发布执行面",
+      "wraps": [
+        "apprelease",
+        "control",
+        "session",
+        "traffic",
+        "service_deploy",
+        "deploy_unit",
+        "instance"
+      ],
+      "pad": 16
+    },
+    {
+      "kind": "region",
+      "label": "周边域",
+      "wraps": [
+        "flow",
+        "cmdb"
+      ],
+      "pad": 14
+    }
+  ],
+  "connections": [
+    {
+      "id": "console-ar",
+      "from": "console",
+      "to": "apprelease",
+      "label": "发版单 API",
+      "variant": "emphasis",
+      "labelDy": -28
+    },
+    {
+      "id": "ar-flow",
+      "from": "apprelease",
+      "to": "flow",
+      "label": "build / promote",
+      "variant": "dashed",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "labelDx": -55
+    },
+    {
+      "id": "ar-session",
+      "from": "apprelease",
+      "to": "session",
+      "label": "open-execution",
+      "variant": "emphasis",
+      "labelDy": -28
+    },
+    {
+      "id": "control-session",
+      "from": "control",
+      "to": "session",
+      "label": "Evaluate",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelDx": 50,
+      "labelDy": 18
+    },
+    {
+      "id": "session-traffic",
+      "from": "session",
+      "to": "traffic",
+      "label": "switch / promote",
+      "variant": "emphasis",
+      "labelDy": -28
+    },
+    {
+      "id": "traffic-platforms",
+      "from": "traffic",
+      "to": "platforms",
+      "label": "APISIX Admin",
+      "variant": "emphasis",
+      "labelDy": -28
+    },
+    {
+      "id": "session-deploy",
+      "from": "session",
+      "to": "service_deploy",
+      "label": "deploy.roll",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelDx": -60,
+      "labelDy": 30
+    },
+    {
+      "id": "deploy-unit",
+      "from": "service_deploy",
+      "to": "deploy_unit",
+      "label": "变更期望态",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelDx": 55,
+      "labelDy": 30
+    },
+    {
+      "id": "deploy-instance",
+      "from": "service_deploy",
+      "to": "instance",
+      "label": "触发同步",
+      "variant": "dashed",
+      "labelDy": -28
+    },
+    {
+      "id": "instance-platforms",
+      "from": "instance",
+      "to": "platforms",
+      "label": "K8s API",
+      "variant": "dashed",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "labelDx": 40,
+      "labelDy": -20
+    },
+    {
+      "id": "cmdb-unit",
+      "from": "cmdb",
+      "to": "deploy_unit",
+      "label": "Env × Facility",
+      "variant": "dashed",
+      "labelDy": -28
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "三层模型 · 主路径",
+      "items": [
+        "Pipeline 宏观编排；Session 人工动作；Deploy/Traffic 原子审计",
+        "发版单 → flow 晋升 → Evaluate → Session → 切流/roll → K8s/APISIX"
+      ]
+    }
+  ]
+}

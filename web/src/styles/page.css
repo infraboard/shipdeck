@@ -1,0 +1,540 @@
+/* 后台内容页统一宽度：铺满可用区域，左右留白由布局层控制 */
+.page-container {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.page-panel {
+  width: 100%;
+  padding: 40px 48px;
+  background: var(--brand-surface, #fff);
+  border: 1px solid var(--color-border-2);
+  border-radius: 0;
+  box-sizing: border-box;
+  box-shadow: none;
+}
+
+/* 详情页 Hero + 卡片 + 标签页（见 .cursor/skills/detail-page-hero） */
+.detail-hero-page {
+  width: 100%;
+}
+
+/* 三栏：返回(居中) | 标题区 | 操作(居中) */
+.detail-hero {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+  padding: 16px 24px;
+  border-radius: 0;
+  border: 1px solid var(--color-border-2);
+  background: #fff;
+  overflow: hidden;
+  box-shadow: none;
+}
+
+.detail-hero-back {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  margin: 0;
+  color: var(--color-text-2);
+  border-radius: 0;
+}
+
+.detail-hero-back:hover {
+  color: rgb(var(--primary-6));
+  background: var(--color-fill-2);
+}
+
+.detail-hero-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.detail-hero-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-bottom: 4px;
+}
+
+.detail-hero-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.3;
+  color: var(--color-text-1);
+  word-break: break-all;
+}
+
+.detail-hero-desc {
+  margin: 0;
+  max-width: 720px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--color-text-3);
+}
+
+.detail-hero-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  align-self: center;
+  gap: 8px;
+}
+
+.detail-body {
+  width: 100%;
+}
+
+/* 列表页 Hero + 工具栏 + 表格（见 .cursor/skills/list-page-hero） */
+.list-hero-page {
+  width: 100%;
+}
+
+.list-body {
+  width: 100%;
+}
+
+.list-panel {
+  padding: 20px 24px 24px;
+}
+
+.list-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--color-border-2);
+}
+
+.list-toolbar .search-input {
+  max-width: 320px;
+  flex: 1;
+}
+
+.list-table-wrap {
+  width: 100%;
+  min-width: 0;
+}
+
+/*
+ * 列表表格全局规约：
+ * - 默认铺满容器，列宽之和不再撑出横向滚动条
+ * - 字段很多、确实需要横向浏览时，给表格加 class="table-scroll-x"
+ * - 操作列（末列）表头与内容居中
+ */
+.page-container .arco-table-container {
+  width: 100%;
+}
+
+.page-container .arco-table-container .arco-table-content {
+  width: 100% !important;
+}
+
+.page-container .arco-table-content-scroll-x {
+  overflow-x: hidden;
+}
+
+.page-container .arco-table-element,
+.page-container .arco-table table {
+  width: 100% !important;
+  min-width: 0 !important;
+  table-layout: fixed;
+}
+
+.page-container .arco-table-th,
+.page-container .arco-table-td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.page-container .arco-table-td:last-child {
+  overflow: visible;
+}
+
+.page-container .arco-table-th:last-child,
+.page-container .arco-table-td:last-child {
+  text-align: center;
+}
+
+.page-container .arco-table-td:last-child .arco-space,
+.page-container .actions-cell {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+/* 「更多」：仅竖向省略号，节省操作列宽度 */
+.page-container .actions-more-trigger.arco-btn {
+  padding: 0 4px;
+  min-width: 28px;
+}
+
+.page-container .actions-cell .arco-btn-size-small {
+  padding: 0 6px;
+}
+
+/* 单元格内联内容：空间够时单行，超出省略 */
+.page-container .arco-table-td .name-cell,
+.page-container .arco-table-td .role-name-cell,
+.page-container .arco-table-td .user-name-cell {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+/* 列表名称 → 详情：主标题可点击 */
+.page-container .name-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.page-container .name-cell .primary-link {
+  font-weight: 500;
+  color: rgb(var(--link-6));
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.page-container .name-cell .primary-link:hover {
+  color: rgb(var(--link-5));
+}
+
+.page-container .name-cell .muted-text {
+  color: var(--color-text-3);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.page-container .actions-more-danger {
+  color: rgb(var(--danger-6));
+}
+
+.page-container .actions-more-warn {
+  color: rgb(var(--warning-6));
+}
+
+.page-container .actions-more-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 下拉挂在 body 上时仍可用（非 .page-container 后代） */
+.actions-more-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.actions-more-danger {
+  color: rgb(var(--danger-6));
+}
+
+.actions-more-warn {
+  color: rgb(var(--warning-6));
+}
+
+.hero-more-menu-divider {
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--color-border-2);
+}
+
+/* 详情 Hero「更多操作」：紧凑菜单，宽度随内容自适应 */
+.arco-trigger-popup:has(.detail-hero-more-menu) {
+  width: max-content !important;
+  min-width: 0 !important;
+}
+
+.detail-hero-more-menu {
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.detail-hero-more-menu__panel {
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 112px;
+  padding: 4px 0;
+  background: var(--color-bg-popup);
+  border: 1px solid var(--color-fill-3);
+  border-radius: var(--border-radius-medium);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+}
+
+.detail-hero-more-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 12px;
+  border: none;
+  background: transparent;
+  color: var(--color-text-1);
+  font-size: 13px;
+  line-height: 32px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.detail-hero-more-menu__item:hover:not(:disabled) {
+  background: var(--color-fill-2);
+}
+
+.detail-hero-more-menu__item:disabled {
+  color: var(--color-text-4);
+  cursor: not-allowed;
+}
+
+.detail-hero-more-menu__item.is-warn {
+  color: rgb(var(--warning-6));
+}
+
+.detail-hero-more-menu__item.is-warn:hover:not(:disabled) {
+  color: rgb(var(--warning-6));
+}
+
+.detail-hero-more-menu__item.is-danger {
+  color: rgb(var(--danger-6));
+}
+
+.detail-hero-more-menu__item.is-danger:hover:not(:disabled) {
+  color: rgb(var(--danger-6));
+}
+
+.detail-hero-more-menu__icon {
+  flex-shrink: 0;
+  font-size: 14px;
+}
+
+.detail-hero-more-menu__label {
+  flex: 1;
+}
+
+.detail-hero-more-menu__divider {
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--color-border-2);
+}
+
+/* 多字段宽表：允许横向滚动 */
+.page-container .table-scroll-x .arco-table-content-scroll-x {
+  overflow-x: auto;
+}
+
+.page-container .table-scroll-x .arco-table-element,
+.page-container .table-scroll-x .arco-table table {
+  table-layout: auto;
+  min-width: max-content !important;
+}
+
+.list-pagination {
+  display: flex;
+  justify-content: center;
+  margin-top: 20px;
+  padding-top: 12px;
+}
+
+/*
+ * 详情 Tab 卡片顶栏（主题契约 .detail-tabs-card）
+ * - 卡片 padding:0，Tab 即顶栏；::before 全宽灰线与卡片左右边相接
+ * - ink 必须 bottom:0 压在灰线上（勿用负值：nav-tab overflow:hidden 会裁切成双线）
+ * token：--detail-tabs-*（theme.css）
+ */
+.detail-tabs-card.page-panel {
+  padding: 0;
+  overflow: hidden;
+}
+
+.detail-tabs-card .arco-tabs-nav {
+  position: relative;
+  margin-bottom: 0;
+  padding: 0 var(--detail-tabs-pad-x, 24px);
+  background: var(--brand-surface, #fff);
+  border-bottom: none;
+}
+
+/* 唯一全宽底线：Arco ::before，与 ink 同高，铺满 nav（含左右 padding 区） */
+.detail-tabs-card .arco-tabs-nav::before {
+  display: block;
+  height: var(--detail-tabs-ink-height, 2px);
+  background-color: var(--detail-tabs-divider, var(--color-border-2));
+}
+
+/* 保证 ink 与 ::before 相对同一底边（nav-tab 勿再加 padding/margin） */
+.detail-tabs-card .arco-tabs-nav-tab {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.detail-tabs-card .arco-tabs-nav-tab-list {
+  position: relative;
+}
+
+/* 项间距打在 .arco-tabs-tab 上，勿改 .arco-tabs-nav-tab（滚动容器） */
+.detail-tabs-card .arco-tabs-nav-type-line .arco-tabs-tab {
+  margin: 0 var(--detail-tabs-gap, 24px) 0 0;
+  padding: var(--detail-tabs-pad-y, 16px) 0;
+}
+
+.detail-tabs-card .arco-tabs-nav-type-line .arco-tabs-tab:last-child {
+  margin-right: 0;
+}
+
+.detail-tabs-card .arco-tabs-nav-type-line.arco-tabs-nav-horizontal .arco-tabs-tab:first-child,
+.detail-tabs-card .arco-tabs-nav-type-line.arco-tabs-nav-horizontal .arco-tabs-tab:first-of-type {
+  margin-left: 0;
+}
+
+/* 选中段覆盖同位置灰线 → 视觉上始终一条线 */
+.detail-tabs-card .arco-tabs-nav-ink {
+  bottom: 0;
+  height: var(--detail-tabs-ink-height, 2px);
+  z-index: 2;
+  background-color: rgb(var(--primary-6));
+}
+
+.detail-tabs-card .arco-tabs-content {
+  padding: 20px var(--detail-tabs-pad-x, 24px) 24px;
+  box-sizing: border-box;
+}
+
+.detail-tab-panel {
+  padding: 0;
+}
+
+/* 详情多区块：线条边框卡片 + 字段网格（禁止 a-descriptions 表格）
+ * 无 Tab 时：detail-body > detail-blocks 直接平铺，勿再包 page-panel */
+.detail-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.detail-block {
+  padding: 16px 20px;
+  border: 1px solid var(--color-border-2);
+  border-radius: 0;
+  background: #fff;
+}
+
+.detail-block-title {
+  margin: 0 0 14px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--color-text-1);
+}
+
+.detail-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 24px;
+}
+
+.detail-field {
+  min-width: 0;
+}
+
+.detail-field.is-full {
+  grid-column: 1 / -1;
+}
+
+.detail-field-label {
+  margin-bottom: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--color-text-3);
+}
+
+.detail-field-value {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--color-text-1);
+  word-break: break-all;
+}
+
+.detail-field-value.is-muted {
+  color: var(--color-text-3);
+}
+
+@media (max-width: 768px) {
+  .page-panel {
+    padding: 24px 20px;
+  }
+
+  .detail-tabs-card.page-panel {
+    padding: 0;
+  }
+
+  .detail-tabs-card .arco-tabs-nav {
+    padding: 0 16px;
+  }
+
+  .detail-tabs-card .arco-tabs-content {
+    padding: 16px 16px 20px;
+  }
+
+  .detail-tabs-card {
+    --detail-tabs-pad-x: 16px;
+    --detail-tabs-gap: 16px;
+  }
+
+  .detail-hero {
+    flex-wrap: wrap;
+    padding: 14px 16px;
+  }
+
+  .detail-hero-main {
+    flex: 1 1 calc(100% - 48px);
+  }
+
+  .detail-hero-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .detail-hero-title {
+    font-size: 20px;
+  }
+
+  .list-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .list-toolbar .search-input {
+    max-width: none;
+  }
+
+  .list-panel {
+    padding: 16px 16px 20px;
+  }
+
+  .detail-fields {
+    grid-template-columns: 1fr;
+  }
+}

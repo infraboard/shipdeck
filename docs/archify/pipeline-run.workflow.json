@@ -1,0 +1,253 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Pipeline 执行工作流",
+    "locale": "zh-CN",
+    "output": "pipeline-run.workflow.html",
+    "quality_profile": "showcase"
+  },
+  "lanes": [
+    {
+      "id": "entry",
+      "label": "触发入口"
+    },
+    {
+      "id": "control",
+      "label": "控制面 · Pipeline"
+    },
+    {
+      "id": "edge",
+      "label": "边缘执行"
+    },
+    {
+      "id": "exceptions",
+      "label": "失败 · 取消",
+      "variant": "exception"
+    }
+  ],
+  "phases": [
+    {
+      "id": "intake",
+      "label": "触发 · 展开",
+      "fromCol": 0,
+      "toCol": 1
+    },
+    {
+      "id": "orchestrate",
+      "label": "编排 · 调度",
+      "fromCol": 2,
+      "toCol": 3,
+      "variant": "emphasis"
+    },
+    {
+      "id": "complete",
+      "label": "执行 · 终态",
+      "fromCol": 4,
+      "toCol": 5,
+      "variant": "dashed"
+    }
+  ],
+  "groups": [
+    {
+      "id": "dag_band",
+      "label": "DAG 推进",
+      "lane": "control",
+      "fromCol": 2,
+      "toCol": 5,
+      "variant": "emphasis"
+    }
+  ],
+  "mainPath": [
+    "trigger",
+    "expand",
+    "run_pipeline",
+    "advance",
+    "run_task",
+    "agent_exec",
+    "report",
+    "finalize"
+  ],
+  "nodes": [
+    {
+      "id": "trigger",
+      "lane": "entry",
+      "col": 0,
+      "type": "external",
+      "label": "触发",
+      "sublabel": "UI · Webhook · Cron",
+      "width": 124
+    },
+    {
+      "id": "expand",
+      "lane": "entry",
+      "col": 1,
+      "type": "frontend",
+      "label": "Expand",
+      "sublabel": "模板 → RunRequest",
+      "width": 124
+    },
+    {
+      "id": "run_pipeline",
+      "lane": "control",
+      "col": 1,
+      "type": "backend",
+      "label": "RunPipeline",
+      "sublabel": "落库 · 并发门禁",
+      "width": 124
+    },
+    {
+      "id": "advance",
+      "lane": "control",
+      "col": 2,
+      "type": "backend",
+      "label": "Advance",
+      "sublabel": "DAG 可运行集",
+      "tag": "Orchestrator",
+      "width": 124
+    },
+    {
+      "id": "run_task",
+      "lane": "control",
+      "col": 3,
+      "type": "backend",
+      "label": "RunTask",
+      "sublabel": "Select · Dispatch",
+      "width": 124
+    },
+    {
+      "id": "agent_exec",
+      "lane": "edge",
+      "col": 4,
+      "type": "cloud",
+      "label": "Agent 执行",
+      "sublabel": "Confirm · Runner",
+      "width": 124
+    },
+    {
+      "id": "report",
+      "lane": "control",
+      "col": 4,
+      "type": "backend",
+      "label": "ReportResult",
+      "sublabel": "UpdateTaskStatus",
+      "width": 124
+    },
+    {
+      "id": "finalize",
+      "lane": "control",
+      "col": 5,
+      "type": "backend",
+      "label": "Finalize + SSE",
+      "sublabel": "Success / Failed",
+      "width": 124
+    },
+    {
+      "id": "failed",
+      "lane": "exceptions",
+      "col": 3,
+      "type": "security",
+      "label": "终端失败",
+      "sublabel": "MarkedFailed",
+      "width": 124
+    },
+    {
+      "id": "cancel",
+      "lane": "exceptions",
+      "col": 5,
+      "type": "security",
+      "label": "Cancel",
+      "sublabel": "CancelPipeline",
+      "width": 124
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-trigger-expand",
+      "from": "trigger",
+      "to": "expand",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e-expand-run",
+      "from": "expand",
+      "to": "run_pipeline",
+      "label": "ExpandToRun",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e-run-advance",
+      "from": "run_pipeline",
+      "to": "advance",
+      "label": "开跑",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e-advance-task",
+      "from": "advance",
+      "to": "run_task",
+      "label": "Claim",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e-task-agent",
+      "from": "run_task",
+      "to": "agent_exec",
+      "label": "TASK_RUN",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e-agent-report",
+      "from": "agent_exec",
+      "to": "report",
+      "label": "TASK_RESULT",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e-report-final",
+      "from": "report",
+      "to": "finalize",
+      "label": "DAG 终态 / 再推进",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e-task-failed",
+      "from": "run_task",
+      "to": "failed",
+      "label": "不可恢复",
+      "variant": "security",
+      "role": "error"
+    },
+    {
+      "id": "e-failed-final",
+      "from": "failed",
+      "to": "finalize",
+      "variant": "security"
+    },
+    {
+      "id": "e-run-cancel",
+      "from": "run_pipeline",
+      "to": "cancel",
+      "label": "用户取消",
+      "variant": "dashed",
+      "role": "branch"
+    },
+    {
+      "id": "e-cancel-final",
+      "from": "cancel",
+      "to": "finalize",
+      "label": "MarkedCanceled",
+      "variant": "security"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "主路径",
+      "items": [
+        "Expand → RunPipeline → Advance → RunTask → Agent → Report → Finalize/SSE",
+        "失败 MarkedFailed；CancelPipeline；可重试并入再推进"
+      ]
+    }
+  ]
+}

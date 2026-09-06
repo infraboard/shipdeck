@@ -1,0 +1,184 @@
+package deployunit
+
+import (
+	"context"
+	"strings"
+
+	"github.com/infraboard/mcube/v2/exception"
+	"github.com/infraboard/mcube/v2/http/request"
+	"github.com/infraboard/mcube/v2/ioc"
+	"github.com/infraboard/mcube/v2/ioc/config/validator"
+	"github.com/infraboard/mcube/v2/types"
+)
+
+const APP_NAME = "deploy_unit"
+
+func GetService() Service {
+	return ioc.Controller().Get(APP_NAME).(Service)
+}
+
+type Service interface {
+	CreateDeployUnit(context.Context, *CreateDeployUnitRequest) (*DeployUnit, error)
+	UpdateDeployUnit(context.Context, *UpdateDeployUnitRequest) (*DeployUnit, error)
+	QueryDeployUnit(context.Context, *QueryDeployUnitRequest) (*types.Set[*DeployUnit], error)
+	DescribeDeployUnit(context.Context, *DescribeDeployUnitRequest) (*DeployUnit, error)
+	DeleteDeployUnit(context.Context, *DeleteDeployUnitRequest) (*DeployUnit, error)
+	// PatchRuntime 由部署/同步回写运行态与副本汇总（不经用户编辑表单）
+	PatchRuntime(context.Context, *PatchDeployUnitRuntimeRequest) (*DeployUnit, error)
+	// MarkReleased 目标侧 Deployment/实例已删除或释放：运行态→已释放；保留单元与部署记录
+	MarkReleased(context.Context, *MarkReleasedRequest) (*DeployUnit, error)
+	// ObserveWorkload 观测目标侧工作负载（K8s Deployment 等）用于排障展示
+	ObserveWorkload(context.Context, *ObserveWorkloadRequest) (*WorkloadObserveResponse, error)
+	DescribeWorkloadConfig(context.Context, *DescribeWorkloadConfigRequest) (*WorkloadConfigResponse, error)
+	ValidateWorkloadConfig(context.Context, *ValidateWorkloadConfigRequest) (*ValidateWorkloadConfigResponse, error)
+	SaveWorkloadConfig(context.Context, *SaveWorkloadConfigRequest) (*WorkloadConfigResponse, error)
+}
+
+func NewCreateDeployUnitRequest() *CreateDeployUnitRequest {
+	return &CreateDeployUnitRequest{CreateDeployUnitSpec: *NewCreateDeployUnitSpec()}
+}
+
+type CreateDeployUnitRequest struct {
+	CreateDeployUnitSpec
+}
+
+func (r *CreateDeployUnitRequest) Validate() error { return r.CreateDeployUnitSpec.Validate() }
+func (r *CreateDeployUnitRequest) Normalize()      { r.CreateDeployUnitSpec.Normalize() }
+
+func NewUpdateDeployUnitRequest(id string) *UpdateDeployUnitRequest {
+	return &UpdateDeployUnitRequest{
+		DeployUnitId:         id,
+		UpdateDeployUnitSpec: UpdateDeployUnitSpec{},
+	}
+}
+
+type UpdateDeployUnitRequest struct {
+	DeployUnitId string `json:"deploy_unit_id" description:"部署单元 Id"`
+	Namespace    string `json:"-" form:"-"`
+	UpdateDeployUnitSpec
+	// 可选更新期望态 / 状态（不进 UpdateDeployUnitSpec 列嵌入，避免与创建 Spec 冲突）
+	WorkloadSpec   *WorkloadSpec   `json:"workload_spec,omitempty" description:"可选更新期望态 / 状态（不进 UpdateDeployUnitSpec 列嵌入，避免与创建 Spec 冲突）"`
+	Exposure       *ExposureSpec   `json:"exposure,omitempty" description:"exposure"`
+	TrafficBinding  *TrafficBinding  `json:"traffic_binding,omitempty" description:"流量绑定"`
+	RegistryBinding *RegistryBinding `json:"registry_binding,omitempty" description:"注册中心绑定"`
+	Status          UNIT_STATUS      `json:"status,omitempty" description:"状态"`
+	// SpecProfile / DeploySpecId 资源画像与选用规格（部署单元固定属性）
+	SpecProfile  string `json:"spec_profile,omitempty" description:"SpecProfile / DeploySpecId 资源画像与选用规格（部署单元固定属性）"`
+	DeploySpecId string `json:"deploy_spec_id,omitempty" description:"deploy spec id（Id）"`
+}
+
+func (r *UpdateDeployUnitRequest) Validate() error {
+	if strings.TrimSpace(r.DeployUnitId) == "" {
+		return exception.NewBadRequest("deploy_unit_id is required")
+	}
+	return nil
+}
+
+func (r *UpdateDeployUnitRequest) Normalize() {
+	r.DeployUnitId = strings.TrimSpace(r.DeployUnitId)
+	r.UpdateDeployUnitSpec.Normalize()
+}
+
+func NewPatchDeployUnitRuntimeRequest(id string) *PatchDeployUnitRuntimeRequest {
+	return &PatchDeployUnitRuntimeRequest{DeployUnitId: id}
+}
+
+// PatchDeployUnitRuntimeRequest 回写运行态（部署流水线 / 实例同步）。
+type PatchDeployUnitRuntimeRequest struct {
+	DeployUnitId      string     `json:"deploy_unit_id" description:"部署单元 Id"`
+	Namespace         string     `json:"namespace,omitempty"`
+	Phase             UNIT_PHASE `json:"phase,omitempty"`
+	PhaseMessage      string     `json:"phase_message,omitempty"`
+	ReadyReplicas     *int       `json:"ready_replicas,omitempty"`
+	DesiredReplicas   *int       `json:"desired_replicas,omitempty"`
+	ClearPhaseMessage bool       `json:"clear_phase_message,omitempty"`
+}
+
+func (r *PatchDeployUnitRuntimeRequest) Validate() error {
+	if strings.TrimSpace(r.DeployUnitId) == "" {
+		return exception.NewBadRequest("deploy_unit_id is required")
+	}
+	if r.Phase != "" && !ValidPhase(r.Phase) {
+		return exception.NewBadRequest("invalid phase")
+	}
+	return nil
+}
+
+func (r *PatchDeployUnitRuntimeRequest) Normalize() {
+	r.DeployUnitId = strings.TrimSpace(r.DeployUnitId)
+	r.Namespace = strings.TrimSpace(r.Namespace)
+	r.PhaseMessage = strings.TrimSpace(r.PhaseMessage)
+	if r.Phase != "" {
+		r.Phase = NormalizePhase(string(r.Phase))
+	}
+}
+
+func NewQueryDeployUnitRequest() *QueryDeployUnitRequest {
+	return &QueryDeployUnitRequest{PageRequest: request.NewDefaultPageRequest()}
+}
+
+type QueryDeployUnitRequest struct {
+	*request.PageRequest
+	Namespace     string         `json:"namespace" form:"namespace" description:"所属空间 code"`
+	Keywords      string         `json:"keywords" form:"keywords" description:"关键词"`
+	AppId         string         `json:"app_id" form:"app_id" description:"应用 Id"`
+	ServiceId     string         `json:"service_id" form:"service_id" description:"服务 Id"`
+	EnvironmentId string         `json:"environment_id" form:"environment_id" description:"环境 Id"`
+	Platform      PLATFORM       `json:"platform" form:"platform" description:"平台"`
+	Kind          UNIT_KIND      `json:"kind" form:"kind" description:"类型/形态"`
+	Status        UNIT_STATUS    `json:"status" form:"status" description:"状态"`
+	Phase         UNIT_PHASE     `json:"phase" form:"phase" description:"阶段/运行态"`
+	LaneId        string         `json:"lane_id" form:"lane_id" description:"泳道 Id"`
+	CapacityClass CAPACITY_CLASS `json:"capacity_class" form:"capacity_class" description:"容量大类"`
+	ReleaseShape  RELEASE_SHAPE  `json:"release_shape" form:"release_shape" description:"发布形态"`
+	SlotRole      SLOT_ROLE      `json:"slot_role" form:"slot_role" description:"槽位角色"`
+}
+
+func NewDescribeDeployUnitRequest(id string) *DescribeDeployUnitRequest {
+	return &DescribeDeployUnitRequest{DeployUnitId: id}
+}
+
+type DescribeDeployUnitRequest struct {
+	DeployUnitId string `json:"deploy_unit_id" validate:"required" description:"部署单元 Id"`
+	Namespace    string `json:"namespace" form:"namespace" description:"所属空间 code"`
+}
+
+func (r *DescribeDeployUnitRequest) Validate() error { return validator.Validate(r) }
+
+func NewDeleteDeployUnitRequest(id string) *DeleteDeployUnitRequest {
+	return &DeleteDeployUnitRequest{DeployUnitId: id}
+}
+
+type DeleteDeployUnitRequest struct {
+	DeployUnitId string `json:"deploy_unit_id" validate:"required" description:"部署单元 Id"`
+	Namespace    string `json:"-" form:"-"`
+	Operator     string `json:"-"`
+}
+
+func (r *DeleteDeployUnitRequest) Validate() error { return validator.Validate(r) }
+
+func NewMarkReleasedRequest(id string) *MarkReleasedRequest {
+	return &MarkReleasedRequest{DeployUnitId: id}
+}
+
+// MarkReleasedRequest 标记目标侧工作负载已释放（不删单元、不删部署记录）。
+type MarkReleasedRequest struct {
+	DeployUnitId string `json:"deploy_unit_id" validate:"required" description:"部署单元 Id"`
+	Namespace    string `json:"-" form:"-"`
+	Message      string `json:"message,omitempty" description:"说明信息"`
+	UpdateBy     string `json:"update_by,omitempty" description:"更新人"`
+}
+
+func (r *MarkReleasedRequest) Validate() error {
+	if strings.TrimSpace(r.DeployUnitId) == "" {
+		return exception.NewBadRequest("deploy_unit_id is required")
+	}
+	return nil
+}
+
+func (r *MarkReleasedRequest) Normalize() {
+	r.DeployUnitId = strings.TrimSpace(r.DeployUnitId)
+	r.Namespace = strings.TrimSpace(r.Namespace)
+	r.Message = strings.TrimSpace(r.Message)
+	r.UpdateBy = strings.TrimSpace(r.UpdateBy)
+}

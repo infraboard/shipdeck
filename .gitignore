@@ -1,0 +1,28 @@
+# Go 依赖目录：本地 go mod vendor 生成，不提交仓库
+vendor/
+
+# MLE 平台请求加密私钥（本地自动生成）
+**/data/mle_platform_private.pem
+server/data/
+
+# 本地 Vault 联调凭证（scripts/vault-dev-up.sh 生成）
+server/etc/vault.dev.env
+
+# 本地 APISIX 联调（scripts/apisix-dev-up.sh 生成）
+server/etc/apisix.dev.env
+server/etc/apisix-dev/
+
+# Node / frontend
+web/node_modules/
+web/dist/
+
+# Build outputs
+dist/
+*.exe
+/bin/
+
+# Agent local workspaces
+agent/workspace/
+
+# OS / IDE
+.DS_Store

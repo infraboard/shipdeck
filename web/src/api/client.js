@@ -1,0 +1,113 @@
+import axios from 'axios'
+import { Message } from '@arco-design/web-vue'
+import token from '@/stores/token'
+import { getRedirectFromRoute, isSafeRedirectPath } from '@/utils/authRedirect'
+
+const client = axios.create({
+  timeout: 5000,
+})
+
+let redirectingToSessionExpired = false
+
+function extractErrorMessage(error) {
+  return (
+    error?.response?.data?.message
+    || error?.response?.data?.error
+    || error?.message
+    || ''
+  )
+}
+
+function isSessionExpiredError(error) {
+  const status = error?.response?.status
+  const msg = String(extractErrorMessage(error))
+  const lower = msg.toLowerCase()
+
+  // 仅 Refresh 过期 / 明确未登录 / 会话冻结 → 整页会话失效
+  // Access 过期应由后端 AutoRefresh 滑动续期，不应踢出登录
+  if (/refresh\s*token/i.test(msg) && /过期|expired/i.test(msg)) return true
+  if (msg.includes('请先登录') || msg.includes('会话已失效')) return true
+  if (/access\s*token/i.test(msg) && /过期|expired/i.test(msg)) return false
+  if (status === 401) return true
+  if (lower.includes('unauthorized')) return true
+  return false
+}
+
+async function redirectToSessionExpired() {
+  if (redirectingToSessionExpired) return
+
+  const { default: router } = await import('@/router')
+  const route = router.currentRoute.value
+  if (route.name === 'SessionExpiredPage' || route.name === 'LoginPage') return
+
+  redirectingToSessionExpired = true
+  token.value = {}
+
+  const existing =
+    typeof route.query?.redirect === 'string' ? route.query.redirect : ''
+  const redirect = getRedirectFromRoute(route) || (isSafeRedirectPath(existing) ? existing : '')
+
+  try {
+    await router.replace({
+      name: 'SessionExpiredPage',
+      query: redirect ? { redirect } : undefined,
+    })
+  } finally {
+    setTimeout(() => {
+      redirectingToSessionExpired = false
+    }, 800)
+  }
+}
+
+client.interceptors.request.use((config) => {
+  const accessToken = token.value?.access_token
+  if (accessToken) {
+    config.headers.Authorization = `Bearer ${accessToken}`
+  }
+  return config
+})
+
+client.interceptors.response.use(
+  (data) => data.data,
+  (error) => {
+    if (isSessionExpiredError(error)) {
+      redirectToSessionExpired()
+      return Promise.reject(error)
+    }
+
+    let msg = error.message
+    if (error?.response?.data?.message) {
+      msg = error.response.data.message
+    }
+
+    // 调用方可设 skipErrorMessage：由页面自行做空态/降级，避免双份 Toast
+    if (error?.config?.skipErrorMessage) {
+      return Promise.reject(error)
+    }
+
+    // 403：补一句产品化下一步（不打断原错误文案）
+    if (error?.response?.status === 403) {
+      void (async () => {
+        let tip = msg
+        try {
+          const { useAuthzStore } = await import('@/stores/authz')
+          const store = useAuthzStore()
+          if (store.canCreateAccessRequest()) {
+            tip = `${msg}（可前往「我的申请」申请角色）`
+          } else if (store.loaded && !store.isAdmin) {
+            tip = `${msg}（请联系空间负责人或空间管理员在「项目成员」中授权）`
+          }
+        } catch {
+          /* ignore */
+        }
+        Message.error(tip)
+      })()
+      return Promise.reject(error)
+    }
+
+    Message.error(msg)
+    return Promise.reject(error)
+  },
+)
+
+export default client

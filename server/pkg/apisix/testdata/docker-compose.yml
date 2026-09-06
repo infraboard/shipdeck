@@ -1,0 +1,32 @@
+# 本地调试 APISIX Admin API（etcd 传统模式，不是 STAND_ALONE）。
+# 用法：make apisix-up
+services:
+  etcd:
+    image: bitnamilegacy/etcd:3.5.11
+    container_name: mdeploy-apisix-etcd
+    restart: unless-stopped
+    environment:
+      ALLOW_NONE_AUTHENTICATION: "yes"
+      ETCD_ADVERTISE_CLIENT_URLS: http://etcd:2379
+      ETCD_LISTEN_CLIENT_URLS: http://0.0.0.0:2379
+    networks:
+      - apisix
+
+  apisix:
+    image: apache/apisix:3.18.0-debian
+    container_name: mdeploy-apisix
+    restart: unless-stopped
+    depends_on:
+      - etcd
+    volumes:
+      - ./config.yaml:/usr/local/apisix/conf/config.yaml:ro
+    ports:
+      - "9180:9180"
+      - "9080:9080"
+      - "9091:9091"
+    networks:
+      - apisix
+
+networks:
+  apisix:
+    driver: bridge

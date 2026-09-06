@@ -1,0 +1,58 @@
+[
+  {
+    "应用标识": "demo-shop-web",
+    "展示名称": "演示商城前端",
+    "描述": "直发/滚动场景；静态店面，展示 VERSION。镜像 registry.cn-hangzhou.aliyuncs.com/godev/demo-shop-web",
+    "仓库地址": "https://github.com/example/demo-shop-web.git",
+    "默认分支": "main",
+    "状态": "启用"
+  },
+  {
+    "应用标识": "demo-shop-api",
+    "展示名称": "演示商城 API",
+    "描述": "金丝雀场景；商品列表内存数据。镜像 registry.cn-hangzhou.aliyuncs.com/godev/demo-shop-api",
+    "仓库地址": "https://github.com/example/demo-shop-api.git",
+    "默认分支": "main",
+    "状态": "启用"
+  },
+  {
+    "应用标识": "demo-order",
+    "展示名称": "演示订单服务",
+    "描述": "蓝绿分批场景；下单查单内存存储。镜像 registry.cn-hangzhou.aliyuncs.com/godev/demo-order",
+    "仓库地址": "https://github.com/example/demo-order.git",
+    "默认分支": "main",
+    "状态": "启用"
+  },
+  {
+    "应用标识": "demo-payment",
+    "展示名称": "演示支付服务",
+    "描述": "灰度+审批场景；高关键模拟支付。镜像 registry.cn-hangzhou.aliyuncs.com/godev/demo-payment",
+    "仓库地址": "https://github.com/example/demo-payment.git",
+    "默认分支": "main",
+    "状态": "启用"
+  },
+  {
+    "应用标识": "demo-inventory",
+    "展示名称": "演示库存服务",
+    "描述": "灰度/Header 染色场景；库存预留。镜像 registry.cn-hangzhou.aliyuncs.com/godev/demo-inventory",
+    "仓库地址": "https://github.com/example/demo-inventory.git",
+    "默认分支": "main",
+    "状态": "启用"
+  },
+  {
+    "应用标识": "demo-gateway",
+    "展示名称": "演示业务网关",
+    "描述": "全链路入口；聚合下游健康与路由表。镜像 registry.cn-hangzhou.aliyuncs.com/godev/demo-gateway",
+    "仓库地址": "https://github.com/example/demo-gateway.git",
+    "默认分支": "main",
+    "状态": "启用"
+  },
+  {
+    "应用标识": "demo-worker",
+    "展示名称": "演示异步 Worker",
+    "描述": "无流量直发/逐台；内存任务队列。镜像 registry.cn-hangzhou.aliyuncs.com/godev/demo-worker",
+    "仓库地址": "https://github.com/example/demo-worker.git",
+    "默认分支": "main",
+    "状态": "启用"
+  }
+]

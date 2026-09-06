@@ -1,0 +1,75 @@
+package trigger
+
+import (
+	"context"
+	"strings"
+)
+
+// ExtractedEvent HTTP Webhook 解析后的规范化事件。
+type ExtractedEvent struct {
+	Provider  EVENT_PROVIDER `json:"event_provider" description:"事件提供方"`
+	EventType EVENT_TYPE     `json:"event_type" description:"事件类型"`
+	SubEvent  SUB_EVENT_TYPE `json:"sub_event,omitempty"`
+	RepoPath  string         `json:"repo_path,omitempty"`
+	AppId     string         `json:"app_id,omitempty"`
+	AppName   string         `json:"app_name,omitempty"`
+	Branch    string         `json:"branch,omitempty"`
+	Tag       string         `json:"tag,omitempty"`
+	Commit    string         `json:"git_commit,omitempty"`
+
+	MRSourceBranch string `json:"mr_source_branch,omitempty"`
+	MRTargetBranch string `json:"mr_target_branch,omitempty"`
+	MRSourceCommit string `json:"mr_source_commit,omitempty"`
+	MRTargetCommit string `json:"mr_target_commit,omitempty"`
+
+	PullRequestID       int    `json:"pr_id,omitempty"`
+	PullRequestTitle    string `json:"pr_title,omitempty"`
+	PRAuthorEmail       string `json:"pr_author_email,omitempty"`
+	PRAuthorDisplayName string `json:"pr_author_display_name,omitempty"`
+
+	TriggerUser     string `json:"trigger_user,omitempty"`
+	ProviderEventID string `json:"provider_event_id,omitempty"`
+	Raw             any    `json:"-"`
+}
+
+// EventExtractor 从 Header + Body 解析 ExtractedEvent。
+type EventExtractor interface {
+	Provider() EVENT_PROVIDER
+	Extract(ctx context.Context, headers map[string][]string, body []byte) (*ExtractedEvent, error)
+}
+
+// ParamBuilder 将事件转为参数 map（供 MergePipelineRunParams）。
+type ParamBuilder interface {
+	Provider() EVENT_PROVIDER
+	EventType() EVENT_TYPE
+	BuildParams(ctx context.Context, ev *ExtractedEvent, rawPayload any) (map[string]any, error)
+}
+
+// DefaultEventParams 从 ExtractedEvent 生成通用注入参数。
+func DefaultEventParams(ev *ExtractedEvent) map[string]any {
+	if ev == nil {
+		return map[string]any{}
+	}
+	out := map[string]any{}
+	set := func(k, v string) {
+		if strings.TrimSpace(v) != "" {
+			out[k] = v
+		}
+	}
+	set("app_id", ev.AppId)
+	set("app_name", ev.AppName)
+	set("repo_path", ev.RepoPath)
+	set("git_branch", ev.Branch)
+	set("git_tag", ev.Tag)
+	set("git_commit", ev.Commit)
+	set("mr_source_branch", ev.MRSourceBranch)
+	set("mr_target_branch", ev.MRTargetBranch)
+	set("mr_source_commit", ev.MRSourceCommit)
+	set("mr_target_commit", ev.MRTargetCommit)
+	set("pr_title", ev.PullRequestTitle)
+	set("trigger_user", ev.TriggerUser)
+	if ev.PullRequestID > 0 {
+		out["pr_id"] = ev.PullRequestID
+	}
+	return out
+}

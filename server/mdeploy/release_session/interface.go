@@ -1,0 +1,122 @@
+package releasesession
+
+import (
+	"context"
+	"strings"
+
+	"github.com/infraboard/mcube/v2/exception"
+	"github.com/infraboard/mcube/v2/http/request"
+	"github.com/infraboard/mcube/v2/ioc"
+	"github.com/infraboard/mcube/v2/ioc/config/validator"
+	"github.com/infraboard/mcube/v2/types"
+)
+
+const APP_NAME = "release_session"
+
+func GetService() Service {
+	return ioc.Controller().Get(APP_NAME).(Service)
+}
+
+type Service interface {
+	CreateReleaseSession(context.Context, *CreateReleaseSessionRequest) (*ReleaseSession, error)
+	QueryReleaseSession(context.Context, *QueryReleaseSessionRequest) (*types.Set[*ReleaseSession], error)
+	DescribeReleaseSession(context.Context, *DescribeReleaseSessionRequest) (*ReleaseSession, error)
+	ExecuteSessionAction(context.Context, *ExecuteSessionActionRequest) (*SessionActionResult, error)
+	CompleteReleaseSession(context.Context, *CompleteReleaseSessionRequest) (*ReleaseSession, error)
+	CancelReleaseSession(context.Context, *CancelReleaseSessionRequest) (*ReleaseSession, error)
+	FailReleaseSession(context.Context, *FailReleaseSessionRequest) (*ReleaseSession, error)
+	ValidateReleaseSessionComplete(context.Context, *CompleteReleaseSessionRequest) error
+}
+
+func NewCreateReleaseSessionRequest() *CreateReleaseSessionRequest {
+	return &CreateReleaseSessionRequest{}
+}
+
+type CreateReleaseSessionRequest struct {
+	CreateReleaseSessionSpec
+	// SharedReleaseTag 染色组创建时传入，多 lane 共享同一 tag。
+	SharedReleaseTag string `json:"shared_release_tag,omitempty" gorm:"-" description:"SharedReleaseTag 染色组创建时传入，多 lane 共享同一 tag"`
+	ReleaseProgramId string `json:"release_program_id,omitempty" gorm:"-" description:"release program id（Id）"`
+}
+
+func (r *CreateReleaseSessionRequest) Validate() error { return r.CreateReleaseSessionSpec.Validate() }
+func (r *CreateReleaseSessionRequest) Normalize()      { r.CreateReleaseSessionSpec.Normalize() }
+
+func NewQueryReleaseSessionRequest() *QueryReleaseSessionRequest {
+	return &QueryReleaseSessionRequest{PageRequest: request.NewDefaultPageRequest()}
+}
+
+type QueryReleaseSessionRequest struct {
+	*request.PageRequest
+	Namespace       string         `json:"namespace" form:"namespace" description:"所属空间 code"`
+	ServiceId       string         `json:"service_id" form:"service_id" description:"服务 Id"`
+	EnvironmentId   string         `json:"environment_id" form:"environment_id" description:"环境 Id"`
+	LaneId          string         `json:"lane_id" form:"lane_id" description:"泳道 Id"`
+	DeployUnitId    string         `json:"deploy_unit_id" form:"deploy_unit_id" description:"直发会话绑定的部署单元 Id"`
+	PipelineTaskId  string         `json:"pipeline_task_id" form:"pipeline_task_id" description:"流水线运行 Id"`
+	SessionType     SESSION_TYPE   `json:"session_type" form:"session_type" description:"会话类型"`
+	Status          SESSION_STATUS `json:"status" form:"status" description:"状态"`
+	ActiveOnly      bool           `json:"active_only" form:"active_only" description:"仅进行中/等待操作"`
+	Keywords        string         `json:"keywords" form:"keywords" description:"关键词"`
+}
+
+type DescribeReleaseSessionRequest struct {
+	ReleaseSessionId string `json:"release_session_id" validate:"required" description:"发布会话 Id"`
+	Namespace        string `json:"namespace" form:"namespace" description:"所属空间 code"`
+}
+
+func (r *DescribeReleaseSessionRequest) Validate() error {
+	if strings.TrimSpace(r.ReleaseSessionId) == "" {
+		return exception.NewBadRequest("release_session_id is required")
+	}
+	return nil
+}
+
+type ExecuteSessionActionRequest struct {
+	ReleaseSessionId string        `json:"release_session_id" validate:"required" description:"发布会话 Id"`
+	Namespace        string        `json:"-"`
+	Operator         string        `json:"-"`
+	Action           SESSION_ACTION `json:"action" validate:"required" description:"动作"`
+	SessionActionSpec
+}
+
+func (r *ExecuteSessionActionRequest) Validate() error {
+	if strings.TrimSpace(r.ReleaseSessionId) == "" {
+		return exception.NewBadRequest("release_session_id is required")
+	}
+	if r.Action == "" {
+		return exception.NewBadRequest("action is required")
+	}
+	return nil
+}
+
+func (r *ExecuteSessionActionRequest) Normalize() {
+	r.SessionActionSpec.Normalize()
+}
+
+type CompleteReleaseSessionRequest struct {
+	ReleaseSessionId string `json:"release_session_id" validate:"required" description:"发布会话 Id"`
+	Namespace        string `json:"-"`
+	Operator         string `json:"-"`
+	Remark           string `json:"remark" description:"备注"`
+}
+
+func (r *CompleteReleaseSessionRequest) Validate() error { return validator.Validate(r) }
+
+type CancelReleaseSessionRequest struct {
+	ReleaseSessionId string `json:"release_session_id" validate:"required" description:"发布会话 Id"`
+	Namespace        string `json:"-"`
+	Operator         string `json:"-"`
+	Remark           string `json:"remark" description:"备注"`
+}
+
+func (r *CancelReleaseSessionRequest) Validate() error { return validator.Validate(r) }
+
+type FailReleaseSessionRequest struct {
+	ReleaseSessionId string `json:"release_session_id" validate:"required" description:"发布会话 Id"`
+	Namespace        string `json:"-"`
+	Operator         string `json:"-"`
+	Remark           string `json:"remark" description:"备注"`
+}
+
+func (r *FailReleaseSessionRequest) Validate() error { return validator.Validate(r) }

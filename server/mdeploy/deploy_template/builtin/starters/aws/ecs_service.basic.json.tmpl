@@ -1,0 +1,24 @@
+{
+  "apiVersion": "mdeploy.devops/v1",
+  "kind": "AwsEcsService",
+  "metadata": {
+    "name": "{{ .Unit.Name }}",
+    "labels": {
+      "mdeploy.io/service": "{{ .Service.Name }}",
+      "mdeploy.io/app": "{{ .App.Name }}",
+      "env": "{{ .Env.Name }}"
+    }
+  },
+  "spec": {
+    "service_name": "{{ .Service.Name }}-{{ .Env.Name }}",
+    "cluster": "{{ .Params.ecs_cluster }}",
+    "desired_count": {{ .Workload.Replicas }},
+    "region": "{{ .Target.Region }}",
+    "account_ref": "{{ .Target.AccountRef }}",
+    "task": {
+      "family": "{{ .Service.Name }}",
+      "image": "{{ .Workload.Image }}",
+      "container_port": {{ .Exposure.TargetPort }}
+    }
+  }
+}

@@ -1,0 +1,29 @@
+# 虚拟机 · 主从 / 主备
+apiVersion: mdeploy.devops/v1
+kind: VmMasterSlave
+metadata:
+  name: {{ .Unit.Name }}
+  labels:
+    mdeploy.io/service: {{ .Service.Name }}
+    mdeploy.io/app: {{ .App.Name }}
+    env: {{ .Env.Name }}
+spec:
+  service: {{ .Service.Name }}
+  environment: {{ .Env.Name }}
+  host_group_id: "{{ .Target.HostGroupId }}"
+  artifact:
+    ref: {{ .Workload.ArtifactRef }}
+    tag: {{ .Workload.ArtifactTag }}
+  topology:
+    master:
+      role: master
+      count: 1
+    slave:
+      role: slave
+      count: {{ .Params.slave_count }}
+  failover:
+    # auto | manual
+    mode: "{{ .Params.failover_mode }}"
+  expose:
+    port: {{ .Exposure.Port }}
+    target_port: {{ .Exposure.TargetPort }}

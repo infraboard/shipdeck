@@ -1,0 +1,19 @@
+# 虚拟机 · 单机
+apiVersion: mdeploy.devops/v1
+kind: VmSingleHost
+metadata:
+  name: {{ .Unit.Name }}
+  labels:
+    mdeploy.io/service: {{ .Service.Name }}
+    mdeploy.io/app: {{ .App.Name }}
+    env: {{ .Env.Name }}
+spec:
+  service: {{ .Service.Name }}
+  environment: {{ .Env.Name }}
+  host_group_id: "{{ .Target.HostGroupId }}"
+  artifact:
+    ref: {{ .Workload.ArtifactRef }}
+    tag: {{ .Workload.ArtifactTag }}
+  process:
+    name: {{ .Service.Name }}
+    port: {{ .Exposure.TargetPort }}

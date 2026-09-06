@@ -1,0 +1,212 @@
+package impl
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/infraboard/shipdeck/server/flow/pipeline"
+	"github.com/infraboard/shipdeck/server/mdeploy/apprelease"
+	releaseprogram "github.com/infraboard/shipdeck/server/mdeploy/release_program"
+	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"
+
+	"github.com/infraboard/mcube/v2/exception"
+	"github.com/infraboard/mcube/v2/ioc/config/datasource"
+)
+
+func (i *ApplicationReleaseServiceImpl) DescribeApplicationRelease(ctx context.Context, in *apprelease.DescribeApplicationReleaseRequest) (*apprelease.ApplicationReleaseDetail, error) {
+	if in == nil {
+		return nil, exception.NewBadRequest("request is required")
+	}
+	if err := in.Validate(); err != nil {
+		return nil, exception.NewBadRequest("参数校验错误: %s", err)
+	}
+	rel, err := i.getById(ctx, in.ApplicationReleaseId, in.Namespace)
+	if err != nil {
+		return nil, err
+	}
+	return i.hydrateDetail(ctx, rel), nil
+}
+
+func (i *ApplicationReleaseServiceImpl) hydrateDetail(ctx context.Context, rel *apprelease.ApplicationRelease) *apprelease.ApplicationReleaseDetail {
+	out := &apprelease.ApplicationReleaseDetail{ApplicationRelease: rel}
+	if rel == nil {
+		return out
+	}
+	rsSvc := releasesession.GetService()
+	rpSvc := releaseprogram.GetService()
+	plSvc := pipeline.GetService()
+
+	for _, st := range rel.Stages {
+		view := apprelease.StageExecutionView{StageKey: st.StageKey}
+		ref := st.ExecutionRef
+		if ref == nil {
+			out.Executions = append(out.Executions, view)
+			continue
+		}
+		view.ReleaseSessionId = strings.TrimSpace(ref.ReleaseSessionId)
+		view.ReleaseProgramId = strings.TrimSpace(ref.ReleaseProgramId)
+		view.PipelineTaskId = strings.TrimSpace(ref.PipelineTaskId)
+		view.PromotePipelineTaskId = strings.TrimSpace(ref.PromotePipelineTaskId)
+
+		if view.ReleaseSessionId != "" {
+			if sess, err := rsSvc.DescribeReleaseSession(ctx, &releasesession.DescribeReleaseSessionRequest{
+				ReleaseSessionId: view.ReleaseSessionId,
+				Namespace:        rel.Namespace,
+			}); err == nil && sess != nil {
+				view.SessionStatus = string(sess.Status)
+				view.SessionVerified = sess.Progress.Verified
+			}
+		}
+		if view.ReleaseProgramId != "" {
+			if prog, err := rpSvc.DescribeReleaseProgram(ctx, &releaseprogram.DescribeReleaseProgramRequest{
+				ReleaseProgramId: view.ReleaseProgramId,
+				Namespace:        rel.Namespace,
+			}); err == nil && prog != nil {
+				view.ProgramStatus = string(prog.Status)
+			}
+		}
+		pipeID := view.PromotePipelineTaskId
+		if pipeID == "" {
+			pipeID = view.PipelineTaskId
+		}
+		if pipeID != "" {
+			if pt, err := plSvc.DescribePipelineTask(ctx, pipeline.NewDescribePipelineTask(pipeID)); err == nil && pt != nil && pt.PipelineTaskStatus != nil {
+				view.PipelineStatus = string(pt.Status)
+			}
+		}
+		out.Executions = append(out.Executions, view)
+	}
+	out.Admissions = i.hydrateAdmissions(ctx, rel)
+	return out
+}
+
+func (i *ApplicationReleaseServiceImpl) RequestPromote(ctx context.Context, in *apprelease.RequestPromoteRequest) (*apprelease.ApplicationReleaseDetail, error) {
+	if in == nil {
+		return nil, exception.NewBadRequest("request is required")
+	}
+	if err := in.Validate(); err != nil {
+		return nil, exception.NewBadRequest("参数校验错误: %s", err)
+	}
+
+	rel, err := i.getById(ctx, in.ApplicationReleaseId, in.Namespace)
+	if err != nil {
+		return nil, err
+	}
+	if rel.Status != apprelease.RELEASE_STATUS_IN_PROGRESS {
+		return nil, exception.NewBadRequest("application release %s must be in_progress", rel.Id)
+	}
+
+	srcIdx, src, err := findStage(rel, in.StageKey)
+	if err != nil {
+		return nil, err
+	}
+	if len(src.Bindings) == 0 {
+		return nil, exception.NewBadRequest("source stage %s has no artifact bindings", src.StageKey)
+	}
+
+	targetKey := strings.TrimSpace(in.TargetStageKey)
+	var tgt *apprelease.ReleaseStage
+	if targetKey == "" {
+		tgt = nextStage(rel, srcIdx)
+		if tgt == nil {
+			return nil, exception.NewBadRequest("no next stage after %s; pass target_stage_key", src.StageKey)
+		}
+	} else {
+		_, tgt, err = findStage(rel, targetKey)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if tgt.EnvironmentId == src.EnvironmentId {
+		return nil, exception.NewBadRequest("target stage must be a different environment")
+	}
+
+	templateID := strings.TrimSpace(in.TemplateId)
+	if templateID == "" {
+		def, err := apprelease.ResolveDefaultPromoteTemplateID(ctx, rel.Namespace)
+		if err != nil {
+			return nil, err
+		}
+		templateID = strings.TrimSpace(def)
+	}
+	if templateID == "" {
+		return nil, exception.NewBadRequest(
+			"template_id is required：请选择晋升模板，或在空间发版策略中配置默认制品晋升模板",
+		)
+	}
+	in.TemplateId = templateID
+
+	params := pipeline.PipelineRunParams{}
+	params = append(params,
+		&pipeline.PipelineRunParam{Name: "application_release_id", Value: rel.Id},
+		&pipeline.PipelineRunParam{Name: "application_id", Value: rel.ApplicationId},
+		&pipeline.PipelineRunParam{Name: "source_stage_key", Value: src.StageKey},
+		&pipeline.PipelineRunParam{Name: "source_environment_id", Value: src.EnvironmentId},
+		&pipeline.PipelineRunParam{Name: "target_stage_key", Value: tgt.StageKey},
+		&pipeline.PipelineRunParam{Name: "target_environment_id", Value: tgt.EnvironmentId},
+	)
+	for i, b := range src.Bindings {
+		if aid := strings.TrimSpace(b.ArtifactId); aid != "" {
+			params = append(params, &pipeline.PipelineRunParam{
+				Name:  fmt.Sprintf("source_artifact_id_%d", i),
+				Value: aid,
+			})
+			params = append(params, &pipeline.PipelineRunParam{
+				Name:  fmt.Sprintf("source_service_id_%d", i),
+				Value: b.ServiceId,
+			})
+		}
+	}
+	for k, v := range in.Params {
+		k = strings.TrimSpace(k)
+		if k == "" {
+			continue
+		}
+		params = append(params, &pipeline.PipelineRunParam{Name: k, Value: v})
+	}
+
+	runReq := pipeline.NewRunPipelineRequest()
+	runReq.Namespace = rel.Namespace
+	runReq.TemplateId = templateID
+	runReq.Description = fmt.Sprintf("promote %s → %s (release %s)", src.StageKey, tgt.StageKey, rel.Id)
+	runReq.RunBy = strings.TrimSpace(in.Operator)
+	runReq.TriggerSource = pipeline.TRIGGER_SOURCE_MANUAL
+	runReq.TriggerRefId = rel.Id
+	runReq.Params = params
+	runReq.Labels = map[string]string{
+		"application_release_id": rel.Id,
+		"application_id":         rel.ApplicationId,
+		"source_stage_key":       src.StageKey,
+		"target_stage_key":       tgt.StageKey,
+		"target_environment_id":  tgt.EnvironmentId,
+		"purpose":                "artifact_promote",
+	}
+
+	pt, err := pipeline.GetService().RunPipeline(ctx, runReq)
+	if err != nil {
+		return nil, err
+	}
+
+	if src.ExecutionRef == nil {
+		src.ExecutionRef = &apprelease.ExecutionRef{}
+	}
+	src.ExecutionRef.PromotePipelineTaskId = pt.Id
+	rel.Stages[srcIdx] = *src
+	touch(rel)
+	if err := datasource.DBFromCtx(ctx).Where("id = ?", rel.Id).Save(rel).Error; err != nil {
+		return nil, err
+	}
+
+	apprelease.RecordReleaseEvent(ctx, rel, apprelease.EventTypePromoteRequested,
+		fmt.Sprintf("promote requested %s → %s", src.StageKey, tgt.StageKey),
+		in.Operator,
+		map[string]string{
+			"source_stage_key":         src.StageKey,
+			"target_stage_key":         tgt.StageKey,
+			"template_id":              templateID,
+			"promote_pipeline_task_id": pt.Id,
+		},
+	)
+	return i.hydrateDetail(ctx, rel), nil
+}

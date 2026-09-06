@@ -1,0 +1,319 @@
+package api
+
+import (
+	"github.com/infraboard/shipdeck/server/mcenter/permission"
+	"github.com/infraboard/shipdeck/server/mcenter/token/middleware"
+	"github.com/infraboard/shipdeck/server/mdeploy/apprelease"
+
+	restfulspec "github.com/emicklei/go-restful-openapi/v2"
+	"github.com/emicklei/go-restful/v3"
+	"github.com/infraboard/mcube/v2/ioc"
+	"github.com/infraboard/mcube/v2/ioc/config/gorestful"
+)
+
+func init() {
+	ioc.Api().Registry(&ApplicationReleaseRestfulApiHandler{})
+}
+
+type ApplicationReleaseRestfulApiHandler struct {
+	ioc.ObjectImpl
+	svc apprelease.Service
+}
+
+func (h *ApplicationReleaseRestfulApiHandler) Name() string { return apprelease.APP_NAME }
+
+type ApplicationReleaseSet struct {
+	Total int64                            `json:"total"`
+	Items []*apprelease.ApplicationRelease `json:"items"`
+}
+
+type ApprovalTicketSet struct {
+	Total int64                         `json:"total"`
+	Items []*apprelease.ApprovalTicket  `json:"items"`
+}
+
+func (h *ApplicationReleaseRestfulApiHandler) Init() error {
+	h.svc = apprelease.GetService()
+	tags := []string{"应用发布"}
+	ws := gorestful.ObjectRouter(h)
+
+	ws.Route(ws.GET("/catalog").To(h.GetCatalog).
+		Doc("应用发布字典").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Writes(apprelease.ApplicationReleaseCatalog{}).
+		Returns(200, "OK", apprelease.ApplicationReleaseCatalog{}))
+
+	ws.Route(ws.GET("/suggest-path").To(h.SuggestPath).
+		Doc("按路径档软建议环境序（HotfixPathPolicy；不强制）").
+		Param(ws.QueryParameter("path_profile", "standard|hotfix").DataType("string")).
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Writes(apprelease.SuggestTargetPathResult{}).
+		Returns(200, "OK", apprelease.SuggestTargetPathResult{}))
+
+	ws.Route(ws.GET("").To(h.Query).
+		Doc("发版单列表").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Writes(ApplicationReleaseSet{}).
+		Returns(200, "OK", ApplicationReleaseSet{}))
+
+	ws.Route(ws.POST("").To(h.Create).
+		Doc("创建发版单").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Reads(apprelease.CreateApplicationReleaseRequest{}).
+		Writes(apprelease.ApplicationRelease{}).
+		Returns(200, "OK", apprelease.ApplicationRelease{}))
+
+	ws.Route(ws.GET("/{id}").To(h.Describe).
+		Doc("发版单详情（含水合执行面）").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("id", "发版单 Id")).
+		Writes(apprelease.ApplicationReleaseDetail{}).
+		Returns(200, "OK", apprelease.ApplicationReleaseDetail{}))
+
+	ws.Route(ws.PUT("/{id}").To(h.Update).
+		Doc("更新发版单（draft 可改成员/路径；进行中仅展示字段）").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Param(restful.PathParameter("id", "发版单 Id")).
+		Reads(apprelease.UpdateApplicationReleaseRequest{}).
+		Writes(apprelease.ApplicationRelease{}).
+		Returns(200, "OK", apprelease.ApplicationRelease{}))
+
+	ws.Route(ws.POST("/{id}/start").To(h.Start).
+		Doc("开始发版单").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Param(restful.PathParameter("id", "发版单 Id")).
+		Writes(apprelease.ApplicationRelease{}).
+		Returns(200, "OK", apprelease.ApplicationRelease{}))
+
+	ws.Route(ws.POST("/{id}/stages/{stage_key}/bind-artifacts").To(h.BindArtifacts).
+		Doc("绑定阶段制品").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Param(restful.PathParameter("id", "发版单 Id")).
+		Param(restful.PathParameter("stage_key", "阶段键")).
+		Reads(apprelease.BindStageArtifactsRequest{}).
+		Writes(apprelease.ApplicationRelease{}).
+		Returns(200, "OK", apprelease.ApplicationRelease{}))
+
+	ws.Route(ws.POST("/{id}/stages/{stage_key}/capture-baseline").To(h.CaptureBaseline).
+		Doc("捕获回滚基线").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Param(restful.PathParameter("id", "发版单 Id")).
+		Param(restful.PathParameter("stage_key", "阶段键")).
+		Reads(apprelease.CaptureBaselineRequest{}).
+		Writes(apprelease.ApplicationRelease{}).
+		Returns(200, "OK", apprelease.ApplicationRelease{}))
+
+	ws.Route(ws.POST("/{id}/stages/{stage_key}/open-execution").To(h.OpenExecution).
+		Doc("打开执行面（single Session / full_link Program）").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Param(restful.PathParameter("id", "发版单 Id")).
+		Param(restful.PathParameter("stage_key", "阶段键")).
+		Reads(apprelease.OpenExecutionRequest{}).
+		Writes(apprelease.ApplicationReleaseDetail{}).
+		Returns(200, "OK", apprelease.ApplicationReleaseDetail{}))
+
+	ws.Route(ws.POST("/{id}/stages/{stage_key}/request-promote").To(h.RequestPromote).
+		Doc("触发制品晋升流水线（仅 RunPipeline；template_id 可省略并回落空间默认）").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Param(restful.PathParameter("id", "发版单 Id")).
+		Param(restful.PathParameter("stage_key", "源阶段键")).
+		Reads(apprelease.RequestPromoteRequest{}).
+		Writes(apprelease.ApplicationReleaseDetail{}).
+		Returns(200, "OK", apprelease.ApplicationReleaseDetail{}))
+
+	ws.Route(ws.POST("/{id}/stages/{stage_key}/advance").To(h.Advance).
+		Doc("推进阶段（验证 / 通过）").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Param(restful.PathParameter("id", "发版单 Id")).
+		Param(restful.PathParameter("stage_key", "阶段键")).
+		Reads(apprelease.AdvanceStageRequest{}).
+		Writes(apprelease.ApplicationRelease{}).
+		Returns(200, "OK", apprelease.ApplicationRelease{}))
+
+	ws.Route(ws.POST("/{id}/stages/{stage_key}/retreat").To(h.Retreat).
+		Doc("阶段打回").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Param(restful.PathParameter("id", "发版单 Id")).
+		Param(restful.PathParameter("stage_key", "阶段键")).
+		Reads(apprelease.RetreatStageRequest{}).
+		Writes(apprelease.ApplicationRelease{}).
+		Returns(200, "OK", apprelease.ApplicationRelease{}))
+
+	ws.Route(ws.PUT("/{id}/stages/{stage_key}/tracks").To(h.SetTracks).
+		Doc("配置阶段验证轨（整表替换）").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Param(restful.PathParameter("id", "发版单 Id")).
+		Param(restful.PathParameter("stage_key", "阶段键")).
+		Reads(apprelease.SetStageTracksRequest{}).
+		Writes(apprelease.ApplicationRelease{}).
+		Returns(200, "OK", apprelease.ApplicationRelease{}))
+
+	ws.Route(ws.POST("/{id}/stages/{stage_key}/tracks/{track_key}/decide").To(h.DecideTrack).
+		Doc("决裁阶段验证轨（手工通过/跳过/失败）").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Param(restful.PathParameter("id", "发版单 Id")).
+		Param(restful.PathParameter("stage_key", "阶段键")).
+		Param(restful.PathParameter("track_key", "验证轨 key")).
+		Reads(apprelease.DecideStageTrackRequest{}).
+		Writes(apprelease.ApplicationRelease{}).
+		Returns(200, "OK", apprelease.ApplicationRelease{}))
+
+	ws.Route(ws.POST("/{id}/stages/{stage_key}/admit").To(h.Admit).
+		Doc("阶段准入通过（轻量审批）").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Param(restful.PathParameter("id", "发版单 Id")).
+		Param(restful.PathParameter("stage_key", "阶段键")).
+		Reads(apprelease.AdmitStageRequest{}).
+		Writes(apprelease.ApplicationRelease{}).
+		Returns(200, "OK", apprelease.ApplicationRelease{}))
+
+	ws.Route(ws.POST("/{id}/stages/{stage_key}/reject-admission").To(h.RejectAdmission).
+		Doc("阶段准入驳回").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Param(restful.PathParameter("id", "发版单 Id")).
+		Param(restful.PathParameter("stage_key", "阶段键")).
+		Reads(apprelease.RejectStageAdmissionRequest{}).
+		Writes(apprelease.ApplicationRelease{}).
+		Returns(200, "OK", apprelease.ApplicationRelease{}))
+
+	ws.Route(ws.POST("/{id}/stages/{stage_key}/request-admission").To(h.RequestAdmission).
+		Doc("申请阶段准入（确保 builtin ApprovalTicket pending）").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Param(restful.PathParameter("id", "发版单 Id")).
+		Param(restful.PathParameter("stage_key", "阶段键")).
+		Writes(apprelease.ApplicationRelease{}).
+		Returns(200, "OK", apprelease.ApplicationRelease{}))
+
+	ws.Route(ws.GET("/approvals").To(h.QueryApprovals).
+		Doc("发版准入审批单列表（待办/历史）").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.QueryParameter("mine", "仅当前用户可批的待办（按环境 approver_roles；pending 排除禁自批创建人）").DataType("boolean")).
+		Param(restful.QueryParameter("status", "状态过滤，可重复").DataType("string").AllowMultiple(true)).
+		Writes(ApprovalTicketSet{}).
+		Returns(200, "OK", ApprovalTicketSet{}))
+
+	ws.Route(ws.POST("/approvals/{ticket_id}/admit").To(h.AdmitApproval).
+		Doc("ApprovalTicket 通过（builtin）").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Param(restful.PathParameter("ticket_id", "审批单 Id")).
+		Reads(apprelease.DecideApprovalTicketRequest{}).
+		Writes(apprelease.ApplicationRelease{}).
+		Returns(200, "OK", apprelease.ApplicationRelease{}))
+
+	ws.Route(ws.POST("/approvals/{ticket_id}/reject").To(h.RejectApproval).
+		Doc("ApprovalTicket 驳回（builtin）").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Param(restful.PathParameter("ticket_id", "审批单 Id")).
+		Reads(apprelease.DecideApprovalTicketRequest{}).
+		Writes(apprelease.ApplicationRelease{}).
+		Returns(200, "OK", apprelease.ApplicationRelease{}))
+
+	ws.Route(ws.POST("/approvals/webhook").To(h.WebhookDecideApproval).
+		Doc("外部 Webhook 决裁 ApprovalTicket（免登录，靠空间 secret）").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(false)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.HeaderParameter("X-Approval-Webhook-Secret", "与空间 apprelease.approval_webhook_secret 一致").DataType("string")).
+		Reads(apprelease.WebhookDecideApprovalRequest{}).
+		Writes(apprelease.ApplicationRelease{}).
+		Returns(200, "OK", apprelease.ApplicationRelease{}))
+
+	ws.Route(ws.POST("/{id}/close").To(h.CloseRelease).
+		Doc("关单").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Param(restful.PathParameter("id", "发版单 Id")).
+		Reads(apprelease.CloseApplicationReleaseRequest{}).
+		Writes(apprelease.ApplicationRelease{}).
+		Returns(200, "OK", apprelease.ApplicationRelease{}))
+
+	ws.Route(ws.POST("/{id}/stages/{stage_key}/remediation").To(h.CreateRemediation).
+		Doc("发起回滚补救").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Param(restful.PathParameter("id", "发版单 Id")).
+		Param(restful.PathParameter("stage_key", "阶段键")).
+		Reads(apprelease.CreateRemediationRequest{}).
+		Writes(apprelease.ReleaseRemediation{}).
+		Returns(200, "OK", apprelease.ReleaseRemediation{}))
+
+	ws.Route(ws.GET("/remediations/{rid}").To(h.DescribeRemediation).
+		Doc("补救单详情").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("rid", "补救单 Id")).
+		Writes(apprelease.ReleaseRemediation{}).
+		Returns(200, "OK", apprelease.ReleaseRemediation{}))
+
+	ws.Route(ws.POST("/remediations/{rid}/members/{service_id}/rollback").To(h.RollbackMember).
+		Doc("回滚补救成员").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Param(restful.PathParameter("rid", "补救单 Id")).
+		Param(restful.PathParameter("service_id", "服务 Id")).
+		Writes(apprelease.ReleaseRemediation{}).
+		Returns(200, "OK", apprelease.ReleaseRemediation{}))
+
+	ws.Route(ws.POST("/remediations/{rid}/complete").To(h.CompleteRemediation).
+		Doc("办结补救").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Param(restful.PathParameter("rid", "补救单 Id")).
+		Writes(apprelease.ReleaseRemediation{}).
+		Returns(200, "OK", apprelease.ReleaseRemediation{}))
+
+	return nil
+}

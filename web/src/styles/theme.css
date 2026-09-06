@@ -1,0 +1,235 @@
+/**
+ * DevOps 浅色产品主题
+ * 壳层：白顶栏 / 白侧栏 / 中性浅灰画布；紫色仅作强调（Logo、选中、主操作）
+ */
+
+:root,
+body {
+  --brand-primary: rgb(var(--primary-6));
+  --brand-primary-soft: rgba(var(--primary-6), 0.08);
+  --brand-primary-softer: rgba(var(--primary-6), 0.04);
+  --brand-primary-ring: rgba(var(--primary-6), 0.14);
+  --brand-accent: rgb(var(--primary-5));
+  --brand-gradient: linear-gradient(
+    135deg,
+    rgb(var(--primary-6)) 0%,
+    rgb(var(--primary-5)) 100%
+  );
+  --brand-gradient-cta: rgb(var(--primary-6));
+  --brand-gradient-cta-hover: rgb(var(--primary-5));
+
+  /* 浅壳 */
+  --brand-header-bg: #ffffff;
+  --brand-header-border: var(--color-border-2, #e5e6eb);
+  --brand-header-text: var(--color-text-1, #1d2129);
+  --brand-header-muted: var(--color-text-2, #4e5969);
+  --brand-sidebar-bg: #ffffff;
+  --brand-page-bg: #f7f8fa;
+  --brand-surface: #ffffff;
+  --brand-radius: 0;
+  --brand-mark-size: 28px;
+
+  /* 详情 Tab 卡片顶栏（.detail-tabs-card）：灰线与选中 ink 共线 */
+  --detail-tabs-pad-x: 24px;
+  --detail-tabs-pad-y: 16px;
+  --detail-tabs-gap: 24px;
+  --detail-tabs-ink-height: 2px;
+  --detail-tabs-divider: var(--color-border-2, #e5e6eb);
+
+  /* 登录全幅品牌面（营销入口可保留品牌色） */
+  --brand-stage-bg: linear-gradient(
+    145deg,
+    rgb(var(--primary-8)) 0%,
+    rgb(var(--primary-6)) 48%,
+    rgb(var(--primary-5)) 100%
+  );
+
+  --link-6: var(--primary-6);
+  --link-5: var(--primary-5);
+}
+
+.arco-layout,
+body {
+  background: var(--brand-page-bg) !important;
+}
+
+/* —— Logo 色块 —— */
+.brand-mark {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: var(--brand-mark-size);
+  height: var(--brand-mark-size);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  background: rgb(var(--primary-6));
+  border-radius: var(--brand-radius);
+  box-shadow: none;
+  user-select: none;
+}
+
+.brand-wordmark,
+.brand-wordmark-accent {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.2;
+  white-space: nowrap;
+  letter-spacing: -0.01em;
+  color: rgb(var(--primary-6));
+}
+
+.brand-header-light .brand-mark {
+  background: rgb(var(--primary-6));
+}
+
+.brand-header-light .brand-wordmark,
+.brand-header-light .brand-wordmark-accent {
+  color: rgb(var(--primary-6));
+}
+
+/* —— 主按钮：平色、轻阴影（浅色产品不过度发光） —— */
+.arco-btn-primary:not(.arco-btn-disabled):not(.arco-btn-loading):not(.arco-btn-status-danger):not(
+    .arco-btn-status-warning
+  ):not(.arco-btn-status-success) {
+  background: rgb(var(--primary-6));
+  border-color: rgb(var(--primary-6));
+  box-shadow: none;
+}
+
+.arco-btn-primary:not(.arco-btn-disabled):not(.arco-btn-loading):not(.arco-btn-status-danger):not(
+    .arco-btn-status-warning
+  ):not(.arco-btn-status-success):hover {
+  background: rgb(var(--primary-5));
+  border-color: rgb(var(--primary-5));
+  box-shadow: none;
+}
+
+.arco-link,
+a.arco-link {
+  color: rgb(var(--primary-6));
+}
+
+.arco-link:hover,
+a.arco-link:hover {
+  color: rgb(var(--primary-5));
+}
+
+/* —— 顶栏水平菜单：字色 + 下划线 —— */
+.arco-menu-horizontal .arco-menu-item.arco-menu-selected,
+.brand-header-light .arco-menu-horizontal .arco-menu-item.arco-menu-selected {
+  color: rgb(var(--primary-6));
+  font-weight: 500;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.arco-menu-horizontal .arco-menu-item.arco-menu-selected::before,
+.arco-menu-horizontal .arco-menu-item.arco-menu-selected::after {
+  display: none !important;
+  content: none !important;
+}
+
+.arco-menu-horizontal .arco-menu-selected-label,
+.brand-header-light .arco-menu-horizontal .arco-menu-selected-label {
+  background-color: rgb(var(--primary-6));
+  height: 2px;
+}
+
+/*
+ * 侧栏选中：仅浅底 + 主色字/图标
+ * 禁止左侧色条 / inset 阴影
+ */
+.arco-menu-vertical.arco-menu-light .arco-menu-item.arco-menu-selected,
+.arco-menu-inline.arco-menu-light .arco-menu-item.arco-menu-selected {
+  background-color: var(--brand-primary-soft) !important;
+  color: rgb(var(--primary-6)) !important;
+  font-weight: 500;
+  box-shadow: none !important;
+  border: none !important;
+}
+
+.arco-menu-vertical.arco-menu-light .arco-menu-item.arco-menu-selected::before,
+.arco-menu-inline.arco-menu-light .arco-menu-item.arco-menu-selected::before,
+.arco-menu-vertical.arco-menu-light .arco-menu-item.arco-menu-selected::after,
+.arco-menu-inline.arco-menu-light .arco-menu-item.arco-menu-selected::after {
+  display: none !important;
+  content: none !important;
+  box-shadow: none !important;
+  width: 0 !important;
+}
+
+.arco-menu-vertical.arco-menu-light .arco-menu-item.arco-menu-selected .arco-icon,
+.arco-menu-inline.arco-menu-light .arco-menu-item.arco-menu-selected .arco-icon {
+  color: rgb(var(--primary-6));
+}
+
+.arco-menu-inline.arco-menu-light .arco-menu-inline-header,
+.arco-menu-inline.arco-menu-light .arco-menu-inline-header.arco-menu-selected,
+.arco-menu-inline.arco-menu-light .arco-menu-inline-header.arco-menu-selected:hover {
+  background-color: transparent !important;
+  color: var(--color-text-1) !important;
+  font-weight: 500;
+  box-shadow: none !important;
+}
+
+.arco-menu-inline.arco-menu-light .arco-menu-inline-header .arco-icon,
+.arco-menu-inline.arco-menu-light .arco-menu-inline-header.arco-menu-selected .arco-icon,
+.arco-menu-inline.arco-menu-light .arco-menu-inline-header .arco-menu-icon-suffix .arco-icon {
+  color: var(--color-text-2) !important;
+}
+
+.arco-menu-inline.arco-menu-light .arco-menu-inline-header.arco-menu-selected::before,
+.arco-menu-inline.arco-menu-light .arco-menu-inline-header.arco-menu-selected::after {
+  display: none !important;
+  content: none !important;
+}
+
+.arco-menu-vertical.arco-menu-light .arco-menu-item:hover,
+.arco-menu-inline.arco-menu-light .arco-menu-item:hover,
+.arco-menu-inline.arco-menu-light .arco-menu-inline-header:hover {
+  background-color: var(--color-fill-2);
+}
+
+.arco-menu-vertical.arco-menu-light .arco-menu-item.arco-menu-selected:hover,
+.arco-menu-inline.arco-menu-light .arco-menu-item.arco-menu-selected:hover {
+  background-color: rgba(var(--primary-6), 0.1) !important;
+}
+
+.arco-menu-light {
+  background: transparent !important;
+}
+
+.arco-tabs-nav-ink {
+  background-color: rgb(var(--primary-6));
+}
+
+.arco-checkbox-checked .arco-checkbox-icon,
+.arco-radio-checked .arco-radio-icon {
+  background-color: rgb(var(--primary-6));
+  border-color: rgb(var(--primary-6));
+}
+
+.arco-switch-checked {
+  background-color: rgb(var(--primary-6));
+}
+
+.arco-input-wrapper:focus-within,
+.arco-textarea-wrapper:focus-within,
+.arco-select-view-single:focus-within,
+.arco-select-view-multiple:focus-within {
+  border-color: rgb(var(--primary-6));
+  box-shadow: 0 0 0 2px var(--brand-primary-ring);
+}
+
+/* 品牌 Tag：浅底主色字（比实心胶囊更适合浅色产品） */
+.arco-tag-arcoblue,
+.arco-tag-purple {
+  color: rgb(var(--primary-6)) !important;
+  background-color: rgba(var(--primary-6), 0.1) !important;
+  border-color: transparent !important;
+  border-radius: 0 !important;
+}

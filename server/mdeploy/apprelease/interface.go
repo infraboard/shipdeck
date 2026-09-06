@@ -1,0 +1,560 @@
+package apprelease
+
+import (
+	"context"
+	"strings"
+
+	"github.com/infraboard/mcube/v2/exception"
+	"github.com/infraboard/mcube/v2/http/request"
+	"github.com/infraboard/mcube/v2/ioc"
+	"github.com/infraboard/mcube/v2/types"
+)
+
+const APP_NAME = "application_release"
+
+func GetService() Service {
+	return ioc.Controller().Get(APP_NAME).(Service)
+}
+
+type Service interface {
+	CreateApplicationRelease(context.Context, *CreateApplicationReleaseRequest) (*ApplicationRelease, error)
+	QueryApplicationRelease(context.Context, *QueryApplicationReleaseRequest) (*types.Set[*ApplicationRelease], error)
+	DescribeApplicationRelease(context.Context, *DescribeApplicationReleaseRequest) (*ApplicationReleaseDetail, error)
+	StartApplicationRelease(context.Context, *StartApplicationReleaseRequest) (*ApplicationRelease, error)
+	UpdateApplicationRelease(context.Context, *UpdateApplicationReleaseRequest) (*ApplicationRelease, error)
+	BindStageArtifacts(context.Context, *BindStageArtifactsRequest) (*ApplicationRelease, error)
+	CaptureBaseline(context.Context, *CaptureBaselineRequest) (*ApplicationRelease, error)
+	OpenExecution(context.Context, *OpenExecutionRequest) (*ApplicationReleaseDetail, error)
+	RequestPromote(context.Context, *RequestPromoteRequest) (*ApplicationReleaseDetail, error)
+	AdvanceStage(context.Context, *AdvanceStageRequest) (*ApplicationRelease, error)
+	RetreatStage(context.Context, *RetreatStageRequest) (*ApplicationRelease, error)
+	SetStageTracks(context.Context, *SetStageTracksRequest) (*ApplicationRelease, error)
+	DecideStageTrack(context.Context, *DecideStageTrackRequest) (*ApplicationRelease, error)
+	AdmitStage(context.Context, *AdmitStageRequest) (*ApplicationRelease, error)
+	RejectStageAdmission(context.Context, *RejectStageAdmissionRequest) (*ApplicationRelease, error)
+	RequestAdmission(context.Context, *RequestAdmissionRequest) (*ApplicationRelease, error)
+	AdmitApprovalTicket(context.Context, *DecideApprovalTicketRequest) (*ApplicationRelease, error)
+	RejectApprovalTicket(context.Context, *DecideApprovalTicketRequest) (*ApplicationRelease, error)
+	WebhookDecideApprovalTicket(context.Context, *WebhookDecideApprovalRequest) (*ApplicationRelease, error)
+	DescribeApprovalTicket(context.Context, *DescribeApprovalTicketRequest) (*ApprovalTicket, error)
+	QueryApprovalTicket(context.Context, *QueryApprovalTicketRequest) (*types.Set[*ApprovalTicket], error)
+	CloseApplicationRelease(context.Context, *CloseApplicationReleaseRequest) (*ApplicationRelease, error)
+	CreateRemediation(context.Context, *CreateRemediationRequest) (*ReleaseRemediation, error)
+	RollbackRemediationMember(context.Context, *RollbackRemediationMemberRequest) (*ReleaseRemediation, error)
+	CompleteRemediation(context.Context, *CompleteRemediationRequest) (*ReleaseRemediation, error)
+	DescribeRemediation(context.Context, *DescribeRemediationRequest) (*ReleaseRemediation, error)
+	Catalog(context.Context) (*ApplicationReleaseCatalog, error)
+	SuggestTargetPath(context.Context, *SuggestTargetPathRequest) (*SuggestTargetPathResult, error)
+}
+
+type CreateApplicationReleaseRequest struct {
+	CreateApplicationReleaseSpec
+}
+
+func (r *CreateApplicationReleaseRequest) Validate() error {
+	r.Normalize()
+	return r.CreateApplicationReleaseSpec.Validate()
+}
+
+type QueryApplicationReleaseRequest struct {
+	*request.PageRequest
+	Namespace     string           `json:"namespace" form:"namespace"`
+	ApplicationId string           `json:"application_id" form:"application_id"`
+	Status        []RELEASE_STATUS `json:"status" form:"status"`
+	PathProfile   PATH_PROFILE     `json:"path_profile" form:"path_profile"`
+	Keywords      string           `json:"keywords" form:"keywords"`
+}
+
+func NewQueryApplicationReleaseRequest() *QueryApplicationReleaseRequest {
+	return &QueryApplicationReleaseRequest{PageRequest: request.NewDefaultPageRequest()}
+}
+
+type DescribeApplicationReleaseRequest struct {
+	ApplicationReleaseId string `json:"application_release_id" validate:"required"`
+	Namespace            string `json:"namespace"`
+}
+
+func (r *DescribeApplicationReleaseRequest) Validate() error {
+	if strings.TrimSpace(r.ApplicationReleaseId) == "" {
+		return exception.NewBadRequest("application_release_id is required")
+	}
+	return nil
+}
+
+type StartApplicationReleaseRequest struct {
+	ApplicationReleaseId string `json:"application_release_id" validate:"required"`
+	Namespace            string `json:"namespace"`
+	Operator             string `json:"-"`
+}
+
+func (r *StartApplicationReleaseRequest) Validate() error {
+	if strings.TrimSpace(r.ApplicationReleaseId) == "" {
+		return exception.NewBadRequest("application_release_id is required")
+	}
+	return nil
+}
+
+// UpdateApplicationReleaseRequest 更新发版单（draft 可改成员/路径；in_progress 仅展示字段）
+type UpdateApplicationReleaseRequest struct {
+	ApplicationReleaseId string `json:"application_release_id" validate:"required"`
+	Namespace            string `json:"namespace"`
+
+	Name           *string       `json:"name,omitempty"`
+	ReleaseVersion *string       `json:"release_version,omitempty"`
+	ChangeRef      *string       `json:"change_ref,omitempty"`
+	ChangeKind     *CHANGE_KIND  `json:"change_kind,omitempty"`
+	Remark         *string       `json:"remark,omitempty"`
+	IncidentRef    *string       `json:"incident_ref,omitempty"`
+	PathProfile    *PATH_PROFILE `json:"path_profile,omitempty"`
+
+	// 以下仅 draft：非 nil 则整表替换
+	Members    *[]ReleaseMember  `json:"members,omitempty"`
+	TargetPath *[]TargetPathItem `json:"target_path,omitempty"`
+
+	Operator string `json:"-"`
+}
+
+func (r *UpdateApplicationReleaseRequest) Validate() error {
+	if strings.TrimSpace(r.ApplicationReleaseId) == "" {
+		return exception.NewBadRequest("application_release_id is required")
+	}
+	if r.Members != nil {
+		if len(*r.Members) == 0 {
+			return exception.NewBadRequest("members cannot be empty")
+		}
+		for _, m := range *r.Members {
+			if strings.TrimSpace(m.ServiceId) == "" {
+				return exception.NewBadRequest("member.service_id is required")
+			}
+		}
+	}
+	if r.TargetPath != nil {
+		if len(*r.TargetPath) == 0 {
+			return exception.NewBadRequest("target_path cannot be empty")
+		}
+		for _, p := range *r.TargetPath {
+			if strings.TrimSpace(p.EnvironmentId) == "" {
+				return exception.NewBadRequest("target_path.environment_id is required")
+			}
+		}
+	}
+	return nil
+}
+
+type BindStageArtifactsRequest struct {
+	ApplicationReleaseId string           `json:"application_release_id" validate:"required"`
+	Namespace            string           `json:"namespace"`
+	StageKey             string           `json:"stage_key" validate:"required"`
+	Bindings             []ServiceBinding `json:"bindings"`
+	// AutoLatest 为 true 时由服务端选取当前环境最新 available 制品。
+	// 若同时带 ServiceId，则只绑定该成员（合并进现有 bindings）；否则绑定全部成员。
+	AutoLatest bool   `json:"auto_latest"`
+	ServiceId  string `json:"service_id,omitempty"`
+	Operator   string `json:"-"`
+}
+
+func (r *BindStageArtifactsRequest) Validate() error {
+	if strings.TrimSpace(r.ApplicationReleaseId) == "" {
+		return exception.NewBadRequest("application_release_id is required")
+	}
+	if strings.TrimSpace(r.StageKey) == "" {
+		return exception.NewBadRequest("stage_key is required")
+	}
+	if strings.TrimSpace(r.ServiceId) != "" {
+		if !r.AutoLatest && len(r.Bindings) == 0 {
+			return exception.NewBadRequest("service_id requires auto_latest=true or bindings")
+		}
+		return nil
+	}
+	if !r.AutoLatest && len(r.Bindings) == 0 {
+		return exception.NewBadRequest("bindings is required (or set auto_latest=true)")
+	}
+	return nil
+}
+
+type CaptureBaselineRequest struct {
+	ApplicationReleaseId string `json:"application_release_id" validate:"required"`
+	Namespace            string `json:"namespace"`
+	StageKey             string `json:"stage_key" validate:"required"`
+	// ServiceId 非空时只采集/刷新该成员基线并合并进 stage.baseline.members。
+	ServiceId    string `json:"service_id,omitempty"`
+	ForceRefresh bool   `json:"force_refresh"`
+	Operator     string `json:"-"`
+}
+
+func (r *CaptureBaselineRequest) Validate() error {
+	if strings.TrimSpace(r.ApplicationReleaseId) == "" {
+		return exception.NewBadRequest("application_release_id is required")
+	}
+	if strings.TrimSpace(r.StageKey) == "" {
+		return exception.NewBadRequest("stage_key is required")
+	}
+	return nil
+}
+
+type OpenExecutionMemberSpec struct {
+	ServiceId string `json:"service_id"`
+	LaneId    string `json:"lane_id"`
+	Order     int    `json:"order,omitempty"`
+	Phase     string `json:"phase,omitempty"`
+}
+
+type OpenExecutionRequest struct {
+	ApplicationReleaseId string                   `json:"application_release_id" validate:"required"`
+	Namespace            string                   `json:"namespace"`
+	StageKey             string                   `json:"stage_key" validate:"required"`
+	ExecutionMode        EXECUTION_MODE           `json:"execution_mode"`
+	SessionType          string                   `json:"session_type,omitempty"`
+	LaneId               string                   `json:"lane_id,omitempty"` // full_link 共用泳道（Members 未填 lane 时）
+	ServiceId            string                   `json:"service_id,omitempty"` // single 模式
+	EntryServiceId       string                   `json:"entry_service_id,omitempty"`
+	EntryLaneId          string                   `json:"entry_lane_id,omitempty"`
+	Members              []OpenExecutionMemberSpec `json:"members,omitempty"` // full_link；空则用阶段绑定 + LaneId
+	// Force：阶段已有执行引用时废弃旧 ref 再开（默认不 Cancel 旧 Session/Program；见 DESIGN §17.2）
+	Force bool `json:"force,omitempty"`
+	// CancelAbandoned：配合 force，尽力 Cancel 旧 Session/Program（失败不阻断新开）
+	CancelAbandoned bool   `json:"cancel_abandoned,omitempty"`
+	Operator        string `json:"-"`
+}
+
+func (r *OpenExecutionRequest) Validate() error {
+	if strings.TrimSpace(r.ApplicationReleaseId) == "" {
+		return exception.NewBadRequest("application_release_id is required")
+	}
+	if strings.TrimSpace(r.StageKey) == "" {
+		return exception.NewBadRequest("stage_key is required")
+	}
+	if r.ExecutionMode == "" {
+		r.ExecutionMode = EXECUTION_MODE_SINGLE
+	}
+	if r.ExecutionMode != EXECUTION_MODE_SINGLE && r.ExecutionMode != EXECUTION_MODE_FULL_LINK {
+		return exception.NewBadRequest("execution_mode must be single or full_link")
+	}
+	return nil
+}
+
+// RequestPromoteRequest 触发制品晋升流水线（不在 apprelease 内做镜像复制）
+type RequestPromoteRequest struct {
+	ApplicationReleaseId string            `json:"application_release_id" validate:"required"`
+	Namespace            string            `json:"namespace"`
+	StageKey             string            `json:"stage_key" validate:"required"` // 源阶段（已绑定制品）
+	TargetStageKey       string            `json:"target_stage_key,omitempty"`  // 默认下一阶段
+	TemplateId           string            `json:"template_id,omitempty"`       // 可选；空则回落空间 Extras 默认晋升模板
+	Params               map[string]string `json:"params,omitempty"`
+	Operator             string            `json:"-"`
+}
+
+func (r *RequestPromoteRequest) Validate() error {
+	if strings.TrimSpace(r.ApplicationReleaseId) == "" {
+		return exception.NewBadRequest("application_release_id is required")
+	}
+	if strings.TrimSpace(r.StageKey) == "" {
+		return exception.NewBadRequest("stage_key is required")
+	}
+	return nil
+}
+
+type RetreatStageRequest struct {
+	ApplicationReleaseId string `json:"application_release_id" validate:"required"`
+	Namespace            string `json:"namespace"`
+	StageKey             string `json:"stage_key" validate:"required"`
+	Operator             string `json:"-"`
+}
+
+func (r *RetreatStageRequest) Validate() error {
+	if strings.TrimSpace(r.ApplicationReleaseId) == "" {
+		return exception.NewBadRequest("application_release_id is required")
+	}
+	if strings.TrimSpace(r.StageKey) == "" {
+		return exception.NewBadRequest("stage_key is required")
+	}
+	return nil
+}
+
+type AdmitStageRequest struct {
+	ApplicationReleaseId string `json:"application_release_id" validate:"required"`
+	Namespace            string `json:"namespace"`
+	StageKey             string `json:"stage_key" validate:"required"`
+	Operator             string `json:"-"`
+}
+
+func (r *AdmitStageRequest) Validate() error {
+	if strings.TrimSpace(r.ApplicationReleaseId) == "" {
+		return exception.NewBadRequest("application_release_id is required")
+	}
+	if strings.TrimSpace(r.StageKey) == "" {
+		return exception.NewBadRequest("stage_key is required")
+	}
+	return nil
+}
+
+type RejectStageAdmissionRequest struct {
+	ApplicationReleaseId string `json:"application_release_id" validate:"required"`
+	Namespace            string `json:"namespace"`
+	StageKey             string `json:"stage_key" validate:"required"`
+	Remark               string `json:"remark,omitempty"`
+	Operator             string `json:"-"`
+}
+
+func (r *RejectStageAdmissionRequest) Validate() error {
+	if strings.TrimSpace(r.ApplicationReleaseId) == "" {
+		return exception.NewBadRequest("application_release_id is required")
+	}
+	if strings.TrimSpace(r.StageKey) == "" {
+		return exception.NewBadRequest("stage_key is required")
+	}
+	return nil
+}
+
+// RequestAdmissionRequest 确保阶段有 pending ApprovalTicket
+type RequestAdmissionRequest struct {
+	ApplicationReleaseId string `json:"application_release_id" validate:"required"`
+	Namespace            string `json:"namespace"`
+	StageKey             string `json:"stage_key" validate:"required"`
+	Operator             string `json:"-"`
+}
+
+func (r *RequestAdmissionRequest) Validate() error {
+	if strings.TrimSpace(r.ApplicationReleaseId) == "" {
+		return exception.NewBadRequest("application_release_id is required")
+	}
+	if strings.TrimSpace(r.StageKey) == "" {
+		return exception.NewBadRequest("stage_key is required")
+	}
+	return nil
+}
+
+// DecideApprovalTicketRequest builtin Ticket 通过/驳回
+type DecideApprovalTicketRequest struct {
+	TicketId  string `json:"ticket_id" validate:"required"`
+	Namespace string `json:"namespace"`
+	Remark    string `json:"remark,omitempty"`
+	Operator  string `json:"-"`
+}
+
+func (r *DecideApprovalTicketRequest) Validate() error {
+	if strings.TrimSpace(r.TicketId) == "" {
+		return exception.NewBadRequest("ticket_id is required")
+	}
+	return nil
+}
+
+// WebhookDecideApprovalRequest 外部 OA/自动化回调决裁（免登录，靠空间 webhook secret）
+type WebhookDecideApprovalRequest struct {
+	TicketId  string                 `json:"ticket_id" validate:"required"`
+	Status    APPROVAL_TICKET_STATUS `json:"status" validate:"required"` // approved | rejected
+	Remark    string                 `json:"remark,omitempty"`
+	DecidedBy string                 `json:"decided_by,omitempty"`
+	Secret    string                 `json:"secret,omitempty"` // 也可放 Header
+}
+
+func (r *WebhookDecideApprovalRequest) Validate() error {
+	if r == nil {
+		return exception.NewBadRequest("request is required")
+	}
+	if strings.TrimSpace(r.TicketId) == "" {
+		return exception.NewBadRequest("ticket_id is required")
+	}
+	switch r.Status {
+	case APPROVAL_TICKET_APPROVED, APPROVAL_TICKET_REJECTED:
+		return nil
+	default:
+		return exception.NewBadRequest("status must be approved|rejected")
+	}
+}
+
+// DescribeApprovalTicketRequest 查询审批单
+type DescribeApprovalTicketRequest struct {
+	TicketId  string `json:"ticket_id" validate:"required"`
+	Namespace string `json:"namespace"`
+}
+
+func (r *DescribeApprovalTicketRequest) Validate() error {
+	if strings.TrimSpace(r.TicketId) == "" {
+		return exception.NewBadRequest("ticket_id is required")
+	}
+	return nil
+}
+
+// QueryApprovalTicketRequest 审批待办/历史列表
+type QueryApprovalTicketRequest struct {
+	*request.PageRequest
+	Namespace            string                   `json:"namespace" form:"namespace"`
+	Status               []APPROVAL_TICKET_STATUS `json:"status" form:"status"`
+	ApplicationReleaseId string                   `json:"application_release_id" form:"application_release_id"`
+	StageKey             string                   `json:"stage_key" form:"stage_key"`
+	// Mine=true：仅当前用户可批（approver_roles）的 Ticket；pending 时排除禁自批创建人
+	Mine bool `json:"mine" form:"mine"`
+}
+
+func NewQueryApprovalTicketRequest() *QueryApprovalTicketRequest {
+	return &QueryApprovalTicketRequest{PageRequest: request.NewDefaultPageRequest()}
+}
+
+type AdvanceStageRequest struct {
+	ApplicationReleaseId string `json:"application_release_id" validate:"required"`
+	Namespace            string `json:"namespace"`
+	StageKey             string `json:"stage_key" validate:"required"`
+	MarkPassed           bool   `json:"mark_passed"` // true=本阶段 passed 并切下一焦点；false=仅 verified
+	Operator             string `json:"-"`
+}
+
+func (r *AdvanceStageRequest) Validate() error {
+	if strings.TrimSpace(r.ApplicationReleaseId) == "" {
+		return exception.NewBadRequest("application_release_id is required")
+	}
+	if strings.TrimSpace(r.StageKey) == "" {
+		return exception.NewBadRequest("stage_key is required")
+	}
+	return nil
+}
+
+// SetStageTracksRequest 整表替换阶段验证轨
+type SetStageTracksRequest struct {
+	ApplicationReleaseId string              `json:"application_release_id" validate:"required"`
+	Namespace            string              `json:"namespace"`
+	StageKey             string              `json:"stage_key" validate:"required"`
+	Tracks               []ReleaseStageTrack `json:"tracks"`
+	Operator             string              `json:"-"`
+}
+
+func (r *SetStageTracksRequest) Validate() error {
+	if strings.TrimSpace(r.ApplicationReleaseId) == "" {
+		return exception.NewBadRequest("application_release_id is required")
+	}
+	if strings.TrimSpace(r.StageKey) == "" {
+		return exception.NewBadRequest("stage_key is required")
+	}
+	return nil
+}
+
+// DecideStageTrackRequest 手工决裁单轨
+type DecideStageTrackRequest struct {
+	ApplicationReleaseId string       `json:"application_release_id" validate:"required"`
+	Namespace            string       `json:"namespace"`
+	StageKey             string       `json:"stage_key" validate:"required"`
+	TrackKey             string       `json:"track_key" validate:"required"`
+	Status               TRACK_STATUS `json:"status" validate:"required"`
+	Remark               string       `json:"remark,omitempty"`
+	Operator             string       `json:"-"`
+}
+
+func (r *DecideStageTrackRequest) Validate() error {
+	if strings.TrimSpace(r.ApplicationReleaseId) == "" {
+		return exception.NewBadRequest("application_release_id is required")
+	}
+	if strings.TrimSpace(r.StageKey) == "" {
+		return exception.NewBadRequest("stage_key is required")
+	}
+	if strings.TrimSpace(r.TrackKey) == "" {
+		return exception.NewBadRequest("track_key is required")
+	}
+	return nil
+}
+
+type CloseApplicationReleaseRequest struct {
+	ApplicationReleaseId string          `json:"application_release_id" validate:"required"`
+	Namespace            string          `json:"namespace"`
+	Outcome              RELEASE_OUTCOME `json:"outcome" validate:"required"`
+	Operator             string          `json:"-"`
+}
+
+func (r *CloseApplicationReleaseRequest) Validate() error {
+	if strings.TrimSpace(r.ApplicationReleaseId) == "" {
+		return exception.NewBadRequest("application_release_id is required")
+	}
+	if r.Outcome == "" {
+		return exception.NewBadRequest("outcome is required")
+	}
+	return nil
+}
+
+type CreateRemediationRequest struct {
+	ApplicationReleaseId string           `json:"application_release_id" validate:"required"`
+	Namespace            string           `json:"namespace"`
+	StageKey             string           `json:"stage_key" validate:"required"`
+	Mode                 REMEDIATION_MODE `json:"mode"`
+	CreateBy             string           `json:"-"`
+}
+
+func (r *CreateRemediationRequest) Validate() error {
+	if strings.TrimSpace(r.ApplicationReleaseId) == "" {
+		return exception.NewBadRequest("application_release_id is required")
+	}
+	if strings.TrimSpace(r.StageKey) == "" {
+		return exception.NewBadRequest("stage_key is required")
+	}
+	if r.Mode == "" {
+		r.Mode = REMEDIATION_MODE_MANUAL
+	}
+	switch r.Mode {
+	case REMEDIATION_MODE_MANUAL, REMEDIATION_MODE_AUTO_BATCH:
+		return nil
+	default:
+		return exception.NewBadRequest("remediation mode must be manual|auto_batch")
+	}
+}
+
+type RollbackRemediationMemberRequest struct {
+	RemediationId string `json:"remediation_id" validate:"required"`
+	Namespace     string `json:"namespace"`
+	ServiceId     string `json:"service_id" validate:"required"`
+	Operator      string `json:"-"`
+}
+
+func (r *RollbackRemediationMemberRequest) Validate() error {
+	if strings.TrimSpace(r.RemediationId) == "" {
+		return exception.NewBadRequest("remediation_id is required")
+	}
+	if strings.TrimSpace(r.ServiceId) == "" {
+		return exception.NewBadRequest("service_id is required")
+	}
+	return nil
+}
+
+type CompleteRemediationRequest struct {
+	RemediationId string `json:"remediation_id" validate:"required"`
+	Namespace     string `json:"namespace"`
+	Operator      string `json:"-"`
+}
+
+func (r *CompleteRemediationRequest) Validate() error {
+	if strings.TrimSpace(r.RemediationId) == "" {
+		return exception.NewBadRequest("remediation_id is required")
+	}
+	return nil
+}
+
+type DescribeRemediationRequest struct {
+	RemediationId string `json:"remediation_id" validate:"required"`
+	Namespace     string `json:"namespace"`
+}
+
+func (r *DescribeRemediationRequest) Validate() error {
+	if strings.TrimSpace(r.RemediationId) == "" {
+		return exception.NewBadRequest("remediation_id is required")
+	}
+	return nil
+}
+
+// SuggestTargetPathRequest 按路径档软建议环境序（HotfixPathPolicy · P3）
+type SuggestTargetPathRequest struct {
+	Namespace   string       `json:"namespace" form:"namespace"`
+	PathProfile PATH_PROFILE `json:"path_profile" form:"path_profile"`
+}
+
+func (r *SuggestTargetPathRequest) Validate() error {
+	if r == nil {
+		return exception.NewBadRequest("request is required")
+	}
+	p := PATH_PROFILE(strings.TrimSpace(string(r.PathProfile)))
+	if p == "" {
+		r.PathProfile = PATH_PROFILE_STANDARD
+		return nil
+	}
+	if p != PATH_PROFILE_STANDARD && p != PATH_PROFILE_HOTFIX {
+		return exception.NewBadRequest("path_profile must be standard or hotfix")
+	}
+	r.PathProfile = p
+	return nil
+}

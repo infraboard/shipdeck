@@ -1,0 +1,291 @@
+<template>
+  <div class="list-hero-page page-container">
+    <section class="detail-hero">
+      <div class="detail-hero-main">
+        <div class="detail-hero-title-row">
+          <h1 class="detail-hero-title">质量门禁</h1>
+          <a-tag color="arcoblue" size="medium">系统</a-tag>
+        </div>
+        <p class="detail-hero-desc">
+          按服务业务关键级（criticality）配置证据阈值；同等级服务共用本档，服务表单只选等级不改数字
+        </p>
+      </div>
+      <div class="detail-hero-actions">
+        <a-button type="primary" :loading="saving" @click="handleSave">保存当前档</a-button>
+      </div>
+    </section>
+
+    <div class="list-body">
+      <div class="list-panel page-panel detail-tabs-card">
+        <a-spin :loading="loading">
+          <a-tabs v-model:active-key="activeCrit" type="line" @change="onTabChange">
+            <a-tab-pane
+              v-for="p in profiles"
+              :key="p.criticality"
+              :title="profileTabTitle(p)"
+            >
+              <div class="profile-pane">
+                <a-form layout="vertical" :model="editForm">
+                  <a-row :gutter="16">
+                    <a-col :span="12">
+                      <a-form-item label="档位名称">
+                        <a-input v-model="editForm.name" allow-clear />
+                      </a-form-item>
+                    </a-col>
+                    <a-col :span="12">
+                      <a-form-item label="启用">
+                        <a-switch v-model="editForm.enabled" />
+                      </a-form-item>
+                    </a-col>
+                  </a-row>
+
+                  <a-divider orientation="left">证据阈值</a-divider>
+                  <div
+                    v-for="rule in editForm.rules"
+                    :key="rule.kind"
+                    class="rule-block"
+                  >
+                    <div class="rule-head">
+                      <strong>{{ kindLabel(rule.kind) }}</strong>
+                      <code>{{ rule.kind }}</code>
+                      <a-checkbox v-model="rule.require">必检</a-checkbox>
+                    </div>
+                    <a-row :gutter="12">
+                      <template v-if="rule.kind === 'unit_test'">
+                        <a-col :span="8">
+                          <a-form-item label="max_failed">
+                            <a-input-number
+                              v-model="rule.max_failed"
+                              :min="0"
+                              style="width: 100%"
+                            />
+                          </a-form-item>
+                        </a-col>
+                        <a-col :span="8">
+                          <a-form-item label="min_pass_rate">
+                            <a-input-number
+                              v-model="rule.min_pass_rate"
+                              :min="0"
+                              :max="1"
+                              :step="0.01"
+                              style="width: 100%"
+                            />
+                          </a-form-item>
+                        </a-col>
+                      </template>
+                      <template v-else-if="rule.kind === 'coverage'">
+                        <a-col :span="8">
+                          <a-form-item label="min_line_rate">
+                            <a-input-number
+                              v-model="rule.min_line_rate"
+                              :min="0"
+                              :max="1"
+                              :step="0.01"
+                              style="width: 100%"
+                            />
+                          </a-form-item>
+                        </a-col>
+                      </template>
+                      <template v-else-if="rule.kind === 'code_quality'">
+                        <a-col :span="8">
+                          <a-form-item label="min_rating">
+                            <a-input v-model="rule.min_rating" placeholder="A/B/C…" allow-clear />
+                          </a-form-item>
+                        </a-col>
+                        <a-col :span="8">
+                          <a-form-item label="require_gate_passed">
+                            <a-switch v-model="rule.require_gate_passed" />
+                          </a-form-item>
+                        </a-col>
+                      </template>
+                      <template v-else-if="rule.kind === 'sbom' || rule.kind === 'misc'">
+                        <a-col :span="24">
+                          <div class="rule-hint">存在性必检：勾选「必检」即要求有成功上报的该类型证据</div>
+                        </a-col>
+                      </template>
+                      <template v-else-if="rule.kind === 'signature'">
+                        <a-col :span="8">
+                          <a-form-item label="require_verified">
+                            <a-switch v-model="rule.require_gate_passed" />
+                          </a-form-item>
+                        </a-col>
+                        <a-col :span="16">
+                          <div class="rule-hint">开启后要求 verified=true</div>
+                        </a-col>
+                      </template>
+                      <template v-else>
+                        <a-col :span="8">
+                          <a-form-item label="max_critical">
+                            <a-input-number
+                              v-model="rule.max_critical"
+                              :min="0"
+                              style="width: 100%"
+                            />
+                          </a-form-item>
+                        </a-col>
+                        <a-col :span="8">
+                          <a-form-item label="max_high">
+                            <a-input-number
+                              v-model="rule.max_high"
+                              :min="0"
+                              style="width: 100%"
+                            />
+                          </a-form-item>
+                        </a-col>
+                      </template>
+                    </a-row>
+                  </div>
+                </a-form>
+              </div>
+            </a-tab-pane>
+          </a-tabs>
+        </a-spin>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { ref, onMounted } from 'vue'
+import { Message } from '@arco-design/web-vue'
+import API from '@/api'
+import {
+  ARTIFACT_EVIDENCE_KIND_OPTIONS,
+  ensureArtifactCatalog,
+  evidenceKindLabel,
+} from '@/utils/artifact'
+import { criticalityLabel, ensureApplicationCatalog } from '@/utils/application'
+
+const loading = ref(false)
+const saving = ref(false)
+const profiles = ref([])
+const activeCrit = ref('medium')
+const editForm = ref({
+  name: '',
+  enabled: true,
+  rules: [],
+})
+
+const kindLabel = (k) => evidenceKindLabel(k) || k
+const profileTabTitle = (p) => criticalityLabel(p.criticality) || p.criticality
+
+const ensureRules = (rules) => {
+  const byKind = Object.fromEntries((rules || []).map((r) => [r.kind, { ...r }]))
+  const kinds = ARTIFACT_EVIDENCE_KIND_OPTIONS.map((o) => o.value).filter(Boolean)
+  const fallback = [
+    'unit_test',
+    'coverage',
+    'code_quality',
+    'sast',
+    'sca',
+    'image_scan',
+    'sbom',
+    'signature',
+    'misc',
+  ]
+  return (kinds.length ? kinds : fallback).map((kind) => ({
+    kind,
+    require: false,
+    max_failed: undefined,
+    min_pass_rate: undefined,
+    min_line_rate: undefined,
+    min_rating: '',
+    require_gate_passed: false,
+    max_critical: undefined,
+    max_high: undefined,
+    ...(byKind[kind] || {}),
+  }))
+}
+
+const loadProfileIntoForm = (p) => {
+  editForm.value = {
+    name: p?.name || '',
+    enabled: p?.enabled !== false,
+    rules: ensureRules(p?.rules),
+  }
+}
+
+const onTabChange = (key) => {
+  const p = profiles.value.find((x) => x.criticality === key)
+  loadProfileIntoForm(p)
+}
+
+const load = async () => {
+  try {
+    loading.value = true
+    await Promise.all([ensureArtifactCatalog(), ensureApplicationCatalog()])
+    const res = await API.flow.ArtifactQualityProfiles()
+    profiles.value = res?.items || []
+    if (!profiles.value.find((p) => p.criticality === activeCrit.value) && profiles.value[0]) {
+      activeCrit.value = profiles.value[0].criticality
+    }
+    loadProfileIntoForm(profiles.value.find((p) => p.criticality === activeCrit.value))
+  } catch {
+    Message.error('加载质量档位失败')
+  } finally {
+    loading.value = false
+  }
+}
+
+const handleSave = async () => {
+  try {
+    saving.value = true
+    const payload = {
+      name: editForm.value.name,
+      enabled: editForm.value.enabled,
+      rules: editForm.value.rules.map((r) => {
+        const out = { kind: r.kind, require: !!r.require }
+        if (r.max_failed != null && r.max_failed !== '') out.max_failed = Number(r.max_failed)
+        if (r.min_pass_rate != null && r.min_pass_rate !== '') out.min_pass_rate = Number(r.min_pass_rate)
+        if (r.min_line_rate != null && r.min_line_rate !== '') out.min_line_rate = Number(r.min_line_rate)
+        if (r.min_rating) out.min_rating = r.min_rating
+        if (r.require_gate_passed) out.require_gate_passed = true
+        if (r.max_critical != null && r.max_critical !== '') out.max_critical = Number(r.max_critical)
+        if (r.max_high != null && r.max_high !== '') out.max_high = Number(r.max_high)
+        return out
+      }),
+    }
+    const updated = await API.flow.ArtifactQualityProfileUpdate(activeCrit.value, payload)
+    const idx = profiles.value.findIndex((p) => p.criticality === activeCrit.value)
+    if (idx >= 0) profiles.value[idx] = updated
+    Message.success('已保存')
+  } catch {
+    Message.error('保存失败')
+  } finally {
+    saving.value = false
+  }
+}
+
+onMounted(load)
+</script>
+
+<style scoped>
+.profile-pane {
+  padding: 8px 4px 24px;
+}
+
+.rule-block {
+  margin-bottom: 16px;
+  padding: 12px;
+  border: 1px solid var(--color-border-2);
+  background: var(--color-fill-1);
+}
+
+.rule-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.rule-head code {
+  font-size: 12px;
+  color: var(--color-text-3);
+}
+
+.rule-hint {
+  font-size: 12px;
+  color: var(--color-text-3);
+  line-height: 32px;
+}
+</style>

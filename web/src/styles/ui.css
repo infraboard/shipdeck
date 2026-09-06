@@ -1,0 +1,94 @@
+/**
+ * 浅色产品 UI 基线：直角 + 统一表面 + 统一按钮尺寸 + 隐藏滚动条
+ * 按钮见 ui-square；主次靠 type/status，不靠 size
+ */
+
+.arco-btn,
+.arco-btn.arco-btn-shape-round,
+.arco-btn.arco-btn-shape-circle {
+  border-radius: 0 !important;
+}
+
+.arco-input-wrapper,
+.arco-textarea-wrapper,
+.arco-select-view-single,
+.arco-select-view-multiple,
+.arco-picker,
+.arco-input-tag,
+.arco-tag,
+.arco-pagination-item,
+.arco-pagination-jumper > .arco-input-wrapper {
+  border-radius: 0 !important;
+}
+
+.arco-modal,
+.arco-modal-header,
+.arco-drawer,
+.arco-card,
+.arco-table-container,
+.arco-empty {
+  border-radius: 0;
+}
+
+.arco-dropdown,
+.arco-trigger-popup,
+.arco-select-dropdown,
+.arco-picker-container {
+  border-radius: 0 !important;
+}
+
+/**
+ * 全局隐藏滚动条（仍可用滚轮 / 触控板 / 触控滑动）
+ * 禁止各页再写 thin / 彩色 / 显式 webkit 滚动条装饰。
+ */
+html,
+body {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+*::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  background: transparent !important;
+}
+
+/* 账户下拉：自定义面板，去掉默认 doption 内边距 */
+.account-dropdown-popup.arco-dropdown,
+.account-dropdown-popup .arco-dropdown-list-wrapper,
+.account-dropdown-popup .arco-dropdown-list {
+  padding: 0 !important;
+  margin: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  border: none !important;
+}
+
+/**
+ * 流水线全屏编排：工作区 z-index 1100，高于 Arco 默认弹层 1000。
+ * 全屏时抬高 body 下挂载的 Modal / Dropdown，避免「点了没反应」。
+ */
+body.pipeline-editor-fullscreen .arco-modal-container {
+  z-index: 1300 !important;
+}
+
+body.pipeline-editor-fullscreen .arco-trigger-popup,
+body.pipeline-editor-fullscreen .arco-select-dropdown,
+body.pipeline-editor-fullscreen .arco-dropdown-list-wrapper,
+body.pipeline-editor-fullscreen .arco-picker-container,
+body.pipeline-editor-fullscreen .arco-tooltip-content {
+  z-index: 1310 !important;
+}

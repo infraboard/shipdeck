@@ -1,0 +1,86 @@
+package deployunit
+
+import "github.com/infraboard/shipdeck/server/pkg/catalog"
+
+func releaseCatalogOptions() (
+	capacityClasses []*CatalogOption,
+	releaseShapes []*CatalogOption,
+	slotRoles []*CatalogOption,
+	trafficProviders []*CatalogOption,
+) {
+	capacityClasses = []*CatalogOption{
+		catalog.Opt(string(CAPACITY_STANDARD), "标准集群",
+			catalog.Hint("承接公网主流量"),
+			catalog.Detail("生产 serving 泳道；单槽/蓝绿分批/多槽金丝雀。"),
+		),
+		catalog.Opt(string(CAPACITY_VALIDATION), "验证集群",
+			catalog.Hint("预发/灰度发布，不接主流量"),
+			catalog.Detail("预发全量或灰度发布槽。"),
+		),
+	}
+	releaseShapes = []*CatalogOption{
+		catalog.Opt(string(SHAPE_SINGLE), "单版本",
+			catalog.Hint("standard / 单槽"),
+		),
+		catalog.Opt(string(SHAPE_BLUE_GREEN), "蓝绿双集群",
+			catalog.Hint("standard / 两集群 + 共用 LB"),
+		),
+		catalog.Opt(string(SHAPE_MULTI_SLOT), "多槽",
+			catalog.Hint("standard / 金丝雀等多槽"),
+		),
+		catalog.Opt(string(SHAPE_PRE_RELEASE), "预发验证",
+			catalog.Hint("validation"),
+		),
+		catalog.Opt(string(SHAPE_GRAY), "灰度发布",
+			catalog.Hint("validation / 白名单"),
+		),
+	}
+	slotRoles = []*CatalogOption{
+		catalog.Opt(string(SLOT_STABLE), "稳定槽",
+			catalog.Hint("single / 直发单槽"),
+		),
+		catalog.Opt(string(SLOT_BLUE), "蓝集群",
+			catalog.Hint("blue_green / 主版本侧"),
+		),
+		catalog.Opt(string(SLOT_GREEN), "绿集群",
+			catalog.Hint("blue_green / 对侧扩容"),
+		),
+		catalog.Opt(string(SLOT_A), "slot_a（主版本）",
+			catalog.Hint("multi_slot / stable 主版本池"),
+		),
+		catalog.Opt(string(SLOT_B), "slot_b（金丝雀）",
+			catalog.Hint("multi_slot / canary 金丝雀池"),
+		),
+		catalog.Opt(string(SLOT_C), "slot_c",
+			catalog.Hint("multi_slot / 扩展槽位"),
+		),
+		catalog.Opt(string(SLOT_PRE_RELEASE), "预发槽",
+			catalog.Hint("validation / 预发验证"),
+		),
+		catalog.Opt(string(SLOT_GRAY), "灰度槽",
+			catalog.Hint("validation / 白名单灰度"),
+		),
+	}
+	trafficProviders = []*CatalogOption{
+		catalog.Opt(string(TRAFFIC_PROVIDER_APISIX), "APISIX 边缘网关",
+			catalog.Hint("默认"),
+			catalog.Detail("独立 APISIX Admin API；切流/调权/白名单走网关设施。未登记网关时动作失败。"),
+		),
+		catalog.Opt(string(TRAFFIC_PROVIDER_LB), "负载均衡 / 云 LB",
+			catalog.Hint("Webhook"),
+			catalog.Detail("有 webhook_url 才下发；否则仅账本。"),
+		),
+		catalog.Opt(string(TRAFFIC_PROVIDER_INGRESS), "Ingress",
+			catalog.Hint("仅账本"),
+			catalog.Detail("第一期不执行，避免与 APISIX 抢语义。"),
+		),
+		catalog.Opt(string(TRAFFIC_PROVIDER_MESH), "Service Mesh",
+			catalog.Hint("Webhook"),
+		),
+		catalog.Opt(string(TRAFFIC_PROVIDER_MANUAL), "手动/内网",
+			catalog.Hint("预发"),
+			catalog.Detail("永不调用执行面，仅记账。"),
+		),
+	}
+	return capacityClasses, releaseShapes, slotRoles, trafficProviders
+}

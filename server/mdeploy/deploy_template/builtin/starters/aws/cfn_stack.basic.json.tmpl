@@ -1,0 +1,28 @@
+{
+  "apiVersion": "mdeploy.devops/v1",
+  "kind": "AwsCfnStack",
+  "metadata": {
+    "name": "{{ .Unit.Name }}",
+    "labels": {
+      "mdeploy.io/service": "{{ .Service.Name }}",
+      "mdeploy.io/app": "{{ .App.Name }}",
+      "env": "{{ .Env.Name }}"
+    }
+  },
+  "spec": {
+    "stack_name": "{{ .Service.Name }}-{{ .Env.Name }}",
+    "region": "{{ .Target.Region }}",
+    "account_ref": "{{ .Target.AccountRef }}",
+    "template_url": "{{ .Params.template_url }}",
+    "parameters": {
+      "ServiceName": "{{ .Service.Name }}",
+      "ApplicationName": "{{ .App.Name }}",
+      "EnvName": "{{ .Env.Name }}"
+    },
+    "tags": {
+      "mdeploy.io/service": "{{ .Service.Name }}",
+      "mdeploy.io/app": "{{ .App.Name }}",
+      "mdeploy.io/env": "{{ .Env.Name }}"
+    }
+  }
+}

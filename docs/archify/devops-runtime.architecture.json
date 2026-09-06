@@ -1,0 +1,295 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "DevOps 平台运行时架构",
+    "locale": "zh-CN",
+    "output": "devops-runtime.html",
+    "quality_profile": "showcase",
+    "views": [
+      {
+        "id": "console-path",
+        "label": "控制台主路径",
+        "focus": ["browser", "web", "api", "mcenter", "flow"],
+        "note": "浏览器经 Vue Console 进入 REST/SSE/WS，先过 mcenter 鉴权再进入 flow。"
+      },
+      {
+        "id": "agent-dispatch",
+        "label": "Agent 调度执行",
+        "focus": ["flow", "agent_gw", "agent", "runner", "redis"],
+        "note": "Task 经 Agent Gateway 以 WS+DAGP 下发；Presence/Lock 在 Redis，多副本 Fabric 用 NATS。"
+      },
+      {
+        "id": "release-infra",
+        "label": "发布与外部平台",
+        "focus": ["mdeploy", "api", "platforms", "mysql"],
+        "note": "mdeploy/cmdb 管发布与设施；Vault、APISIX、Kubernetes 为外部控制面。"
+      }
+    ]
+  },
+  "components": [
+    {
+      "id": "browser",
+      "type": "external",
+      "label": "浏览器用户",
+      "sublabel": "Console / Token",
+      "pos": [40, 300],
+      "size": [120, 60]
+    },
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "Vue Web",
+      "sublabel": "Arco · Vite",
+      "pos": [220, 300],
+      "size": [130, 60],
+      "tag": "web/"
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "devops-server",
+      "sublabel": "HTTP/SSE/WS :8080",
+      "pos": [420, 300],
+      "size": [148, 60],
+      "tag": "server/"
+    },
+    {
+      "id": "mcenter",
+      "type": "security",
+      "label": "mcenter",
+      "sublabel": "Token · Authz · NS",
+      "pos": [420, 120],
+      "size": [148, 60],
+      "tag": "鉴权中间件"
+    },
+    {
+      "id": "flow",
+      "type": "backend",
+      "label": "flow",
+      "sublabel": "Pipeline · Job · Task",
+      "pos": [640, 300],
+      "size": [140, 60],
+      "tag": "交付域"
+    },
+    {
+      "id": "mdeploy",
+      "type": "backend",
+      "label": "mdeploy / cmdb",
+      "sublabel": "发布 · Env · Facility",
+      "pos": [640, 460],
+      "size": [140, 60],
+      "tag": "发布/资源"
+    },
+    {
+      "id": "agent_gw",
+      "type": "backend",
+      "label": "Agent Gateway",
+      "sublabel": "WS · DAGP · Dispatch",
+      "pos": [850, 300],
+      "size": [150, 60],
+      "tag": "flow/agent"
+    },
+    {
+      "id": "agent",
+      "type": "backend",
+      "label": "devops-agent",
+      "sublabel": "出站 WS 客户端",
+      "pos": [1070, 320],
+      "size": [140, 60],
+      "tag": "agent/"
+    },
+    {
+      "id": "runner",
+      "type": "cloud",
+      "label": "Task Runners",
+      "sublabel": "docker_runner · Plugins",
+      "pos": [1070, 480],
+      "size": [140, 60]
+    },
+    {
+      "id": "mysql",
+      "type": "database",
+      "label": "MySQL",
+      "sublabel": "GORM 主存",
+      "pos": [420, 540],
+      "size": [130, 56]
+    },
+    {
+      "id": "redis",
+      "type": "database",
+      "label": "Redis / NATS",
+      "sublabel": "Presence · Fabric",
+      "pos": [850, 540],
+      "size": [150, 56],
+      "tag": "多副本"
+    },
+    {
+      "id": "platforms",
+      "type": "cloud",
+      "label": "外部平台",
+      "sublabel": "Vault · APISIX · K8s",
+      "pos": [1070, 120],
+      "size": [140, 60]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Client",
+      "wraps": ["browser", "web"],
+      "pad": 18
+    },
+    {
+      "kind": "security-group",
+      "label": "Control Plane · devops-server",
+      "wraps": ["api", "mcenter", "flow", "mdeploy", "agent_gw"],
+      "pad": 16
+    },
+    {
+      "kind": "region",
+      "label": "Execution Edge",
+      "wraps": ["agent", "runner"],
+      "pad": 16
+    }
+  ],
+  "connections": [
+    {
+      "id": "browser-web",
+      "from": "browser",
+      "to": "web",
+      "label": "HTTPS",
+      "variant": "emphasis"
+    },
+    {
+      "id": "web-api",
+      "from": "web",
+      "to": "api",
+      "label": "REST / WS / SSE",
+      "variant": "emphasis",
+      "labelDy": -30
+    },
+    {
+      "id": "api-mcenter",
+      "from": "api",
+      "to": "mcenter",
+      "label": "Bearer / API Key",
+      "variant": "security",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "labelDx": -72
+    },
+    {
+      "id": "api-flow",
+      "from": "api",
+      "to": "flow",
+      "label": "交付 API",
+      "variant": "emphasis",
+      "labelDy": -30
+    },
+    {
+      "id": "api-mdeploy",
+      "from": "api",
+      "to": "mdeploy",
+      "label": "发布 / CMDB",
+      "fromSide": "bottom",
+      "toSide": "left",
+      "labelDy": 24
+    },
+    {
+      "id": "flow-gw",
+      "from": "flow",
+      "to": "agent_gw",
+      "label": "Select · Dispatch",
+      "variant": "emphasis",
+      "labelDy": -30
+    },
+    {
+      "id": "gw-agent",
+      "from": "agent_gw",
+      "to": "agent",
+      "label": "WS + DAGP",
+      "variant": "emphasis",
+      "labelDy": 36
+    },
+    {
+      "id": "agent-runner",
+      "from": "agent",
+      "to": "runner",
+      "label": "Run / Cancel",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelDy": 30
+    },
+    {
+      "id": "api-mysql",
+      "from": "api",
+      "to": "mysql",
+      "label": "SQL",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelDx": -36,
+      "labelDy": 36
+    },
+    {
+      "id": "gw-redis",
+      "from": "agent_gw",
+      "to": "redis",
+      "label": "Presence / Fabric",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelDy": 36
+    },
+    {
+      "id": "mcenter-platforms",
+      "from": "mcenter",
+      "to": "platforms",
+      "label": "Vault / APISIX / K8s",
+      "variant": "dashed",
+      "fromSide": "right",
+      "toSide": "left",
+      "labelDy": -26
+    },
+    {
+      "id": "mcenter-flow",
+      "from": "mcenter",
+      "to": "flow",
+      "label": "RequiredPerm",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelDx": 60,
+      "labelDy": -10
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "进程组成",
+      "items": [
+        "web · devops-server · devops-agent 三进程",
+        "proxy/k8s-proxy 仍为规划占位",
+        "Job Plugins 以容器形态跑在 Agent 侧"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "主路径",
+      "items": [
+        "Console → REST/SSE → mcenter 鉴权 → flow.RunPipeline",
+        "Task 经 Agent Gateway / DAGP 下发 docker_runner",
+        "Redis Presence + NATS Fabric 支撑多副本调度"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "信任边界",
+      "items": [
+        "浏览器只持 Bearer，不持 Agent Key",
+        "Agent 出站 WS（Origin 空）+ Agent-Key 握手",
+        "Namespace 租户隔离；Secret 可落 Vault 或库内加密"
+      ]
+    }
+  ]
+}

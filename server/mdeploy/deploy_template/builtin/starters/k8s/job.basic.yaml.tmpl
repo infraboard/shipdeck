@@ -1,0 +1,28 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Service.Name }}
+  namespace: {{ .Target.K8sNamespace }}
+  labels:
+    app.kubernetes.io/name: {{ .Service.Name }}
+    app.kubernetes.io/part-of: {{ .App.Name }}
+    app.kubernetes.io/instance: {{ .Service.Name }}-{{ .Env.Name }}
+    env: {{ .Env.Name }}
+spec:
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ .Service.Name }}
+        app.kubernetes.io/part-of: {{ .App.Name }}
+        app.kubernetes.io/instance: {{ .Service.Name }}-{{ .Env.Name }}
+        env: {{ .Env.Name }}
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: {{ .Service.Name }}
+          image: {{ .Workload.Image }}
+          env:
+            - name: DEPLOY_SERVICE
+              value: {{ .Service.Name }}
+            - name: DEPLOY_APP
+              value: {{ .App.Name }}

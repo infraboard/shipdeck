@@ -1,0 +1,167 @@
+package api
+
+import (
+	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
+	"github.com/infraboard/shipdeck/server/mcenter/permission"
+	"github.com/infraboard/shipdeck/server/mcenter/token/middleware"
+
+	restfulspec "github.com/emicklei/go-restful-openapi/v2"
+	"github.com/emicklei/go-restful/v3"
+	"github.com/infraboard/mcube/v2/ioc"
+	"github.com/infraboard/mcube/v2/ioc/config/gorestful"
+)
+
+func init() {
+	ioc.Api().Registry(&DeployUnitRestfulApiHandler{})
+}
+
+type DeployUnitRestfulApiHandler struct {
+	ioc.ObjectImpl
+	svc deployunit.Service
+}
+
+func (h *DeployUnitRestfulApiHandler) Name() string { return deployunit.APP_NAME }
+
+func (h *DeployUnitRestfulApiHandler) Init() error {
+	h.svc = deployunit.GetService()
+	tags := []string{"部署单元"}
+	ws := gorestful.ObjectRouter(h)
+
+	ws.Route(ws.GET("/catalog").To(h.GetDeployUnitCatalog).
+		Doc("部署单元字典（状态等）").
+		Notes("部署单元字典（状态等）。无筛选参数；返回枚举/选项供前端与集成方使用。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployDeployRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Writes(deployunit.DeployUnitCatalog{}).
+		Returns(200, "OK", deployunit.DeployUnitCatalog{}))
+
+	ws.Route(ws.GET("").To(h.QueryDeployUnit).
+		Doc("部署单元列表").
+		Notes("部署单元列表。支持分页与筛选（见 Query 参数）。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployDeployRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.QueryParameter("keywords", "关键词").DataType("string")).
+		Param(restful.QueryParameter("page_size", "页大小").DataType("integer")).
+		Param(restful.QueryParameter("page_number", "页码").DataType("integer")).
+		Param(restful.QueryParameter("app_id", "应用 Id").DataType("string")).
+		Param(restful.QueryParameter("platform", "平台").DataType("string")).
+		Param(restful.QueryParameter("kind", "形态").DataType("string")).
+		Param(restful.QueryParameter("environment_id", "环境 Id").DataType("string")).
+		Param(restful.QueryParameter("service_id", "服务 Id").DataType("string")).
+		Param(restful.QueryParameter("status", "管理态").DataType("string")).
+		Param(restful.QueryParameter("phase", "运行态").DataType("string")).
+		Param(restful.QueryParameter("lane_id", "发布泳道").DataType("string")).
+		Param(restful.QueryParameter("capacity_class", "容量大类").DataType("string")).
+		Param(restful.QueryParameter("release_shape", "发布形态").DataType("string")).
+		Param(restful.QueryParameter("slot_role", "槽位角色").DataType("string")).
+		Writes(DeployUnitSet{}).
+		Returns(200, "OK", DeployUnitSet{}))
+
+	ws.Route(ws.GET("/{id}/workload-observe").To(h.ObserveWorkload).
+		Doc("观测工作负载状态（K8s Deployment 等）").
+		Notes("观测工作负载状态（K8s Deployment 等）。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployDeployRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("id", "部署单元 Id")).
+		Writes(deployunit.WorkloadObserveResponse{}).
+		Returns(200, "OK", deployunit.WorkloadObserveResponse{}))
+
+	ws.Route(ws.GET("/{id}/workload-config").To(h.DescribeWorkloadConfig).
+		Doc("获取部署配置（期望态 + manifests）").
+		Notes("获取部署配置（期望态 + manifests）。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployDeployRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("id", "部署单元 Id")).
+		Writes(deployunit.WorkloadConfigResponse{}).
+		Returns(200, "OK", deployunit.WorkloadConfigResponse{}))
+
+	ws.Route(ws.POST("/{id}/workload-config/validate").To(h.ValidateWorkloadConfig).
+		Doc("校验部署配置（静态 + K8s dry-run）").
+		Notes("校验部署配置（静态 + K8s dry-run）。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployDeployWrite)).
+		Param(restful.PathParameter("id", "部署单元 Id")).
+		Reads(deployunit.ValidateWorkloadConfigRequest{}).
+		Writes(deployunit.ValidateWorkloadConfigResponse{}).
+		Returns(200, "OK", deployunit.ValidateWorkloadConfigResponse{}))
+
+	ws.Route(ws.PUT("/{id}/workload-config").To(h.SaveWorkloadConfig).
+		Doc("保存部署配置（需 validation_token）").
+		Notes("保存部署配置（需 validation_token）。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployDeployWrite)).
+		Param(restful.PathParameter("id", "部署单元 Id")).
+		Reads(deployunit.SaveWorkloadConfigRequest{}).
+		Writes(deployunit.WorkloadConfigResponse{}).
+		Returns(200, "OK", deployunit.WorkloadConfigResponse{}))
+
+	ws.Route(ws.GET("/{id}").To(h.DescribeDeployUnit).
+		Doc("部署单元详情").
+		Notes("部署单元详情。路径参数见 Path；部分字段可能按 Query 展开装配。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployDeployRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("id", "部署单元 Id")).
+		Writes(deployunit.DeployUnit{}).
+		Returns(200, "OK", deployunit.DeployUnit{}))
+
+	ws.Route(ws.POST("").To(h.CreateDeployUnit).
+		Doc("创建部署单元").
+		Notes("创建部署单元。请求体字段见 Schema；成功返回资源对象。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployDeployWrite)).
+		Reads(deployunit.CreateDeployUnitRequest{}).
+		Writes(deployunit.DeployUnit{}).
+		Returns(200, "OK", deployunit.DeployUnit{}))
+
+	ws.Route(ws.PUT("/{id}").To(h.UpdateDeployUnit).
+		Doc("更新部署单元").
+		Notes("更新部署单元。请求体字段见 Schema；成功返回资源对象。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployDeployWrite)).
+		Param(restful.PathParameter("id", "部署单元 Id")).
+		Reads(deployunit.UpdateDeployUnitRequest{}).
+		Writes(deployunit.DeployUnit{}).
+		Returns(200, "OK", deployunit.DeployUnit{}))
+
+	ws.Route(ws.POST("/{id}/mark-released").To(h.MarkReleased).
+		Doc("标记运行面已释放（保留部署单元与部署记录）").
+		Notes("标记运行面已释放（保留部署单元与部署记录）。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployDeployWrite)).
+		Param(restful.PathParameter("id", "部署单元 Id")).
+		Reads(deployunit.MarkReleasedRequest{}).
+		Writes(deployunit.DeployUnit{}).
+		Returns(200, "OK", deployunit.DeployUnit{}))
+
+	ws.Route(ws.DELETE("/{id}").To(h.DeleteDeployUnit).
+		Doc("删除部署单元").
+		Notes("删除部署单元。请求体字段见 Schema；成功返回资源对象。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployDeployWrite)).
+		Param(restful.PathParameter("id", "部署单元 Id")).
+		Writes(deployunit.DeployUnit{}).
+		Returns(200, "OK", deployunit.DeployUnit{}))
+
+	return nil
+}
+
+type DeployUnitSet struct {
+	Total int64                    `json:"total" description:"总数"`
+	Items []*deployunit.DeployUnit `json:"items" description:"列表项"`
+}

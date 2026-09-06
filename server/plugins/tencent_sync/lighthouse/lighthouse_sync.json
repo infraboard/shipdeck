@@ -1,0 +1,293 @@
+{
+  "name": "tencent_lighthouse_sync",
+  "display_name": "腾讯云轻量同步",
+  "runner_type": "docker_runner",
+  "description": "拉取腾讯云轻量应用服务器实例并 Upsert 到资源池；支持 instance_ids 精准同步，云侧不存在则标记 phase=deleted",
+  "icon": "",
+  "document_url": "",
+  "readme": "## 腾讯云轻量同步\n\n独立可调试 Job：只吃环境变量，不内嵌读 Secret 服务。\n\n1. 构建：`cd server/plugins/tencent_sync/lighthouse && docker build -t tencent_lighthouse_sync:latest .`\n2. 本地调试：明文传入密钥与 `server_url` / `api_token`\n3. 平台调度：默认从 token Secret 读取 `${devops_api_token.metadata.server_url}` / `${devops_api_token.value}`；云账号用 `${my_cloud.metadata.ak}` / `${my_cloud.value}`\n4. 运行后资源池可见 `category=lighthouse` 的 VM\n",
+  "runner_spec": [
+    {
+      "number": 1,
+      "name": "image",
+      "name_desc": "容器镜像",
+      "value_type": "text",
+      "required": true,
+      "is_hidden": false,
+      "example": "tencent_lighthouse_sync:latest",
+      "value": "tencent_lighthouse_sync:latest",
+      "value_desc": "本地构建的同步插件镜像"
+    },
+    {
+      "number": 2,
+      "name": "container_command",
+      "name_desc": "容器命令",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "example": "",
+      "value": "",
+      "value_desc": "留空，使用镜像默认 ENTRYPOINT"
+    },
+    {
+      "number": 3,
+      "name": "container_workdir",
+      "name_desc": "工作目录",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "example": "/workspace",
+      "value": "/workspace",
+      "value_desc": "容器内工作目录"
+    },
+    {
+      "number": 4,
+      "name": "platform",
+      "name_desc": "CPU 平台",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "example": "linux/amd64",
+      "value": "",
+      "value_desc": "docker --platform"
+    },
+    {
+      "number": 5,
+      "name": "network",
+      "name_desc": "网络模式",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "example": "host",
+      "value": "host",
+      "value_desc": "便于容器访问宿主机上的 devops-server"
+    },
+    {
+      "number": 6,
+      "name": "privileged",
+      "name_desc": "特权模式",
+      "value_type": "boolean",
+      "required": false,
+      "is_hidden": true,
+      "example": "false",
+      "value": "false",
+      "value_desc": "是否 privileged"
+    },
+    {
+      "number": 7,
+      "name": "remove",
+      "name_desc": "结束后删除容器",
+      "value_type": "boolean",
+      "required": false,
+      "is_hidden": true,
+      "example": "true",
+      "value": "true",
+      "value_desc": "对应 docker --rm"
+    }
+  ],
+  "input_params": [
+    {
+      "number": 1,
+      "name": "server_url",
+      "name_desc": "平台服务地址",
+      "value_type": "secret",
+      "required": true,
+      "is_hidden": false,
+      "value": "${devops_api_token.metadata.server_url}",
+      "example": "${devops_api_token.metadata.server_url}",
+      "value_desc": "平台根地址。优先读 Secret 元数据 server_url（兼容 endpoint）。macOS/Windows Docker Desktop 请用 http://host.docker.internal:8080（容器内 127.0.0.1 不是宿主机）；Linux 可用 http://127.0.0.1:8080 或 host 网络。路径前缀由插件内置。"
+    },
+    {
+      "number": 2,
+      "name": "api_token",
+      "name_desc": "API Token",
+      "value_type": "secret",
+      "required": true,
+      "is_hidden": false,
+      "value": "${devops_api_token.value}",
+      "example": "${devops_api_token.value}",
+      "value_desc": "从同一 Secret 的 value 读取 API Token（Bearer）。本地调试可改填明文"
+    },
+    {
+      "number": 3,
+      "name": "environment",
+      "name_desc": "环境编码",
+      "value_type": "text",
+      "required": true,
+      "is_hidden": false,
+      "value": "",
+      "example": "prod",
+      "value_desc": "环境编码（Environment.name），如 prod / staging；插件会解析为环境 Id 再 Upsert"
+    },
+    {
+      "number": 4,
+      "name": "region",
+      "name_desc": "腾讯云地域",
+      "value_type": "text",
+      "required": true,
+      "is_hidden": false,
+      "value": "ap-shanghai",
+      "example": "ap-shanghai",
+      "value_desc": "DescribeInstances 所用 Region"
+    },
+    {
+      "number": 5,
+      "name": "secret_id",
+      "name_desc": "腾讯云 SecretId (AK)",
+      "value_type": "secret",
+      "required": true,
+      "is_hidden": false,
+      "value": "${tencent_prod.metadata.ak}",
+      "example": "${tencent_prod.metadata.ak}",
+      "value_desc": "从 cloud_account 类 Secret 的 metadata.ak 读取 CAM SecretId（也可用 metadata.secret_id）。不是平台 Secret UUID，也不是云账号 UID。本地调试可改填明文"
+    },
+    {
+      "number": 6,
+      "name": "secret_key",
+      "name_desc": "腾讯云 SecretKey (SK)",
+      "value_type": "secret",
+      "required": true,
+      "is_hidden": false,
+      "value": "${tencent_prod.value}",
+      "example": "${tencent_prod.value}",
+      "value_desc": "从同一 Secret 的 value 读取 CAM SecretKey。本地调试可改填明文"
+    },
+    {
+      "number": 7,
+      "name": "sync_by",
+      "name_desc": "同步身份",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "tencent_lighthouse_sync",
+      "example": "tencent_lighthouse_sync",
+      "value_desc": "写入 Resource.Meta.sync_by"
+    },
+    {
+      "number": 8,
+      "name": "instance_ids",
+      "name_desc": "实例 Id（精准同步）",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "lhins-xxxx,lhins-yyyy",
+      "value_desc": "可选。填写轻量 InstanceId，逗号/空白分隔；非空时只同步这些实例。云侧未返回的视为已删除，Upsert phase=deleted。留空则全量分页同步"
+    },
+    {
+      "number": 9,
+      "name": "dry_run",
+      "name_desc": "仅演练",
+      "value_type": "boolean",
+      "required": false,
+      "is_hidden": false,
+      "value": "false",
+      "example": "false",
+      "value_desc": "true 时只拉云映射，不调用 Upsert"
+    },
+    {
+      "number": 10,
+      "name": "debug",
+      "name_desc": "调试日志",
+      "value_type": "boolean",
+      "required": false,
+      "is_hidden": false,
+      "value": "false",
+      "example": "true",
+      "value_desc": "true 时输出详细排查日志（云侧分页、HTTP 请求/响应摘要、映射字段等）；默认 false 仅输出可读步骤日志"
+    }
+  ],
+  "output_result": [
+    {
+      "number": 1,
+      "name": "status",
+      "name_desc": "执行状态",
+      "value_type": "text",
+      "value_example": "ok"
+    },
+    {
+      "number": 2,
+      "name": "fetched_count",
+      "name_desc": "云侧返回实例数",
+      "value_type": "text",
+      "value_example": "1"
+    },
+    {
+      "number": 3,
+      "name": "synced_count",
+      "name_desc": "成功 Upsert 数（含标记删除）",
+      "value_type": "text",
+      "value_example": "1"
+    },
+    {
+      "number": 4,
+      "name": "failed_count",
+      "name_desc": "失败数",
+      "value_type": "text",
+      "value_example": "0"
+    },
+    {
+      "number": 5,
+      "name": "deleted_count",
+      "name_desc": "标记为已删除数",
+      "value_type": "text",
+      "value_example": "0"
+    },
+    {
+      "number": 6,
+      "name": "missing_count",
+      "name_desc": "云侧未找到数",
+      "value_type": "text",
+      "value_example": "0"
+    },
+    {
+      "number": 7,
+      "name": "missing_ids",
+      "name_desc": "云侧未找到的 InstanceId",
+      "value_type": "text",
+      "value_example": ""
+    },
+    {
+      "number": 8,
+      "name": "sync_mode",
+      "name_desc": "同步模式 full|by_ids",
+      "value_type": "text",
+      "value_example": "full"
+    },
+    {
+      "number": 9,
+      "name": "region",
+      "name_desc": "同步地域",
+      "value_type": "text",
+      "value_example": "ap-shanghai"
+    },
+    {
+      "number": 10,
+      "name": "environment",
+      "name_desc": "环境编码",
+      "value_type": "text",
+      "value_example": "prod"
+    },
+    {
+      "number": 11,
+      "name": "environment_id",
+      "name_desc": "解析后的环境 Id",
+      "value_type": "text",
+      "value_example": ""
+    },
+    {
+      "number": 12,
+      "name": "error",
+      "name_desc": "首个错误信息",
+      "value_type": "text",
+      "value_example": ""
+    }
+  ],
+  "labels": {
+    "plugin": "tencent_lighthouse_sync",
+    "vendor": "tencent",
+    "category": "lighthouse",
+    "purpose": "resource_sync"
+  },
+  "extension": {}
+}

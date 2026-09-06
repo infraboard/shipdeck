@@ -1,0 +1,180 @@
+package api
+
+import (
+	"github.com/infraboard/shipdeck/server/mcenter/permission"
+	"github.com/infraboard/shipdeck/server/mcenter/token/middleware"
+	"github.com/infraboard/shipdeck/server/mdeploy/gateway"
+
+	restfulspec "github.com/emicklei/go-restful-openapi/v2"
+	"github.com/emicklei/go-restful/v3"
+	"github.com/infraboard/mcube/v2/ioc"
+	"github.com/infraboard/mcube/v2/ioc/config/gorestful"
+)
+
+func init() {
+	ioc.Api().Registry(&GatewayRestfulApiHandler{})
+}
+
+type GatewayRestfulApiHandler struct {
+	ioc.ObjectImpl
+	svc gateway.Service
+}
+
+func (h *GatewayRestfulApiHandler) Name() string { return gateway.APP_NAME }
+
+func (h *GatewayRestfulApiHandler) Init() error {
+	h.svc = gateway.GetService()
+	tags := []string{"网关管理"}
+	ws := gorestful.ObjectRouter(h)
+
+	ws.Route(ws.GET("/catalog").To(h.GetCatalog).
+		Doc("网关字典（引擎 / 共享模式）").
+		Notes("网关字典（引擎 / 共享模式）。无筛选参数；返回枚举/选项供前端与集成方使用。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployGatewayRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Writes(gateway.GatewayCatalog{}).
+		Returns(200, "OK", gateway.GatewayCatalog{}))
+
+	ws.Route(ws.GET("").To(h.QueryGateway).
+		Doc("网关列表").
+		Notes("网关列表。支持分页与筛选（见 Query 参数）。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployGatewayRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.QueryParameter("page_size", "页大小").DataType("integer")).
+		Param(restful.QueryParameter("page_number", "页码").DataType("integer")).
+		Param(restful.QueryParameter("environment_id", "环境 Id（可选，筛选）").DataType("string")).
+		Param(restful.QueryParameter("keywords", "关键词").DataType("string")).
+		Param(restful.QueryParameter("share_mode", "共享模式").DataType("string")).
+		Param(restful.QueryParameter("status", "状态").DataType("string")).
+		Param(restful.QueryParameter("enabled", "是否启用").DataType("boolean")).
+		Writes(GatewaySet{}).
+		Returns(200, "OK", GatewaySet{}))
+
+	ws.Route(ws.POST("/probe").To(h.ProbeGateway).
+		Doc("探测 APISIX Admin API（创建前可用 address + Secret）").
+		Notes("探测 APISIX Admin API（创建前可用 address + Secret）。请求体字段见 Schema；成功返回资源对象。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployGatewayManage)).
+		Reads(gateway.ProbeGatewayRequest{}).
+		Writes(gateway.GatewayProbe{}).
+		Returns(200, "OK", gateway.GatewayProbe{}))
+
+	ws.Route(ws.POST("").To(h.CreateGateway).
+		Doc("登记网关（写入 Facility kind=gateway）").
+		Notes("登记网关（写入 Facility kind=gateway）。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployGatewayManage)).
+		Reads(gateway.CreateGatewayRequest{}).
+		Writes(gateway.Gateway{}).
+		Returns(200, "OK", gateway.Gateway{}))
+
+	ws.Route(ws.GET("/{id}/routes").To(h.ListRoutes).
+		Doc("网关路由表（Admin list + 泳道左连）").
+		Notes("网关路由表（Admin list + 泳道左连）。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployGatewayRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("id", "网关 Id")).
+		Writes(GatewayRouteSet{}).
+		Returns(200, "OK", GatewayRouteSet{}))
+
+	ws.Route(ws.GET("/{id}/upstreams").To(h.ListUpstreams).
+		Doc("网关上游").
+		Notes("网关上游。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployGatewayRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("id", "网关 Id")).
+		Writes(GatewayUpstreamSet{}).
+		Returns(200, "OK", GatewayUpstreamSet{}))
+
+	ws.Route(ws.GET("/{id}/bindings").To(h.ListBindings).
+		Doc("绑到该网关的部署单元").
+		Notes("绑到该网关的部署单元。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployGatewayRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("id", "网关 Id")).
+		Writes(GatewayBindingSet{}).
+		Returns(200, "OK", GatewayBindingSet{}))
+
+	ws.Route(ws.GET("/{id}/metrics").To(h.GetMetrics).
+		Doc("网关指标（Prometheus QPS / APISIX scrape 累计）").
+		Notes("网关指标（Prometheus QPS / APISIX scrape 累计）。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployGatewayRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("id", "网关 Id")).
+		Writes(gateway.GatewayMetrics{}).
+		Returns(200, "OK", gateway.GatewayMetrics{}))
+
+	ws.Route(ws.POST("/{id}/probe").To(h.ProbeGatewayByID).
+		Doc("探测已登记网关").
+		Notes("探测已登记网关。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployGatewayManage)).
+		Writes(gateway.GatewayProbe{}).
+		Returns(200, "OK", gateway.GatewayProbe{}))
+
+	ws.Route(ws.GET("/{id}").To(h.DescribeGateway).
+		Doc("网关详情").
+		Notes("网关详情。路径参数见 Path；部分字段可能按 Query 展开装配。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployGatewayRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("id", "网关 Id")).
+		Writes(gateway.Gateway{}).
+		Returns(200, "OK", gateway.Gateway{}))
+
+	ws.Route(ws.PUT("/{id}").To(h.UpdateGateway).
+		Doc("更新网关").
+		Notes("更新网关。请求体字段见 Schema；成功返回资源对象。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployGatewayManage)).
+		Reads(gateway.UpdateGatewayRequest{}).
+		Writes(gateway.Gateway{}).
+		Returns(200, "OK", gateway.Gateway{}))
+
+	ws.Route(ws.DELETE("/{id}").To(h.DeleteGateway).
+		Doc("删除网关").
+		Notes("删除网关。请求体字段见 Schema；成功返回资源对象。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployGatewayManage)).
+		Writes(gateway.Gateway{}).
+		Returns(200, "OK", gateway.Gateway{}))
+
+	return nil
+}
+
+type GatewaySet struct {
+	Total int64              `json:"total" description:"总数"`
+	Items []*gateway.Gateway `json:"items" description:"列表项"`
+}
+
+type GatewayRouteSet struct {
+	Items []*gateway.GatewayRoute `json:"items" description:"列表项"`
+	Probe *gateway.GatewayProbe   `json:"probe,omitempty" description:"探测结果"`
+}
+
+type GatewayUpstreamSet struct {
+	Items []*gateway.GatewayUpstream `json:"items" description:"列表项"`
+	Probe *gateway.GatewayProbe      `json:"probe,omitempty" description:"探测结果"`
+}
+
+type GatewayBindingSet struct {
+	Items []*gateway.GatewayBinding `json:"items" description:"列表项"`
+}

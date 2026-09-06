@@ -1,0 +1,121 @@
+# 常见起步模版元数据（与 builtin/starters 目录同步；实现时可由 Go embed 加载）
+# default: 该 (platform,kind) 无环境模版时的 Resolve 降级项
+
+starters:
+  # —— k8s ——
+  - platform: k8s
+    kind: deployment
+    id: basic
+    title: 标准 Deployment
+    description: 以「服务」为部署主体；应用归属写入 app.kubernetes.io/part-of，避免与 K8s label app 混淆。
+    default: true
+    file: k8s/deployment.basic.yaml.tmpl
+  - platform: k8s
+    kind: deployment
+    id: with_probes
+    title: Deployment + 健康检查
+    description: 在标准模版基础上增加探针；同样区分 Service（部署主体）与 App（应用归属）。
+    default: false
+    file: k8s/deployment.with_probes.yaml.tmpl
+  - platform: k8s
+    kind: statefulset
+    id: basic
+    title: 标准 StatefulSet
+    description: 有序 Pod + PVC 占位，适合有状态组件。
+    default: true
+    file: k8s/statefulset.basic.yaml.tmpl
+  - platform: k8s
+    kind: daemonset
+    id: basic
+    title: 标准 DaemonSet
+    description: 每节点一份 Pod，适合 Agent / 日志采集。
+    default: true
+    file: k8s/daemonset.basic.yaml.tmpl
+  - platform: k8s
+    kind: job
+    id: basic
+    title: 一次性 Job
+    description: 跑完即停的批处理任务。
+    default: true
+    file: k8s/job.basic.yaml.tmpl
+  - platform: k8s
+    kind: cronjob
+    id: basic
+    title: 定时 CronJob
+    description: schedule 通过 Params.schedule 配置。
+    default: true
+    file: k8s/cronjob.basic.yaml.tmpl
+
+  # —— vm ——
+  - platform: vm
+    kind: instance_group
+    id: basic
+    title: 对等实例组
+    description: 多台对等成员，副本数可调。
+    default: true
+    file: vm/instance_group.basic.yaml.tmpl
+  - platform: vm
+    kind: single_host
+    id: basic
+    title: 单机投放
+    description: 仅一台主机承载服务。
+    default: true
+    file: vm/single_host.basic.yaml.tmpl
+  - platform: vm
+    kind: blue_green
+    id: basic
+    title: 蓝绿双组
+    description: 长期保留 blue/green 两组实例与流量指向占位。
+    default: true
+    file: vm/blue_green.basic.yaml.tmpl
+  - platform: vm
+    kind: master_slave
+    id: basic
+    title: 主从 / 主备
+    description: 主 1 + 从 N，角色与切换约定。
+    default: true
+    file: vm/master_slave.basic.yaml.tmpl
+  - platform: vm
+    kind: docker_compose
+    id: basic
+    title: Docker Compose
+    description: compose 服务骨架，服务名用系统变量。
+    default: true
+    file: vm/docker_compose.basic.yaml.tmpl
+  - platform: vm
+    kind: container_group
+    id: basic
+    title: 主机容器组
+    description: 单机或多机上的容器组约定。
+    default: true
+    file: vm/container_group.basic.yaml.tmpl
+
+  # —— aws ——
+  - platform: aws
+    kind: lambda
+    id: basic
+    title: Lambda 函数
+    description: 函数名 / runtime / handler 占位。
+    default: true
+    file: aws/lambda.basic.json.tmpl
+  - platform: aws
+    kind: cfn_stack
+    id: basic
+    title: CloudFormation Stack
+    description: Stack 名称与参数占位。
+    default: true
+    file: aws/cfn_stack.basic.json.tmpl
+  - platform: aws
+    kind: asg
+    id: basic
+    title: Auto Scaling Group
+    description: ASG 最小声明。
+    default: true
+    file: aws/asg.basic.json.tmpl
+  - platform: aws
+    kind: ecs_service
+    id: basic
+    title: ECS Service
+    description: 服务与任务定义占位。
+    default: true
+    file: aws/ecs_service.basic.json.tmpl

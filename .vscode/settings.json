@@ -1,0 +1,8 @@
+{
+  "go.testEnvVars": {
+    "workspaceFolder": "${workspaceFolder}",
+    "API_CONFIG_PATH": "${workspaceFolder}/server/etc/application.toml",
+    "AGENT_CONFIG_PATH": "${workspaceFolder}/agent/etc/application.toml",
+    "PROXY_CONFIG_PATH": "${workspaceFolder}/proxy/etc/application.toml"
+  }
+}

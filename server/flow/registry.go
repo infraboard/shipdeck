@@ -1,0 +1,42 @@
+package flow
+
+import (
+	_ "github.com/infraboard/shipdeck/server/flow/agent/api"
+	_ "github.com/infraboard/shipdeck/server/flow/application/api"
+	_ "github.com/infraboard/shipdeck/server/flow/artifact/api"
+	_ "github.com/infraboard/shipdeck/server/flow/blueprint/api"
+	_ "github.com/infraboard/shipdeck/server/flow/crontab/api"
+	_ "github.com/infraboard/shipdeck/server/flow/event/api"
+	_ "github.com/infraboard/shipdeck/server/flow/job/api"
+	_ "github.com/infraboard/shipdeck/server/flow/pipeline/api"
+	_ "github.com/infraboard/shipdeck/server/flow/secret/api"
+	_ "github.com/infraboard/shipdeck/server/flow/space_build_policy/api"
+	_ "github.com/infraboard/shipdeck/server/flow/task/api"
+	_ "github.com/infraboard/shipdeck/server/flow/task_log/api"
+	_ "github.com/infraboard/shipdeck/server/flow/template/api"
+	_ "github.com/infraboard/shipdeck/server/flow/trigger/api"
+
+	_ "github.com/infraboard/shipdeck/server/flow/agent/impl"
+	_ "github.com/infraboard/shipdeck/server/flow/agent/presence"
+	_ "github.com/infraboard/shipdeck/server/flow/application/impl"
+	_ "github.com/infraboard/shipdeck/server/flow/artifact/impl"
+	// blueprint 领域包：挂载 pipeline.AfterPipelineTerminal；impl 注册业务 handler
+	_ "github.com/infraboard/shipdeck/server/flow/agent_metric/impl"
+	_ "github.com/infraboard/shipdeck/server/flow/blueprint"
+	_ "github.com/infraboard/shipdeck/server/flow/blueprint/impl"
+	_ "github.com/infraboard/shipdeck/server/flow/crontab/impl"
+	_ "github.com/infraboard/shipdeck/server/flow/event/impl"
+	_ "github.com/infraboard/shipdeck/server/flow/job/impl"
+	// notify：挂载 pipeline.AfterParkedEscalation → FLOW_ESCALATION_WEBHOOK_URL
+	_ "github.com/infraboard/shipdeck/server/flow/notify"
+	_ "github.com/infraboard/shipdeck/server/flow/pipeline/impl"
+	_ "github.com/infraboard/shipdeck/server/flow/scheduler/impl"
+	_ "github.com/infraboard/shipdeck/server/flow/secret/impl"
+	_ "github.com/infraboard/shipdeck/server/flow/space_build_policy/impl"
+	_ "github.com/infraboard/shipdeck/server/flow/storagegrade/impl"
+	_ "github.com/infraboard/shipdeck/server/flow/task/impl"
+	_ "github.com/infraboard/shipdeck/server/flow/task_log/impl"
+	_ "github.com/infraboard/shipdeck/server/flow/template/impl"
+	_ "github.com/infraboard/shipdeck/server/flow/trigger/impl"
+	_ "github.com/infraboard/shipdeck/server/flow/watchdog/impl"
+)

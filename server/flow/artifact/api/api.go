@@ -1,0 +1,305 @@
+package api
+
+import (
+	"github.com/infraboard/shipdeck/server/flow/artifact"
+	"github.com/infraboard/shipdeck/server/mcenter/permission"
+	"github.com/infraboard/shipdeck/server/mcenter/token/middleware"
+
+	restfulspec "github.com/emicklei/go-restful-openapi/v2"
+	"github.com/emicklei/go-restful/v3"
+	"github.com/infraboard/mcube/v2/ioc"
+	"github.com/infraboard/mcube/v2/ioc/config/gorestful"
+)
+
+func init() {
+	ioc.Api().Registry(&ArtifactRestfulApiHandler{})
+}
+
+type ArtifactRestfulApiHandler struct {
+	ioc.ObjectImpl
+	svc artifact.Service
+}
+
+func (h *ArtifactRestfulApiHandler) Name() string { return artifact.APP_NAME }
+
+func (h *ArtifactRestfulApiHandler) Init() error {
+	h.svc = artifact.GetService()
+	tags := []string{"应用制品"}
+	ws := gorestful.ObjectRouter(h)
+
+	ws.Route(ws.GET("/catalog").To(h.Catalog).
+		Doc("制品字典").
+		Notes("制品字典。无筛选参数；返回枚举/选项供前端与集成方使用。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Writes(artifact.CatalogResponse{}).
+		Returns(200, "OK", artifact.CatalogResponse{}))
+
+	ws.Route(ws.GET("/retention").To(h.GetRetention).
+		Doc("环境制品清理策略").
+		Notes("环境制品清理策略。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.QueryParameter("environment_id", "环境 Id").DataType("string").Required(true)).
+		Writes(artifact.ArtifactRetentionPolicy{}).
+		Returns(200, "OK", artifact.ArtifactRetentionPolicy{}))
+
+	ws.Route(ws.PUT("/retention").To(h.UpdateRetention).
+		Doc("保存环境制品清理策略").
+		Notes("保存环境制品清理策略。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactManage)).
+		Reads(artifact.UpdateRetentionPolicyRequest{}).
+		Writes(artifact.ArtifactRetentionPolicy{}).
+		Returns(200, "OK", artifact.ArtifactRetentionPolicy{}))
+
+	ws.Route(ws.POST("/gc").To(h.RunGC).
+		Doc("执行环境制品清理").
+		Notes("执行环境制品清理。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactManage)).
+		Reads(artifact.RunGCRequest{}).
+		Writes(artifact.RunGCResult{}).
+		Returns(200, "OK", artifact.RunGCResult{}))
+
+	ws.Route(ws.POST("/register").To(h.Register).
+		Doc("登记制品（幂等）").
+		Notes("CI/CD 在构建完成后调用本接口写入制品元数据。幂等键优先使用 digest（同一 digest 重复登记返回已有记录）；也可配合 service_id + tag。\n\n"+
+			"典型字段：service_id、environment_id、type（如 image）、repository、tag、digest、uri。\n\n"+
+			"登记成功后可继续调用「上报制品证据」补充扫描/测试结果，再按质量门禁决定是否可部署。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Reads(artifact.RegisterArtifactRequest{}).
+		Writes(artifact.AppArtifact{}).
+		Returns(200, "OK", artifact.AppArtifact{}))
+
+	ws.Route(ws.POST("/evidence/{kind}").To(h.ReportEvidence).
+		Doc("上报制品证据").
+		Notes("按路径 kind 上报一类证据（单元测试、覆盖率、SAST、镜像扫描等）。body 需带 digest 或 artifact_id 关联到已登记制品；部分 kind 另有分型字段（如 unit_test 的 passed/failed）。\n\n"+
+			"可用 idempotency_key 避免重复写入；上报后会刷新该制品的证据摘要与质量评估。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("kind", "证据类型：unit_test|coverage|code_quality|sast|sca|image_scan|sbom|signature|misc")).
+		Reads(artifact.ReportEvidenceRequest{}).
+		Writes(artifact.EvidenceSummary{}).
+		Returns(200, "OK", artifact.EvidenceSummary{}))
+
+	ws.Route(ws.GET("/quality-profiles").To(h.ListQualityProfiles).
+		Doc("质量门禁档位列表").
+		Notes("质量门禁档位列表。支持分页与筛选（见 Query 参数）。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Writes(QualityProfileSet{}).
+		Returns(200, "OK", QualityProfileSet{}))
+
+	ws.Route(ws.GET("/quality-profiles/{criticality}").To(h.GetQualityProfile).
+		Doc("质量门禁档位详情").
+		Notes("质量门禁档位详情。路径参数见 Path；部分字段可能按 Query 展开装配。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("criticality", "critical|high|medium|low")).
+		Writes(artifact.ArtifactQualityProfile{}).
+		Returns(200, "OK", artifact.ArtifactQualityProfile{}))
+
+	ws.Route(ws.PUT("/quality-profiles/{criticality}").To(h.UpdateQualityProfile).
+		Doc("更新质量门禁档位阈值").
+		Notes("更新质量门禁档位阈值。请求体字段见 Schema；成功返回资源对象。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactManage)).
+		Param(restful.PathParameter("criticality", "critical|high|medium|low")).
+		Reads(artifact.UpdateQualityProfileRequest{}).
+		Writes(artifact.ArtifactQualityProfile{}).
+		Returns(200, "OK", artifact.ArtifactQualityProfile{}))
+
+	ws.Route(ws.GET("/quality-env-settings").To(h.GetQualityEnvSettings).
+		Doc("环境质量门禁模式").
+		Notes("环境质量门禁模式。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.QueryParameter("environment_id", "环境 Id").DataType("string").Required(true)).
+		Writes(artifact.ArtifactQualityEnvSettings{}).
+		Returns(200, "OK", artifact.ArtifactQualityEnvSettings{}))
+
+	ws.Route(ws.PUT("/quality-env-settings").To(h.UpdateQualityEnvSettings).
+		Doc("保存环境质量门禁模式").
+		Notes("保存环境质量门禁模式。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactManage)).
+		Reads(artifact.UpdateQualityEnvSettingsRequest{}).
+		Writes(artifact.ArtifactQualityEnvSettings{}).
+		Returns(200, "OK", artifact.ArtifactQualityEnvSettings{}))
+
+	ws.Route(ws.POST("/quality-eval/batch").To(h.BatchEvaluateQuality).
+		Doc("批量评估制品质量门禁（列表/选版徽章）").
+		Notes("一次传入多个 artifact_ids，按环境门禁档位批量返回轻量结论（result/blocked），用于列表徽章或选版。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Reads(artifact.BatchEvaluateQualityRequest{}).
+		Writes(artifact.BatchEvaluateQualityResponse{}).
+		Returns(200, "OK", artifact.BatchEvaluateQualityResponse{}))
+
+	ws.Route(ws.GET("").To(h.Query).
+		Doc("制品列表").
+		Notes("制品列表。支持分页与筛选（见 Query 参数）。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.QueryParameter("page_size", "页大小").DataType("integer")).
+		Param(restful.QueryParameter("page_number", "页码").DataType("integer")).
+		Param(restful.QueryParameter("environment_id", "环境 Id").DataType("string")).
+		Param(restful.QueryParameter("service_id", "服务 Id").DataType("string")).
+		Param(restful.QueryParameter("application_id", "应用 Id").DataType("string")).
+		Param(restful.QueryParameter("status", "状态").DataType("string")).
+		Param(restful.QueryParameter("variant", "变体").DataType("string")).
+		Param(restful.QueryParameter("platform", "平台架构").DataType("string")).
+		Param(restful.QueryParameter("type", "制品类型").DataType("string")).
+		Param(restful.QueryParameter("slot", "槽位").DataType("string")).
+		Param(restful.QueryParameter("build_id", "构建 Id").DataType("string")).
+		Param(restful.QueryParameter("deployable", "是否可部署").DataType("boolean")).
+		Param(restful.QueryParameter("pinned", "是否钉住").DataType("boolean")).
+		Param(restful.QueryParameter("keywords", "关键词").DataType("string")).
+		Writes(ArtifactSet{}).
+		Returns(200, "OK", ArtifactSet{}))
+
+	ws.Route(ws.POST("").To(h.Create).
+		Doc("创建/补录制品").
+		Notes("创建/补录制品。请求体字段见 Schema；成功返回资源对象。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactManage)).
+		Reads(artifact.CreateArtifactRequest{}).
+		Writes(artifact.AppArtifact{}).
+		Returns(200, "OK", artifact.AppArtifact{}))
+
+	ws.Route(ws.GET("/{id}/evidence").To(h.ListEvidence).
+		Doc("制品证据聚合").
+		Notes("制品证据聚合。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("id", "制品 Id")).
+		Param(restful.QueryParameter("history", "是否返回历史").DataType("boolean")).
+		Writes(artifact.ArtifactEvidenceBundle{}).
+		Returns(200, "OK", artifact.ArtifactEvidenceBundle{}))
+
+	ws.Route(ws.POST("/{id}/quality-eval").To(h.EvaluateQuality).
+		Doc("评估制品质量门禁").
+		Notes("按制品已上报证据与环境质量档位即时计算门禁结论。environment_id 空则用制品所属环境；criticality 可临时覆盖档位做预览。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("id", "制品 Id")).
+		Reads(artifact.EvaluateQualityRequest{}).
+		Writes(artifact.ArtifactQualityEval{}).
+		Returns(200, "OK", artifact.ArtifactQualityEval{}))
+
+	ws.Route(ws.GET("/{id}/quality-eval").To(h.EvaluateQualityGet).
+		Doc("获取制品质量门禁评估（即时计算）").
+		Notes("获取制品质量门禁评估（即时计算）。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("id", "制品 Id")).
+		Param(restful.QueryParameter("environment_id", "环境 Id（可选）").DataType("string")).
+		Param(restful.QueryParameter("criticality", "可选覆盖档位：critical|high|medium|low").DataType("string")).
+		Writes(artifact.ArtifactQualityEval{}).
+		Returns(200, "OK", artifact.ArtifactQualityEval{}))
+
+	ws.Route(ws.GET("/{id}").To(h.Describe).
+		Doc("制品详情").
+		Notes("制品详情。路径参数见 Path；部分字段可能按 Query 展开装配。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("id", "制品 Id")).
+		Writes(artifact.AppArtifact{}).
+		Returns(200, "OK", artifact.AppArtifact{}))
+
+	ws.Route(ws.PUT("/{id}").To(h.Update).
+		Doc("更新制品元数据").
+		Notes("更新制品元数据。请求体字段见 Schema；成功返回资源对象。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactManage)).
+		Param(restful.PathParameter("id", "制品 Id")).
+		Reads(artifact.UpdateArtifactRequest{}).
+		Writes(artifact.AppArtifact{}).
+		Returns(200, "OK", artifact.AppArtifact{}))
+
+	ws.Route(ws.DELETE("/{id}").To(h.Delete).
+		Doc("删除制品").
+		Notes("删除制品。请求体字段见 Schema；成功返回资源对象。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactManage)).
+		Param(restful.PathParameter("id", "制品 Id")).
+		Writes(artifact.AppArtifact{}).
+		Returns(200, "OK", artifact.AppArtifact{}))
+
+	ws.Route(ws.POST("/{id}/deprecate").To(h.Deprecate).
+		Doc("弃用制品").
+		Notes("弃用制品。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactManage)).
+		Param(restful.PathParameter("id", "制品 Id")).
+		Writes(artifact.AppArtifact{}).
+		Returns(200, "OK", artifact.AppArtifact{}))
+
+	ws.Route(ws.POST("/{id}/yank").To(h.Yank).
+		Doc("下架制品").
+		Notes("下架制品。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactManage)).
+		Param(restful.PathParameter("id", "制品 Id")).
+		Writes(artifact.AppArtifact{}).
+		Returns(200, "OK", artifact.AppArtifact{}))
+
+	ws.Route(ws.POST("/{id}/pin").To(h.Pin).
+		Doc("钉住/取消钉住").
+		Notes("钉住/取消钉住。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactManage)).
+		Param(restful.PathParameter("id", "制品 Id")).
+		Reads(artifact.PinArtifactRequest{}).
+		Writes(artifact.AppArtifact{}).
+		Returns(200, "OK", artifact.AppArtifact{}))
+
+	return nil
+}
+
+type ArtifactSet struct {
+	Total int64                   `json:"total" description:"总数"`
+	Items []*artifact.AppArtifact `json:"items" description:"列表项"`
+}
+
+type QualityProfileSet struct {
+	Items []*artifact.ArtifactQualityProfile `json:"items" description:"列表项"`
+}

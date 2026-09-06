@@ -1,0 +1,32 @@
+package releaseprogram
+
+type PROGRAM_STATUS string
+
+func (s PROGRAM_STATUS) String() string { return string(s) }
+
+const (
+	PROGRAM_STATUS_RUNNING   PROGRAM_STATUS = "running"
+	PROGRAM_STATUS_COMPLETED PROGRAM_STATUS = "completed"
+	PROGRAM_STATUS_CANCELLED PROGRAM_STATUS = "cancelled"
+	PROGRAM_STATUS_FAILED    PROGRAM_STATUS = "failed"
+)
+
+func (s PROGRAM_STATUS) IsTerminal() bool {
+	switch s {
+	case PROGRAM_STATUS_COMPLETED, PROGRAM_STATUS_CANCELLED, PROGRAM_STATUS_FAILED:
+		return true
+	default:
+		return false
+	}
+}
+
+type MEMBER_STATUS string
+
+const (
+	MEMBER_STATUS_PENDING   MEMBER_STATUS = "pending"
+	MEMBER_STATUS_ACTIVE    MEMBER_STATUS = "active"
+	MEMBER_STATUS_VERIFIED  MEMBER_STATUS = "verified"
+	MEMBER_STATUS_COMPLETED MEMBER_STATUS = "completed"
+	MEMBER_STATUS_FAILED    MEMBER_STATUS = "failed"
+	MEMBER_STATUS_CANCELLED MEMBER_STATUS = "cancelled"
+)

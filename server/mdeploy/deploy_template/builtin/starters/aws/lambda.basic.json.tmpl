@@ -1,0 +1,30 @@
+{
+  "apiVersion": "mdeploy.devops/v1",
+  "kind": "AwsLambda",
+  "metadata": {
+    "name": "{{ .Unit.Name }}",
+    "labels": {
+      "mdeploy.io/service": "{{ .Service.Name }}",
+      "mdeploy.io/app": "{{ .App.Name }}",
+      "env": "{{ .Env.Name }}"
+    }
+  },
+  "spec": {
+    "function_name": "{{ .Service.Name }}-{{ .Env.Name }}",
+    "runtime": "{{ .Params.runtime }}",
+    "handler": "{{ .Params.handler }}",
+    "memory_size": {{ .Params.memory_size }},
+    "timeout": {{ .Params.timeout }},
+    "environment": {
+      "DEPLOY_ENV": "{{ .Env.Name }}",
+      "DEPLOY_SERVICE": "{{ .Service.Name }}",
+      "DEPLOY_APP": "{{ .App.Name }}"
+    },
+    "artifact": {
+      "ref": "{{ .Workload.ArtifactRef }}",
+      "tag": "{{ .Workload.ArtifactTag }}"
+    },
+    "region": "{{ .Target.Region }}",
+    "account_ref": "{{ .Target.AccountRef }}"
+  }
+}

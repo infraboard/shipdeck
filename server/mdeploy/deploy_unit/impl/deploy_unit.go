@@ -1,0 +1,604 @@
+package impl
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/infraboard/shipdeck/server/cmdb/environment"
+	"github.com/infraboard/shipdeck/server/cmdb/facility"
+	"github.com/infraboard/shipdeck/server/flow/application"
+	"github.com/infraboard/shipdeck/server/flow/event"
+	deployconfig "github.com/infraboard/shipdeck/server/mdeploy/deploy_config"
+	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
+
+	"github.com/infraboard/mcube/v2/exception"
+	"github.com/infraboard/mcube/v2/ioc/config/datasource"
+	"github.com/infraboard/mcube/v2/types"
+	"gorm.io/gorm"
+)
+
+func (i *DeployUnitServiceImpl) CreateDeployUnit(ctx context.Context, in *deployunit.CreateDeployUnitRequest) (*deployunit.DeployUnit, error) {
+	if in == nil {
+		return nil, exception.NewBadRequest("request is required")
+	}
+	in.Normalize()
+	if err := in.Validate(); err != nil {
+		return nil, exception.NewBadRequest("参数校验错误: %s", err)
+	}
+	if err := i.validateCreateRefs(ctx, in); err != nil {
+		return nil, err
+	}
+	if err := i.assertLaneSlotAvailable(ctx, &in.CreateDeployUnitSpec); err != nil {
+		return nil, err
+	}
+	siblings, err := i.listLaneUnits(ctx, &in.CreateDeployUnitSpec)
+	if err != nil {
+		return nil, err
+	}
+	if err := deployunit.AssertLaneConsistentWithExisting(&in.CreateDeployUnitSpec, siblings); err != nil {
+		return nil, err
+	}
+
+	db := datasource.DBFromCtx(ctx)
+	var count int64
+	if err := db.Model(&deployunit.DeployUnit{}).
+		Where("namespace = ? AND service_id = ? AND environment_id = ? AND platform = ? AND kind = ? AND name = ?",
+			in.Namespace, in.ServiceId, in.EnvironmentId, in.Platform, in.Kind, in.Name).
+		Count(&count).Error; err != nil {
+		return nil, err
+	}
+	if count > 0 {
+		return nil, exception.NewConflict("deploy unit %s already exists", in.Name)
+	}
+
+	ins := deployunit.NewDeployUnit(in.CreateDeployUnitSpec)
+	if err := db.Create(ins).Error; err != nil {
+		return nil, err
+	}
+
+	// 配置为可选：不强制 EnsureDeployConfig（惰性创建）
+
+	event.Record(ctx, event.NewEventSpec().
+		SetNamespace(ins.Namespace).
+		SetType(event.TypeDeployUnitCreated).
+		SetResourceKind(event.ResourceKindDeployUnit).
+		SetResourceName(ins.Name).
+		SetMessage("创建部署单元").
+		SetOperator(ins.CreateBy).
+		SetLabel(event.LabelDeployUnitID, ins.Id).
+		SetLabel(event.LabelEnvironmentID, ins.EnvironmentId).
+		SetLabel(event.LabelServiceID, ins.ServiceId).
+		SetLabel(event.LabelApplicationID, ins.AppId))
+
+	return ins, nil
+}
+
+func (i *DeployUnitServiceImpl) UpdateDeployUnit(ctx context.Context, in *deployunit.UpdateDeployUnitRequest) (*deployunit.DeployUnit, error) {
+	if in == nil {
+		return nil, exception.NewBadRequest("request is required")
+	}
+	in.Normalize()
+	if err := in.Validate(); err != nil {
+		return nil, exception.NewBadRequest("参数校验错误: %s", err)
+	}
+
+	ins, err := i.getById(ctx, in.DeployUnitId, in.Namespace)
+	if err != nil {
+		return nil, err
+	}
+	prevPhase := ins.Phase
+
+	ins.UpdateDeployUnitSpec = mergeUpdateSpec(ins.UpdateDeployUnitSpec, in.UpdateDeployUnitSpec)
+	if in.WorkloadSpec != nil {
+		ins.WorkloadSpec = *in.WorkloadSpec
+	}
+	if in.Exposure != nil {
+		in.Exposure.Normalize()
+		ins.Exposure = *in.Exposure
+	}
+	if in.TrafficBinding != nil {
+		in.TrafficBinding.Normalize()
+		if err := i.validateGatewayFacilityRef(ctx, ins.Namespace, ins.EnvironmentId, in.TrafficBinding); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(ins.LaneId) != "" {
+			siblings, err := i.listLaneUnits(ctx, &ins.CreateDeployUnitSpec)
+			if err != nil {
+				return nil, err
+			}
+			patched := *ins
+			patched.TrafficBinding = in.TrafficBinding
+			if err := deployunit.AssertLaneConsistentWithExisting(&patched.CreateDeployUnitSpec, filterSiblingsExcept(siblings, ins.Id)); err != nil {
+				return nil, err
+			}
+		}
+		ins.TrafficBinding = in.TrafficBinding
+	}
+	if in.RegistryBinding != nil {
+		in.RegistryBinding.Normalize()
+		if err := i.validateRegistryFacilityRef(ctx, ins.EnvironmentId, in.RegistryBinding); err != nil {
+			return nil, err
+		}
+		ins.RegistryBinding = in.RegistryBinding
+	}
+	if in.Status != "" {
+		ins.Status = in.Status
+		switch in.Status {
+		case deployunit.UNIT_STATUS_DISABLED:
+			ins.Phase = deployunit.PHASE_SUSPENDED
+			if ins.PhaseMessage == "" {
+				ins.PhaseMessage = "管理态已停用"
+			}
+		case deployunit.UNIT_STATUS_ACTIVE:
+			if ins.Phase == deployunit.PHASE_SUSPENDED {
+				ins.Phase = deployunit.DerivePhaseFromReplicas(ins.ReadyReplicas, ins.DesiredReplicas, ins.ObservedGeneration > 0)
+				ins.PhaseMessage = "已重新启用"
+			}
+		case deployunit.UNIT_STATUS_DELETING:
+			// 保留当前 phase；管理态已标明删除中
+		}
+	}
+	if p := strings.TrimSpace(in.SpecProfile); p != "" {
+		ins.SpecProfile = strings.ToLower(p)
+	}
+	if id := strings.TrimSpace(in.DeploySpecId); id != "" {
+		ins.DeploySpecId = id
+	}
+	now := time.Now()
+	ins.UpdateAt = &now
+	ins.UpdateBy = in.UpdateBy
+
+	if err := datasource.DBFromCtx(ctx).Where("id = ?", ins.Id).Save(ins).Error; err != nil {
+		return nil, err
+	}
+
+	spec := event.NewEventSpec().
+		SetNamespace(ins.Namespace).
+		SetType(event.TypeDeployUnitUpdated).
+		SetResourceKind(event.ResourceKindDeployUnit).
+		SetResourceName(ins.Name).
+		SetMessage("更新部署单元").
+		SetOperator(ins.UpdateBy).
+		SetLabel(event.LabelDeployUnitID, ins.Id).
+		SetLabel(event.LabelEnvironmentID, ins.EnvironmentId)
+	if prevPhase != ins.Phase {
+		spec.SetType(event.TypeDeployUnitPhaseChanged).
+			SetMessage("更新部署单元（运行态 " + string(prevPhase) + " → " + string(ins.Phase) + ")")
+	}
+	event.Record(ctx, spec)
+	return ins, nil
+}
+
+func (i *DeployUnitServiceImpl) PatchRuntime(ctx context.Context, in *deployunit.PatchDeployUnitRuntimeRequest) (*deployunit.DeployUnit, error) {
+	if in == nil {
+		return nil, exception.NewBadRequest("request is required")
+	}
+	in.Normalize()
+	if err := in.Validate(); err != nil {
+		return nil, exception.NewBadRequest("参数校验错误: %s", err)
+	}
+	ins, err := i.getById(ctx, in.DeployUnitId, in.Namespace)
+	if err != nil {
+		return nil, err
+	}
+	prevPhase := ins.Phase
+	// 管理停用时不允许被发布回写覆盖为 running 等；仅允许保持 suspended
+	if ins.Status == deployunit.UNIT_STATUS_DISABLED {
+		ins.Phase = deployunit.PHASE_SUSPENDED
+	} else if in.Phase != "" {
+		ins.Phase = deployunit.NormalizePhase(string(in.Phase))
+	}
+	if in.ClearPhaseMessage {
+		ins.PhaseMessage = ""
+	} else if in.PhaseMessage != "" {
+		ins.PhaseMessage = in.PhaseMessage
+		if len(ins.PhaseMessage) > 512 {
+			ins.PhaseMessage = ins.PhaseMessage[:512]
+		}
+	}
+	if in.ReadyReplicas != nil {
+		ins.ReadyReplicas = *in.ReadyReplicas
+	}
+	if in.DesiredReplicas != nil {
+		ins.DesiredReplicas = *in.DesiredReplicas
+	}
+	now := time.Now()
+	ins.UpdateAt = &now
+	if err := datasource.DBFromCtx(ctx).Where("id = ?", ins.Id).Save(ins).Error; err != nil {
+		return nil, err
+	}
+	if prevPhase != ins.Phase {
+		msg := "运行态 " + string(prevPhase) + " → " + string(ins.Phase)
+		if ins.PhaseMessage != "" {
+			msg = msg + "：" + ins.PhaseMessage
+		}
+		event.Record(ctx, event.NewEventSpec().
+			SetNamespace(ins.Namespace).
+			SetType(event.TypeDeployUnitPhaseChanged).
+			SetResourceKind(event.ResourceKindDeployUnit).
+			SetResourceName(ins.Name).
+			SetMessage(msg).
+			SetOperator("system").
+			SetLabel(event.LabelDeployUnitID, ins.Id).
+			SetLabel(event.LabelEnvironmentID, ins.EnvironmentId))
+	}
+	return ins, nil
+}
+
+func mergeUpdateSpec(old, patch deployunit.UpdateDeployUnitSpec) deployunit.UpdateDeployUnitSpec {
+	out := old
+	out.Description = patch.Description
+	if patch.UpdateBy != "" {
+		out.UpdateBy = patch.UpdateBy
+	}
+	if patch.Labels != nil {
+		out.Labels = patch.Labels
+	}
+	if patch.Annotations != nil {
+		out.Annotations = patch.Annotations
+	}
+	if out.Labels == nil {
+		out.Labels = map[string]string{}
+	}
+	if out.Annotations == nil {
+		out.Annotations = map[string]string{}
+	}
+	return out
+}
+
+func (i *DeployUnitServiceImpl) QueryDeployUnit(ctx context.Context, in *deployunit.QueryDeployUnitRequest) (*types.Set[*deployunit.DeployUnit], error) {
+	if in == nil {
+		in = deployunit.NewQueryDeployUnitRequest()
+	}
+	if in.PageRequest == nil {
+		in.PageRequest = deployunit.NewQueryDeployUnitRequest().PageRequest
+	}
+
+	set := types.New[*deployunit.DeployUnit]()
+	query := datasource.DBFromCtx(ctx).Model(&deployunit.DeployUnit{})
+	if ns := strings.TrimSpace(in.Namespace); ns != "" {
+		query = query.Where("namespace = ?", ns)
+	}
+	if kw := strings.TrimSpace(in.Keywords); kw != "" {
+		like := "%" + kw + "%"
+		query = query.Where("name LIKE ? OR description LIKE ?", like, like)
+	}
+	if v := strings.TrimSpace(in.AppId); v != "" {
+		query = query.Where("app_id = ?", v)
+	}
+	if v := strings.TrimSpace(in.ServiceId); v != "" {
+		query = query.Where("service_id = ?", v)
+	}
+	if v := strings.TrimSpace(in.EnvironmentId); v != "" {
+		query = query.Where("environment_id = ?", v)
+	}
+	if v := strings.TrimSpace(string(in.Platform)); v != "" {
+		query = query.Where("platform = ?", v)
+	}
+	if v := strings.TrimSpace(string(in.Kind)); v != "" {
+		query = query.Where("kind = ?", v)
+	}
+	if v := strings.TrimSpace(string(in.Status)); v != "" {
+		query = query.Where("status = ?", v)
+	}
+	if v := strings.TrimSpace(string(in.Phase)); v != "" {
+		query = query.Where("phase = ?", v)
+	}
+	if v := strings.TrimSpace(in.LaneId); v != "" {
+		query = query.Where("lane_id = ?", v)
+	}
+	if v := strings.TrimSpace(string(in.CapacityClass)); v != "" {
+		query = query.Where("capacity_class = ?", v)
+	}
+	if v := strings.TrimSpace(string(in.ReleaseShape)); v != "" {
+		query = query.Where("release_shape = ?", v)
+	}
+	if v := strings.TrimSpace(string(in.SlotRole)); v != "" {
+		query = query.Where("slot_role = ?", v)
+	}
+
+	if err := query.Count(&set.Total).Error; err != nil {
+		return nil, err
+	}
+	err := query.Order("create_at desc").
+		Offset(int(in.ComputeOffset())).
+		Limit(int(in.PageSize)).
+		Find(&set.Items).Error
+	if err != nil {
+		return nil, err
+	}
+	i.enrichLaneIntegrityBatch(ctx, set.Items)
+	return set, nil
+}
+
+func (i *DeployUnitServiceImpl) DescribeDeployUnit(ctx context.Context, in *deployunit.DescribeDeployUnitRequest) (*deployunit.DeployUnit, error) {
+	if in == nil {
+		return nil, exception.NewBadRequest("request is required")
+	}
+	if err := in.Validate(); err != nil {
+		return nil, exception.NewBadRequest("参数校验错误: %s", err)
+	}
+	ins, err := i.getById(ctx, in.DeployUnitId, in.Namespace)
+	if err != nil {
+		return nil, err
+	}
+	i.enrichLaneIntegrity(ctx, ins)
+	return ins, nil
+}
+
+// enrichLaneIntegrity 同泳道单元聚合后附加 lane_integrity（不落库）。
+func (i *DeployUnitServiceImpl) enrichLaneIntegrity(ctx context.Context, ins *deployunit.DeployUnit) {
+	if ins == nil || strings.TrimSpace(ins.LaneId) == "" {
+		return
+	}
+	units, err := i.listLaneUnits(ctx, &ins.CreateDeployUnitSpec)
+	if err != nil || len(units) == 0 {
+		return
+	}
+	i.attachLaneIntegrity(ins, units)
+}
+
+// enrichLaneIntegrityBatch 列表页批量附加泳道完整性（同泳道只查一次）。
+func (i *DeployUnitServiceImpl) enrichLaneIntegrityBatch(ctx context.Context, items []*deployunit.DeployUnit) {
+	type laneKey struct {
+		ns, svc, env, lane string
+	}
+	cache := map[laneKey][]*deployunit.DeployUnit{}
+	for _, ins := range items {
+		if ins == nil || strings.TrimSpace(ins.LaneId) == "" {
+			continue
+		}
+		k := laneKey{ins.Namespace, ins.ServiceId, ins.EnvironmentId, ins.LaneId}
+		if _, ok := cache[k]; ok {
+			continue
+		}
+		units, err := i.listLaneUnits(ctx, &ins.CreateDeployUnitSpec)
+		if err != nil {
+			cache[k] = nil
+			continue
+		}
+		cache[k] = units
+	}
+	for _, ins := range items {
+		if ins == nil || strings.TrimSpace(ins.LaneId) == "" {
+			continue
+		}
+		k := laneKey{ins.Namespace, ins.ServiceId, ins.EnvironmentId, ins.LaneId}
+		i.attachLaneIntegrity(ins, cache[k])
+	}
+}
+
+func (i *DeployUnitServiceImpl) attachLaneIntegrity(ins *deployunit.DeployUnit, units []*deployunit.DeployUnit) {
+	if ins == nil || len(units) == 0 {
+		return
+	}
+	ids := make([]string, 0, len(units))
+	for _, u := range units {
+		if u == nil {
+			continue
+		}
+		deployunit.ApplyReleaseDefaults(&u.CreateDeployUnitSpec)
+		ids = append(ids, u.Id)
+	}
+	view := deployunit.AssessLaneIntegrity(ins.ReleaseShape, units)
+	if view == nil {
+		return
+	}
+	view.LaneId = ins.LaneId
+	view.SiblingIds = ids
+	ins.LaneIntegrity = view
+}
+
+func (i *DeployUnitServiceImpl) DeleteDeployUnit(ctx context.Context, in *deployunit.DeleteDeployUnitRequest) (*deployunit.DeployUnit, error) {
+	if in == nil {
+		return nil, exception.NewBadRequest("request is required")
+	}
+	if err := in.Validate(); err != nil {
+		return nil, exception.NewBadRequest("参数校验错误: %s", err)
+	}
+	ins, err := i.getById(ctx, in.DeployUnitId, in.Namespace)
+	if err != nil {
+		return nil, err
+	}
+	if err := deployconfig.GetService().DeleteByDeployUnit(ctx, &deployconfig.DeleteByDeployUnitRequest{
+		DeployUnitId: ins.Id,
+		Namespace:    ins.Namespace,
+		Operator:     in.Operator,
+	}); err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	ins.Status = deployunit.UNIT_STATUS_DELETING
+	ins.UpdateAt = &now
+	_ = datasource.DBFromCtx(ctx).Where("id = ?", ins.Id).Save(ins).Error
+	if err := datasource.DBFromCtx(ctx).Where("id = ?", ins.Id).Delete(&deployunit.DeployUnit{}).Error; err != nil {
+		return nil, err
+	}
+	event.Record(ctx, event.NewEventSpec().
+		SetNamespace(ins.Namespace).
+		SetType(event.TypeDeployUnitDeleted).
+		SetResourceKind(event.ResourceKindDeployUnit).
+		SetResourceName(ins.Name).
+		SetMessage("删除部署单元").
+		SetOperator(in.Operator).
+		SetLabel(event.LabelDeployUnitID, ins.Id).
+		SetLabel(event.LabelEnvironmentID, ins.EnvironmentId))
+	return ins, nil
+}
+
+func (i *DeployUnitServiceImpl) MarkReleased(ctx context.Context, in *deployunit.MarkReleasedRequest) (*deployunit.DeployUnit, error) {
+	if in == nil {
+		return nil, exception.NewBadRequest("request is required")
+	}
+	in.Normalize()
+	if err := in.Validate(); err != nil {
+		return nil, exception.NewBadRequest("参数校验错误: %s", err)
+	}
+	ins, err := i.getById(ctx, in.DeployUnitId, in.Namespace)
+	if err != nil {
+		return nil, err
+	}
+	if ins.Status == deployunit.UNIT_STATUS_DELETING {
+		return nil, exception.NewBadRequest("deploy unit is deleting")
+	}
+	msg := in.Message
+	if msg == "" {
+		msg = "目标侧工作负载/实例已释放；部署单元与部署记录仍保留"
+	}
+	if len(msg) > 512 {
+		msg = msg[:512]
+	}
+	now := time.Now()
+	ins.Phase = deployunit.PHASE_RELEASED
+	ins.PhaseMessage = msg
+	ins.ReadyReplicas = 0
+	// DesiredReplicas 保留配置期望，便于再次部署；运行面已无实例
+	ins.UpdateAt = &now
+	if in.UpdateBy != "" {
+		ins.UpdateBy = in.UpdateBy
+	}
+	if err := datasource.DBFromCtx(ctx).Where("id = ?", ins.Id).Save(ins).Error; err != nil {
+		return nil, err
+	}
+	event.Record(ctx, event.NewEventSpec().
+		SetNamespace(ins.Namespace).
+		SetType(event.TypeDeployUnitReleased).
+		SetResourceKind(event.ResourceKindDeployUnit).
+		SetResourceName(ins.Name).
+		SetMessage(msg).
+		SetOperator(ins.UpdateBy).
+		SetLabel(event.LabelDeployUnitID, ins.Id).
+		SetLabel(event.LabelEnvironmentID, ins.EnvironmentId))
+	return ins, nil
+}
+
+func (i *DeployUnitServiceImpl) validateCreateRefs(ctx context.Context, in *deployunit.CreateDeployUnitRequest) error {
+	envReq := environment.NewDescribeEnvironmentRequest(in.EnvironmentId)
+	env, err := environment.GetService().DescribeEnvironment(ctx, envReq)
+	if err != nil {
+		return exception.NewBadRequest("environment %s: %s", in.EnvironmentId, err)
+	}
+	if strings.TrimSpace(in.EnvName) == "" {
+		in.EnvName = env.Name
+	}
+
+	appReq := application.NewDescribeApplicationRequest(in.AppId)
+	appReq.Namespace = in.Namespace
+	if _, err := application.GetService().DescribeApplication(ctx, appReq); err != nil {
+		return exception.NewBadRequest("application %s: %s", in.AppId, err)
+	}
+
+	svcReq := application.NewDescribeServiceRequest(in.AppId, in.ServiceId)
+	svcReq.Namespace = in.Namespace
+	if _, err := application.GetService().DescribeService(ctx, svcReq); err != nil {
+		return exception.NewBadRequest("service %s: %s", in.ServiceId, err)
+	}
+	if err := i.validateGatewayFacilityRef(ctx, in.Namespace, in.EnvironmentId, in.TrafficBinding); err != nil {
+		return err
+	}
+	return i.validateRegistryFacilityRef(ctx, in.EnvironmentId, in.RegistryBinding)
+}
+
+func (i *DeployUnitServiceImpl) validateRegistryFacilityRef(ctx context.Context, environmentID string, rb *deployunit.RegistryBinding) error {
+	if rb == nil {
+		return nil
+	}
+	rb.Normalize()
+	ref := strings.TrimSpace(rb.FacilityRef)
+	if ref == "" {
+		return nil
+	}
+	access, err := facility.ResolveServiceRegistryAccess(ctx, ref)
+	if err != nil {
+		return exception.NewBadRequest("registry_facility_ref %s: %s", ref, err)
+	}
+	if env := strings.TrimSpace(environmentID); env != "" && access.Facility != nil && access.Facility.EnvironmentId != env {
+		return exception.NewBadRequest("registry_facility_ref %s 不属于当前环境", ref)
+	}
+	return nil
+}
+
+func (i *DeployUnitServiceImpl) validateGatewayFacilityRef(ctx context.Context, namespace, environmentID string, tb *deployunit.TrafficBinding) error {
+	if tb == nil {
+		return nil
+	}
+	tb.Normalize()
+	if tb.Provider != deployunit.TRAFFIC_PROVIDER_APISIX {
+		return nil
+	}
+	ref := strings.TrimSpace(tb.GatewayFacilityRef)
+	if ref == "" {
+		return nil
+	}
+	f, err := facility.GetService().DescribeFacility(ctx, facility.NewDescribeFacilityRequest(ref))
+	if err != nil {
+		return exception.NewBadRequest("gateway_facility_ref %s: %s", ref, err)
+	}
+	if f.Kind != facility.KIND_GATEWAY {
+		return exception.NewBadRequest("gateway_facility_ref %s 不是网关设施", ref)
+	}
+	if env := strings.TrimSpace(environmentID); env != "" && f.EnvironmentId != env {
+		return exception.NewBadRequest("gateway_facility_ref %s 不属于当前环境", ref)
+	}
+	return facility.AssertGatewayAllowsNamespace(f, namespace)
+}
+
+func (i *DeployUnitServiceImpl) getById(ctx context.Context, id, ns string) (*deployunit.DeployUnit, error) {
+	ins := &deployunit.DeployUnit{}
+	query := datasource.DBFromCtx(ctx).Where("id = ?", id)
+	if ns = strings.TrimSpace(ns); ns != "" {
+		query = query.Where("namespace = ?", ns)
+	}
+	err := query.First(ins).Error
+	if err != nil {
+		if err == gorm.ErrRecordNotFound {
+			return nil, exception.NewNotFound("deploy unit %s not found", id)
+		}
+		return nil, err
+	}
+	ins.Target.Normalize()
+	deployunit.ApplyReleaseDefaults(&ins.CreateDeployUnitSpec)
+	return ins, nil
+}
+
+func (i *DeployUnitServiceImpl) listLaneUnits(ctx context.Context, spec *deployunit.CreateDeployUnitSpec) ([]*deployunit.DeployUnit, error) {
+	if spec == nil || strings.TrimSpace(spec.LaneId) == "" {
+		return nil, nil
+	}
+	var items []*deployunit.DeployUnit
+	err := datasource.DBFromCtx(ctx).Model(&deployunit.DeployUnit{}).
+		Where("namespace = ? AND service_id = ? AND environment_id = ? AND lane_id = ?",
+			spec.Namespace, spec.ServiceId, spec.EnvironmentId, spec.LaneId).
+		Find(&items).Error
+	return items, err
+}
+
+func (i *DeployUnitServiceImpl) assertLaneSlotAvailable(ctx context.Context, spec *deployunit.CreateDeployUnitSpec) error {
+	if spec == nil || strings.TrimSpace(spec.LaneId) == "" {
+		return nil
+	}
+	var count int64
+	err := datasource.DBFromCtx(ctx).Model(&deployunit.DeployUnit{}).
+		Where("namespace = ? AND service_id = ? AND environment_id = ? AND lane_id = ? AND slot_role = ?",
+			spec.Namespace, spec.ServiceId, spec.EnvironmentId, spec.LaneId, spec.SlotRole).
+		Count(&count).Error
+	if err != nil {
+		return err
+	}
+	if count > 0 {
+		return exception.NewConflict("lane slot %s|%s already exists", spec.LaneId, spec.SlotRole)
+	}
+	return nil
+}
+
+func filterSiblingsExcept(units []*deployunit.DeployUnit, selfID string) []*deployunit.DeployUnit {
+	out := make([]*deployunit.DeployUnit, 0, len(units))
+	for _, u := range units {
+		if u == nil || u.Id == selfID {
+			continue
+		}
+		out = append(out, u)
+	}
+	return out
+}

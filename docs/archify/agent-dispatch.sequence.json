@@ -1,0 +1,222 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "Agent 调度执行时序",
+    "locale": "zh-CN",
+    "output": "agent-dispatch.sequence.html",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1000,
+      560
+    ]
+  },
+  "participants": [
+    {
+      "id": "orch",
+      "type": "backend",
+      "label": "Orchestrator",
+      "sublabel": "编排"
+    },
+    {
+      "id": "task",
+      "type": "backend",
+      "label": "TaskService",
+      "sublabel": "任务"
+    },
+    {
+      "id": "agent_svc",
+      "type": "backend",
+      "label": "AgentService",
+      "sublabel": "调度"
+    },
+    {
+      "id": "presence",
+      "type": "database",
+      "label": "Presence",
+      "sublabel": "占用"
+    },
+    {
+      "id": "gateway",
+      "type": "security",
+      "label": "Gateway",
+      "sublabel": "WS"
+    },
+    {
+      "id": "agent",
+      "type": "backend",
+      "label": "Agent",
+      "sublabel": "边缘"
+    },
+    {
+      "id": "runner",
+      "type": "cloud",
+      "label": "Runner",
+      "sublabel": "Docker"
+    }
+  ],
+  "segments": [
+    {
+      "from": 145,
+      "to": 310,
+      "label": "选机下发"
+    },
+    {
+      "from": 325,
+      "to": 410,
+      "label": "执行上行"
+    },
+    {
+      "from": 420,
+      "to": 490,
+      "label": "回报推进"
+    }
+  ],
+  "messages": [
+    {
+      "id": "m1",
+      "from": "orch",
+      "to": "task",
+      "y": 165,
+      "label": "RunTask",
+      "variant": "emphasis"
+    },
+    {
+      "id": "m2",
+      "from": "task",
+      "to": "agent_svc",
+      "y": 198,
+      "label": "RunTask · Secret",
+      "variant": "emphasis"
+    },
+    {
+      "id": "m3",
+      "from": "agent_svc",
+      "to": "presence",
+      "y": 231,
+      "label": "Select · TryIncr",
+      "variant": "security"
+    },
+    {
+      "id": "m3b",
+      "from": "presence",
+      "to": "agent_svc",
+      "y": 264,
+      "label": "占用 OK",
+      "variant": "return"
+    },
+    {
+      "id": "m5",
+      "from": "agent_svc",
+      "to": "gateway",
+      "y": 297,
+      "label": "Dispatch TASK_RUN",
+      "variant": "emphasis"
+    },
+    {
+      "id": "m6",
+      "from": "gateway",
+      "to": "agent",
+      "y": 330,
+      "label": "MSG_TYPE_TASK_RUN",
+      "variant": "emphasis"
+    },
+    {
+      "id": "m7",
+      "from": "agent",
+      "to": "gateway",
+      "y": 363,
+      "label": "TASK_CONFIRM",
+      "variant": "return"
+    },
+    {
+      "id": "m9",
+      "from": "agent",
+      "to": "runner",
+      "y": 396,
+      "label": "DockerRunner.Run",
+      "variant": "emphasis"
+    },
+    {
+      "id": "m12",
+      "from": "agent",
+      "to": "gateway",
+      "y": 429,
+      "label": "TASK_RESULT",
+      "variant": "emphasis"
+    },
+    {
+      "id": "m13",
+      "from": "gateway",
+      "to": "task",
+      "y": 462,
+      "label": "Update → Report → SSE",
+      "variant": "emphasis"
+    }
+  ],
+  "activations": [
+    {
+      "participant": "orch",
+      "from": 160,
+      "to": 215,
+      "type": "backend"
+    },
+    {
+      "participant": "task",
+      "from": 160,
+      "to": 310,
+      "type": "backend"
+    },
+    {
+      "participant": "agent_svc",
+      "from": 193,
+      "to": 310,
+      "type": "backend"
+    },
+    {
+      "participant": "presence",
+      "from": 226,
+      "to": 280,
+      "type": "database"
+    },
+    {
+      "participant": "gateway",
+      "from": 292,
+      "to": 380,
+      "type": "security"
+    },
+    {
+      "participant": "agent",
+      "from": 325,
+      "to": 445,
+      "type": "backend"
+    },
+    {
+      "participant": "runner",
+      "from": 391,
+      "to": 420,
+      "type": "cloud"
+    },
+    {
+      "participant": "gateway",
+      "from": 424,
+      "to": 480,
+      "type": "security"
+    },
+    {
+      "participant": "task",
+      "from": 457,
+      "to": 485,
+      "type": "backend"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "闭环",
+      "items": [
+        "Presence 选机 → Gateway TASK_RUN → Confirm/Runner → RESULT → Advance/SSE"
+      ]
+    }
+  ]
+}

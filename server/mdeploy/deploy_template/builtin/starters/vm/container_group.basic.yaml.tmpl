@@ -1,0 +1,22 @@
+# 虚拟机 · 主机容器组
+apiVersion: mdeploy.devops/v1
+kind: VmContainerGroup
+metadata:
+  name: {{ .Unit.Name }}
+  labels:
+    mdeploy.io/service: {{ .Service.Name }}
+    mdeploy.io/app: {{ .App.Name }}
+    env: {{ .Env.Name }}
+spec:
+  service: {{ .Service.Name }}
+  environment: {{ .Env.Name }}
+  host_group_id: "{{ .Target.HostGroupId }}"
+  containers:
+    - name: {{ .Service.Name }}
+      image: {{ .Workload.Image }}
+      ports:
+        - container_port: {{ .Exposure.TargetPort }}
+          host_port: {{ .Exposure.Port }}
+      env:
+        APP_ENV: {{ .Env.Name }}
+        APP_NAME: {{ .Service.Name }}

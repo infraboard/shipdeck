@@ -1,0 +1,450 @@
+package traffic
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
+	"github.com/infraboard/shipdeck/server/pkg/apisix"
+
+	"github.com/infraboard/mcube/v2/exception"
+)
+
+// APISIXAdapter 将泳道槽位映射为 APISIX Route / Upstream。
+type APISIXAdapter struct {
+	Client AdminClient
+}
+
+func (a APISIXAdapter) client(ctx context.Context, route *RouteContext) (AdminClient, error) {
+	if a.Client != nil {
+		return a.Client, nil
+	}
+	return resolveAdminClient(ctx, route)
+}
+
+func (a APISIXAdapter) SwitchBlueGreen(ctx context.Context, route *RouteContext, from, to deployunit.SLOT_ROLE) error {
+	_ = from
+	cli, err := a.client(ctx, route)
+	if err != nil {
+		return err
+	}
+	if err := a.ensureServing(ctx, cli, route); err != nil {
+		return err
+	}
+	total := GetConfig().Apisix.NodeWeightTotal
+	weights := map[string]int{}
+	for _, u := range route.Units {
+		if u == nil {
+			continue
+		}
+		role := string(u.SlotRole)
+		if u.SlotRole == to {
+			weights[role] = total
+		} else if isServingSlot(u) {
+			weights[role] = 0
+		}
+	}
+	return a.patchServingNodes(ctx, cli, route, weights)
+}
+
+func (a APISIXAdapter) SetWeights(ctx context.Context, route *RouteContext, weights map[string]int) error {
+	cli, err := a.client(ctx, route)
+	if err != nil {
+		return err
+	}
+	if err := a.ensureServing(ctx, cli, route); err != nil {
+		return err
+	}
+	return a.patchServingNodes(ctx, cli, route, weights)
+}
+
+func (a APISIXAdapter) ApplyWhitelist(ctx context.Context, route *RouteContext, policy *deployunit.TrafficPolicy) error {
+	cli, err := a.client(ctx, route)
+	if err != nil {
+		return err
+	}
+	if err := a.ensureServing(ctx, cli, route); err != nil {
+		return err
+	}
+	routeID, err := RouteID(route)
+	if err != nil {
+		return err
+	}
+	grayID := GrayRouteID(routeID)
+	if policyEmpty(policy) {
+		return deleteGrayResources(ctx, cli, grayID)
+	}
+	if n := policyEntryCount(policy); n > maxWhitelistEntries {
+		return exception.NewBadRequest("whitelist too large (%d > %d)", n, maxWhitelistEntries)
+	}
+	grayUnit := findGrayUnit(route.Units)
+	if grayUnit == nil || grayUnit.TrafficBinding == nil {
+		return exception.NewBadRequest("apply_whitelist 需要灰度槽（slot_role=gray）及其 backend_ref")
+	}
+	nodes, err := ParseBackendNodes(grayUnit.TrafficBinding.BackendRef)
+	if err != nil {
+		return err
+	}
+	total := GetConfig().Apisix.NodeWeightTotal
+	grayNodes := distributeNodeWeights(nodes, total)
+	if err := a.ensureUpstream(ctx, cli, grayID, route, apisix.Nodes(grayNodes), true); err != nil {
+		return err
+	}
+	vars := buildWhitelistVars(policy)
+	uri, hosts := servingMatch(route.Units)
+	return a.ensureGrayRoute(ctx, cli, grayID, route, uri, hosts, vars)
+}
+
+func (a APISIXAdapter) SyncReleaseTagHeader(ctx context.Context, route *RouteContext, releaseTag string) error {
+	cli, err := a.client(ctx, route)
+	if err != nil {
+		return err
+	}
+	if err := a.ensureServing(ctx, cli, route); err != nil {
+		return err
+	}
+	routeID, err := RouteID(route)
+	if err != nil {
+		return err
+	}
+	existing, err := cli.GetRoute(ctx, routeID)
+	if err != nil && !apisix.IsNotFound(err) {
+		return err
+	}
+	if existing != nil && !IsManagedLabels(existing.Labels) {
+		return exception.NewBadRequest("route %s 已存在且不是 mdeploy 管理对象，拒绝覆盖", routeID)
+	}
+	patch := patchRouteReleaseTag(existing, releaseTag)
+	_, err = cli.PatchRoute(ctx, routeID, patch)
+	return err
+}
+
+func (a APISIXAdapter) Observe(ctx context.Context, route *RouteContext) (map[string]int, error) {
+	cli, err := a.client(ctx, route)
+	if err != nil {
+		return nil, err
+	}
+	routeID, err := RouteID(route)
+	if err != nil {
+		return nil, err
+	}
+	up, err := cli.GetUpstream(ctx, routeID)
+	if err != nil {
+		if apisix.IsNotFound(err) {
+			return map[string]int{}, nil
+		}
+		return nil, err
+	}
+	if !IsManagedLabels(up.Labels) {
+		return nil, exception.NewBadRequest("upstream %s 不是 mdeploy 管理对象，拒绝观测覆盖语义", routeID)
+	}
+	nodeSlot := map[string]string{}
+	for _, u := range route.Units {
+		if u == nil || u.TrafficBinding == nil {
+			continue
+		}
+		addrs, err := ParseBackendNodes(u.TrafficBinding.BackendRef)
+		if err != nil {
+			continue
+		}
+		for _, addr := range addrs {
+			nodeSlot[addr] = string(u.SlotRole)
+		}
+	}
+	out := map[string]int{}
+	for addr, w := range up.Nodes {
+		role, ok := nodeSlot[addr]
+		if !ok {
+			continue
+		}
+		out[role] += w
+	}
+	return out, nil
+}
+
+func (a APISIXAdapter) ReleaseGray(ctx context.Context, route *RouteContext) error {
+	cli, err := a.client(ctx, route)
+	if err != nil {
+		return err
+	}
+	routeID, err := RouteID(route)
+	if err != nil {
+		return err
+	}
+	return deleteGrayResources(ctx, cli, GrayRouteID(routeID))
+}
+
+func (a APISIXAdapter) ensureServing(ctx context.Context, cli AdminClient, route *RouteContext) error {
+	routeID, err := RouteID(route)
+	if err != nil {
+		return err
+	}
+	nodes, err := servingNodesFromLedger(route)
+	if err != nil {
+		return err
+	}
+	// 已存在的 serving upstream 只校验托管标签，不改 nodes（避免 ApplyWhitelist 冲掉 canary 权重）
+	if err := a.ensureUpstream(ctx, cli, routeID, route, nodes, false); err != nil {
+		return err
+	}
+	uri, hosts := servingMatch(route.Units)
+	return a.ensureServingRoute(ctx, cli, routeID, route, uri, hosts)
+}
+
+// ensureUpstream 创建缺失的 Upstream；已存在时仅校验 managed labels。
+// syncNodes=true 时同步 nodes（灰度 upstream 需要随白名单更新节点）。
+func (a APISIXAdapter) ensureUpstream(ctx context.Context, cli AdminClient, id string, route *RouteContext, nodes apisix.Nodes, syncNodes bool) error {
+	existing, err := cli.GetUpstream(ctx, id)
+	if err != nil && !apisix.IsNotFound(err) {
+		return err
+	}
+	if existing != nil {
+		if !IsManagedLabels(existing.Labels) {
+			return exception.NewBadRequest("upstream %s 已存在且不是 mdeploy 管理对象，拒绝覆盖", id)
+		}
+		if syncNodes {
+			_, err = cli.SetUpstreamNodes(ctx, id, nodes)
+			return err
+		}
+		return nil
+	}
+	_, err = cli.PutUpstream(ctx, id, &apisix.Upstream{
+		ID:     id,
+		Name:   id,
+		Type:   "roundrobin",
+		Nodes:  nodes,
+		Labels: ManagedLabels(route.LaneId, route.ServiceId),
+	})
+	return err
+}
+
+func (a APISIXAdapter) ensureServingRoute(ctx context.Context, cli AdminClient, id string, route *RouteContext, uri string, hosts []string) error {
+	existing, err := cli.GetRoute(ctx, id)
+	if err != nil && !apisix.IsNotFound(err) {
+		return err
+	}
+	if existing != nil {
+		if !IsManagedLabels(existing.Labels) {
+			return exception.NewBadRequest("route %s 已存在且不是 mdeploy 管理对象，拒绝覆盖", id)
+		}
+		return nil
+	}
+	in := &apisix.Route{
+		ID:         id,
+		Name:       id,
+		URI:        uri,
+		UpstreamID: id,
+		Status:     1,
+		Priority:   0,
+		Labels:     ManagedLabels(route.LaneId, route.ServiceId),
+	}
+	if len(hosts) > 0 {
+		in.Hosts = hosts
+	}
+	_, err = cli.PutRoute(ctx, id, in)
+	return err
+}
+
+func (a APISIXAdapter) ensureGrayRoute(ctx context.Context, cli AdminClient, id string, route *RouteContext, uri string, hosts []string, vars []any) error {
+	existing, err := cli.GetRoute(ctx, id)
+	if err != nil && !apisix.IsNotFound(err) {
+		return err
+	}
+	priority := GetConfig().Apisix.GrayRoutePriority
+	if existing != nil {
+		if !IsManagedLabels(existing.Labels) {
+			return exception.NewBadRequest("route %s 已存在且不是 mdeploy 管理对象，拒绝覆盖", id)
+		}
+		_, err = cli.PatchRoute(ctx, id, map[string]any{
+			"vars":        vars,
+			"priority":    priority,
+			"upstream_id": id,
+		})
+		return err
+	}
+	in := &apisix.Route{
+		ID:         id,
+		Name:       id,
+		URI:        uri,
+		UpstreamID: id,
+		Status:     1,
+		Priority:   priority,
+		Labels:     ManagedLabels(route.LaneId, route.ServiceId),
+		Vars:       vars,
+	}
+	if len(hosts) > 0 {
+		in.Hosts = hosts
+	}
+	_, err = cli.PutRoute(ctx, id, in)
+	return err
+}
+
+func (a APISIXAdapter) patchServingNodes(ctx context.Context, cli AdminClient, route *RouteContext, weights map[string]int) error {
+	routeID, err := RouteID(route)
+	if err != nil {
+		return err
+	}
+	nodes, err := nodesFromWeights(route, weights)
+	if err != nil {
+		return err
+	}
+	_, err = cli.SetUpstreamNodes(ctx, routeID, nodes)
+	return err
+}
+
+func servingNodesFromLedger(route *RouteContext) (apisix.Nodes, error) {
+	total := GetConfig().Apisix.NodeWeightTotal
+	weights := map[string]int{}
+	var active string
+	for _, u := range route.Units {
+		if u == nil || !isServingSlot(u) {
+			continue
+		}
+		role := string(u.SlotRole)
+		if u.TrafficBinding != nil && u.TrafficBinding.IsActive {
+			active = role
+			weights[role] = total
+		} else {
+			weights[role] = 0
+		}
+	}
+	if active == "" {
+		for _, u := range route.Units {
+			if u == nil || !isServingSlot(u) {
+				continue
+			}
+			weights[string(u.SlotRole)] = total
+			break
+		}
+	}
+	return nodesFromWeights(route, weights)
+}
+
+func nodesFromWeights(route *RouteContext, weights map[string]int) (apisix.Nodes, error) {
+	out := apisix.Nodes{}
+	foundServing := false
+	for _, u := range route.Units {
+		if u == nil || !isServingSlot(u) {
+			continue
+		}
+		foundServing = true
+		if u.TrafficBinding == nil {
+			return nil, exception.NewBadRequest("deploy unit %s 缺少 traffic_binding.backend_ref", u.Id)
+		}
+		addrs, err := ParseBackendNodes(u.TrafficBinding.BackendRef)
+		if err != nil {
+			return nil, fmt.Errorf("slot %s: %w", u.SlotRole, err)
+		}
+		w := 0
+		if weights != nil {
+			w = weights[string(u.SlotRole)]
+		}
+		for addr, nw := range distributeNodeWeights(addrs, w) {
+			out[addr] = nw
+		}
+	}
+	if !foundServing {
+		return nil, exception.NewBadRequest("lane 内没有可切流的 serving 槽")
+	}
+	if len(out) == 0 {
+		return nil, exception.NewBadRequest("serving upstream nodes is empty")
+	}
+	return out, nil
+}
+
+func servingMatch(units []*deployunit.DeployUnit) (uri string, hosts []string) {
+	uri = "/*"
+	for _, u := range units {
+		if u == nil || !u.Exposure.Enabled {
+			continue
+		}
+		if p := strings.TrimSpace(u.Exposure.PathPrefix); p != "" {
+			uri = p
+			if len(u.Exposure.Hosts) > 0 {
+				return uri, append([]string{}, u.Exposure.Hosts...)
+			}
+		} else if len(u.Exposure.Hosts) > 0 && len(hosts) == 0 {
+			hosts = append([]string{}, u.Exposure.Hosts...)
+		}
+	}
+	if uri != "/*" {
+		return uri, hosts
+	}
+	for _, u := range units {
+		if u == nil || !u.Exposure.Enabled {
+			continue
+		}
+		if len(u.Exposure.Hosts) > 0 {
+			return uri, append([]string{}, u.Exposure.Hosts...)
+		}
+	}
+	return uri, hosts
+}
+
+func isServingSlot(u *deployunit.DeployUnit) bool {
+	if u == nil {
+		return false
+	}
+	switch u.SlotRole {
+	case deployunit.SLOT_GRAY, deployunit.SLOT_PRE_RELEASE:
+		return false
+	default:
+		return true
+	}
+}
+
+func findGrayUnit(units []*deployunit.DeployUnit) *deployunit.DeployUnit {
+	for _, u := range units {
+		if u != nil && u.SlotRole == deployunit.SLOT_GRAY {
+			return u
+		}
+	}
+	return nil
+}
+
+func policyEmpty(p *deployunit.TrafficPolicy) bool {
+	if p == nil {
+		return true
+	}
+	return len(p.Uids) == 0 && len(p.Accounts) == 0 && len(p.Headers) == 0
+}
+
+func policyEntryCount(p *deployunit.TrafficPolicy) int {
+	if p == nil {
+		return 0
+	}
+	return len(p.Uids) + len(p.Accounts) + len(p.Headers)
+}
+
+func buildWhitelistVars(p *deployunit.TrafficPolicy) []any {
+	if p == nil {
+		return nil
+	}
+	cfg := GetConfig().Apisix
+	vars := make([]any, 0, 4)
+	for k, v := range p.Headers {
+		name := httpVarName(k)
+		if name == "" {
+			continue
+		}
+		vars = append(vars, []any{name, "==", v})
+	}
+	if len(p.Uids) > 0 {
+		vars = append(vars, []any{httpVarName(cfg.GrayUIDHeader), "in", append([]string{}, p.Uids...)})
+	}
+	if len(p.Accounts) > 0 {
+		vars = append(vars, []any{httpVarName(cfg.GrayAccountHeader), "in", append([]string{}, p.Accounts...)})
+	}
+	return vars
+}
+
+func deleteGrayResources(ctx context.Context, cli AdminClient, grayID string) error {
+	if err := cli.DeleteRoute(ctx, grayID); err != nil && !apisix.IsNotFound(err) {
+		return err
+	}
+	if err := cli.DeleteUpstream(ctx, grayID); err != nil && !apisix.IsNotFound(err) {
+		return err
+	}
+	return nil
+}

@@ -1,0 +1,16 @@
+# 虚拟机 · Docker Compose 片段（投放到目标主机后由 Agent/Pipeline 执行）
+services:
+  {{ .Service.Name }}:
+    image: {{ .Workload.Image }}
+    container_name: {{ .Service.Name }}-{{ .Env.Name }}
+    restart: unless-stopped
+    ports:
+      - "{{ .Exposure.Port }}:{{ .Exposure.TargetPort }}"
+    environment:
+      DEPLOY_ENV: {{ .Env.Name }}
+      DEPLOY_SERVICE: {{ .Service.Name }}
+      DEPLOY_APP: {{ .App.Name }}
+    labels:
+      mdeploy.io/service: {{ .Service.Name }}
+      mdeploy.io/app: {{ .App.Name }}
+      mdeploy.io/env: {{ .Env.Name }}

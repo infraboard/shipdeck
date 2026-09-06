@@ -1,0 +1,314 @@
+package kube
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
+	"k8s.io/client-go/tools/clientcmd"
+	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
+)
+
+// Client 基于 client-go 的 Kubernetes 客户端封装。
+type Client struct {
+	kubeconf *clientcmdapi.Config
+	restconf *rest.Config
+	client   *kubernetes.Clientset
+}
+
+// NewClientFromFile 从相对当前工作目录的 kubeconfig 文件创建客户端。
+func NewClientFromFile(kubeConfPath string) (*Client, error) {
+	wd, err := os.Getwd()
+	if err != nil {
+		return nil, err
+	}
+	raw, err := os.ReadFile(filepath.Join(wd, kubeConfPath))
+	if err != nil {
+		return nil, err
+	}
+	return NewClient(string(raw))
+}
+
+// NewClient 从 kubeconfig YAML 创建客户端（支持 token / 客户端证书 / exec 等 client-go 标准认证）。
+func NewClient(kubeConfigYaml string) (*Client, error) {
+	kubeConfigYaml = strings.TrimSpace(kubeConfigYaml)
+	if kubeConfigYaml == "" {
+		return nil, fmt.Errorf("kubeconfig is empty")
+	}
+
+	kubeConf, err := clientcmd.Load([]byte(kubeConfigYaml))
+	if err != nil {
+		return nil, fmt.Errorf("load kubeconfig: %w", err)
+	}
+
+	restConf, err := clientcmd.BuildConfigFromKubeconfigGetter("",
+		func() (*clientcmdapi.Config, error) {
+			return kubeConf, nil
+		},
+	)
+	if err != nil {
+		return nil, fmt.Errorf("build rest config: %w", err)
+	}
+
+	clientset, err := kubernetes.NewForConfig(restConf)
+	if err != nil {
+		return nil, fmt.Errorf("new kubernetes clientset: %w", err)
+	}
+
+	return &Client{
+		kubeconf: kubeConf,
+		restconf: restConf,
+		client:   clientset,
+	}, nil
+}
+
+// NewClientFromCredential 支持：
+// 1) kubeconfig YAML（可空 endpoint；非空时覆盖 cluster server）
+// 2) endpoint + raw bearer token
+func NewClientFromCredential(endpoint string, credential []byte) (*Client, error) {
+	endpoint = strings.TrimSpace(endpoint)
+	cred := strings.TrimSpace(string(credential))
+	if cred == "" {
+		return nil, fmt.Errorf("kubernetes credential is empty")
+	}
+
+	if looksLikeKubeconfig(cred) {
+		cli, err := NewClient(cred)
+		if err != nil {
+			return nil, err
+		}
+		if endpoint != "" {
+			if err := cli.overrideHost(endpoint); err != nil {
+				return nil, err
+			}
+		}
+		return cli, nil
+	}
+
+	if endpoint == "" {
+		return nil, fmt.Errorf("api_endpoint is required when credential is a bearer token")
+	}
+	restConf := &rest.Config{
+		Host:            strings.TrimRight(endpoint, "/"),
+		BearerToken:     cred,
+		TLSClientConfig: rest.TLSClientConfig{Insecure: true},
+	}
+	clientset, err := kubernetes.NewForConfig(restConf)
+	if err != nil {
+		return nil, fmt.Errorf("new kubernetes clientset: %w", err)
+	}
+	return &Client{restconf: restConf, client: clientset}, nil
+}
+
+func looksLikeKubeconfig(cred string) bool {
+	return strings.Contains(cred, "apiVersion:") || strings.Contains(cred, "clusters:")
+}
+
+func (c *Client) overrideHost(endpoint string) error {
+	if c == nil || c.restconf == nil {
+		return fmt.Errorf("kubernetes client is nil")
+	}
+	c.restconf.Host = strings.TrimRight(endpoint, "/")
+	clientset, err := kubernetes.NewForConfig(c.restconf)
+	if err != nil {
+		return fmt.Errorf("rebuild kubernetes clientset: %w", err)
+	}
+	c.client = clientset
+	return nil
+}
+
+// Close 兼容旧调用；client-go Clientset 无需显式关闭。
+func (c *Client) Close() {}
+
+// Clientset 暴露底层 clientset，供内部扩展使用。
+func (c *Client) Clientset() *kubernetes.Clientset {
+	if c == nil {
+		return nil
+	}
+	return c.client
+}
+
+// RESTConfig 暴露底层 rest.Config。
+func (c *Client) RESTConfig() *rest.Config {
+	if c == nil {
+		return nil
+	}
+	return c.restconf
+}
+
+// ServerVersion 返回集群版本字符串（连通性探测）。
+func (c *Client) ServerVersion() (string, error) {
+	if c == nil || c.client == nil {
+		return "", fmt.Errorf("kubernetes client is nil")
+	}
+	si, err := c.client.Discovery().ServerVersion()
+	if err != nil {
+		return "", err
+	}
+	return si.String(), nil
+}
+
+// GetVersion 调用 Discovery ServerVersion，映射为精简 VersionInfo。
+func (c *Client) GetVersion(ctx context.Context) (*VersionInfo, error) {
+	_ = ctx
+	if c == nil || c.client == nil {
+		return nil, fmt.Errorf("kubernetes client is nil")
+	}
+	si, err := c.client.Discovery().ServerVersion()
+	if err != nil {
+		return nil, err
+	}
+	return &VersionInfo{
+		Major:      si.Major,
+		Minor:      si.Minor,
+		GitVersion: si.GitVersion,
+		Platform:   si.Platform,
+	}, nil
+}
+
+// Pod 精简字段（同步实例用）。
+type Pod struct {
+	Name              string
+	UID               string
+	Namespace         string
+	NodeName          string
+	Phase             string
+	Ready             bool
+	PodIP             string
+	Image             string
+	ContainerName     string
+	RestartCount      int
+	StatusMessage     string
+	ContainerWaiting  string
+	Labels            map[string]string
+}
+
+// ListPodsByDeployment 按 Deployment selector 列 Pod；失败则回退 labelSelector / app=<name>。
+func (c *Client) ListPodsByDeployment(ctx context.Context, namespace, deployName, labelSelector string) ([]Pod, error) {
+	if c == nil || c.client == nil {
+		return nil, fmt.Errorf("kubernetes client is nil")
+	}
+	ns := namespace
+	if ns == "" {
+		ns = "default"
+	}
+	selector := strings.TrimSpace(labelSelector)
+	if deployName != "" && selector == "" {
+		if sel, err := c.deploymentSelector(ctx, ns, deployName); err == nil && sel != "" {
+			selector = sel
+		} else {
+			selector = "app=" + deployName
+		}
+	}
+	if selector == "" {
+		return nil, fmt.Errorf("label selector is empty")
+	}
+
+	list, err := c.client.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{LabelSelector: selector})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Pod, 0, len(list.Items))
+	for i := range list.Items {
+		out = append(out, mapPod(&list.Items[i]))
+	}
+	return out, nil
+}
+
+func (c *Client) deploymentSelector(ctx context.Context, ns, name string) (string, error) {
+	d, err := c.client.AppsV1().Deployments(ns).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return "", err
+	}
+	return metav1.FormatLabelSelector(d.Spec.Selector), nil
+}
+
+func mapPod(item *corev1.Pod) Pod {
+	ready := false
+	restartCount := 0
+	containerName := ""
+	waitingReason := ""
+	statusMessage := item.Status.Message
+	if statusMessage == "" {
+		statusMessage = item.Status.Reason
+	}
+	for _, cs := range item.Status.ContainerStatuses {
+		restartCount += int(cs.RestartCount)
+		if containerName == "" {
+			containerName = cs.Name
+		}
+		if cs.Ready {
+			ready = true
+		}
+		if cs.State.Waiting != nil && waitingReason == "" {
+			waitingReason = cs.State.Waiting.Reason
+			if cs.State.Waiting.Message != "" {
+				statusMessage = cs.State.Waiting.Message
+			} else if cs.State.Waiting.Reason != "" {
+				statusMessage = cs.State.Waiting.Reason
+			}
+		}
+	}
+	image := ""
+	if len(item.Spec.Containers) > 0 {
+		image = item.Spec.Containers[0].Image
+		if containerName == "" {
+			containerName = item.Spec.Containers[0].Name
+		}
+	}
+	labels := item.Labels
+	if labels == nil {
+		labels = map[string]string{}
+	}
+	return Pod{
+		Name:             item.Name,
+		UID:              string(item.UID),
+		Namespace:        item.Namespace,
+		NodeName:         item.Spec.NodeName,
+		Phase:            string(item.Status.Phase),
+		Ready:            ready && item.Status.Phase == corev1.PodRunning,
+		PodIP:            item.Status.PodIP,
+		Image:            image,
+		ContainerName:    containerName,
+		RestartCount:     restartCount,
+		StatusMessage:    statusMessage,
+		ContainerWaiting: waitingReason,
+		Labels:           labels,
+	}
+}
+
+// GetConfigMapOrSecretData 读取 CM/Secret data。
+func (c *Client) GetConfigMapOrSecretData(ctx context.Context, ns, name string, secret bool) (map[string][]byte, error) {
+	if c == nil || c.client == nil {
+		return nil, fmt.Errorf("kubernetes client is nil")
+	}
+	if ns == "" {
+		ns = "default"
+	}
+	if secret {
+		obj, err := c.client.CoreV1().Secrets(ns).Get(ctx, name, metav1.GetOptions{})
+		if err != nil {
+			return nil, err
+		}
+		out := make(map[string][]byte, len(obj.Data))
+		for k, v := range obj.Data {
+			out[k] = append([]byte(nil), v...)
+		}
+		return out, nil
+	}
+	obj, err := c.client.CoreV1().ConfigMaps(ns).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string][]byte, len(obj.Data))
+	for k, v := range obj.Data {
+		out[k] = []byte(v)
+	}
+	return out, nil
+}

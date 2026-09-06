@@ -1,0 +1,227 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "mcenter 权限管理架构",
+    "locale": "zh-CN",
+    "output": "mcenter-authz.html",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    {
+      "id": "authz",
+      "type": "backend",
+      "label": "Authz Resolver",
+      "sublabel": "Effective · /authz/me",
+      "pos": [36, 90],
+      "size": [140, 54],
+      "tag": "缓存"
+    },
+    {
+      "id": "token",
+      "type": "backend",
+      "label": "Token Service",
+      "sublabel": "Session · PAT · API Key",
+      "pos": [360, 90],
+      "size": [150, 54]
+    },
+    {
+      "id": "clients",
+      "type": "external",
+      "label": "调用方",
+      "sublabel": "浏览器 · PAT · 机器",
+      "pos": [200, 250],
+      "size": [130, 54]
+    },
+    {
+      "id": "middleware",
+      "type": "security",
+      "label": "Token Middleware",
+      "sublabel": "RootRouter 唯一门禁",
+      "pos": [380, 250],
+      "size": [150, 54],
+      "tag": "Auth · Perm"
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "Module API",
+      "sublabel": "RequiredPerm · 资源 ACL",
+      "pos": [580, 250],
+      "size": [148, 54]
+    },
+    {
+      "id": "impl",
+      "type": "backend",
+      "label": "Module Impl",
+      "sublabel": "业务 · 数据隔离",
+      "pos": [780, 250],
+      "size": [140, 54],
+      "tag": "不做平台 RBAC"
+    },
+    {
+      "id": "policy",
+      "type": "database",
+      "label": "Policy",
+      "sublabel": "谁×空间×角色",
+      "pos": [36, 410],
+      "size": [140, 54],
+      "tag": "绑定核心"
+    },
+    {
+      "id": "role",
+      "type": "database",
+      "label": "Role",
+      "sublabel": "global · namespace",
+      "pos": [220, 410],
+      "size": [130, 54]
+    },
+    {
+      "id": "permission",
+      "type": "database",
+      "label": "Permission",
+      "sublabel": "domain.res:action",
+      "pos": [400, 410],
+      "size": [140, 54],
+      "tag": "能力原子"
+    },
+    {
+      "id": "namespace",
+      "type": "database",
+      "label": "Namespace",
+      "sublabel": "* 或空间 code",
+      "pos": [580, 410],
+      "size": [130, 54]
+    },
+    {
+      "id": "sa",
+      "type": "cloud",
+      "label": "Service Account",
+      "sublabel": "API Key + scopes",
+      "pos": [760, 410],
+      "size": [140, 54],
+      "tag": "无超管旁路"
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "security-group",
+      "label": "平台鉴权门禁",
+      "wraps": ["middleware", "token", "authz"],
+      "pad": 16
+    },
+    {
+      "kind": "region",
+      "label": "请求主路径",
+      "wraps": ["clients", "api", "impl"],
+      "pad": 14
+    },
+    {
+      "kind": "region",
+      "label": "授权控制面",
+      "wraps": ["policy", "role", "permission", "namespace", "sa"],
+      "pad": 14
+    }
+  ],
+  "connections": [
+    {
+      "id": "clients-mw",
+      "from": "clients",
+      "to": "middleware",
+      "label": "Bearer",
+      "variant": "emphasis",
+      "labelDy": 32
+    },
+    {
+      "id": "mw-token",
+      "from": "middleware",
+      "to": "token",
+      "label": "Validate",
+      "variant": "security",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "labelDx": 55
+    },
+    {
+      "id": "mw-authz",
+      "from": "middleware",
+      "to": "authz",
+      "label": "RequiredPerm",
+      "variant": "security",
+      "fromSide": "left",
+      "toSide": "right",
+      "labelDy": 40,
+      "labelDx": -20
+    },
+    {
+      "id": "mw-api",
+      "from": "middleware",
+      "to": "api",
+      "label": "放行",
+      "variant": "emphasis",
+      "labelDy": 28
+    },
+    {
+      "id": "api-impl",
+      "from": "api",
+      "to": "impl",
+      "label": "已授权请求",
+      "variant": "emphasis",
+      "labelDy": -28
+    },
+    {
+      "id": "authz-policy",
+      "from": "authz",
+      "to": "policy",
+      "label": "解析绑定",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelDx": -55,
+      "labelDy": 40
+    },
+    {
+      "id": "policy-role",
+      "from": "policy",
+      "to": "role",
+      "label": "角色",
+      "labelDy": -28
+    },
+    {
+      "id": "role-perm",
+      "from": "role",
+      "to": "permission",
+      "label": "能力包",
+      "labelDy": 28
+    },
+    {
+      "id": "policy-ns",
+      "from": "policy",
+      "to": "namespace",
+      "label": "空间范围",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "bottom",
+      "labelDy": 36
+    },
+    {
+      "id": "sa-ns",
+      "from": "sa",
+      "to": "namespace",
+      "label": "绑定空间",
+      "variant": "dashed",
+      "labelDy": -28
+    }
+  ],
+  "cards": [
+    {
+      "dot": "rose",
+      "title": "铁律 · 主体",
+      "items": [
+        "平台 RBAC 只在 Middleware / API；Impl 不做放行拒绝",
+        "人：会话/PAT；机器：SA+API Key（scopes 必填，无超管旁路）",
+        "Policy 绑定 Role→Permission；前后端同一能力码"
+      ]
+    }
+  ]
+}

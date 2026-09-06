@@ -1,0 +1,42 @@
+{
+  "name": "service_deploy_roll",
+  "display_name": "原子部署滚动",
+  "description": "Pipeline 步骤：对单个 DeployUnit 发起 rolling/recreate/sequential 部署并可选等待终态",
+  "purpose": "pipeline",
+  "category": "deploy",
+  "subcategory": "service_deploy",
+  "runner_type": "docker_runner",
+  "icon": "",
+  "document_url": "",
+  "readme": "## 原子部署滚动\\n\\n直接调用 `POST /service_deploy`，适用于测试环境直发、蓝图内原子步骤。蓝绿/金丝雀请用 `release_session_open`。\\n\\n1. 构建：`cd server/plugins/mdeploy && docker build --pull=false -f service_deploy_roll/Dockerfile -t service_deploy_roll:latest .`\\n2. `strategy` 仅支持 rolling | recreate | sequential。\\n",
+  "runner_spec": [
+    {"number": 1, "name": "image", "name_desc": "容器镜像", "value_type": "text", "required": true, "is_hidden": false, "example": "service_deploy_roll:latest", "value": "service_deploy_roll:latest", "value_desc": "本地构建镜像"},
+    {"number": 2, "name": "container_command", "name_desc": "容器命令", "value_type": "text", "required": false, "is_hidden": true, "example": "", "value": "", "value_desc": "留空使用 ENTRYPOINT"},
+    {"number": 3, "name": "container_workdir", "name_desc": "工作目录", "value_type": "text", "required": false, "is_hidden": true, "example": "/workspace", "value": "/workspace", "value_desc": "容器工作目录"},
+    {"number": 4, "name": "platform", "name_desc": "CPU 平台", "value_type": "text", "required": false, "is_hidden": true, "example": "linux/amd64", "value": "", "value_desc": "docker --platform"},
+    {"number": 5, "name": "network", "name_desc": "网络模式", "value_type": "text", "required": false, "is_hidden": true, "example": "host", "value": "host", "value_desc": "访问宿主机 API"},
+    {"number": 6, "name": "privileged", "name_desc": "特权模式", "value_type": "boolean", "required": false, "is_hidden": true, "example": "false", "value": "false", "value_desc": "privileged"},
+    {"number": 7, "name": "remove", "name_desc": "结束后删除容器", "value_type": "boolean", "required": false, "is_hidden": true, "example": "true", "value": "true", "value_desc": "docker --rm"}
+  ],
+  "input_params": [
+    {"number": 1, "name": "server_url", "name_desc": "平台服务地址", "value_type": "secret", "required": true, "is_hidden": false, "value": "${devops_api_token.metadata.server_url}", "example": "${devops_api_token.metadata.server_url}", "value_desc": "平台根地址"},
+    {"number": 2, "name": "api_token", "name_desc": "API Token", "value_type": "secret", "required": true, "is_hidden": false, "value": "${devops_api_token.value}", "example": "${devops_api_token.value}", "value_desc": "Bearer Token（需 BIZ_OPS）"},
+    {"number": 3, "name": "deploy_unit_id", "name_desc": "部署单元 Id", "value_type": "text", "required": true, "is_hidden": false, "value": "", "example": "", "value_desc": "目标 DeployUnit"},
+    {"number": 4, "name": "strategy", "name_desc": "部署策略", "value_type": "text", "required": true, "is_hidden": false, "value": "rolling", "example": "rolling", "value_desc": "rolling | recreate | sequential"},
+    {"number": 5, "name": "artifact_id", "name_desc": "制品 Id", "value_type": "text", "required": false, "is_hidden": false, "value": "", "example": "", "value_desc": "可选"},
+    {"number": 6, "name": "artifact_tag", "name_desc": "制品标签", "value_type": "text", "required": false, "is_hidden": false, "value": "", "example": "", "value_desc": "可选"},
+    {"number": 7, "name": "artifact_ref", "name_desc": "制品引用", "value_type": "text", "required": false, "is_hidden": false, "value": "", "example": "", "value_desc": "可选"},
+    {"number": 8, "name": "config_release_no", "name_desc": "配置发布号", "value_type": "text", "required": false, "is_hidden": false, "value": "", "example": "", "value_desc": "可选"},
+    {"number": 9, "name": "config_revision", "name_desc": "配置修订", "value_type": "text", "required": false, "is_hidden": false, "value": "", "example": "", "value_desc": "可选"},
+    {"number": 10, "name": "release_session_id", "name_desc": "发布会话 Id", "value_type": "text", "required": false, "is_hidden": false, "value": "", "example": "", "value_desc": "会话内子部署时填写"},
+    {"number": 11, "name": "blueprint_run_id", "name_desc": "蓝图运行 Id", "value_type": "text", "required": false, "is_hidden": false, "value": "", "example": "", "value_desc": "可选"},
+    {"number": 12, "name": "pipeline_id", "name_desc": "流水线 Id", "value_type": "text", "required": false, "is_hidden": false, "value": "", "example": "", "value_desc": "可选"},
+    {"number": 13, "name": "deploy_source", "name_desc": "部署来源", "value_type": "text", "required": false, "is_hidden": true, "value": "blueprint", "example": "blueprint", "value_desc": "direct | blueprint | breakglass"},
+    {"number": 14, "name": "remark", "name_desc": "备注", "value_type": "text", "required": false, "is_hidden": false, "value": "", "example": "", "value_desc": "可选"},
+    {"number": 15, "name": "wait_for_complete", "name_desc": "等待终态", "value_type": "boolean", "required": false, "is_hidden": true, "value": "true", "example": "true", "value_desc": "轮询直至 success/failed/cancelled"},
+    {"number": 16, "name": "fail_on_non_success", "name_desc": "非 success 失败", "value_type": "boolean", "required": false, "is_hidden": true, "value": "true", "example": "true", "value_desc": "终态非 success 时 Job 失败"},
+    {"number": 17, "name": "poll_interval_sec", "name_desc": "轮询间隔(秒)", "value_type": "text", "required": false, "is_hidden": true, "value": "10", "example": "10", "value_desc": "默认 10"},
+    {"number": 18, "name": "poll_timeout_sec", "name_desc": "轮询超时(秒)", "value_type": "text", "required": false, "is_hidden": true, "value": "0", "example": "0", "value_desc": "0 无限等待"},
+    {"number": 19, "name": "dry_run", "name_desc": "试运行", "value_type": "boolean", "required": false, "is_hidden": true, "value": "false", "example": "false", "value_desc": "只校验参数"}
+  ]
+}

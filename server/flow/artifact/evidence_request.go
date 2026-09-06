@@ -1,0 +1,203 @@
+package artifact
+
+import (
+	"encoding/json"
+	"strings"
+
+	"github.com/infraboard/mcube/v2/exception"
+)
+
+// ReportEvidenceRequest 上报证据（body 含信封 + 分型字段；kind 来自路径）。
+type ReportEvidenceRequest struct {
+	Kind           EVIDENCE_KIND   `json:"-"`
+	Digest         string          `json:"digest" description:"制品 digest，与 artifact_id 二选一"`
+	ArtifactId     string          `json:"artifact_id" description:"已登记制品 Id，与 digest 二选一"`
+	BuildId        string          `json:"build_id" description:"构建 Id"`
+	PipelineTaskId string          `json:"pipeline_task_id" description:"流水线任务 Id"`
+	ServiceId      string          `json:"service_id" description:"应用服务 Id"`
+	Namespace      string          `json:"namespace" description:"所属空间 code"`
+	GitSha         string          `json:"git_sha" description:"Git commit SHA"`
+	GitRef         string          `json:"git_ref" description:"Git 分支/Tag"`
+	Tool           string          `json:"tool" description:"扫描/测试工具名"`
+	ToolVersion    string          `json:"tool_version" description:"工具版本"`
+	Status         EVIDENCE_STATUS `json:"status" description:"证据状态，如 passed|failed|error"`
+	Summary        string          `json:"summary" description:"一句话摘要"`
+	ReportURI      string          `json:"report_uri" description:"完整报告地址"`
+	IdempotencyKey string          `json:"idempotency_key" description:"幂等键，避免重复上报"`
+	CreateBy       string          `json:"-"`
+
+	// unit_test
+	Total      int     `json:"total" description:"用例总数（unit_test）"`
+	Passed     int     `json:"passed" description:"通过数（unit_test）"`
+	Failed     int     `json:"failed" description:"失败数（unit_test）"`
+	Skipped    int     `json:"skipped" description:"跳过数（unit_test）"`
+	PassRate   float64 `json:"pass_rate" description:"通过率 0–1（unit_test）"`
+	DurationMs int64   `json:"duration_ms" description:"耗时毫秒（unit_test）"`
+
+	// coverage
+	LineRate   float64 `json:"line_rate" description:"行覆盖率 0–1（coverage）"`
+	BranchRate float64 `json:"branch_rate" description:"分支覆盖率 0–1（coverage）"`
+	DiffRate   float64 `json:"diff_rate" description:"增量覆盖率 0–1（coverage）"`
+
+	// code_quality
+	Score          float64        `json:"score" description:"质量分（code_quality）"`
+	Rating         string         `json:"rating" description:"评级 A–E（code_quality）"`
+	GateStatus     string         `json:"gate_status" description:"门禁结果（code_quality）"`
+	SmellCount     int            `json:"smell_count" description:"异味数（code_quality）"`
+	DuplicationPct float64        `json:"duplication_pct" description:"重复率百分比（code_quality）"`
+	Dimensions     map[string]any `json:"dimensions" description:"分维度指标（code_quality）"`
+
+	// sast / sca / image_scan
+	Critical       int    `json:"critical" description:"严重漏洞数"`
+	High           int    `json:"high" description:"高危数"`
+	Medium         int    `json:"medium" description:"中危数"`
+	Low            int    `json:"low" description:"低危数"`
+	FindingsCount  int    `json:"findings_count" description:"发现总数"`
+	ComponentCount int    `json:"component_count" description:"组件数（sca）"`
+	TargetImage    string `json:"target_image" description:"扫描目标镜像（image_scan）"`
+
+	// sbom
+	Format string `json:"format" description:"SBOM 格式，如 spdx|cyclonedx"`
+
+	// signature
+	Scheme   string `json:"scheme" description:"签名方案"`
+	Identity string `json:"identity" description:"签名身份"`
+	Verified *bool  `json:"verified" description:"是否验签通过"`
+
+	// misc
+	MiscKind string         `json:"misc_kind" description:"杂项证据子类型"`
+	Title    string         `json:"title" description:"杂项标题"`
+	Payload  map[string]any `json:"payload" description:"杂项扩展载荷"`
+}
+
+func (r *ReportEvidenceRequest) Normalize() {
+	if r == nil {
+		return
+	}
+	r.Kind = EVIDENCE_KIND(strings.ToLower(strings.TrimSpace(string(r.Kind))))
+	r.Digest = strings.TrimSpace(r.Digest)
+	r.ArtifactId = strings.TrimSpace(r.ArtifactId)
+	r.BuildId = strings.TrimSpace(r.BuildId)
+	r.PipelineTaskId = strings.TrimSpace(r.PipelineTaskId)
+	r.ServiceId = strings.TrimSpace(r.ServiceId)
+	r.Namespace = strings.TrimSpace(r.Namespace)
+	r.GitSha = strings.TrimSpace(r.GitSha)
+	r.GitRef = strings.TrimSpace(r.GitRef)
+	r.Tool = strings.TrimSpace(r.Tool)
+	r.ToolVersion = strings.TrimSpace(r.ToolVersion)
+	r.Status = EVIDENCE_STATUS(strings.ToLower(strings.TrimSpace(string(r.Status))))
+	if r.Status == "" {
+		r.Status = EVIDENCE_STATUS_SUCCEEDED
+	}
+	r.Summary = strings.TrimSpace(r.Summary)
+	r.ReportURI = strings.TrimSpace(r.ReportURI)
+	r.IdempotencyKey = strings.TrimSpace(r.IdempotencyKey)
+	r.Rating = strings.TrimSpace(r.Rating)
+	r.GateStatus = strings.TrimSpace(r.GateStatus)
+	r.TargetImage = strings.TrimSpace(r.TargetImage)
+	r.Format = strings.ToLower(strings.TrimSpace(r.Format))
+	r.Scheme = strings.TrimSpace(r.Scheme)
+	r.Identity = strings.TrimSpace(r.Identity)
+	r.MiscKind = strings.TrimSpace(r.MiscKind)
+	r.Title = strings.TrimSpace(r.Title)
+	if r.IdempotencyKey == "" && r.PipelineTaskId != "" && r.Kind != "" {
+		tool := r.Tool
+		if tool == "" {
+			tool = "-"
+		}
+		r.IdempotencyKey = r.PipelineTaskId + ":" + string(r.Kind) + ":" + tool
+	}
+}
+
+func (r *ReportEvidenceRequest) Validate() error {
+	if r == nil {
+		return exception.NewBadRequest("request is required")
+	}
+	if !ValidEvidenceKind(string(r.Kind)) {
+		return exception.NewBadRequest("invalid evidence kind: %s", r.Kind)
+	}
+	if !ValidEvidenceStatus(string(r.Status)) {
+		return exception.NewBadRequest("invalid status: %s", r.Status)
+	}
+	if r.Digest == "" && r.ArtifactId == "" && r.BuildId == "" {
+		return exception.NewBadRequest("digest or artifact_id or build_id is required")
+	}
+	if r.ServiceId == "" && r.Namespace == "" {
+		return exception.NewBadRequest("service_id or namespace is required")
+	}
+	if r.Kind == EVIDENCE_MISC && r.MiscKind == "" {
+		return exception.NewBadRequest("misc_kind is required for kind=misc")
+	}
+	return nil
+}
+
+func (r *ReportEvidenceRequest) ApplyMeta(m *EvidenceMeta) {
+	*m = newEvidenceMeta()
+	m.Digest = r.Digest
+	m.ArtifactId = r.ArtifactId
+	m.BuildId = r.BuildId
+	m.PipelineTaskId = r.PipelineTaskId
+	m.ServiceId = r.ServiceId
+	m.Namespace = r.Namespace
+	m.GitSha = r.GitSha
+	m.GitRef = r.GitRef
+	m.Tool = r.Tool
+	m.ToolVersion = r.ToolVersion
+	m.Status = r.Status
+	m.Summary = r.Summary
+	m.ReportURI = r.ReportURI
+	m.IdempotencyKey = r.IdempotencyKey
+	m.CreateBy = r.CreateBy
+}
+
+type ListArtifactEvidenceRequest struct {
+	ArtifactId string `json:"artifact_id" validate:"required" description:"制品 Id"`
+	Namespace  string `json:"namespace" description:"所属空间 code"`
+	History    bool   `json:"history"` // true 返回多条历史；默认只要 latest
+}
+
+type ListQualityProfilesRequest struct{}
+
+type GetQualityProfileRequest struct {
+	Criticality string `json:"criticality" validate:"required" description:"业务关键级"`
+}
+
+type UpdateQualityProfileRequest struct {
+	Criticality string        `json:"criticality" validate:"required" description:"档位：critical|high|medium|low"`
+	Name        string        `json:"name" description:"档位显示名"`
+	Enabled     *bool         `json:"enabled" description:"是否启用该档位规则"`
+	Rules       []QualityRule `json:"rules" description:"门禁规则列表（证据类型与阈值）"`
+	UpdateBy    string        `json:"update_by" description:"更新人"`
+}
+
+func (r *UpdateQualityProfileRequest) Normalize() {
+	r.Criticality = strings.ToLower(strings.TrimSpace(r.Criticality))
+	r.Name = strings.TrimSpace(r.Name)
+	r.UpdateBy = strings.TrimSpace(r.UpdateBy)
+}
+
+func (r *UpdateQualityProfileRequest) Validate() error {
+	if !ValidProfileCriticality(r.Criticality) {
+		return exception.NewBadRequest("invalid criticality: %s", r.Criticality)
+	}
+	for _, rule := range r.Rules {
+		if !ValidEvidenceKind(string(rule.Kind)) {
+			return exception.NewBadRequest("invalid rule kind: %s", rule.Kind)
+		}
+	}
+	return nil
+}
+
+// DecodeReportEvidence 从 JSON 解码（保留分型字段）。
+func DecodeReportEvidence(kind EVIDENCE_KIND, raw []byte) (*ReportEvidenceRequest, error) {
+	req := &ReportEvidenceRequest{Kind: kind}
+	if err := json.Unmarshal(raw, req); err != nil {
+		return nil, exception.NewBadRequest("invalid json: %s", err)
+	}
+	req.Kind = kind
+	req.Normalize()
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	return req, nil
+}

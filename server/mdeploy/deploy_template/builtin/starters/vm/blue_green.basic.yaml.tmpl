@@ -1,0 +1,28 @@
+# 虚拟机 · 蓝绿双组（长期共存；切流由发布策略/流水线执行）
+apiVersion: mdeploy.devops/v1
+kind: VmBlueGreen
+metadata:
+  name: {{ .Unit.Name }}
+  labels:
+    mdeploy.io/service: {{ .Service.Name }}
+    mdeploy.io/app: {{ .App.Name }}
+    env: {{ .Env.Name }}
+spec:
+  service: {{ .Service.Name }}
+  environment: {{ .Env.Name }}
+  host_group_id: "{{ .Target.HostGroupId }}"
+  artifact:
+    ref: {{ .Workload.ArtifactRef }}
+    tag: {{ .Workload.ArtifactTag }}
+  groups:
+    blue:
+      color: blue
+      desired_count: {{ .Params.blue_count }}
+    green:
+      color: green
+      desired_count: {{ .Params.green_count }}
+  traffic:
+    # active_color: blue | green —— 发布切流时更新
+    active_color: "{{ .Params.active_color }}"
+    port: {{ .Exposure.Port }}
+    target_port: {{ .Exposure.TargetPort }}

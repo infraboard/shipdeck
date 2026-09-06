@@ -1,0 +1,1160 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>API Key 应用层加密（MLE）使用指南</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Sora:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./vendor/github-dark.min.css" />
+  <style>
+    :root {
+      --text: #1d2129;
+      --text-2: #4e5969;
+      --muted: #86909c;
+      --border: #e5e6eb;
+      --bg: #f7f8fa;
+      --card: #ffffff;
+      --accent: #722ed1;
+      --accent-soft: #f5e8ff;
+      --code-inline: #f2f3f5;
+      --code-panel: #0d1117;
+      --radius: 0;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Sora", "PingFang SC", "Helvetica Neue", sans-serif;
+      color: var(--text);
+      background: var(--bg);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 14px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      font-size: 14px;
+      color: var(--text);
+      text-decoration: none;
+    }
+    .brand:hover { text-decoration: none; }
+    .brand-mark {
+      width: 22px;
+      height: 22px;
+      background: var(--accent);
+      flex-shrink: 0;
+    }
+    .brand span { color: var(--accent); }
+    .topbar-meta {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .hero {
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+    }
+    .hero-inner {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 40px 20px 32px;
+    }
+    .eyebrow {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--accent);
+      background: var(--accent-soft);
+      border: 1px solid #e8d6ff;
+      padding: 3px 10px;
+      margin-bottom: 14px;
+    }
+    h1 {
+      font-size: clamp(26px, 4vw, 34px);
+      line-height: 1.25;
+      font-weight: 700;
+      margin: 0 0 12px;
+      letter-spacing: -0.02em;
+    }
+    .lead {
+      margin: 0;
+      max-width: 640px;
+      color: var(--text-2);
+      font-size: 15px;
+    }
+
+    .wrap {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 28px 20px 72px;
+      display: grid;
+      grid-template-columns: 200px minmax(0, 1fr);
+      gap: 28px;
+      align-items: start;
+    }
+    @media (max-width: 860px) {
+      .wrap { grid-template-columns: 1fr; }
+      .toc { position: static !important; }
+    }
+
+    .toc {
+      position: sticky;
+      top: 64px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      padding: 14px 14px 12px;
+    }
+    .toc-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      margin: 0 0 10px;
+    }
+    .toc ol {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      counter-reset: toc;
+    }
+    .toc li {
+      counter-increment: toc;
+      margin: 0;
+    }
+    .toc a {
+      display: block;
+      padding: 7px 8px;
+      font-size: 13px;
+      color: var(--text-2);
+      border-left: 2px solid transparent;
+      text-decoration: none;
+    }
+    .toc a::before {
+      content: counter(toc) ". ";
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .toc a:hover,
+    .toc a.is-active {
+      color: var(--accent);
+      background: var(--accent-soft);
+      border-left-color: var(--accent);
+      text-decoration: none;
+    }
+
+    .content > section {
+      background: var(--card);
+      border: 1px solid var(--border);
+      padding: 22px 22px 18px;
+      margin-bottom: 16px;
+    }
+    h2 {
+      font-size: 18px;
+      font-weight: 600;
+      margin: 0 0 14px;
+      letter-spacing: -0.01em;
+    }
+    h3 {
+      font-size: 15px;
+      font-weight: 600;
+      margin: 22px 0 10px;
+    }
+    p { margin: 0 0 12px; color: var(--text-2); font-size: 14px; }
+    ol, ul { margin: 0 0 12px; padding-left: 1.25em; color: var(--text-2); font-size: 14px; }
+    li { margin: 4px 0; }
+    .note { font-size: 13px; color: var(--muted); margin-top: 8px; }
+
+    .pills { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 4px; }
+    .pill {
+      font-size: 12px;
+      font-weight: 500;
+      padding: 4px 10px;
+      border: 1px solid #e8d6ff;
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 8px 0 14px;
+      font-size: 13px;
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 10px 12px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: var(--bg);
+      font-weight: 600;
+      color: var(--text);
+    }
+    td { color: var(--text-2); }
+
+    :not(pre) > code {
+      font-family: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+      font-size: 12.5px;
+      background: var(--code-inline);
+      border: 1px solid var(--border);
+      padding: 1px 6px;
+      color: #531dab;
+    }
+
+    .code-block {
+      margin: 10px 0 16px;
+      border: 1px solid #30363d;
+      background: var(--code-panel);
+      overflow: hidden;
+    }
+    .code-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      background: #161b22;
+      border-bottom: 1px solid #30363d;
+    }
+    .code-lang {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #8b949e;
+    }
+    .copy-btn {
+      appearance: none;
+      border: 1px solid #30363d;
+      background: transparent;
+      color: #c9d1d9;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 5px 10px;
+      cursor: pointer;
+      border-radius: var(--radius);
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+    .copy-btn:hover {
+      background: #21262d;
+      border-color: #8b949e;
+      color: #fff;
+    }
+    .copy-btn.is-copied {
+      border-color: #3fb950;
+      color: #3fb950;
+    }
+    .code-block pre {
+      margin: 0;
+      padding: 14px 16px;
+      overflow-x: auto;
+      background: transparent !important;
+      color: #e6edf3;
+      scrollbar-width: none;
+    }
+    .code-block pre::-webkit-scrollbar { display: none; }
+    .code-block code,
+    .code-block .hljs {
+      font-family: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+      font-size: 12.5px;
+      line-height: 1.55;
+      background: transparent !important;
+      padding: 0 !important;
+      border: 0 !important;
+      white-space: pre;
+      tab-size: 2;
+      color: #e6edf3;
+    }
+    /* 高亮 token：提高选择器优先级，避免被 code 底色盖掉 */
+    .code-block code.hljs .hljs-keyword,
+    .code-block code.hljs .hljs-selector-tag,
+    .code-block code.hljs .hljs-literal,
+    .code-block code.hljs .hljs-section,
+    .code-block code.hljs .hljs-link { color: #ff7b72; }
+    .code-block code.hljs .hljs-string,
+    .code-block code.hljs .hljs-doctag,
+    .code-block code.hljs .hljs-title,
+    .code-block code.hljs .hljs-name,
+    .code-block code.hljs .hljs-type,
+    .code-block code.hljs .hljs-attribute,
+    .code-block code.hljs .hljs-attr { color: #a5d6ff; }
+    .code-block code.hljs .hljs-number,
+    .code-block code.hljs .hljs-symbol,
+    .code-block code.hljs .hljs-bullet { color: #79c0ff; }
+    .code-block code.hljs .hljs-comment,
+    .code-block code.hljs .hljs-quote,
+    .code-block code.hljs .hljs-meta { color: #8b949e; }
+    .code-block code.hljs .hljs-built_in,
+    .code-block code.hljs .hljs-title.class_,
+    .code-block code.hljs .hljs-title.function_ { color: #d2a8ff; }
+    .code-block code.hljs .hljs-variable,
+    .code-block code.hljs .hljs-template-variable,
+    .code-block code.hljs .hljs-params { color: #ffa198; }
+    .code-block code.hljs .hljs-addition { color: #3fb950; }
+    .code-block code.hljs .hljs-deletion { color: #f85149; }
+    .code-block code.hljs .hljs-subst,
+    .code-block code.hljs .hljs-property { color: #e6edf3; }
+    .code-block code.hljs .hljs-punctuation { color: #c9d1d9; }
+
+    .footer-note {
+      margin-top: 8px;
+      padding: 16px 18px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    /* —— 流程图（纵向时间线，避免横向折行错乱） —— */
+    .flow {
+      margin: 0 0 18px;
+      padding: 16px 16px 14px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .flow-title {
+      margin: 0 0 10px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .flow-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      margin: 0 0 14px;
+      font-size: 12px;
+      color: var(--text-2);
+    }
+    .flow-legend span {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .flow-legend i {
+      width: 8px;
+      height: 8px;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .flow-legend .lg-you { background: var(--accent); }
+    .flow-legend .lg-plat { background: #1d2129; }
+    .flow-legend .lg-wire { background: #86909c; }
+
+    .flow-rail {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+    }
+    .flow-rail > li {
+      display: grid;
+      grid-template-columns: 40px minmax(0, 1fr);
+      gap: 0 12px;
+      position: relative;
+    }
+    .flow-rail > li:not(:last-child)::before {
+      content: "";
+      position: absolute;
+      left: 19px;
+      top: 36px;
+      bottom: -2px;
+      width: 2px;
+      background: #e5e6eb;
+    }
+    .flow-marker {
+      width: 40px;
+      height: 40px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 12px;
+      font-weight: 600;
+      color: #fff;
+      background: var(--accent);
+      z-index: 1;
+      position: relative;
+    }
+    .flow-rail > li[data-who="plat"] .flow-marker {
+      background: #1d2129;
+    }
+    .flow-rail > li[data-who="wire"] .flow-marker {
+      background: #86909c;
+    }
+    .flow-card {
+      min-width: 0;
+      background: var(--card);
+      border: 1px solid var(--border);
+      padding: 12px 14px;
+      margin-bottom: 12px;
+    }
+    .flow-rail > li:last-child .flow-card {
+      margin-bottom: 0;
+    }
+    .flow-card-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 6px 10px;
+      margin-bottom: 6px;
+    }
+    .flow-who-tag {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--accent);
+      background: var(--accent-soft);
+      border: 1px solid #e8d6ff;
+      padding: 1px 6px;
+    }
+    .flow-rail > li[data-who="plat"] .flow-who-tag {
+      color: #1d2129;
+      background: #f2f3f5;
+      border-color: var(--border);
+    }
+    .flow-rail > li[data-who="wire"] .flow-who-tag {
+      color: #4e5969;
+      background: #f2f3f5;
+      border-color: var(--border);
+    }
+    .flow-act {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+      line-height: 1.35;
+      margin: 0;
+    }
+    .flow-detail {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--text-2);
+      line-height: 1.55;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    .flow-detail code,
+    .flow :not(pre) > code {
+      font-size: 11.5px;
+      padding: 1px 5px;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    .flow-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .flow-chip {
+      font-family: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+      font-size: 11.5px;
+      line-height: 1.4;
+      color: #531dab;
+      background: #f7f0ff;
+      border: 1px solid #e8d6ff;
+      padding: 4px 8px;
+      max-width: 100%;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    .flow-key {
+      margin-top: 14px;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      font-size: 12.5px;
+      color: var(--text-2);
+      line-height: 1.55;
+    }
+    .flow-key strong { color: var(--text); font-weight: 600; }
+
+    /* —— 场景 / 怎么用 —— */
+    .scenario {
+      margin: 0 0 16px;
+      border: 1px solid var(--border);
+      background: var(--card);
+    }
+    .scenario-banner {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      background: var(--accent-soft);
+    }
+    .scenario-banner p {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--text);
+      line-height: 1.55;
+    }
+    .scenario-banner strong { font-weight: 600; }
+    .scenario-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0;
+    }
+    @media (max-width: 720px) {
+      .scenario-grid { grid-template-columns: 1fr; }
+    }
+    .scenario-col {
+      padding: 14px 14px 12px;
+      min-width: 0;
+    }
+    .scenario-col + .scenario-col {
+      border-left: 1px solid var(--border);
+    }
+    @media (max-width: 720px) {
+      .scenario-col + .scenario-col {
+        border-left: 0;
+        border-top: 1px solid var(--border);
+      }
+    }
+    .scenario-label {
+      margin: 0 0 8px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .scenario-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+    .scenario-list li {
+      position: relative;
+      padding: 0 0 10px 14px;
+      margin: 0;
+      font-size: 13px;
+      color: var(--text-2);
+      line-height: 1.5;
+    }
+    .scenario-list li:last-child { padding-bottom: 0; }
+    .scenario-list li::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 7px;
+      width: 6px;
+      height: 6px;
+      background: var(--accent);
+    }
+    .scenario-list li strong {
+      display: block;
+      color: var(--text);
+      font-weight: 600;
+      margin-bottom: 2px;
+    }
+    .howto {
+      margin: 0 0 16px;
+      padding: 14px 14px 12px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .howto-label {
+      margin: 0 0 10px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .howto ol {
+      margin: 0;
+      padding-left: 1.2em;
+      color: var(--text-2);
+      font-size: 13.5px;
+    }
+    .howto li { margin: 0 0 8px; line-height: 1.55; }
+    .howto li:last-child { margin-bottom: 0; }
+    .howto li strong { color: var(--text); font-weight: 600; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/">
+        <i class="brand-mark" aria-hidden="true"></i>
+        <span>研发交付平台</span>
+      </a>
+      <div class="topbar-meta">API Key · MLE 使用指南</div>
+    </div>
+  </header>
+
+  <div class="hero">
+    <div class="hero-inner">
+      <div class="eyebrow">Message-Level Encryption</div>
+      <h1>API Key 应用层加密使用指南</h1>
+      <p class="lead">
+        在 TLS 之上用标准 JWE 密封敏感字段。服务端只存客户端公钥，私钥只在你的机器上。
+        不替代 Bearer 鉴权、scopes、AccessPolicy，也不替代 mTLS。
+      </p>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <nav class="toc" aria-label="目录">
+      <p class="toc-title">目录</p>
+      <ol>
+        <li><a href="#concepts">概念与算法</a></li>
+        <li><a href="#setup">控制台配置</a></li>
+        <li><a href="#response">响应加密：密封取密</a></li>
+        <li><a href="#request">请求加密：密封上传</a></li>
+        <li><a href="#langs">多语言示例</a></li>
+        <li><a href="#agent">Agent 投递</a></li>
+        <li><a href="#libs">推荐库</a></li>
+      </ol>
+    </nav>
+
+    <main class="content">
+      <section id="concepts">
+        <h2>1. 概念与算法</h2>
+        <table>
+          <thead>
+            <tr><th>方向</th><th>谁持私钥</th><th>怎么用</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>响应加密（下发）</td>
+              <td>客户端（你）</td>
+              <td>请求头 <code>Accept-Sealed: jwe</code> → 读 <code>value_sealed.jwe</code>，本地解密</td>
+            </tr>
+            <tr>
+              <td>请求加密（上传）</td>
+              <td>平台</td>
+              <td><code>GET /secret/platform_encryption</code> 取平台公钥 → 上传 <code>secret_value_sealed</code></td>
+            </tr>
+            <tr>
+              <td>可选签名</td>
+              <td>平台签 / 你验</td>
+              <td><code>Accept-Signed: jws</code> → 先验 <code>value_jws</code> 再解密 JWE</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="pills">
+          <span class="pill">默认 RSA-OAEP-256 + A256GCM</span>
+          <span class="pill">可选 ECDH-ES+A256KW（P-256）</span>
+          <span class="pill">JWS RS256（平台钥）</span>
+        </div>
+        <p class="note">API 前缀：<code>/api/devops-server/v1</code>。鉴权：<code>Authorization: Bearer &lt;api_key&gt;</code>。</p>
+      </section>
+
+      <section id="setup">
+        <h2>2. 控制台配置</h2>
+        <ol>
+          <li>打开 API Key 详情 → <strong>应用层加密（MLE）</strong></li>
+          <li>选择 RSA 或 ECDH P-256 → 勾选「私钥仅客户端保存」→ <strong>生成并启用</strong></li>
+          <li>立即下载并保管 PEM 私钥；服务端不会再下发</li>
+          <li>可选开启「强制密封」：该 Key 读敏感必须带 <code>Accept-Sealed: jwe</code></li>
+        </ol>
+      </section>
+
+      <section id="response">
+        <h2>3. 响应加密：密封取密</h2>
+
+        <div class="scenario">
+          <div class="scenario-banner">
+            <p><strong>一句话：</strong>机器客户端（CI / 脚本 / Agent）要从平台<strong>读出</strong> Secret 或生效配置时，让响应里只出现密文，明文只在你本地私钥解开。</p>
+          </div>
+          <div class="scenario-grid">
+            <div class="scenario-col">
+              <p class="scenario-label">适用场景</p>
+              <ul class="scenario-list">
+                <li>
+                  <strong>CI / OpenAPI 拉 Secret</strong>
+                  流水线、部署脚本用 API Key 调 <code>POST /secret/{id}/resolve</code>，日志与代理链路上不要出现明文口令。
+                </li>
+                <li>
+                  <strong>读生效部署配置</strong>
+                  <code>preview-effective?mask_secret=false</code> + <code>Accept-Sealed</code>，拿 <code>env_sealed</code> / <code>files_content_sealed</code>（API Key 禁止明文回显）。
+                </li>
+                <li>
+                  <strong>Agent 任务密封投递</strong>
+                  Job 敏感参数经平台用该 Key 公钥密封下发，Agent 本地解密再注入环境（见第 6 节）。
+                </li>
+                <li>
+                  <strong>强制密封治理</strong>
+                  Key 或 Namespace 开了「强制密封」后，敏感读必须带 <code>Accept-Sealed: jwe</code>，否则直接拒绝。
+                </li>
+              </ul>
+            </div>
+            <div class="scenario-col">
+              <p class="scenario-label">不适用</p>
+              <ul class="scenario-list">
+                <li>
+                  <strong>浏览器控制台日常点选</strong>
+                  Session 登录看 Secret 仍走权限 + 脱敏；MLE 面向机器调用方。
+                </li>
+                <li>
+                  <strong>上传 / 写入 Secret</strong>
+                  那是第 4 节「请求加密」；方向相反，用的是平台公钥。
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="howto">
+          <p class="howto-label">结合功能 · 怎么用</p>
+          <ol>
+            <li><strong>控制台</strong>：API Key 详情 → 应用层加密 → 生成密钥对，下载 PEM 私钥；需要治理时打开「强制密封」。</li>
+            <li><strong>调用</strong>：用该 API Key 调 Secret resolve / preview-effective，请求头加 <code>Accept-Sealed: jwe</code>（可选 <code>Accept-Signed: jws</code>）。</li>
+            <li><strong>本地</strong>：用 PEM 解密 <code>value_sealed.jwe</code>（或字段级 <code>*_sealed</code>），读信封 <code>data</code>；不要依赖响应里的明文。</li>
+            <li><strong>Agent</strong>：把同一 Key Id 绑到 Agent，并配置 <code>enc_private_key_file</code>，由平台在调度时自动密封下发。</li>
+          </ol>
+        </div>
+
+        <div class="flow" aria-label="响应加密流程图">
+          <p class="flow-title">流程</p>
+          <div class="flow-legend">
+            <span><i class="lg-you" aria-hidden="true"></i>你（持客户端私钥）</span>
+            <span><i class="lg-plat" aria-hidden="true"></i>平台（用你的公钥密封）</span>
+            <span><i class="lg-wire" aria-hidden="true"></i>线上只有密文</span>
+          </div>
+          <ol class="flow-rail">
+            <li data-who="you">
+              <div class="flow-marker" aria-hidden="true">01</div>
+              <div class="flow-card">
+                <div class="flow-card-head">
+                  <span class="flow-who-tag">你</span>
+                  <p class="flow-act">请求取密</p>
+                </div>
+                <p class="flow-detail">带密封头发起 resolve，不要期望明文回传。</p>
+                <div class="flow-meta">
+                  <span class="flow-chip">Accept-Sealed: jwe</span>
+                  <span class="flow-chip">Accept-Signed: jws（可选）</span>
+                </div>
+              </div>
+            </li>
+            <li data-who="plat">
+              <div class="flow-marker" aria-hidden="true">02</div>
+              <div class="flow-card">
+                <div class="flow-card-head">
+                  <span class="flow-who-tag">平台</span>
+                  <p class="flow-act">用你的公钥密封</p>
+                </div>
+                <p class="flow-detail">响应只给密文；明文字段留空。</p>
+                <div class="flow-meta">
+                  <span class="flow-chip">value_sealed.jwe</span>
+                  <span class="flow-chip">secret_value = ""</span>
+                </div>
+              </div>
+            </li>
+            <li data-who="you">
+              <div class="flow-marker" aria-hidden="true">03</div>
+              <div class="flow-card">
+                <div class="flow-card-head">
+                  <span class="flow-who-tag">你 · 本地</span>
+                  <p class="flow-act">私钥解密 JWE</p>
+                </div>
+                <p class="flow-detail">解开后读信封里的业务明文。</p>
+                <div class="flow-meta">
+                  <span class="flow-chip">payload.data</span>
+                </div>
+              </div>
+            </li>
+          </ol>
+          <p class="flow-key"><strong>钥关系：</strong>控制台生成密钥对 → 公钥交给平台，私钥只留本地。平台永远解不开你取回的密文。</p>
+        </div>
+        <div class="code-block" data-lang="HTTP">
+          <pre><code class="language-http">POST /api/devops-server/v1/secret/{id}/resolve
+Authorization: Bearer &lt;api_key&gt;
+Accept-Sealed: jwe
+Accept-Signed: jws
+Content-Type: application/json
+
+{}</code></pre>
+        </div>
+        <p>成功时 <code>secret_value</code> 为空；用本地私钥解密 <code>value_sealed.jwe</code>。JWE 明文是 JSON 信封，业务明文在字段 <code>data</code>。</p>
+        <div class="code-block" data-lang="JSON">
+          <pre><code class="language-json">{
+  "v": 1,
+  "type": "secret_value",
+  "data": "&lt;业务明文&gt;",
+  "iat": 1710000000
+}</code></pre>
+        </div>
+      </section>
+
+      <section id="request">
+        <h2>4. 请求加密：密封上传</h2>
+
+        <div class="scenario">
+          <div class="scenario-banner">
+            <p><strong>一句话：</strong>机器客户端要向平台<strong>写入</strong> Secret 时，先用平台公钥把明文封成 JWE 再提交，请求体与中间日志里不出现口令明文。</p>
+          </div>
+          <div class="scenario-grid">
+            <div class="scenario-col">
+              <p class="scenario-label">适用场景</p>
+              <ul class="scenario-list">
+                <li>
+                  <strong>CI / 脚本创建或轮换 Secret</strong>
+                  <code>POST/PUT /secret</code> 时传 <code>secret_value_sealed</code>，替代明文 <code>secret_value</code>（二选一）。
+                </li>
+                <li>
+                  <strong>密钥托管在流水线密钥库</strong>
+                  构建机上只有平台公钥；无需也不应持有平台私钥。
+                </li>
+                <li>
+                  <strong>审计要求「写入通道无明文」</strong>
+                  代理、网关、审计日志只能看到 JWE Compact。
+                </li>
+              </ul>
+            </div>
+            <div class="scenario-col">
+              <p class="scenario-label">不适用</p>
+              <ul class="scenario-list">
+                <li>
+                  <strong>控制台表单手工录入</strong>
+                  Web UI 仍可明文提交（浏览器 Session）；本能力面向 OpenAPI / 自动化。
+                </li>
+                <li>
+                  <strong>从平台读出敏感值</strong>
+                  那是第 3 节「响应加密」；要用你自己的 API Key 公钥/私钥对。
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="howto">
+          <p class="howto-label">结合功能 · 怎么用</p>
+          <ol>
+            <li><strong>取钥</strong>：API Key 调 <code>GET /secret/platform_encryption</code>，拿到 <code>public_jwk</code> 与 <code>kid</code>（与客户端 MLE 密钥对无关）。</li>
+            <li><strong>密封</strong>：本地用平台公钥把明文封成 JWE（信封 <code>type=secret_value</code>）。</li>
+            <li><strong>写入</strong>：创建/更新 Secret 只传 <code>secret_value_sealed.{kid,jwe}</code>，不要同时传 <code>secret_value</code>。</li>
+            <li><strong>入库后</strong>：平台用平台私钥解封，再走既有 at-rest 加密存储；之后别人要读，再走第 3 节响应加密。</li>
+          </ol>
+        </div>
+
+        <div class="flow" aria-label="请求加密流程图">
+          <p class="flow-title">流程</p>
+          <div class="flow-legend">
+            <span><i class="lg-you" aria-hidden="true"></i>你（用平台公钥密封）</span>
+            <span><i class="lg-plat" aria-hidden="true"></i>平台（持平台私钥）</span>
+            <span><i class="lg-wire" aria-hidden="true"></i>线上只有密文</span>
+          </div>
+          <ol class="flow-rail">
+            <li data-who="you">
+              <div class="flow-marker" aria-hidden="true">01</div>
+              <div class="flow-card">
+                <div class="flow-card-head">
+                  <span class="flow-who-tag">你</span>
+                  <p class="flow-act">取平台公钥</p>
+                </div>
+                <p class="flow-detail">拉取当前平台加密公钥与 kid，后续密封都用这一对。</p>
+                <div class="flow-meta">
+                  <span class="flow-chip">GET /secret/platform_encryption</span>
+                  <span class="flow-chip">public_jwk + kid</span>
+                </div>
+              </div>
+            </li>
+            <li data-who="you">
+              <div class="flow-marker" aria-hidden="true">02</div>
+              <div class="flow-card">
+                <div class="flow-card-head">
+                  <span class="flow-who-tag">你 · 本地</span>
+                  <p class="flow-act">密封明文</p>
+                </div>
+                <p class="flow-detail">用平台公钥做 JWE；不要再传明文 <code>secret_value</code>。</p>
+                <div class="flow-meta">
+                  <span class="flow-chip">RSA-OAEP-256 + A256GCM</span>
+                  <span class="flow-chip">JWE Compact</span>
+                </div>
+              </div>
+            </li>
+            <li data-who="wire">
+              <div class="flow-marker" aria-hidden="true">03</div>
+              <div class="flow-card">
+                <div class="flow-card-head">
+                  <span class="flow-who-tag">上传</span>
+                  <p class="flow-act">提交密封字段</p>
+                </div>
+                <p class="flow-detail">创建/更新 Secret 时只带密封体，线上不出现明文。</p>
+                <div class="flow-meta">
+                  <span class="flow-chip">secret_value_sealed.kid</span>
+                  <span class="flow-chip">secret_value_sealed.jwe</span>
+                </div>
+              </div>
+            </li>
+            <li data-who="plat">
+              <div class="flow-marker" aria-hidden="true">04</div>
+              <div class="flow-card">
+                <div class="flow-card-head">
+                  <span class="flow-who-tag">平台</span>
+                  <p class="flow-act">私钥解封入库</p>
+                </div>
+                <p class="flow-detail">仅平台能解开；与明文上传二选一，不能混传。</p>
+              </div>
+            </li>
+          </ol>
+          <p class="flow-key"><strong>钥关系：</strong>与响应加密相反——这里用<strong>平台公钥</strong>加密，平台私钥解密。客户端密钥对不参与密封上传。</p>
+        </div>
+        <div class="code-block" data-lang="HTTP">
+          <pre><code class="language-http">GET /api/devops-server/v1/secret/platform_encryption
+Authorization: Bearer &lt;api_key&gt;</code></pre>
+        </div>
+        <p>用返回的 <code>public_jwk</code> 密封后创建/更新 Secret（与 <code>secret_value</code> 二选一）：</p>
+        <div class="code-block" data-lang="HTTP">
+          <pre><code class="language-http">POST /api/devops-server/v1/secret
+Authorization: Bearer &lt;api_key&gt;
+Content-Type: application/json
+
+{
+  "secret_name": "demo",
+  "secret_value_sealed": {
+    "kid": "pk_platform_v1",
+    "jwe": "&lt;compact-jwe&gt;"
+  }
+}</code></pre>
+        </div>
+      </section>
+
+      <section id="langs">
+        <h2>5. 多语言示例</h2>
+
+        <h3>cURL</h3>
+        <div class="code-block" data-lang="Bash">
+          <pre><code class="language-bash"># 1) 取密（密封）
+curl -sS -X POST "$BASE/secret/$ID/resolve" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Accept-Sealed: jwe" \
+  -H "Content-Type: application/json" \
+  -d '{}' | jq .value_sealed
+
+# 2) 用任意 JOSE 库解密 JWE Compact（alg=RSA-OAEP-256, enc=A256GCM）
+#    私钥：控制台下载的 PEM</code></pre>
+        </div>
+
+        <h3>Go</h3>
+        <div class="code-block" data-lang="Go">
+          <pre><code class="language-go">import "devops/server/mcenter/token/encryption"
+
+priv, err := encryption.LoadPrivateKeyFile("/path/ek_private.pem")
+plain, err := encryption.UnsealString(resp.ValueSealed.JWE, priv)
+
+// 可选：先验 JWS
+view, _ := // GET .../secret/platform_encryption
+payload, err := encryption.VerifyJWSWithPublicJWK(resp.ValueJWS, view.PublicJWK)
+plain, err = encryption.UnsealString(string(payload), priv)
+
+// 请求加密密封上传
+sealed, _, err := encryption.SealWithPublicJWK(plainText, "secret_value", view.PublicJWK)</code></pre>
+        </div>
+
+        <h3>Python</h3>
+        <div class="code-block" data-lang="Python">
+          <pre><code class="language-python"># pip install jwcrypto
+from jwcrypto import jwk, jwe
+import json
+
+priv = jwk.JWK.from_pem(open("ek_private.pem", "rb").read())
+token = jwe.JWE()
+token.deserialize(jwe_compact)  # value_sealed.jwe
+token.decrypt(priv)
+payload = json.loads(token.payload.decode())
+plain = payload["data"]
+
+# 请求加密：用 platform public_jwk 加密
+pub = jwk.JWK.from_json(platform_public_jwk_json)
+protected = {"alg": "RSA-OAEP-256", "enc": "A256GCM", "kid": kid}
+body = json.dumps({"v": 1, "type": "secret_value", "data": plain_text}).encode()
+enc = jwe.JWE(body, recipient=pub, protected=protected)
+enc_compact = enc.serialize(compact=True)</code></pre>
+        </div>
+
+        <h3>Node.js / TypeScript</h3>
+        <div class="code-block" data-lang="TypeScript">
+          <pre><code class="language-typescript">// npm i jose
+import { compactDecrypt, importPKCS8, importJWK, CompactEncrypt } from 'jose'
+import { readFileSync } from 'fs'
+
+const pkcs8 = readFileSync('ek_private.pem', 'utf8')
+const key = await importPKCS8(pkcs8, 'RSA-OAEP-256')
+const { plaintext } = await compactDecrypt(jweCompact, key)
+const payload = JSON.parse(new TextDecoder().decode(plaintext))
+console.log(payload.data)
+
+// 请求加密
+const pub = await importJWK(JSON.parse(platformPublicJwk), 'RSA-OAEP-256')
+const jwe = await new CompactEncrypt(
+  new TextEncoder().encode(JSON.stringify({ v: 1, type: 'secret_value', data: plain }))
+)
+  .setProtectedHeader({ alg: 'RSA-OAEP-256', enc: 'A256GCM', kid })
+  .encrypt(pub)</code></pre>
+        </div>
+
+        <h3>Java</h3>
+        <div class="code-block" data-lang="Java">
+          <pre><code class="language-java">// 依赖：com.nimbusds:nimbus-jose-jwt
+// 1. 加载 PKCS#8 / PKCS#1 私钥为 RSAPrivateKey
+// 2. JWEObject.parse(compact).decrypt(new RSADecrypter(privateKey))
+// 3. payload.toJSONObject().get("data")
+//
+// 请求加密：用平台 RSA 公钥
+// new JWEObject(header(RSA_OAEP_256, A256GCM), new Payload(json))
+//   .encrypt(new RSAEncrypter(platformPublicKey))
+//   .serialize()</code></pre>
+        </div>
+
+        <h3>ECDH-ES（P-256）</h3>
+        <p>
+          若控制台选择 <strong>ECDH-ES P-256</strong>，JWE 头为
+          <code>alg=ECDH-ES+A256KW</code>、<code>enc=A256GCM</code>。
+          各语言库需使用 <strong>同一 EC 私钥</strong> 解密；平台请求加密与 JWS 验签仍使用
+          <code>GET /secret/platform_encryption</code> 的 <strong>RSA</strong> 公钥。
+        </p>
+      </section>
+
+      <section id="agent">
+        <h2>6. Agent 投递</h2>
+        <div class="scenario">
+          <div class="scenario-banner">
+            <p><strong>场景：</strong>Job 要把 Secret / 敏感参数下发到执行机，又不想在任务通道上裸奔明文——走<strong>响应加密</strong>同一套客户端密钥，由平台密封、Agent 本地解封再注入。</p>
+          </div>
+        </div>
+        <div class="howto">
+          <p class="howto-label">结合功能 · 怎么用</p>
+          <ol>
+            <li>Agent 绑定 <code>metadata.enc_api_key_id</code> = 本 API Key Id（与控制台已启用 MLE 的 Key 一致）。</li>
+            <li>配置 <code>enc_private_key_file</code>（可选 <code>enc_kid</code>）后重连，上报加密就绪。</li>
+            <li>调度密封任务时，平台用该 Key 公钥密封参数；Agent 解密后注入进程环境。</li>
+          </ol>
+        </div>
+      </section>
+
+      <section id="libs">
+        <h2>7. 推荐库</h2>
+        <table>
+          <thead>
+            <tr><th>语言</th><th>库</th><th>说明</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Go</td><td><code>github.com/go-jose/go-jose/v4</code> / 本仓库 <code>token/encryption</code></td><td>与服务端同栈</td></tr>
+            <tr><td>Python</td><td><code>jwcrypto</code></td><td>JWE/JWK 完整</td></tr>
+            <tr><td>JavaScript</td><td><code>jose</code></td><td>Node / 现代运行时</td></tr>
+            <tr><td>Java</td><td><code>nimbus-jose-jwt</code></td><td>企业常见</td></tr>
+            <tr><td>CLI</td><td><code>jose</code> / OpenSSL 组合</td><td>脚本联调</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <p class="footer-note">
+        设计与安全契约全文见仓库
+        <code>server/mcenter/API_KEY_MLE_DESIGN.md</code>（含 §14 联调速查）。
+        OpenAPI 试调：控制台「可调用的开放接口」→ API Doc。
+      </p>
+    </main>
+  </div>
+
+  <script src="./vendor/highlight.min.js"></script>
+  <script src="./vendor/http.min.js"></script>
+  <script>
+    (function () {
+      document.querySelectorAll('.code-block').forEach(function (block) {
+        var lang = block.getAttribute('data-lang') || 'Code'
+        var toolbar = document.createElement('div')
+        toolbar.className = 'code-toolbar'
+        toolbar.innerHTML =
+          '<span class="code-lang">' + lang + '</span>' +
+          '<button type="button" class="copy-btn" aria-label="复制代码">复制</button>'
+        block.insertBefore(toolbar, block.firstChild)
+
+        var btn = toolbar.querySelector('.copy-btn')
+        var codeEl = block.querySelector('code')
+        btn.addEventListener('click', function () {
+          var text = codeEl ? codeEl.innerText : ''
+          var done = function () {
+            btn.textContent = '已复制'
+            btn.classList.add('is-copied')
+            setTimeout(function () {
+              btn.textContent = '复制'
+              btn.classList.remove('is-copied')
+            }, 1600)
+          }
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done).catch(function () {
+              fallbackCopy(text, done)
+            })
+          } else {
+            fallbackCopy(text, done)
+          }
+        })
+      })
+
+      function fallbackCopy(text, done) {
+        var ta = document.createElement('textarea')
+        ta.value = text
+        ta.setAttribute('readonly', '')
+        ta.style.position = 'fixed'
+        ta.style.left = '-9999px'
+        document.body.appendChild(ta)
+        ta.select()
+        try {
+          document.execCommand('copy')
+          done()
+        } finally {
+          document.body.removeChild(ta)
+        }
+      }
+
+      if (window.hljs) {
+        document.querySelectorAll('.code-block pre code').forEach(function (el) {
+          hljs.highlightElement(el)
+        })
+      }
+
+      var links = Array.prototype.slice.call(document.querySelectorAll('.toc a'))
+      var sections = links
+        .map(function (a) { return document.querySelector(a.getAttribute('href')) })
+        .filter(Boolean)
+
+      function syncToc() {
+        var y = window.scrollY + 96
+        var current = sections[0]
+        sections.forEach(function (sec) {
+          if (sec.offsetTop <= y) current = sec
+        })
+        links.forEach(function (a) {
+          a.classList.toggle('is-active', current && a.getAttribute('href') === '#' + current.id)
+        })
+      }
+      window.addEventListener('scroll', syncToc, { passive: true })
+      syncToc()
+    })()
+  </script>
+</body>
+</html>

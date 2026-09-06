@@ -1,0 +1,20 @@
+[app]
+name = "devops_agent"
+encrypt_key = "wbOcrlU8MgBtkc01AOhWxHj/7+mVZnFMIUG+UBGn11E="
+
+[http]
+port = 8848
+
+[script_excutor]
+work_dir_prefix = "/Users/yumaojun/Projects/go-course/go20/devops/agent/workspace"
+script_dir_prefix = "/Users/yumaojun/Projects/go-course/go20/devops/agent/shells"
+shared_dir_prefix = "/Users/yumaojun/Projects/go-course/go20/devops/agent/shared"
+is_verify_script_integrity = false
+
+[agent_connect]
+server_address = "ws://localhost:8080"
+agent_id = "795a4087-13b9-4903-8e94-e6af58417904"
+agent_key = "AES_256_GCM_V1:7aaa65dd90e89135:SMGa8HVHdBhl2seRSvyMjd8eThkrijrpAFTKixzOb+ZhrctLhgGpU7YncbO6WZuebKEe4L9xtQKm3ACmSShKzQ=="
+# 可选：应用层加密私钥（与控制台 API Key MLE 配对）；配置后才能解密密封入参
+# enc_private_key_file = "/etc/devops/ek_private.pem"
+# enc_kid = "ek_42_v1"

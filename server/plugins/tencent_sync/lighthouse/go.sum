@@ -1,0 +1,4 @@
+github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common v1.3.149 h1:rIoeeQt8842sJj/UQuZmSrQqPuXYvy1LeS9O6BN20T8=
+github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common v1.3.149/go.mod h1:r5r4xbfxSaeR04b166HGsBa/R4U3SueirEUpXGuw+Q0=
+github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/lighthouse v1.3.149 h1:g+tL0+FoXjsZq8gOusROL4no5xy1I4KirAKxZ8fvzDo=
+github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/lighthouse v1.3.149/go.mod h1:7jrM6QnzWa7q1BHYWlU9UF+Ed6uMx84LFjXCebcQoWc=

@@ -1,0 +1,25 @@
+# 虚拟机 · 对等实例组
+apiVersion: mdeploy.devops/v1
+kind: VmInstanceGroup
+metadata:
+  name: {{ .Unit.Name }}
+  labels:
+    mdeploy.io/service: {{ .Service.Name }}
+    mdeploy.io/app: {{ .App.Name }}
+    env: {{ .Env.Name }}
+    role: member
+spec:
+  service: {{ .Service.Name }}
+  application: {{ .App.Name }}
+  environment: {{ .Env.Name }}
+  desired_count: {{ .Workload.Replicas }}
+  host_group_id: "{{ .Target.HostGroupId }}"
+  artifact:
+    ref: {{ .Workload.ArtifactRef }}
+    tag: {{ .Workload.ArtifactTag }}
+  member:
+    role: member
+    equal: true
+  healthcheck:
+    type: tcp
+    port: {{ .Exposure.TargetPort }}
