@@ -204,6 +204,16 @@ func (h *AgentRestfulApiHandler) Init() error {
 		Reads(agent.DrainRequest{}).
 		Returns(200, "OK", map[string]string{}))
 
+	ws.Route(ws.POST("/{id}/cache/prune").To(h.CachePrune).
+		Doc("清理 Agent 构建缓存（cache/ns/<namespace>/）").
+		Notes("非 SharedDir；scope=all|buildkit|lang；namespace 空=_default，*=全部 ns。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowAgentManage)).
+		Param(restful.PathParameter("id", "Agent Id")).
+		Reads(agent.CachePruneRequest{}).
+		Returns(200, "OK", map[string]string{}))
+
 	ws.Route(ws.POST("/{id}/repair_occupancy").To(h.RepairOccupancy).
 		Doc("用占槽态 Task 数 SET Redis running").
 		Metadata(restfulspec.KeyOpenAPITags, tags).

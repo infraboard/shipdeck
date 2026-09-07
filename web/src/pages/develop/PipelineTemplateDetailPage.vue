@@ -234,6 +234,27 @@
                             <template v-else>按本模板串行</template>
                           </div>
                         </div>
+                        <div class="detail-field">
+                          <div class="detail-field-label">共享目录后端</div>
+                          <div class="detail-field-value">{{ workspaceBackendLabel }}</div>
+                        </div>
+                        <div class="detail-field">
+                          <div class="detail-field-label">SharedDir 回收</div>
+                          <div class="detail-field-value">{{ workspaceGcLabel }}</div>
+                        </div>
+                        <div class="detail-field">
+                          <div class="detail-field-label">默认亲和</div>
+                          <div class="detail-field-value">{{ workspaceAffinityLabel }}</div>
+                        </div>
+                        <div
+                          v-if="detail.workspace_backend === 'object_storage'"
+                          class="detail-field is-full"
+                        >
+                          <div class="detail-field-label">对象存储 URI</div>
+                          <div class="detail-field-value">
+                            <code>{{ detail.workspace_object_uri || '-' }}</code>
+                          </div>
+                        </div>
                       </div>
                     </section>
                   </div>
@@ -255,14 +276,11 @@
                   </DetailTabOverviewShell>
 
                   <div class="detail-blocks">
-                    <section class="detail-block">
-                      <h3 class="detail-block-title">DAG 预览</h3>
-                      <PipelineTemplateDagPreview
-                        :tasks="detail.tasks || []"
-                        :height="480"
-                        interactive
-                      />
-                    </section>
+                    <PipelineTemplateDagPreview
+                      :tasks="detail.tasks || []"
+                      :height="520"
+                      interactive
+                    />
 
                     <section class="detail-block">
                       <h3 class="detail-block-title">步骤列表</h3>
@@ -338,7 +356,7 @@
                         <template #type="{ record }">
                           <code>{{ record.value_type || 'string' }}</code>
                         </template>
-                        <template #default="{ record }">
+                        <template #default_value="{ record }">
                           <span :class="{ 'is-muted': !record.value && record.value !== 0 && record.value !== false }">
                             {{ formatParamDefault(record) }}
                           </span>
@@ -361,7 +379,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Message } from '@arco-design/web-vue'
 import {
@@ -378,6 +396,7 @@ import DetailTabMetricChip from '@/components/shared/DetailTabMetricChip.vue'
 import { useFootprintBack } from '@/composables/useFootprintBack'
 import { useTabAnchor } from '@/composables/useTabAnchor'
 import { formatDurationSeconds } from '@/utils/pipelineRun'
+import { ensurePipelineTaskCatalog } from '@/utils/pipelineTask'
 import PipelineTemplateDagPreview from './pipeline/PipelineTemplateDagPreview.vue'
 
 const route = useRoute()
@@ -387,6 +406,11 @@ const { activeTab } = useTabAnchor(['basic', 'dag', 'params'])
 
 const loading = ref(true)
 const detail = ref(null)
+const workspaceMaps = reactive({
+  backend: {},
+  gc: {},
+  affinity: {},
+})
 
 const isEnabled = computed(() => detail.value?.enabled !== false)
 const taskCount = computed(() => (detail.value?.tasks || []).length)
@@ -402,6 +426,25 @@ const catalogLabel = computed(() => {
   const c = String(detail.value?.catalog || '').trim()
   if (!c || c === '*') return '-'
   return c
+})
+
+const workspaceBackendLabel = computed(() => {
+  const raw = String(detail.value?.workspace_backend || 'local').trim() || 'local'
+  return workspaceMaps.backend[raw] || (raw === 'object_storage' ? '对象存储' : '本机 SharedDir')
+})
+const workspaceGcLabel = computed(() => {
+  const raw = String(detail.value?.workspace_gc || 'on_success').trim() || 'on_success'
+  return (
+    workspaceMaps.gc[raw] ||
+    ({ on_success: '成功后回收', on_terminal: '终态后回收', retain: '保留不回收' }[raw] || raw)
+  )
+})
+const workspaceAffinityLabel = computed(() => {
+  const raw = String(detail.value?.workspace_affinity || 'none').trim() || 'none'
+  return (
+    workspaceMaps.affinity[raw] ||
+    ({ none: '不亲和', pipeline: '流水线粘滞' }[raw] || raw)
+  )
 })
 
 const stepRows = computed(() =>
@@ -469,7 +512,7 @@ const paramColumns = [
   { title: '说明', dataIndex: 'name_desc', ellipsis: true, tooltip: true },
   { title: '类型', slotName: 'type', width: 100, align: 'center' },
   { title: '必填', slotName: 'required', width: 88, align: 'center' },
-  { title: '默认值', slotName: 'default', width: 160, ellipsis: true, tooltip: true },
+  { title: '默认值', slotName: 'default_value', width: 160, ellipsis: true, tooltip: true },
 ]
 
 const formatTime = (time) => {
@@ -534,7 +577,17 @@ const goRuns = () => {
 }
 
 watch(() => route.params.id, loadDetail)
-onMounted(loadDetail)
+onMounted(async () => {
+  try {
+    const cat = await ensurePipelineTaskCatalog()
+    workspaceMaps.backend = cat.workspaceBackendMap || {}
+    workspaceMaps.gc = cat.workspaceGcMap || {}
+    workspaceMaps.affinity = cat.workspaceAffinityMap || {}
+  } catch {
+    /* keep fallbacks in computed */
+  }
+  await loadDetail()
+})
 </script>
 
 <style scoped>

@@ -615,8 +615,7 @@ func BenchmarkMessageHeaderEncode(b *testing.B) {
 	header := NewMessageHeader(MSG_TYPE_TASK_RUN)
 	header.SetFlag(FLAG_JSON_BODY)
 
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_ = header.Encode()
 	}
 }
@@ -625,37 +624,34 @@ func BenchmarkMessageHeaderDecode(b *testing.B) {
 	header := NewMessageHeader(MSG_TYPE_TASK_RUN)
 	data := header.Encode()
 
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_, _ = DecodeHeader(data)
 	}
 }
 
 func BenchmarkMessageEncode(b *testing.B) {
 	msg := NewMessage(MSG_TYPE_TASK_RUN)
-	body := map[string]interface{}{
+	body := map[string]any{
 		"task_id": "test-task",
 		"action":  "run",
 	}
 	_ = msg.SetJSONBody(body)
 
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_, _ = msg.Encode()
 	}
 }
 
 func BenchmarkMessageDecode(b *testing.B) {
 	msg := NewMessage(MSG_TYPE_TASK_RUN)
-	body := map[string]interface{}{
+	body := map[string]any{
 		"task_id": "test-task",
 		"action":  "run",
 	}
 	_ = msg.SetJSONBody(body)
 	data, _ := msg.Encode()
 
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_, _ = DecodeMessage(data)
 	}
 }

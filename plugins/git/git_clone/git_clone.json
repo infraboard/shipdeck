@@ -1,0 +1,248 @@
+{
+  "name": "git_clone",
+  "display_name": "Git Clone",
+  "description": "基于 git 拉取代码到 Agent 共享目录，供后续构建/扫描步骤使用",
+  "purpose": "pipeline",
+  "category": "build",
+  "subcategory": "scm",
+  "runner_type": "docker_runner",
+  "icon": "",
+  "document_url": "",
+  "readme": "## git_clone\\n\\n克隆仓库到 /workspace/shared。详见 plugins/git/git_clone/README.md\\n",
+  "runner_spec": [
+    {
+      "number": 1,
+      "name": "image",
+      "name_desc": "容器镜像",
+      "value_type": "text",
+      "required": true,
+      "is_hidden": false,
+      "example": "git_clone:latest",
+      "value": "git_clone:latest"
+    },
+    {
+      "number": 2,
+      "name": "container_command",
+      "name_desc": "容器命令",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "value": ""
+    },
+    {
+      "number": 3,
+      "name": "container_workdir",
+      "name_desc": "工作目录",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "value": "/workspace"
+    },
+    {
+      "number": 4,
+      "name": "platform",
+      "name_desc": "CPU 平台",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "value": ""
+    },
+    {
+      "number": 5,
+      "name": "network",
+      "name_desc": "网络模式",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "value": "host"
+    },
+    {
+      "number": 6,
+      "name": "privileged",
+      "name_desc": "特权模式",
+      "value_type": "boolean",
+      "required": false,
+      "is_hidden": true,
+      "value": "false"
+    },
+    {
+      "number": 7,
+      "name": "remove",
+      "name_desc": "结束后删除容器",
+      "value_type": "boolean",
+      "required": false,
+      "is_hidden": true,
+      "value": "true"
+    }
+  ],
+  "input_params": [
+    {
+      "number": 1,
+      "name": "git_url",
+      "name_desc": "仓库地址",
+      "value_type": "text",
+      "required": true,
+      "is_hidden": false,
+      "value": "",
+      "example": "https://github.com/org/repo.git",
+      "value_desc": "HTTPS 或 SSH（git@host:org/repo.git）"
+    },
+    {
+      "number": 2,
+      "name": "git_ref",
+      "name_desc": "分支/Tag/Commit",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "main",
+      "example": "main",
+      "value_desc": "也可使用 git_branch / git_tag / git_commit"
+    },
+    {
+      "number": 3,
+      "name": "repo_name",
+      "name_desc": "本地目录名",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "demo-shop",
+      "value_desc": "落在 /workspace/shared/<repo_name>；空则从 URL 推导"
+    },
+    {
+      "number": 4,
+      "name": "target_path",
+      "name_desc": "检出路径",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "value": "",
+      "example": "demo-shop",
+      "value_desc": "相对 shared 或绝对路径；默认 shared/repo_name"
+    },
+    {
+      "number": 5,
+      "name": "depth",
+      "name_desc": "浅克隆深度",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "1",
+      "example": "1",
+      "value_desc": "0 表示完整历史"
+    },
+    {
+      "number": 6,
+      "name": "submodules",
+      "name_desc": "拉取子模块",
+      "value_type": "boolean",
+      "required": false,
+      "is_hidden": false,
+      "value": "false"
+    },
+    {
+      "number": 7,
+      "name": "clean",
+      "name_desc": "清理后重克隆",
+      "value_type": "boolean",
+      "required": false,
+      "is_hidden": false,
+      "value": "false",
+      "value_desc": "true 时删除目标目录再 clone"
+    },
+    {
+      "number": 8,
+      "name": "git_username",
+      "name_desc": "Git 用户名",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "oauth2",
+      "value_desc": "HTTPS 认证；Token 场景常用 oauth2 / git"
+    },
+    {
+      "number": 9,
+      "name": "git_token",
+      "name_desc": "Git Token/密码",
+      "value_type": "secret",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "${git.token}",
+      "value_desc": "HTTPS；也可用 git_password"
+    },
+    {
+      "number": 10,
+      "name": "ssh_private_key",
+      "name_desc": "SSH 私钥",
+      "value_type": "secret",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "value_desc": "SSH URL 时使用；PEM 全文"
+    },
+    {
+      "number": 11,
+      "name": "ssh_known_hosts",
+      "name_desc": "SSH known_hosts",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "value": ""
+    },
+    {
+      "number": 12,
+      "name": "ssh_insecure_host",
+      "name_desc": "跳过 SSH 主机校验",
+      "value_type": "boolean",
+      "required": false,
+      "is_hidden": true,
+      "value": "false"
+    }
+  ],
+  "output_result": [
+    {
+      "number": 1,
+      "name": "status",
+      "name_desc": "状态",
+      "value_type": "text",
+      "value_example": "succeeded"
+    },
+    {
+      "number": 2,
+      "name": "checkout_path",
+      "name_desc": "检出路径",
+      "value_type": "text",
+      "value_example": "/workspace/shared/demo-shop"
+    },
+    {
+      "number": 3,
+      "name": "commit_sha",
+      "name_desc": "Commit",
+      "value_type": "text",
+      "value_example": "abc123..."
+    },
+    {
+      "number": 4,
+      "name": "git_ref",
+      "name_desc": "引用",
+      "value_type": "text",
+      "value_example": "main"
+    },
+    {
+      "number": 5,
+      "name": "repo_name",
+      "name_desc": "目录名",
+      "value_type": "text",
+      "value_example": "demo-shop"
+    }
+  ],
+  "labels": {
+    "plugin": "git_clone",
+    "category": "build"
+  },
+  "extension": {
+    "uses_workspace": "true"
+  }
+}

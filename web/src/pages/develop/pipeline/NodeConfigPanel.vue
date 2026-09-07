@@ -18,6 +18,22 @@
         <a-form-item label="引用插件">
           <a-input :model-value="node.data.ref_job_name" disabled />
         </a-form-item>
+        <a-alert
+          v-if="isImageBuildJob"
+          type="info"
+          class="build-cache-tip"
+          show-icon
+        >
+          依赖加速依赖两件事：① Runner 已默认
+          <code>mount_build_cache</code>
+          （Agent 本机
+          <code>cache/buildkit</code>
+          ）；② 业务 Dockerfile 使用
+          <code>RUN --mount=type=cache</code>
+          （Go/Maven/pip 见插件 examples）。勿把
+          <code>~/.m2</code>
+          放进 SharedDir。
+        </a-alert>
         <a-form-item label="展示名">
           <a-input
             :model-value="node.data.display_name"
@@ -32,6 +48,39 @@
           <AgentEnvField
             :model-value="node.data.env_name || ''"
             @update:model-value="(v) => patch({ env_name: v || '' })"
+          />
+        </a-form-item>
+        <a-form-item
+          label="使用流水线共享目录"
+          extra="开启后本步骤与其它 sticky 步骤钉同一 Agent（uses_workspace）"
+        >
+          <a-switch
+            :model-value="!!node.data.uses_workspace"
+            @update:model-value="(v) => patchUsesWorkspace(v)"
+          />
+        </a-form-item>
+        <a-form-item
+          v-if="node.data.uses_workspace || node.data.workspace_affinity"
+          label="共享目录亲和"
+          extra="空=跟随 uses_workspace/流水线默认；same_as:节点名 跟随指定上游"
+        >
+          <a-select
+            :model-value="affinitySelectValue"
+            allow-clear
+            placeholder="默认（跟随）"
+            @change="(v) => patchAffinity(v)"
+          >
+            <a-option value="pipeline">跟随流水线粘滞组</a-option>
+            <a-option value="none">不亲和</a-option>
+            <a-option value="same_as">跟随指定节点…</a-option>
+          </a-select>
+          <a-input
+            v-if="affinitySelectValue === 'same_as'"
+            class="affinity-node-input"
+            :model-value="sameAsNode"
+            placeholder="上游节点名，如 clone"
+            allow-clear
+            @update:model-value="(v) => patchSameAsNode(v)"
           />
         </a-form-item>
         <a-form-item label="失败策略">
@@ -85,9 +134,69 @@ const emit = defineEmits(['update', 'remove'])
 
 const paramEntries = computed(() => Object.keys(props.node?.data?.input_params || {}))
 
+const isImageBuildJob = computed(() => {
+  const name = String(props.node?.data?.ref_job_name || '').trim().toLowerCase()
+  return name === 'image_build' || name.endsWith('/image_build')
+})
+
+const affinitySelectValue = computed(() => {
+  const raw = String(props.node?.data?.workspace_affinity || '').trim()
+  if (!raw) return undefined
+  if (raw === 'none' || raw === 'pipeline') return raw
+  if (raw.startsWith('same_as:')) return 'same_as'
+  return raw
+})
+
+const sameAsNode = computed(() => {
+  const raw = String(props.node?.data?.workspace_affinity || '').trim()
+  if (!raw.startsWith('same_as:')) return ''
+  return raw.slice('same_as:'.length)
+})
+
 const patch = (partial) => {
   if (!props.node) return
   emit('update', props.node.id, partial)
+}
+
+const patchUsesWorkspace = (on) => {
+  const next = {
+    uses_workspace: !!on,
+  }
+  if (!on && String(props.node?.data?.workspace_affinity || '') === 'none') {
+    next.workspace_affinity = ''
+  }
+  if (on && String(props.node?.data?.workspace_affinity || '') === 'none') {
+    next.workspace_affinity = 'pipeline'
+  }
+  patch(next)
+}
+
+const patchAffinity = (v) => {
+  if (!v) {
+    patch({ workspace_affinity: '' })
+    return
+  }
+  if (v === 'same_as') {
+    const node = sameAsNode.value || ''
+    patch({
+      workspace_affinity: node ? `same_as:${node}` : 'same_as:',
+      uses_workspace: true,
+    })
+    return
+  }
+  if (v === 'none') {
+    patch({ workspace_affinity: 'none', uses_workspace: false })
+    return
+  }
+  patch({ workspace_affinity: v, uses_workspace: true })
+}
+
+const patchSameAsNode = (v) => {
+  const node = String(v || '').trim()
+  patch({
+    workspace_affinity: node ? `same_as:${node}` : 'same_as:',
+    uses_workspace: true,
+  })
 }
 
 const patchFailurePolicy = (v) => {
@@ -135,6 +244,11 @@ watch(
         input_params: params,
         display_name:
           props.node.data.display_name || detail.display_name || detail.name,
+        // 插件 extension.uses_workspace 建议默认；用户已手改则不覆盖
+        uses_workspace:
+          props.node.data.uses_workspace != null
+            ? props.node.data.uses_workspace
+            : String(detail.extension?.uses_workspace || '').toLowerCase() === 'true',
       })
     } catch {
       /* ignore */
@@ -189,6 +303,16 @@ watch(
   box-sizing: border-box;
 }
 
+.build-cache-tip {
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.build-cache-tip code {
+  font-size: 11px;
+}
+
 .param-list {
   display: flex;
   flex-direction: column;
@@ -200,5 +324,9 @@ watch(
   margin-bottom: 4px;
   font-size: 12px;
   color: var(--color-text-3);
+}
+
+.affinity-node-input {
+  margin-top: 8px;
 }
 </style>

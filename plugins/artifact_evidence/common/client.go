@@ -93,19 +93,38 @@ func PostEvidence(cfg ReportConfig, p EvidencePayload) error {
 		return err
 	}
 	path := fmt.Sprintf("%s/artifact/evidence/%s", APIPrefix, p.Kind)
-	url := strings.TrimRight(cfg.ServerURL, "/") + path
+	_, err = postJSON(cfg, path, body)
+	return err
+}
 
-	fmt.Printf("[artifact_evidence] kind=%s dry_run=%v url=%s\n", p.Kind, cfg.DryRun, url)
+// PostRegister 调用 POST /artifact/register；返回响应 JSON（含 id）。
+func PostRegister(cfg ReportConfig, payload map[string]any) (map[string]any, error) {
+	for k, v := range payload {
+		if s, ok := v.(string); ok && s == "" {
+			delete(payload, k)
+		}
+	}
+	body, err := json.MarshalIndent(payload, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	path := APIPrefix + "/artifact/register"
+	return postJSON(cfg, path, body)
+}
+
+func postJSON(cfg ReportConfig, path string, body []byte) (map[string]any, error) {
+	url := strings.TrimRight(cfg.ServerURL, "/") + path
+	fmt.Printf("[artifact] dry_run=%v url=%s\n", cfg.DryRun, url)
 	fmt.Println(string(body))
 
 	if cfg.DryRun {
-		fmt.Println("[artifact_evidence] dry_run=true, skip HTTP POST")
-		return nil
+		fmt.Println("[artifact] dry_run=true, skip HTTP POST")
+		return map[string]any{"dry_run": true}, nil
 	}
 
 	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+cfg.APIToken)
@@ -113,13 +132,17 @@ func PostEvidence(cfg ReportConfig, p EvidencePayload) error {
 	client := &http.Client{Timeout: 60 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("POST %s => %s: %s", path, resp.Status, strings.TrimSpace(string(respBody)))
+		return nil, fmt.Errorf("POST %s => %s: %s", path, resp.Status, strings.TrimSpace(string(respBody)))
 	}
-	fmt.Printf("[artifact_evidence] ok status=%s\n", resp.Status)
-	return nil
+	fmt.Printf("[artifact] ok status=%s\n", resp.Status)
+	out := map[string]any{}
+	if len(respBody) > 0 {
+		_ = json.Unmarshal(respBody, &out)
+	}
+	return out, nil
 }

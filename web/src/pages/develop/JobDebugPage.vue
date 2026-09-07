@@ -36,6 +36,18 @@
                 </div>
               </a-form-item>
 
+              <a-alert
+                v-if="isImageBuildJob"
+                type="info"
+                show-icon
+                class="build-cache-tip"
+              >
+                保持 <code>mount_build_cache=true</code> 以复用 Agent
+                <code>cache/buildkit</code>。业务 Dockerfile 需
+                <code>RUN --mount=type=cache</code>（Go/Maven/pip）；跨 Agent 可填
+                <code>cache_ref</code>。
+              </a-alert>
+
               <a-form-item
                 label="Agent 环境 (env_name)"
                 required
@@ -251,6 +263,10 @@ const submitting = ref(false)
 const secretLoading = ref(false)
 const job = ref(null)
 const jobCode = computed(() => String(job.value?.name || '').trim())
+const isImageBuildJob = computed(() => {
+  const name = jobCode.value.toLowerCase()
+  return name === 'image_build' || name.endsWith('/image_build')
+})
 const envName = ref('')
 const issueRuntimeToken = ref(false)
 const runtimeSaId = ref(undefined)
@@ -491,6 +507,16 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.build-cache-tip {
+  margin-bottom: 16px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.build-cache-tip code {
+  font-size: 12px;
 }
 
 .muted,

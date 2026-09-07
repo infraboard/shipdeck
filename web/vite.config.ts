@@ -16,6 +16,9 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
+      // 与仓库 docs/templates、plugins 同源
+      '@pipeline-templates': fileURLToPath(new URL('../docs/templates', import.meta.url)),
+      '@job-plugins': fileURLToPath(new URL('../plugins', import.meta.url)),
     },
   },
   css: {
@@ -30,6 +33,10 @@ export default defineConfig({
     },
   },
   server: {
+    fs: {
+      // 允许开发态读取仓库根下 docs/templates、plugins
+      allow: [fileURLToPath(new URL('..', import.meta.url))],
+    },
     proxy: {
       '/api/devops-server': {
         target: 'http://127.0.0.1:8080',

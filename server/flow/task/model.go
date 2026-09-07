@@ -147,8 +147,12 @@ func (t *Task) Clone() *Task {
 			IgnoreError:         t.IgnoreError,
 			OnFailurePolicy:     t.OnFailurePolicy,
 			AgentLable:          t.AgentLable,
+			ScheduleAgent:       t.ScheduleAgent,
+			UsesWorkspace:       t.UsesWorkspace,
+			WorkspaceAffinity:   t.WorkspaceAffinity,
 			RefJobName:          t.RefJobName,
 			Label:               t.Label,
+			Extras:              t.Extras,
 		},
 		TaskStatus: *NewTaskStatus(),
 	}
@@ -312,6 +316,10 @@ type TaskSpec struct {
 	ScheduleAgent string `json:"schedule_agent" gorm:"column:schedule_agent;type:varchar(255);index" description:"需要调度那个Agent执行, 为空表示不指定, 由调度系统根据任务类型和Agent能力自动选择一个Agent执行"`
 	// FailIfBusy 槽满/无人在线时立即失败，不进入容量排队。
 	FailIfBusy bool `json:"fail_if_busy" gorm:"column:fail_if_busy;type:boolean;default:false" description:"FailIfBusy 槽满/无人在线时立即失败，不进入容量排队"`
+	// UsesWorkspace 声明读写 Pipeline SharedDir；true 时有效亲和至少为 pipeline。
+	UsesWorkspace bool `json:"uses_workspace" gorm:"column:uses_workspace;type:boolean;default:false" description:"UsesWorkspace 是否读写 Pipeline 共享目录"`
+	// WorkspaceAffinity 步骤亲和：空=继承运行级；none|pipeline|same_as:<node>。
+	WorkspaceAffinity string `json:"workspace_affinity,omitempty" gorm:"column:workspace_affinity;type:varchar(64);default:''" description:"WorkspaceAffinity 步骤亲和 none|pipeline|same_as:<node>"`
 	// 依赖的任务节点列表
 	DependsTasks []string `json:"depends_tasks" gorm:"column:depends_tasks;type:json;serializer:json;not null" description:"依赖的任务节点列表"`
 	// 执行条件（旧版，保留向后兼容）
@@ -333,12 +341,24 @@ type TaskSpec struct {
 	logSequence int64 `json:"-" gorm:"-"`
 }
 
+// GetWorkDir 返回 Agent 任务私有工作目录相对名。
+// 实际 Agent 使用 WorkDir=task.Id（再加 workspace/ 前缀）；嵌套 pipelineId/taskId 从未落地，保留此方法仅兼容旧调用。
 func (t *TaskSpec) GetWorkDir() string {
-	if t.PipelineTaskId != "" {
-		return fmt.Sprintf("%s/%s", t.PipelineTaskId, t.Id)
+	if t == nil {
+		return ""
 	}
-
 	return t.Id
+}
+
+// GetPipelineSharedDir 返回 Pipeline SharedDir 相对键（shared/<id>）；独立 Job 为 job/<taskId>。
+func (t *TaskSpec) GetPipelineSharedDir() string {
+	if t == nil {
+		return ""
+	}
+	if pid := strings.TrimSpace(t.PipelineTaskId); pid != "" {
+		return pid
+	}
+	return "job/" + t.Id
 }
 
 func (t *TaskSpec) SetAgentLable(key, value string) *TaskSpec {

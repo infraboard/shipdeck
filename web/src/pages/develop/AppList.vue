@@ -203,7 +203,13 @@
       unmount-on-close
     >
       <p class="import-preview-desc">
-        将按文件内容创建 {{ importPreviewRows.length }} 个应用；须含「应用标识」与「仓库地址」。导入后会为每条创建默认服务。
+        将创建 {{ importPreviewRows.length }} 个应用。
+        <template v-if="importHasServices">
+          含多服务 monorepo 载荷时，会按 JSON 中的 <code>services</code> 一并创建（不再自动建默认服务）。
+        </template>
+        <template v-else>
+          表格模版导入须含「应用标识」与「仓库地址」；导入后会为每条创建默认服务。
+        </template>
       </p>
       <a-table
         :columns="importPreviewColumns"
@@ -253,6 +259,7 @@ import {
   formatAppStatus,
   formatAppTime,
   importApplicationsFromRows,
+  parseApplicationImportJSON,
   recordsToExportRows,
   resolveExportFields,
   resolveImportFields,
@@ -323,11 +330,16 @@ const importFieldColumns = computed(() => resolveImportFields(APP_LIST_COLUMN_DE
 const importPreviewColumns = [
   { title: '#', dataIndex: '_idx', width: 48 },
   { title: '应用标识', dataIndex: 'name', width: 140, ellipsis: true },
-  { title: '展示名称', dataIndex: 'display_name', width: 120, ellipsis: true },
+  { title: '展示名称', dataIndex: 'display_name', width: 140, ellipsis: true },
+  { title: '服务数', dataIndex: 'service_count', width: 80, align: 'right' },
   { title: '描述', dataIndex: 'description', ellipsis: true },
   { title: '仓库地址', dataIndex: 'repo_url', ellipsis: true },
   { title: '分支', dataIndex: 'repo_branch', width: 100 },
 ]
+
+const importHasServices = computed(() =>
+  importPreviewRows.value.some((r) => Number(r.service_count) > 0),
+)
 
 const importBlockReason = computed(() => {
   if (!importPreviewRows.value.length) return '没有可导入的数据行'
@@ -420,6 +432,28 @@ const handleImportFile = async (event) => {
   const file = event?.target?.files?.[0]
   if (!file) return
   try {
+    const lower = String(file.name || '').toLowerCase()
+    if (lower.endsWith('.json')) {
+      const text = await file.text()
+      const payloads = parseApplicationImportJSON(text)
+      if (!payloads.length) {
+        Message.warning('文件中没有有效应用')
+        return
+      }
+      importPreviewRows.value = payloads.map((payload, idx) => ({
+        _idx: idx + 1,
+        name: payload.name,
+        display_name: payload.display_name,
+        description: payload.description,
+        repo_url: payload.repo_url,
+        repo_branch: payload.repo_branch || 'main',
+        service_count: (payload.services || []).length,
+        __payload: payload,
+      }))
+      importPreviewVisible.value = true
+      return
+    }
+
     const rows = await parseTableFile(file, importFieldColumns.value)
     if (!rows.length) {
       Message.warning('文件中没有有效数据行')
@@ -429,6 +463,7 @@ const handleImportFile = async (event) => {
       ...row,
       _idx: idx + 1,
       repo_branch: row.repo_branch || 'main',
+      service_count: 0,
     }))
     importPreviewVisible.value = true
   } catch (err) {

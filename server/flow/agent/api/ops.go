@@ -193,6 +193,25 @@ func (h *AgentRestfulApiHandler) DrainAgent(r *restful.Request, w *restful.Respo
 	response.Success(w, map[string]any{"status": "ok", "on": in.On})
 }
 
+func (h *AgentRestfulApiHandler) CachePrune(r *restful.Request, w *restful.Response) {
+	in := &agent.CachePruneRequest{}
+	_ = r.ReadEntity(in)
+	if in == nil {
+		in = &agent.CachePruneRequest{}
+	}
+	in.AgentId = strings.TrimSpace(r.PathParameter("id"))
+	if err := h.svc.CachePrune(r.Request.Context(), in); err != nil {
+		failed(w, err)
+		return
+	}
+	response.Success(w, map[string]any{
+		"status":    "ok",
+		"agent_id":  in.AgentId,
+		"namespace": in.Namespace,
+		"scope":     in.Scope,
+	})
+}
+
 func (h *AgentRestfulApiHandler) RepairOccupancy(r *restful.Request, w *restful.Response) {
 	out, err := h.svc.RepairOccupancy(r.Request.Context(), r.PathParameter("id"))
 	if err != nil {

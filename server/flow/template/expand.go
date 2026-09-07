@@ -105,6 +105,10 @@ func ExpandToRunPipelineRequest(ctx context.Context, tpl *Template, opt *ExpandO
 	req.Tasks = tasks
 	req.TimeoutSecond = tpl.TimeoutSecond
 	req.ConcurrencyGroup = strings.TrimSpace(tpl.ConcurrencyGroup)
+	req.WorkspaceAffinity = pipeline.NormalizeWorkspaceAffinity(tpl.WorkspaceAffinity)
+	req.WorkspaceGC = pipeline.NormalizeWorkspaceGC(tpl.WorkspaceGC)
+	req.WorkspaceBackend = pipeline.NormalizeWorkspaceBackend(tpl.WorkspaceBackend)
+	req.WorkspaceObjectURI = strings.TrimSpace(tpl.WorkspaceObjectURI)
 	return req, nil
 }
 
@@ -133,19 +137,30 @@ func hydrateTasksFromJobs(ctx context.Context, tasks []*task.Task, ns string, ag
 			agentLabel[k] = v
 		}
 
+		var usesWS *bool
+		if t.UsesWorkspace {
+			v := true
+			usesWS = &v
+		} else if strings.EqualFold(strings.TrimSpace(t.WorkspaceAffinity), "none") {
+			v := false
+			usesWS = &v
+		}
 		built, err := job.BuildTaskFromJob(j, &job.BuildTaskOptions{
-			NodeName:        nodeName,
-			Namespace:       ns,
-			Description:     t.Description,
-			InputParams:     t.InputParams,
-			AgentLabel:      agentLabel,
-			DependsTasks:    t.DependsTasks,
-			WhenCondition:   t.WhenCondition,
-			IgnoreError:     t.IgnoreError,
-			OnFailurePolicy: t.OnFailurePolicy,
-			TimeoutSecond:   t.TimeoutSecond,
-			Label:           t.Label,
-			PipelineTaskId:  "",
+			NodeName:          nodeName,
+			Namespace:         ns,
+			Description:       t.Description,
+			InputParams:       t.InputParams,
+			AgentLabel:        agentLabel,
+			DependsTasks:      t.DependsTasks,
+			WhenCondition:     t.WhenCondition,
+			IgnoreError:       t.IgnoreError,
+			OnFailurePolicy:   t.OnFailurePolicy,
+			TimeoutSecond:     t.TimeoutSecond,
+			Label:             t.Label,
+			PipelineTaskId:    "",
+			ScheduleAgent:     t.ScheduleAgent,
+			UsesWorkspace:     usesWS,
+			WorkspaceAffinity: t.WorkspaceAffinity,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("build task from job %q (node %q): %w", refJob, nodeName, err)
@@ -226,6 +241,8 @@ func cloneTaskDefinition(t *task.Task) *task.Task {
 	spec.OnFailurePolicy = t.OnFailurePolicy
 	spec.AgentLable = agent
 	spec.ScheduleAgent = t.ScheduleAgent
+	spec.UsesWorkspace = t.UsesWorkspace
+	spec.WorkspaceAffinity = t.WorkspaceAffinity
 	spec.DependsTasks = depends
 	spec.WhenCondition = t.WhenCondition
 	spec.InputParams = input

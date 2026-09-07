@@ -39,6 +39,12 @@ type BuildTaskOptions struct {
 	PipelineTaskId string
 	// AllowDraft 调试场景允许草案 Job；流水线物化应保持 false。
 	AllowDraft bool
+	// ScheduleAgent 硬钉 Agent。
+	ScheduleAgent string
+	// UsesWorkspace 声明读写 Pipeline SharedDir。
+	UsesWorkspace *bool
+	// WorkspaceAffinity 步骤亲和策略。
+	WorkspaceAffinity string
 }
 
 // BuildTaskFromJob 将 Job 物化为 Agent 可执行 Task：
@@ -159,6 +165,18 @@ func BuildTaskFromJob(j *Job, opt *BuildTaskOptions) (*task.Task, error) {
 	}
 	spec.Label = label
 	spec.PipelineTaskId = opt.PipelineTaskId
+	spec.ScheduleAgent = strings.TrimSpace(opt.ScheduleAgent)
+	spec.WorkspaceAffinity = strings.TrimSpace(opt.WorkspaceAffinity)
+	extUses := ""
+	if j.Extension != nil {
+		extUses = j.Extension["uses_workspace"]
+	}
+	switch {
+	case opt.UsesWorkspace != nil:
+		spec.UsesWorkspace = *opt.UsesWorkspace
+	case strings.EqualFold(strings.TrimSpace(extUses), "true"):
+		spec.UsesWorkspace = true
+	}
 	out := task.NewTask(spec)
 	if j.MaxRetry > 0 {
 		out.SetMaxRetry(j.MaxRetry)

@@ -18,6 +18,9 @@
           </p>
         </div>
         <div class="detail-hero-actions">
+          <a-button :disabled="!nodes.length" @click="openBulkEnvPicker">
+            统一 Agent 环境
+          </a-button>
           <a-button @click="goBack">取消</a-button>
           <PermAction code="flow.pipeline:manage">
             <template #default="{ disabled }">
@@ -28,6 +31,28 @@
           </PermAction>
         </div>
       </section>
+
+      <a-alert
+        v-if="importChecklistVisible"
+        type="warning"
+        show-icon
+        closable
+        class="import-checklist"
+        @close="importChecklistVisible = false"
+      >
+        <template #title>导入检查清单</template>
+        <ul class="import-checklist-list">
+          <li>
+            当前步骤 Agent 环境：
+            <code>{{ envSummaryText }}</code>
+            —— 请点「统一 Agent 环境」改成实际在线标签（模板默认多为
+            <code>dev</code>）
+          </li>
+          <li>确认插件市场已导入并<strong>发布</strong>模板引用的 Job</li>
+          <li>确认 Secret <code>devops_api_token</code>（及可选 <code>registry</code>）已创建</li>
+          <li>Agent 主机需已构建对应 Job 镜像（如 <code>make build-go</code>）</li>
+        </ul>
+      </a-alert>
 
       <div v-show="!isFullscreen" class="editor-meta page-panel">
         <header class="editor-section-head">
@@ -152,6 +177,84 @@
             </a-form-item>
 
             <a-form-item
+              field="workspace_backend"
+              label="共享目录后端"
+              class="meta-cell"
+              tooltip="local=本机 SharedDir（硬亲和）；object_storage=对象存储同步（软亲和，可换机）"
+            >
+              <a-select
+                v-model="form.workspace_backend"
+                :loading="workspaceCatalogLoading"
+                placeholder="本机 SharedDir"
+              >
+                <a-option
+                  v-for="opt in workspaceBackendOptions"
+                  :key="opt.value"
+                  :value="opt.value"
+                >
+                  {{ opt.label }}
+                </a-option>
+              </a-select>
+            </a-form-item>
+
+            <a-form-item
+              field="workspace_gc"
+              label="SharedDir 回收"
+              class="meta-cell"
+              tooltip="流水线终态后是否删除 Agent 上的 shared/<runId>（及对象存储副本）"
+            >
+              <a-select
+                v-model="form.workspace_gc"
+                :loading="workspaceCatalogLoading"
+                placeholder="成功后回收"
+              >
+                <a-option
+                  v-for="opt in workspaceGcOptions"
+                  :key="opt.value"
+                  :value="opt.value"
+                >
+                  {{ opt.label }}
+                </a-option>
+              </a-select>
+            </a-form-item>
+
+            <a-form-item
+              v-if="form.workspace_backend === 'object_storage'"
+              field="workspace_object_uri"
+              label="对象存储 URI"
+              class="meta-cell is-full"
+              tooltip="http(s) 前缀；完整对象为 {uri}/{pipeline_run_id}.tar.gz。暂不支持原生 s3://"
+            >
+              <a-input
+                v-model="form.workspace_object_uri"
+                placeholder="https://blob.example/shipdeck/ws"
+                allow-clear
+              />
+            </a-form-item>
+
+            <a-form-item
+              field="workspace_affinity"
+              label="默认共享目录亲和"
+              class="meta-cell"
+              tooltip="运行级默认；步骤未声明时继承。none=不粘滞；pipeline=同 run sticky"
+            >
+              <a-select
+                v-model="form.workspace_affinity"
+                :loading="workspaceCatalogLoading"
+                placeholder="不亲和"
+              >
+                <a-option
+                  v-for="opt in workspaceAffinityOptions"
+                  :key="opt.value"
+                  :value="opt.value"
+                  :disabled="String(opt.value || '').includes('<')"
+                >
+                  {{ opt.label }}
+                </a-option>
+              </a-select>
+            </a-form-item>
+
+            <a-form-item
               field="notify_webhook_url"
               label="告警 Webhook"
               class="meta-cell is-full"
@@ -192,6 +295,20 @@
           </div>
           <div class="workspace-bar-actions">
             <div class="ws-tool-group">
+              <button type="button" class="ws-tool" :disabled="!nodes.length" @click="openBulkEnvPicker">
+                <icon-storage />
+                <span>统一环境</span>
+              </button>
+              <button
+                type="button"
+                class="ws-tool"
+                :disabled="!nodes.length"
+                title="按依赖分层：并发并排、流向自上而下"
+                @click="autoLayoutCanvas()"
+              >
+                <icon-mind-mapping />
+                <span>自动排布</span>
+              </button>
               <button type="button" class="ws-tool" @click="fitCanvas">
                 <icon-expand />
                 <span>适应画布</span>
@@ -274,12 +391,19 @@
           </div>
         </div>
       </div>
+
+      <AgentEnvPickerModal
+        v-model:visible="bulkEnvModalVisible"
+        :model-value="bulkEnvDraft"
+        @update:model-value="(v) => (bulkEnvDraft = v || '')"
+        @confirm="applyBulkEnv"
+      />
     </a-spin>
   </div>
 </template>
 
 <script setup>
-import { computed, markRaw, ref, reactive, onMounted, onBeforeUnmount, provide } from 'vue'
+import { computed, markRaw, ref, reactive, onMounted, onBeforeUnmount, provide, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
 import { Message } from '@arco-design/web-vue'
 import {
@@ -288,6 +412,8 @@ import {
   IconExpand,
   IconFullscreen,
   IconFullscreenExit,
+  IconStorage,
+  IconMindMapping,
 } from '@arco-design/web-vue/es/icon'
 import { VueFlow } from '@vue-flow/core'
 import { Background } from '@vue-flow/background'
@@ -300,6 +426,7 @@ import '@vue-flow/minimap/dist/style.css'
 
 import API from '@/api'
 import PermAction from '@/components/PermAction.vue'
+import AgentEnvPickerModal from '@/components/AgentEnvPickerModal.vue'
 import { useFootprintBack } from '@/composables/useFootprintBack'
 import PluginPickerPanel from './pipeline/PluginPickerPanel.vue'
 import PluginFlowNode from './pipeline/PluginFlowNode.vue'
@@ -308,9 +435,10 @@ import PipelineFlowBridge from './pipeline/PipelineFlowBridge.vue'
 import RunParamsEditor from '@/components/RunParamsEditor.vue'
 import {
   flowToTasks,
-  tasksToFlow,
+  tasksToEditorFlow,
 } from '@/utils/pipelineTemplate'
 import { takePipelineImportDraft } from '@/utils/pipelineImportExport'
+import { ensurePipelineTaskCatalog } from '@/utils/pipelineTask'
 import { EDITOR_OVERLAY_KEY } from '@/composables/useEditorOverlay'
 import { usePipelineFlowEditor } from './pipeline/usePipelineFlowEditor'
 
@@ -329,6 +457,9 @@ const saving = ref(false)
 const isFullscreen = ref(false)
 /** 默认收起右侧配置，给 DAG 画布留宽；点选节点时再展开 */
 const configCollapsed = ref(true)
+const importChecklistVisible = ref(false)
+const bulkEnvModalVisible = ref(false)
+const bulkEnvDraft = ref('')
 const workspaceRef = ref(null)
 const flowBridgeRef = ref(null)
 const nodes = ref([])
@@ -340,17 +471,38 @@ const form = reactive({
   description: '',
   enabled: true,
   catalog: '*',
+  sub_catalog: [],
   strict: false,
   run_roles: [],
   audit_roles: [],
   notify_webhook_url: '',
   timeout_second: 0,
   concurrency_group: '',
+  workspace_backend: 'local',
+  workspace_gc: 'on_success',
+  workspace_object_uri: '',
+  workspace_affinity: 'none',
+  labels: {},
+  extras: {},
 })
 
 const runParams = ref([])
 const roleOptions = ref([])
 const roleLoading = ref(false)
+const workspaceCatalogLoading = ref(false)
+const workspaceBackendOptions = ref([
+  { value: 'local', label: '本机 SharedDir' },
+  { value: 'object_storage', label: '对象存储' },
+])
+const workspaceGcOptions = ref([
+  { value: 'on_success', label: '成功后回收' },
+  { value: 'on_terminal', label: '终态后回收' },
+  { value: 'retain', label: '保留不回收' },
+])
+const workspaceAffinityOptions = ref([
+  { value: 'none', label: '不亲和' },
+  { value: 'pipeline', label: '流水线粘滞' },
+])
 
 const nodeTypes = {
   plugin: markRaw(PluginFlowNode),
@@ -359,6 +511,15 @@ const nodeTypes = {
 const selectedNode = computed(() =>
   nodes.value.find((n) => n.id === selectedNodeId.value) || null,
 )
+
+const envSummaryText = computed(() => {
+  const set = new Set()
+  for (const n of nodes.value) {
+    const env = String(n.data?.env_name || '').trim()
+    set.add(env || '（未设置）')
+  }
+  return [...set].join('、') || '（无步骤）'
+})
 
 provide(EDITOR_OVERLAY_KEY, {
   isFullscreen,
@@ -374,6 +535,7 @@ const {
   onNodeClick,
   dropAtClientPoint,
   fitCanvas,
+  autoLayoutCanvas,
   dispose: disposeFlowEditor,
 } = usePipelineFlowEditor({
   nodes,
@@ -384,6 +546,29 @@ const {
   getBridge: () => flowBridgeRef.value,
   defaultViewport,
 })
+
+const openBulkEnvPicker = () => {
+  if (!nodes.value.length) {
+    Message.warning('请先添加步骤')
+    return
+  }
+  const first = String(nodes.value[0]?.data?.env_name || '').trim()
+  bulkEnvDraft.value = first
+  bulkEnvModalVisible.value = true
+}
+
+const applyBulkEnv = (picked) => {
+  const env = String(picked || bulkEnvDraft.value || '').trim()
+  if (!env) {
+    Message.warning('请选择 Agent 环境')
+    return
+  }
+  for (const n of nodes.value) {
+    updateNodeData(n.id, { env_name: env })
+  }
+  Message.success(`已将 ${nodes.value.length} 个步骤的 Agent 环境设为「${env}」`)
+  importChecklistVisible.value = false
+}
 
 const onCanvasDragOver = (event) => {
   event.preventDefault()
@@ -404,10 +589,118 @@ const onCanvasDrop = (event) => {
   }
 }
 
+let fullscreenFitObserver = null
+let fullscreenFitQuietTimer = null
+let fullscreenFitDeadline = null
+let fullscreenFitToken = 0
+
+const clearFullscreenFitWatch = () => {
+  if (fullscreenFitQuietTimer) {
+    window.clearTimeout(fullscreenFitQuietTimer)
+    fullscreenFitQuietTimer = null
+  }
+  if (fullscreenFitDeadline) {
+    window.clearTimeout(fullscreenFitDeadline)
+    fullscreenFitDeadline = null
+  }
+  if (fullscreenFitObserver) {
+    fullscreenFitObserver.disconnect()
+    fullscreenFitObserver = null
+  }
+}
+
+/**
+ * 等全屏/退出后画布容器尺寸真正稳定，再 fit。
+ * 过早 fit 会按中间态高度算缩放，最终画面偏小、不居中。
+ */
+const scheduleFitAfterFullscreen = (active) => {
+  clearFullscreenFitWatch()
+  const token = ++fullscreenFitToken
+
+  const canvasEl = () =>
+    workspaceRef.value?.querySelector?.('.editor-canvas') ||
+    workspaceRef.value?.querySelector?.('.pipeline-vue-flow') ||
+    workspaceRef.value
+
+  const runFit = () => {
+    if (token !== fullscreenFitToken) return
+    fitCanvas({
+      padding: active ? 0.12 : 0.16,
+      duration: 280,
+      maxZoom: 1,
+      minZoom: 0.2,
+    })
+  }
+
+  const isReadySize = (el) => {
+    if (!el) return false
+    const rect = el.getBoundingClientRect()
+    if (rect.width < 120 || rect.height < 120) return false
+    // 全屏后工作区应接近视口高度；未到位说明布局还在变
+    if (active && rect.height < window.innerHeight * 0.72) return false
+    return true
+  }
+
+  const armQuietFit = () => {
+    if (token !== fullscreenFitToken) return
+    const el = canvasEl()
+    if (!isReadySize(el)) return
+    if (fullscreenFitQuietTimer) window.clearTimeout(fullscreenFitQuietTimer)
+    // 尺寸不再变化后再等一拍，给 Vue Flow 内部 ResizeObserver 收口
+    fullscreenFitQuietTimer = window.setTimeout(() => {
+      if (token !== fullscreenFitToken) return
+      if (!isReadySize(canvasEl())) return
+      clearFullscreenFitWatch()
+      requestAnimationFrame(() => {
+        requestAnimationFrame(runFit)
+      })
+    }, 140)
+  }
+
+  nextTick(() => {
+    if (token !== fullscreenFitToken) return
+    const el = canvasEl()
+    if (!el || typeof ResizeObserver === 'undefined') {
+      fullscreenFitDeadline = window.setTimeout(runFit, 360)
+      return
+    }
+
+    let lastKey = ''
+    fullscreenFitObserver = new ResizeObserver(() => {
+      if (token !== fullscreenFitToken) return
+      const target = canvasEl()
+      if (!target) return
+      const rect = target.getBoundingClientRect()
+      const key = `${Math.round(rect.width)}x${Math.round(rect.height)}`
+      if (key !== lastKey) {
+        lastKey = key
+      }
+      armQuietFit()
+    })
+    fullscreenFitObserver.observe(el)
+
+    // 已达最终尺寸时可能不再触发 resize，主动再探两次
+    armQuietFit()
+    fullscreenFitDeadline = window.setTimeout(() => {
+      if (token !== fullscreenFitToken) return
+      clearFullscreenFitWatch()
+      runFit()
+    }, 900)
+    window.setTimeout(() => {
+      if (token === fullscreenFitToken) armQuietFit()
+    }, 100)
+    window.setTimeout(() => {
+      if (token === fullscreenFitToken) armQuietFit()
+    }, 280)
+  })
+}
+
 const setFullscreenState = (active) => {
+  if (isFullscreen.value === active) return
   isFullscreen.value = active
   document.body.classList.toggle('pipeline-editor-fullscreen', active)
   document.body.style.overflow = active ? 'hidden' : ''
+  scheduleFitAfterFullscreen(active)
 }
 
 const toggleFullscreen = () => {
@@ -460,6 +753,17 @@ const validateBeforeSave = () => {
       return false
     }
   }
+  if (form.workspace_backend === 'object_storage') {
+    const uri = String(form.workspace_object_uri || '').trim()
+    if (!uri) {
+      Message.warning('对象存储后端请填写 workspace_object_uri（http/https）')
+      return false
+    }
+    if (!/^https?:\/\//i.test(uri)) {
+      Message.warning('对象存储 URI 仅支持 http/https 前缀')
+      return false
+    }
+  }
   return true
 }
 
@@ -477,9 +781,19 @@ const buildPayload = () => {
     notify_webhook_url: String(form.notify_webhook_url || '').trim(),
     timeout_second: Number(form.timeout_second || 0),
     concurrency_group: String(form.concurrency_group || '').trim(),
+    workspace_backend: String(form.workspace_backend || 'local').trim() || 'local',
+    workspace_gc: String(form.workspace_gc || 'on_success').trim() || 'on_success',
+    workspace_object_uri:
+      form.workspace_backend === 'object_storage'
+        ? String(form.workspace_object_uri || '').trim()
+        : '',
+    workspace_affinity: String(form.workspace_affinity || 'none').trim() || 'none',
     tasks,
-    labels: {},
-    extras: {},
+    labels: form.labels && typeof form.labels === 'object' ? { ...form.labels } : {},
+    extras: form.extras && typeof form.extras === 'object' ? { ...form.extras } : {},
+    sub_catalog: Array.isArray(form.sub_catalog)
+      ? form.sub_catalog.map((s) => String(s || '').trim()).filter(Boolean)
+      : [],
     params: (runParams.value || []).filter((item) => String(item?.name || '').trim()),
   }
 }
@@ -519,33 +833,78 @@ const loadRoles = async () => {
   }
 }
 
+const loadWorkspaceCatalog = async () => {
+  try {
+    workspaceCatalogLoading.value = true
+    const cat = await ensurePipelineTaskCatalog()
+    if (cat.workspaceBackends?.length) {
+      workspaceBackendOptions.value = cat.workspaceBackends
+        .filter((o) => o?.value && !String(o.value).includes('<'))
+        .map((o) => ({ value: o.value, label: o.label || o.value }))
+    }
+    if (cat.workspaceGcPolicies?.length) {
+      workspaceGcOptions.value = cat.workspaceGcPolicies.map((o) => ({
+        value: o.value,
+        label: o.label || o.value,
+      }))
+    }
+    if (cat.workspaceAffinities?.length) {
+      workspaceAffinityOptions.value = cat.workspaceAffinities
+        .filter((o) => o?.value && !String(o.value).includes('<'))
+        .map((o) => ({ value: o.value, label: o.label || o.value }))
+    }
+  } catch {
+    /* keep fallbacks */
+  } finally {
+    workspaceCatalogLoading.value = false
+  }
+}
+
 const applyImportDraft = (draft) => {
   if (!draft) return
   form.name = draft.name || ''
   form.description = draft.description || ''
   form.enabled = draft.enabled !== false
   form.catalog = draft.catalog || '*'
+  form.sub_catalog = Array.isArray(draft.sub_catalog)
+    ? draft.sub_catalog.map((s) => String(s || '').trim()).filter(Boolean)
+    : []
   form.strict = !!draft.strict
   form.run_roles = [...(draft.run_roles || [])]
   form.audit_roles = [...(draft.audit_roles || [])]
   form.notify_webhook_url = draft.notify_webhook_url || ''
   form.timeout_second = Number(draft.timeout_second) > 0 ? Number(draft.timeout_second) : 0
   form.concurrency_group = String(draft.concurrency_group || '').trim()
+  form.workspace_backend = String(draft.workspace_backend || 'local').trim() || 'local'
+  form.workspace_gc = String(draft.workspace_gc || 'on_success').trim() || 'on_success'
+  form.workspace_object_uri = String(draft.workspace_object_uri || '').trim()
+  form.workspace_affinity = String(draft.workspace_affinity || 'none').trim() || 'none'
+  form.labels = draft.labels && typeof draft.labels === 'object' ? { ...draft.labels } : {}
+  form.extras = draft.extras && typeof draft.extras === 'object' ? { ...draft.extras } : {}
   runParams.value = (draft.params || []).map((item) => ({ ...item }))
-  const flow = tasksToFlow(draft.tasks || [])
+  const flow = tasksToEditorFlow(draft.tasks || [])
   nodes.value = flow.nodes
   edges.value = flow.edges
 }
 
 const bootstrap = async () => {
+  let didImport = false
   if (!isEditMode.value) {
     const draft = takePipelineImportDraft()
     if (draft) {
       applyImportDraft(draft)
+      importChecklistVisible.value = true
+      didImport = true
       Message.success(`已载入导入草稿「${draft.name}」，请确认后保存`)
     }
     bootLoading.value = false
     graphEpoch.value += 1
+    if (didImport) {
+      await nextTick()
+      requestAnimationFrame(() => {
+        fitCanvas({ padding: 0.16, duration: 280 })
+      })
+    }
     return
   }
   try {
@@ -558,16 +917,23 @@ const bootstrap = async () => {
   } finally {
     bootLoading.value = false
     graphEpoch.value += 1
+    await nextTick()
+    requestAnimationFrame(() => {
+      fitCanvas({ padding: 0.16, duration: 280 })
+    })
   }
 }
 
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
   loadRoles()
+  loadWorkspaceCatalog()
   bootstrap()
 })
 
 onBeforeUnmount(() => {
+  clearFullscreenFitWatch()
+  fullscreenFitToken += 1
   window.removeEventListener('keydown', onKeydown)
   document.body.classList.remove('pipeline-editor-fullscreen')
   document.body.style.overflow = ''
@@ -588,6 +954,21 @@ onBeforeUnmount(() => {
   flex: 1;
   min-height: 0;
   height: 100%;
+}
+
+.import-checklist {
+  margin-bottom: 16px;
+}
+
+.import-checklist-list {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  line-height: 1.7;
+  color: var(--color-text-2);
+}
+
+.import-checklist-list code {
+  font-size: 12px;
 }
 
 .editor-spin :deep(.arco-spin-container) {

@@ -75,6 +75,7 @@ ApplicationRelease（意图）
 ```text
 Agent 出站注册 → Presence
     → 控制面按环境 / 空闲 / 能力标签派活
+    → （Pipeline）声明 uses_workspace 的步骤钉同一 Agent，见 flow/pipeline/WORKSPACE_AFFINITY_DESIGN.md
     → 多副本时 Fabric 转发
     → 可 Drain / Rebalance（见接入看板）
 ```
@@ -112,7 +113,8 @@ server/
   …            # secret / event / 等
 agent/         # 边缘执行端
 web/           # 控制台
-docs/examples/ # 无 DB 演示应用（全场景演练）
+docs/          # 产品说明与架构图
+# 演示应用独立仓：https://github.com/infraboard/examples
 ```
 
 ## 7. 相关图册（archify）

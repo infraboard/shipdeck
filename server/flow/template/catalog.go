@@ -20,6 +20,7 @@ func DefaultCatalogOptions() *CatalogOptionsResponse {
 			{Name: "golang", Description: "Go", SubCatalog: []string{"api", "cli"}},
 			{Name: "java", Description: "Java", SubCatalog: []string{"spring", "maven"}},
 			{Name: "nodejs", Description: "Node.js", SubCatalog: []string{"frontend", "backend"}},
+			{Name: "web", Description: "Web / SPA 控制台", SubCatalog: []string{"ci", "image", "spa"}},
 			{Name: "python", Description: "Python", SubCatalog: []string{"django", "fastapi"}},
 			{Name: "ios", Description: "iOS"},
 			{Name: "android", Description: "Android"},

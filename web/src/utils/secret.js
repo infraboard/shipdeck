@@ -581,3 +581,35 @@ export function secretKindRecommendation(kind) {
 export function secretKindValueUsesTextarea(kind) {
   return secretKindRecommendation(kind).valueInput === 'textarea'
 }
+
+/**
+ * CI 流水线常用 Secret 快捷创建预设（打开新建表单并预填 name/kind/metadata）。
+ * 用户仍需粘贴 secret_value（及确认 server_url / username）。
+ */
+export const CI_SECRET_PRESETS = [
+  {
+    id: 'devops_api_token',
+    title: '制品上报凭据',
+    hint: 'devops_api_token · API Token + metadata.server_url',
+    query: {
+      kind: 'token',
+      name: 'devops_api_token',
+      desc: '制品登记与证据上报（流水线 CI）',
+      server_url: 'http://host.docker.internal:8080',
+      issuer: 'shipdeck',
+      scope: 'api',
+    },
+  },
+  {
+    id: 'registry',
+    title: '镜像仓库凭据',
+    hint: 'registry · 密码 + metadata.username（供 image_push）',
+    query: {
+      kind: 'password',
+      name: 'registry',
+      desc: 'image_push 登录 Registry',
+      username: '',
+      system: 'registry',
+    },
+  },
+]

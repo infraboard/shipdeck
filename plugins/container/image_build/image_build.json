@@ -1,0 +1,301 @@
+{
+  "name": "image_build",
+  "display_name": "镜像构建 (BuildKit)",
+  "description": "使用 BuildKit（buildctl-daemonless）构建 Dockerfile；可推送 Registry、导出 OCI，或载入本地 Docker",
+  "purpose": "pipeline",
+  "category": "build",
+  "subcategory": "image",
+  "runner_type": "docker_runner",
+  "icon": "",
+  "document_url": "",
+  "readme": "## image_build\\n\\n封装 BuildKit。需 privileged。详见 plugins/container/image_build/README.md\\n",
+  "runner_spec": [
+    {
+      "number": 1,
+      "name": "image",
+      "name_desc": "容器镜像",
+      "value_type": "text",
+      "required": true,
+      "is_hidden": false,
+      "example": "image_build:latest",
+      "value": "image_build:latest",
+      "value_desc": "本插件镜像"
+    },
+    {
+      "number": 2,
+      "name": "container_command",
+      "name_desc": "容器命令",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "value": "",
+      "value_desc": "留空使用 ENTRYPOINT"
+    },
+    {
+      "number": 3,
+      "name": "container_workdir",
+      "name_desc": "工作目录",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "value": "/workspace",
+      "example": "/workspace"
+    },
+    {
+      "number": 4,
+      "name": "platform",
+      "name_desc": "CPU 平台",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "value": "",
+      "example": "linux/amd64"
+    },
+    {
+      "number": 5,
+      "name": "network",
+      "name_desc": "网络模式",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "value": "host",
+      "example": "host"
+    },
+    {
+      "number": 6,
+      "name": "privileged",
+      "name_desc": "特权模式",
+      "value_type": "boolean",
+      "required": false,
+      "is_hidden": false,
+      "value": "true",
+      "example": "true",
+      "value_desc": "BuildKit daemonless 需要 privileged"
+    },
+    {
+      "number": 7,
+      "name": "remove",
+      "name_desc": "结束后删除容器",
+      "value_type": "boolean",
+      "required": false,
+      "is_hidden": true,
+      "value": "true"
+    },
+	{
+      "number": 8,
+      "name": "mount_docker_sock",
+      "name_desc": "挂载 Docker Socket",
+      "value_type": "boolean",
+      "required": false,
+      "is_hidden": false,
+      "value": "true",
+      "example": "true",
+      "value_desc": "push=false 且未导出 OCI 时，用于 type=docker 载入宿主机"
+    },
+    {
+      "number": 9,
+      "name": "mount_build_cache",
+      "name_desc": "挂载 BuildKit 构建缓存",
+      "value_type": "boolean",
+      "required": false,
+      "is_hidden": false,
+      "value": "true",
+      "example": "true",
+      "value_desc": "挂载 Agent cache/buildkit，跨构建复用层与依赖包 cache mount（见 BUILD_CACHE_DESIGN.md）"
+    }
+  ],
+  "input_params": [
+    {
+      "number": 1,
+      "name": "context_path",
+      "name_desc": "构建上下文",
+      "value_type": "text",
+      "required": true,
+      "is_hidden": false,
+      "value": "",
+      "example": "my-repo/demo-order",
+      "value_desc": "相对 /workspace/shared，或绝对路径"
+    },
+    {
+      "number": 2,
+      "name": "dockerfile_path",
+      "name_desc": "Dockerfile 路径",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "Dockerfile",
+      "example": "Dockerfile",
+      "value_desc": "相对 context，或绝对路径"
+    },
+    {
+      "number": 3,
+      "name": "image",
+      "name_desc": "镜像名",
+      "value_type": "text",
+      "required": true,
+      "is_hidden": false,
+      "value": "",
+      "example": "registry.cn-hangzhou.aliyuncs.com/godev/demo-order:v1.0.0",
+      "value_desc": "构建产物引用 name:tag"
+    },
+    {
+      "number": 4,
+      "name": "push",
+      "name_desc": "构建后推送",
+      "value_type": "boolean",
+      "required": false,
+      "is_hidden": false,
+      "value": "false",
+      "example": "false",
+      "value_desc": "true 时 BuildKit 直接 push 到 Registry"
+    },
+    {
+      "number": 5,
+      "name": "build_args",
+      "name_desc": "构建参数",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "VERSION=v1.0.0,ENV=prod",
+      "value_desc": "KEY=VAL,KEY2=VAL2 或 JSON 对象"
+    },
+    {
+      "number": 6,
+      "name": "target",
+      "name_desc": "多阶段 target",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "runtime"
+    },
+    {
+      "number": 7,
+      "name": "platform",
+      "name_desc": "目标平台",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "linux/amd64"
+    },
+    {
+      "number": 8,
+      "name": "oci_output_path",
+      "name_desc": "OCI 导出路径",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "artifacts/demo-order.oci",
+      "value_desc": "相对 shared；供后续 image_push mode=oci"
+    },
+    {
+      "number": 9,
+      "name": "registry_username",
+      "name_desc": "Registry 用户名",
+      "value_type": "secret",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "${registry.metadata.username}"
+    },
+    {
+      "number": 10,
+      "name": "registry_password",
+      "name_desc": "Registry 密码/Token",
+      "value_type": "secret",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "${registry.value}"
+    },
+    {
+      "number": 11,
+      "name": "registry_host",
+      "name_desc": "Registry Host",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "registry.cn-hangzhou.aliyuncs.com",
+      "value_desc": "空则从 image 解析"
+    },
+    {
+      "number": 12,
+      "name": "insecure",
+      "name_desc": "允许不安全 Registry",
+      "value_type": "boolean",
+      "required": false,
+      "is_hidden": true,
+      "value": "false"
+    },
+    {
+      "number": 13,
+      "name": "enable_build_cache",
+      "name_desc": "启用构建缓存检查",
+      "value_type": "boolean",
+      "required": false,
+      "is_hidden": false,
+      "value": "true",
+      "example": "true",
+      "value_desc": "true 时检查 /var/lib/buildkit 已挂载；业务 Dockerfile 仍需 RUN --mount=type=cache"
+    },
+    {
+      "number": 14,
+      "name": "cache_ref",
+      "name_desc": "Registry 缓存引用",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "registry.example.com/cache/app:buildkit",
+      "value_desc": "可选；跨 Agent 时 import/export-cache type=registry,mode=max。同机优先靠 mount_build_cache"
+    }
+  ],
+  "output_result": [
+    {
+      "number": 1,
+      "name": "status",
+      "name_desc": "状态",
+      "value_type": "text",
+      "value_example": "succeeded"
+    },
+    {
+      "number": 2,
+      "name": "image",
+      "name_desc": "镜像",
+      "value_type": "text",
+      "value_example": "registry/app:tag"
+    },
+    {
+      "number": 3,
+      "name": "image_digest",
+      "name_desc": "Digest",
+      "value_type": "text",
+      "value_example": "sha256:..."
+    },
+    {
+      "number": 4,
+      "name": "pushed",
+      "name_desc": "是否已推送",
+      "value_type": "text",
+      "value_example": "true"
+    },
+    {
+      "number": 5,
+      "name": "oci_path",
+      "name_desc": "OCI 路径",
+      "value_type": "text",
+      "value_example": "/workspace/shared/artifacts/app.oci"
+    }
+  ],
+  "labels": {
+    "plugin": "image_build",
+    "category": "build"
+  },
+  "extension": {
+    "uses_workspace": "true"
+  }
+}

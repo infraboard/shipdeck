@@ -32,6 +32,14 @@ type DockerRunnerSpec struct {
 	OutputMountPath string `json:"output_mount_path,omitempty"`
 	// MountShared controls bind-mounting the shared directory; default true when shared dir exists.
 	MountShared *bool `json:"mount_shared,omitempty"`
+	// MountDockerSock bind-mounts host /var/run/docker.sock into the container (for docker push / load).
+	MountDockerSock bool `json:"mount_docker_sock,omitempty"`
+	// MountBuildCache bind-mounts agent cache/buildkit → /var/lib/buildkit so daemonless BuildKit
+	// keeps layer + RUN --mount=type=cache across jobs. See plugins/container/image_build/BUILD_CACHE_DESIGN.md.
+	MountBuildCache bool `json:"mount_build_cache,omitempty"`
+	// CacheLangs is a comma list: go,maven,pip,npm,gradle — mounts durable lang dirs for shell Jobs
+	// (not required for Dockerfile builds that use BuildKit cache mounts).
+	CacheLangs string `json:"cache_langs,omitempty"`
 	// ContainerCommand is one shell line run in the container after the image (e.g. "ls", "ls -la /work").
 	// When non-empty, the host runs: docker run ... <image> sh -c "<ContainerCommand>".
 	ContainerCommand string `json:"container_command,omitempty"`

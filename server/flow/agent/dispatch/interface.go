@@ -58,8 +58,10 @@ const (
 	KindCancel = "cancel"
 	KindAbort  = "abort"
 	KindEcho   = "echo"
-	KindDrain  = "drain"
-	KindKick   = "kick"
+	KindDrain       = "drain"
+	KindKick        = "kick"
+	KindWorkspaceGC = "workspace_gc"
+	KindCachePrune  = "cache_prune"
 )
 
 // Command 一次定点投递。

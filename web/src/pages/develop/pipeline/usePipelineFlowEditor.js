@@ -42,6 +42,7 @@ export function toPlainEditorNode(node) {
     selected: !!node.selected,
     data: {
       ...(node.data || {}),
+      handle_orientation: 'tb',
       job_snapshot: null,
     },
   }
@@ -178,7 +179,8 @@ export function usePipelineFlowEditor({
       {
         ...connection,
         type: 'smoothstep',
-        animated: true,
+        pathOptions: { borderRadius: 14 },
+        animated: false,
       },
       edges.value,
     )
@@ -254,6 +256,21 @@ export function usePipelineFlowEditor({
     })
   }
 
+  /** 按依赖分层重新排布（TB 并发并排） */
+  const autoLayoutCanvas = async ({ fit = true } = {}) => {
+    const { relayoutEditorFlow } = await import('@/utils/pipelineTemplate')
+    const next = relayoutEditorFlow(nodes.value, edges.value)
+    nodes.value = next.nodes
+    edges.value = next.edges
+    await bumpCanvas()
+    if (fit) {
+      await nextTick()
+      requestAnimationFrame(() => {
+        fitCanvas({ padding: 0.16, duration: 260 })
+      })
+    }
+  }
+
   const dispose = () => {
     clearNodePulse()
   }
@@ -268,6 +285,7 @@ export function usePipelineFlowEditor({
     onNodeClick,
     dropAtClientPoint,
     fitCanvas,
+    autoLayoutCanvas,
     dispose,
   }
 }

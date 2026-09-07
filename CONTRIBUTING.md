@@ -40,7 +40,7 @@ GOWORK=off go test ./server/flow/...
 cd web && npm run lint
 ```
 
-涉及发布 / Agent 的改动，请尽量附带复现步骤或指向 `docs/examples` 演示应用。
+涉及发布 / Agent 的改动，请尽量附带复现步骤或指向 [infraboard/examples](https://github.com/infraboard/examples) 演示应用。
 
 ## Issue 建议包含
 

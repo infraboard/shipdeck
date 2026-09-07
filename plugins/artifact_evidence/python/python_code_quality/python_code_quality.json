@@ -1,0 +1,312 @@
+{
+  "name": "python_code_quality",
+  "display_name": "Python 代码质量上报",
+  "description": "解析 Ruff JSON，上报 code_quality",
+  "purpose": "pipeline",
+  "category": "quality",
+  "subcategory": "python",
+  "runner_type": "docker_runner",
+  "icon": "",
+  "document_url": "",
+  "readme": "## Python 代码质量上报\\n\\nkind=`code_quality`。详见 plugins/artifact_evidence/python/python_code_quality/README.md\\n",
+  "runner_spec": [
+    {
+      "number": 1,
+      "name": "image",
+      "name_desc": "容器镜像",
+      "value_type": "text",
+      "required": true,
+      "is_hidden": false,
+      "example": "python_code_quality:latest",
+      "value": "python_code_quality:latest",
+      "value_desc": "本地构建的插件镜像"
+    },
+    {
+      "number": 2,
+      "name": "container_command",
+      "name_desc": "容器命令",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "example": "",
+      "value": "",
+      "value_desc": "留空，使用镜像默认 ENTRYPOINT"
+    },
+    {
+      "number": 3,
+      "name": "container_workdir",
+      "name_desc": "工作目录",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "example": "/workspace",
+      "value": "/workspace",
+      "value_desc": "容器内工作目录"
+    },
+    {
+      "number": 4,
+      "name": "platform",
+      "name_desc": "CPU 平台",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "example": "linux/amd64",
+      "value": "",
+      "value_desc": "docker --platform"
+    },
+    {
+      "number": 5,
+      "name": "network",
+      "name_desc": "网络模式",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "example": "host",
+      "value": "host",
+      "value_desc": "便于访问宿主机 devops-server"
+    },
+    {
+      "number": 6,
+      "name": "privileged",
+      "name_desc": "特权模式",
+      "value_type": "boolean",
+      "required": false,
+      "is_hidden": true,
+      "example": "false",
+      "value": "false",
+      "value_desc": "是否 privileged"
+    },
+    {
+      "number": 7,
+      "name": "remove",
+      "name_desc": "结束后删除容器",
+      "value_type": "boolean",
+      "required": false,
+      "is_hidden": true,
+      "example": "true",
+      "value": "true",
+      "value_desc": "对应 docker --rm"
+    }
+  ],
+  "input_params": [
+    {
+      "number": 1,
+      "name": "server_url",
+      "name_desc": "平台服务地址",
+      "value_type": "secret",
+      "required": true,
+      "is_hidden": false,
+      "value": "${devops_api_token.metadata.server_url}",
+      "example": "${devops_api_token.metadata.server_url}",
+      "value_desc": "平台根地址；macOS Docker Desktop 用 http://host.docker.internal:8080"
+    },
+    {
+      "number": 2,
+      "name": "api_token",
+      "name_desc": "API Token",
+      "value_type": "secret",
+      "required": true,
+      "is_hidden": false,
+      "value": "${devops_api_token.value}",
+      "example": "${devops_api_token.value}",
+      "value_desc": "Bearer；空间上报服务账号 API Token"
+    },
+    {
+      "number": 3,
+      "name": "digest",
+      "name_desc": "制品 digest",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "digest",
+      "value_desc": "内容身份 sha256:…；与 artifact_id/build_id 至少填一"
+    },
+    {
+      "number": 4,
+      "name": "artifact_id",
+      "name_desc": "制品 Id",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "artifact_id",
+      "value_desc": "可选；有则一并带上"
+    },
+    {
+      "number": 5,
+      "name": "build_id",
+      "name_desc": "构建批次",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "build_id",
+      "value_desc": "同一次流水线构建 id"
+    },
+    {
+      "number": 6,
+      "name": "pipeline_task_id",
+      "name_desc": "流水线任务 Id",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "pipeline_task_id",
+      "value_desc": "幂等键推荐含此字段"
+    },
+    {
+      "number": 7,
+      "name": "service_id",
+      "name_desc": "服务 Id",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "service_id",
+      "value_desc": "归属服务"
+    },
+    {
+      "number": 8,
+      "name": "namespace",
+      "name_desc": "空间",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "namespace",
+      "value_desc": "与 service_id 至少填一"
+    },
+    {
+      "number": 9,
+      "name": "git_sha",
+      "name_desc": "Git SHA",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "git_sha",
+      "value_desc": "溯源"
+    },
+    {
+      "number": 10,
+      "name": "git_ref",
+      "name_desc": "Git Ref",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "git_ref",
+      "value_desc": "分支/tag"
+    },
+    {
+      "number": 11,
+      "name": "workspace",
+      "name_desc": "源码目录",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "/workspace",
+      "example": "/workspace",
+      "value_desc": "容器内 Maven/工程根（通常 /workspace/shared/<repo>）"
+    },
+    {
+      "number": 12,
+      "name": "report_path",
+      "name_desc": "报告路径",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "/workspace/shared/app/ruff.json",
+      "value_desc": "Ruff JSON；空则 ruff check"
+    },
+    {
+      "number": 13,
+      "name": "dry_run",
+      "name_desc": "Dry Run",
+      "value_type": "boolean",
+      "required": false,
+      "is_hidden": false,
+      "value": "true",
+      "example": "false",
+      "value_desc": "true=只打印不上报；联调/生产请设 false"
+    },
+    {
+      "number": 14,
+      "name": "tool",
+      "name_desc": "工具名",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "ruff",
+      "example": "ruff",
+      "value_desc": "默认 ruff"
+    },
+    {
+      "number": 15,
+      "name": "tool_version",
+      "name_desc": "工具版本",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "",
+      "value_desc": "可选工具版本"
+    }
+  ],
+  "output_result": [
+    {
+      "number": 1,
+      "name": "status",
+      "name_desc": "执行状态",
+      "value_type": "text",
+      "value_example": "succeeded"
+    },
+    {
+      "number": 2,
+      "name": "kind",
+      "name_desc": "证据类型",
+      "value_type": "text",
+      "value_example": "code_quality"
+    },
+    {
+      "number": 3,
+      "name": "tool",
+      "name_desc": "工具",
+      "value_type": "text",
+      "value_example": "ruff"
+    },
+    {
+      "number": 4,
+      "name": "digest",
+      "name_desc": "digest",
+      "value_type": "text",
+      "value_example": "sha256:..."
+    },
+    {
+      "number": 5,
+      "name": "dry_run",
+      "name_desc": "是否 dry-run",
+      "value_type": "text",
+      "value_example": "true"
+    },
+    {
+      "number": 6,
+      "name": "summary",
+      "name_desc": "摘要",
+      "value_type": "text",
+      "value_example": ""
+    }
+  ],
+  "labels": {
+    "plugin": "python_code_quality",
+    "evidence_kind": "code_quality",
+    "tech_stack": "python",
+    "phase": "p2b"
+  },
+  "extension": {
+    "evidence_kind": "code_quality",
+    "default_tool": "ruff"
+  }
+}

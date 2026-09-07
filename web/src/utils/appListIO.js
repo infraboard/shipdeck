@@ -238,17 +238,30 @@ export async function fetchAllApplications({ keywords, status, pageSize = 100, o
 }
 
 export function keyedRowToCreatePayload(row) {
-  const name = String(row.name || '').trim()
-  const displayName = String(row.display_name || '').trim()
-  const description = String(row.description || '').trim()
-  const repoUrl = String(row.repo_url || '').trim()
-  const repoBranch = String(row.repo_branch || '').trim() || 'main'
+  const name = String(row.name || row['应用标识'] || '').trim()
+  const displayName = String(row.display_name || row['展示名称'] || '').trim()
+  const description = String(row.description || row['描述'] || '').trim()
+  const repoUrl = String(row.repo_url || row['仓库地址'] || '').trim()
+  const repoBranch = String(row.repo_branch || row['默认分支'] || '').trim() || 'main'
 
   if (!name) throw new Error('缺少应用标识')
   if (!NAME_PATTERN.test(name)) {
     throw new Error(`应用标识格式不正确: ${name}`)
   }
   if (!repoUrl) throw new Error(`「${name}」缺少仓库地址`)
+
+  const services = normalizeImportServices(row.services || row['服务'] || [])
+  if (services.length) {
+    return {
+      name,
+      display_name: displayName,
+      description: description || displayName || name,
+      repo_url: repoUrl,
+      repo_branch: repoBranch,
+      create_default_service: false,
+      services,
+    }
+  }
 
   return {
     name,
@@ -261,8 +274,76 @@ export function keyedRowToCreatePayload(row) {
   }
 }
 
+function pick(obj, ...keys) {
+  for (const k of keys) {
+    if (obj?.[k] !== undefined && obj?.[k] !== null && String(obj[k]).trim() !== '') {
+      return obj[k]
+    }
+  }
+  return undefined
+}
+
+function normalizeImportServices(raw) {
+  if (!Array.isArray(raw) || !raw.length) return []
+  return raw.map((svc, idx) => {
+    if (!svc || typeof svc !== 'object') {
+      throw new Error(`services[${idx}] 无效`)
+    }
+    const name = String(pick(svc, 'name', '服务标识') || '').trim()
+    const path = String(pick(svc, 'path', '路径', '仓库内路径') || '').trim()
+    if (!name) throw new Error(`services[${idx}] 缺少服务标识`)
+    if (!NAME_PATTERN.test(name)) {
+      throw new Error(`服务标识格式不正确: ${name}`)
+    }
+    if (!path) throw new Error(`服务「${name}」缺少 path`)
+    const portRaw = pick(svc, 'port', '端口')
+    const port =
+      portRaw === undefined || portRaw === null || portRaw === ''
+        ? null
+        : Number(portRaw)
+    return {
+      name,
+      display_name: String(pick(svc, 'display_name', '展示名称') || '').trim(),
+      description: String(pick(svc, 'description', '描述') || '').trim(),
+      path,
+      language: String(pick(svc, 'language', '语言') || '').trim(),
+      tech_stack: String(pick(svc, 'tech_stack', '技术栈') || '').trim(),
+      criticality: String(pick(svc, 'criticality', '业务关键级') || '').trim(),
+      build_command: String(pick(svc, 'build_command', '构建命令') || '').trim(),
+      dockerfile_path: String(pick(svc, 'dockerfile_path', 'Dockerfile') || '').trim(),
+      build_context: String(pick(svc, 'build_context', '构建上下文') || '').trim(),
+      artifact_path: String(pick(svc, 'artifact_path', '产物路径') || '').trim(),
+      port: Number.isFinite(port) ? port : null,
+      health_check: String(pick(svc, 'health_check', '健康检查') || '').trim(),
+    }
+  })
+}
+
+/**
+ * 解析应用导入 JSON：
+ * - 单对象：{ name, repo_url, services: [...] }（一应用多服务 monorepo）
+ * - 数组：多应用；元素可带 services
+ */
+export function parseApplicationImportJSON(text) {
+  const data = JSON.parse(text)
+  if (Array.isArray(data)) {
+    if (!data.length) return []
+    return data.map((item, i) => {
+      if (!item || typeof item !== 'object') {
+        throw new Error(`第 ${i + 1} 项不是对象`)
+      }
+      return keyedRowToCreatePayload(item)
+    })
+  }
+  if (data && typeof data === 'object') {
+    return [keyedRowToCreatePayload(data)]
+  }
+  throw new Error('JSON 须为应用对象或应用数组')
+}
+
 /**
  * 逐条创建；返回 { ok, fail, errors }
+ * row 可为表格行，或已归一化的 CreateApplication 载荷（含 services）
  */
 export async function importApplicationsFromRows(rows, { createFn } = {}) {
   const create = createFn || ((payload) => API.flow.CreateApplication(payload))
@@ -271,13 +352,16 @@ export async function importApplicationsFromRows(rows, { createFn } = {}) {
   for (let i = 0; i < rows.length; i += 1) {
     const row = rows[i]
     try {
-      const payload = keyedRowToCreatePayload(row)
+      const payload =
+        row?.__payload && typeof row.__payload === 'object'
+          ? row.__payload
+          : keyedRowToCreatePayload(row)
       await create(payload)
       ok += 1
     } catch (err) {
       errors.push({
         index: i + 1,
-        name: row?.name || row?.display_name || `#${i + 1}`,
+        name: row?.name || row?.display_name || row?.__payload?.name || `#${i + 1}`,
         message: err?.message || String(err),
       })
     }

@@ -7,7 +7,7 @@
           <a-tag color="arcoblue" size="medium">{{ pagination.total }}</a-tag>
         </div>
         <p class="detail-hero-desc">
-          按能力分类挑选可复用插件；发布后可供流水线模板引用
+          按能力分类挑选可复用插件；「从内置导入」会批量上架并自动发布 CI Job，供流水线模板引用
         </p>
       </div>
       <div class="detail-hero-actions">
@@ -28,9 +28,34 @@
           <template #icon><icon-book /></template>
           开发手册
         </a-button>
+        <PermAction code="flow.job:manage">
+          <template #default="{ disabled }">
+            <a-dropdown trigger="click" position="br" :disabled="disabled || builtinImporting">
+              <a-button :disabled="disabled || builtinImporting" :loading="builtinImporting">
+                <template #icon><icon-apps /></template>
+                从内置导入
+                <icon-down style="margin-left: 4px" />
+              </a-button>
+              <template #content>
+                <a-doption
+                  v-for="pack in builtinPacks"
+                  :key="pack.id"
+                  @click="handleBuiltinPackImport(pack.id)"
+                >
+                  <div class="builtin-option">
+                    <div class="builtin-option-title">{{ pack.title }}</div>
+                    <div class="builtin-option-hint">
+                      {{ pack.hint }} · {{ pack.jobNames.length }} 个
+                    </div>
+                  </div>
+                </a-doption>
+              </template>
+            </a-dropdown>
+          </template>
+        </PermAction>
         <a-button @click="triggerImport">
           <template #icon><icon-upload /></template>
-          导入
+          导入文件
         </a-button>
         <PermAction code="flow.job:manage">
           <template #default="{ disabled }">
@@ -449,6 +474,7 @@ import {
   IconApps,
   IconList,
   IconBook,
+  IconDown,
 } from '@arco-design/web-vue/es/icon'
 import API from '@/api'
 import PermAction from '@/components/PermAction.vue'
@@ -477,6 +503,7 @@ import {
   toJobExportPayload,
   downloadJobJson,
 } from '@/utils/jobImportExport'
+import { JOB_BUILTIN_PACKS, loadBuiltinJobPack } from '@/utils/jobBuiltinPacks'
 
 const VIEW_MODE_KEY = 'devops.plugin-market.view'
 const CARD_PAGE_SIZE = 12
@@ -484,6 +511,8 @@ const TABLE_PAGE_SIZE = 10
 
 const router = useRouter()
 const loading = ref(false)
+const builtinImporting = ref(false)
+const builtinPacks = JOB_BUILTIN_PACKS
 const jobList = ref([])
 const searchKey = ref('')
 const filterStatus = ref(undefined)
@@ -697,6 +726,114 @@ const handleImportFile = async (event) => {
     router.push({ name: 'JobCreate' })
   } catch (err) {
     Message.error(err?.message || '导入失败')
+  }
+}
+
+const isConflictError = (err) => {
+  const status = err?.response?.status || err?.status
+  if (status === 409) return true
+  const msg = String(err?.response?.data?.message || err?.message || '')
+  return /exist|已存在|duplicate|冲突|conflict/i.test(msg)
+}
+
+const BUILTIN_JOB_VERSION = 'builtin-1.0.0'
+
+/** 流水线只能引用已发布 Job；内置包导入后自动发布。 */
+const publishJobIfNeeded = async (job) => {
+  const id = job?.id
+  if (!id) return false
+  const st = String(job.status || 'draft').toLowerCase()
+  if (st === 'published') return false
+  await API.flow.ChangeJobStatus(id, {
+    id,
+    status: 'published',
+    version: String(job.version || '').trim() || BUILTIN_JOB_VERSION,
+    change_describe: '内置插件包导入自动发布',
+  })
+  return true
+}
+
+const handleBuiltinPackImport = async (packId) => {
+  const pack = builtinPacks.find((p) => p.id === packId)
+  if (!pack) return
+  let payloads
+  try {
+    payloads = loadBuiltinJobPack(packId)
+  } catch (err) {
+    Message.error(err?.message || '载入内置包失败')
+    return
+  }
+  builtinImporting.value = true
+  let created = 0
+  let published = 0
+  let skipped = 0
+  const failed = []
+  try {
+    /** @type {Map<string, { id: string, status: string, version?: string }>} */
+    const existingByName = new Map()
+    try {
+      const resp = await API.flow.JobList({ page_size: 200, page_number: 1 })
+      for (const item of resp?.items || []) {
+        if (item?.name) {
+          existingByName.set(String(item.name), {
+            id: item.id,
+            status: item.status,
+            version: item.version,
+          })
+        }
+      }
+    } catch {
+      /* 仍尝试创建 */
+    }
+    for (const payload of payloads) {
+      const name = String(payload.name || '').trim()
+      if (!name) continue
+      let job = existingByName.get(name)
+      let justCreated = false
+      if (!job) {
+        try {
+          const createdJob = await API.flow.CreateJob(payload)
+          created += 1
+          justCreated = true
+          job = {
+            id: createdJob?.id,
+            status: createdJob?.status || 'draft',
+            version: createdJob?.version,
+          }
+          existingByName.set(name, job)
+        } catch (err) {
+          if (isConflictError(err)) {
+            skipped += 1
+            continue
+          }
+          failed.push(`${name}: ${err?.response?.data?.message || err?.message || '创建失败'}`)
+          continue
+        }
+      } else if (String(job.status || '').toLowerCase() === 'published') {
+        skipped += 1
+        continue
+      }
+      // 新建或已有草案：发布以便流水线可引用
+      try {
+        if (await publishJobIfNeeded(job)) {
+          published += 1
+          existingByName.set(name, { ...job, status: 'published' })
+        } else if (!justCreated) {
+          skipped += 1
+        }
+      } catch (err) {
+        failed.push(`${name}: ${err?.response?.data?.message || err?.message || '发布失败'}`)
+      }
+    }
+    const summary = `「${pack.title}」：新建 ${created}，发布 ${published}，跳过 ${skipped}`
+    if (failed.length) {
+      Message.warning(`${summary}，失败 ${failed.length}（${failed[0]}）`)
+    } else {
+      Message.success(summary)
+    }
+    await loadJobs()
+  } finally {
+    builtinImporting.value = false
   }
 }
 
@@ -925,6 +1062,25 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+.builtin-option {
+  max-width: 320px;
+  padding: 2px 0;
+}
+
+.builtin-option-title {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--color-text-1);
+}
+
+.builtin-option-hint {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--color-text-3);
+  white-space: normal;
 }
 
 .plugin-card-shelf {

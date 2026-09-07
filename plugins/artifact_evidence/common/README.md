@@ -10,5 +10,6 @@
 
 约定与 [flow/artifact DESIGN §12.10](../../../server/flow/artifact/DESIGN.md) 对齐。
 
-- 默认 `dry_run=true`：只打印 JSON，不打真实 API（等后端 evidence 接口落地后再关）
+- 默认 `dry_run=true`：只打印 JSON，不打真实 API（生产显式 `dry_run=false`）
 - 凭证：`api_token` 使用平台 API Token / PAT（Secret 注入），禁止匿名
+- 另见 [`PostRegister`](./client.go) 供 `register_artifact` 使用

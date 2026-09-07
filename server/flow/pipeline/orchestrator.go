@@ -40,12 +40,16 @@ type Orchestrator struct {
 	Pipelines PipelinePersister
 }
 
-// Advance 建 DAG → 可跑批次 → InjectOutputParams → RunTask；无更多可调度节点则终态。
+// Advance 建 DAG → 可跑批次 → InjectOutputParams → ResolveWorkspaceAffinity → RunTask；无更多可调度节点则终态。
 func (o *Orchestrator) Advance(ctx context.Context, p *PipelineTask) error {
 	if o == nil || p == nil {
 		return fmt.Errorf("orchestrator or pipeline is nil")
 	}
 	p.InitEmbeddedFields()
+	if err := EnsureWorkspaceAnchorFromTasks(ctx, o, p); err != nil {
+		p.MarkedFailed("workspace affinity: %s", err)
+		return o.persistPipeline(ctx, p)
+	}
 
 	const maxRounds = 64
 	for round := 0; round < maxRounds; round++ {
@@ -75,6 +79,7 @@ func (o *Orchestrator) Advance(ctx context.Context, p *PipelineTask) error {
 		}
 
 		runningIDs := collectActiveTaskIDs(p)
+		anchorFlightTaken := false
 		for _, node := range next {
 			t := p.getTaskByName(node.NodeName())
 			if t == nil {
@@ -85,6 +90,16 @@ func (o *Orchestrator) Advance(ctx context.Context, p *PipelineTask) error {
 				continue
 			}
 			p.InjectOutputParams(t)
+			InjectWorkspaceEnv(p, t)
+			aff, affErr := ResolveWorkspaceAffinity(p, t, anchorFlightTaken)
+			if affErr != nil {
+				t.Failedf("workspace affinity: %s", affErr)
+				_ = o.persistTaskStatuses(ctx, []*task.Task{t})
+				continue
+			}
+			if aff.Defer {
+				continue
+			}
 			claimed := true
 			if claimer, ok := o.Tasks.(TaskClaimer); ok {
 				var err error
@@ -103,12 +118,21 @@ func (o *Orchestrator) Advance(ctx context.Context, p *PipelineTask) error {
 			if !claimed {
 				continue
 			}
+			if aff.NeedAnchor {
+				anchorFlightTaken = true
+			}
 			ts := time.Now().Format("2006-01-02 15:04:05")
 			_ = task.AppendTaskLog(ctx, t.Id, fmt.Sprintf("[INFO] %s - 步骤已领取，进入排队\n", ts))
 			if o.Runner == nil {
 				return fmt.Errorf("task runner is nil")
 			}
 			out, err := o.Runner.RunTask(ctx, t)
+			if err != nil && aff.Soft && strings.TrimSpace(t.ScheduleAgent) != "" {
+				pinned := t.ScheduleAgent
+				t.ScheduleAgent = ""
+				t.LogInfo(fmt.Sprintf("workspace soft affinity: 钉死 Agent %s 失败，降级自由调度: %v", pinned, err))
+				out, err = o.Runner.RunTask(ctx, t)
+			}
 			if err != nil {
 				applyRunTaskError(t, err)
 				if t.ShouldContinueOnFailure() || TaskIgnoreError(t) {
@@ -124,6 +148,20 @@ func (o *Orchestrator) Advance(ctx context.Context, p *PipelineTask) error {
 				t.WaitQueuedAt = out.WaitQueuedAt
 				t.Message = out.Message
 				t.ScheduledAgentId = out.ScheduledAgentId
+			}
+			if aff.NeedAnchor {
+				agentID := t.GetScheduledAgentId()
+				if agentID == "" {
+					agentID = strings.TrimSpace(t.ScheduleAgent)
+				}
+				if agentID != "" {
+					if err := RememberWorkspaceAnchor(ctx, o, p, agentID); err != nil {
+						t.Failedf("workspace affinity: 写入锚点失败: %s", err)
+						_ = o.persistTaskStatuses(ctx, []*task.Task{t})
+						continue
+					}
+					t.LogInfo(fmt.Sprintf("workspace affinity: 锚点 Agent=%s", agentID))
+				}
 			}
 			runningIDs = append(runningIDs, t.Id)
 		}

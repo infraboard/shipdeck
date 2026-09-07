@@ -1226,22 +1226,21 @@ Job 职责边界（每个上报类 Job 固定三步）：
 | 期 | 内容 |
 |----|------|
 | P2a | 六项 `POST /evidence/{kind}` + Auth/ROLE_API + 幂等；文档示例 curl |
-| P2b | 空间「上报服务账号」指引 + **Go 示例插件**（见下）真正跑工具并上报 |
-| P2c | 按栈补齐其它语言；模板 DAG 示例 |
+| P2b | 空间「上报服务账号」指引 + **Go 示例插件**真正跑工具并上报 |
+| P2c | ✅ 按栈补齐 Java / Node / Python；完整 CI 模板见 [`docs/templates/`](../../../docs/templates/) |
 
 #### 12.10.6 插件骨架（已落库）
 
 仓库路径：[`plugins/artifact_evidence/`](../../../plugins/artifact_evidence/)
 
-**目录约定：** 语言强相关放 `{lang}/`（现有 `go/`）；跨语言通用（如镜像扫描）放 `artifact_evidence/` 直下。
+**目录约定：** 语言强相关放 `{lang}/`（`go/` / `java/` / `node/` / `python/`）；跨语言通用放 `artifact_evidence/` 直下（`register/`、`image_scan/`、`sbom/`、`signature/`）。
 
-| 位置 | Job | kind |
-|------|------|------|
-| `go/go_unit_test` | `go_unit_test` | `unit_test` |
-| `go/go_coverage` | `go_coverage` | `coverage` |
-| `go/go_code_quality` | `go_code_quality` | `code_quality` |
-| `go/go_sast` | `go_sast` | `sast` |
-| `go/go_sca` | `go_sca` | `sca` |
-| `image_scan/`（通用） | `image_scan` | `image_scan` |
+| 栈 | 五项 Job | 默认工具 |
+|----|----------|----------|
+| Go | `go_unit_test` … `go_sca` | go test / golangci-lint / gosec / govulncheck |
+| Java | `java_unit_test` … `java_sca` | Surefire / JaCoCo / Checkstyle / SpotBugs / Trivy |
+| Node | `node_unit_test` … `node_sca` | Jest / Istanbul / ESLint / Semgrep / npm audit |
+| Python | `python_unit_test` … `python_sca` | pytest / coverage.py / Ruff / Bandit / pip-audit |
+| 通用 | `register_artifact`、`image_scan`、`sbom`、`signature` | — |
 
-共用 `common.PostEvidence`；默认 `dry_run=true`。Go 五项 + 通用 `image_scan` 均已实现跑工具/解析报告。
+共用 `common.PostEvidence` / `PostRegister`；默认 `dry_run=true`。一键构建：`plugins/artifact_evidence/Makefile`。导入清单：[`docs/templates/IMPORT.md`](../../../docs/templates/IMPORT.md)。

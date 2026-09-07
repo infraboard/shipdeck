@@ -3,8 +3,9 @@
     <Handle
       v-if="showTarget"
       type="target"
-      :position="Position.Left"
+      :position="targetPosition"
       class="flow-handle"
+      :class="{ 'is-tb': isTb }"
     />
     <div class="plugin-flow-node-avatar" :style="{ background: avatarBg }">
       {{ letter }}
@@ -23,8 +24,9 @@
     <Handle
       v-if="showSource"
       type="source"
-      :position="Position.Right"
+      :position="sourcePosition"
       class="flow-handle"
+      :class="{ 'is-tb': isTb }"
     />
   </div>
 </template>
@@ -44,6 +46,11 @@ const props = defineProps({
 const showTarget = computed(() => props.data.show_target !== false)
 
 const showSource = computed(() => props.data.show_source !== false)
+
+/** 预览 TB：上入下出；编辑器默认 LR */
+const isTb = computed(() => String(props.data.handle_orientation || '').toLowerCase() === 'tb')
+const targetPosition = computed(() => (isTb.value ? Position.Top : Position.Left))
+const sourcePosition = computed(() => (isTb.value ? Position.Bottom : Position.Right))
 
 const letter = computed(() => {
   const t = String(props.data.display_name || props.data.ref_job_name || 'P')
@@ -175,5 +182,10 @@ const avatarBg = computed(() => {
   height: 10px !important;
   background: rgb(var(--primary-6)) !important;
   border: 2px solid #fff !important;
+}
+
+.flow-handle.is-tb {
+  width: 8px !important;
+  height: 8px !important;
 }
 </style>

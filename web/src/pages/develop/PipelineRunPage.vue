@@ -190,6 +190,7 @@
                 :tasks="template.tasks || []"
                 :height="320"
                 interactive
+                :show-toolbar="false"
               />
             </section>
 
@@ -343,6 +344,7 @@
                   :tasks="template.tasks || []"
                   height="100%"
                   interactive
+                  :show-toolbar="false"
                   @node-click="onFullscreenNodeClick"
                   @pane-click="onFullscreenPaneClick"
                 />

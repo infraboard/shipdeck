@@ -49,6 +49,14 @@ type TemplateSpec struct {
 	NotifyWebhookURL string `gorm:"column:notify_webhook_url;type:text" json:"notify_webhook_url,omitempty" yaml:"notify_webhook_url,omitempty" description:"NotifyWebhookURL 驻留告警 / escalation 推送地址（飞书自定义机器人 webhook 等）；空则回退平台 env"`
 	// TimeoutSecond 整单超时秒数；0=不限制。展开到 PipelineTask，由看门狗收口。
 	TimeoutSecond int64 `gorm:"column:timeout_second;type:bigint;not null;default:0" json:"timeout_second,omitempty" yaml:"timeout_second,omitempty" description:"TimeoutSecond 整单超时秒数；0=不限制"`
+	// WorkspaceAffinity 运行级共享目录亲和默认：none|pipeline。
+	WorkspaceAffinity pipeline.WORKSPACE_AFFINITY `gorm:"column:workspace_affinity;type:varchar(32);not null;default:'none'" json:"workspace_affinity,omitempty" yaml:"workspace_affinity,omitempty" description:"运行级共享目录亲和 none|pipeline"`
+	// WorkspaceGC SharedDir 回收策略（展开到运行；Phase 2 执行）。
+	WorkspaceGC pipeline.WORKSPACE_GC `gorm:"column:workspace_gc;type:varchar(32);not null;default:'on_success'" json:"workspace_gc,omitempty" yaml:"workspace_gc,omitempty" description:"SharedDir 回收策略"`
+	// WorkspaceBackend SharedDir 后端 local|object_storage。
+	WorkspaceBackend pipeline.WORKSPACE_BACKEND `gorm:"column:workspace_backend;type:varchar(32);not null;default:'local'" json:"workspace_backend,omitempty" yaml:"workspace_backend,omitempty" description:"SharedDir 后端"`
+	// WorkspaceObjectURI 对象存储 http(s) 前缀。
+	WorkspaceObjectURI string `gorm:"column:workspace_object_uri;type:varchar(512);default:''" json:"workspace_object_uri,omitempty" yaml:"workspace_object_uri,omitempty" description:"对象存储 URI 前缀"`
 	// ConcurrencyGroup 并发组；空则按本模板串行，非空则同空间同组只允许一条未终态运行。
 	ConcurrencyGroup string            `gorm:"column:concurrency_group;type:varchar(100);index" json:"concurrency_group,omitempty" yaml:"concurrency_group,omitempty" description:"ConcurrencyGroup 并发组；空则按本模板串行"`
 	Catalog          string            `gorm:"column:catalog;type:varchar(100)" json:"catalog" yaml:"catalog" description:"目录"`

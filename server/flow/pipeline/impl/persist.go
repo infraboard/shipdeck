@@ -74,6 +74,31 @@ func (i *PipelineServiceImpl) SavePipeline(ctx context.Context, p *pipeline.Pipe
 	return nil
 }
 
+// TrySetWorkspaceAnchor CAS 写入 workspace 锚点；仅当列为空时成功。
+func (i *PipelineServiceImpl) TrySetWorkspaceAnchor(ctx context.Context, pipelineID, agentID string) (bool, error) {
+	pipelineID = strings.TrimSpace(pipelineID)
+	agentID = strings.TrimSpace(agentID)
+	if pipelineID == "" || agentID == "" {
+		return false, nil
+	}
+	now := time.Now()
+	res := datasource.DBFromCtx(ctx).
+		Model(&pipeline.PipelineTask{}).
+		Where("id = ? AND (workspace_anchor_agent_id IS NULL OR workspace_anchor_agent_id = '')", pipelineID).
+		Updates(map[string]any{
+			"workspace_anchor_agent_id": agentID,
+			"update_at":                 now,
+		})
+	if res.Error != nil {
+		return false, res.Error
+	}
+	if res.RowsAffected > 0 {
+		watch.GetHub().Notify(pipelineID)
+		return true, nil
+	}
+	return false, nil
+}
+
 type taskRunnerAdapter struct{}
 
 func (a *taskRunnerAdapter) RunTask(ctx context.Context, in *task.Task) (*task.Task, error) {

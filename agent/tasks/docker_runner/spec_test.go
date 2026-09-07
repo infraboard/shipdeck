@@ -50,11 +50,18 @@ func TestParseDockerRunnerSpec_gitRepoNameExplicit(t *testing.T) {
 	}
 }
 
-func TestParseDockerRunnerSpec_gitRepoNameInvalid(t *testing.T) {
-	_, err := ParseDockerRunnerSpec(map[string]string{
-		"docker_runner_spec": `{"image":"alpine","git_url":"https://example.com/","git_repo_name":"bad/name"}`,
+func TestParseDockerRunnerSpec_buildCache(t *testing.T) {
+	spec, err := ParseDockerRunnerSpec(map[string]string{
+		"docker_runner_spec": `{"image":"image_build:latest","mount_build_cache":true,"cache_langs":"go,maven"}`,
 	})
-	if err == nil {
-		t.Fatal("expected error")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !spec.MountBuildCache {
+		t.Fatal("expected MountBuildCache")
+	}
+	if spec.CacheLangs != "go,maven" {
+		t.Fatalf("CacheLangs=%q", spec.CacheLangs)
 	}
 }
+

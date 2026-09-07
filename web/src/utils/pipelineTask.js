@@ -22,8 +22,14 @@ export async function ensurePipelineTaskCatalog() {
   catalogCache = {
     statuses: resp?.statuses || [],
     triggerSources: resp?.trigger_sources || [],
+    workspaceAffinities: resp?.workspace_affinities || [],
+    workspaceGcPolicies: resp?.workspace_gc_policies || [],
+    workspaceBackends: resp?.workspace_backends || [],
     statusMap: catalogToMap(resp?.statuses),
     triggerMap: catalogToMap(resp?.trigger_sources),
+    workspaceAffinityMap: catalogToMap(resp?.workspace_affinities),
+    workspaceGcMap: catalogToMap(resp?.workspace_gc_policies),
+    workspaceBackendMap: catalogToMap(resp?.workspace_backends),
   }
   return catalogCache
 }

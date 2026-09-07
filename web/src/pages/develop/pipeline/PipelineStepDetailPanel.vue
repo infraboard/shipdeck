@@ -135,6 +135,13 @@
                 <div class="detail-field-label">调度 Agent</div>
                 <div class="detail-field-value">{{ task?.scheduled_agent || '-' }}</div>
               </div>
+              <div v-if="task?.uses_workspace || task?.workspace_affinity" class="detail-field">
+                <div class="detail-field-label">共享目录</div>
+                <div class="detail-field-value">
+                  {{ task.uses_workspace ? 'uses_workspace' : '-' }}
+                  <span v-if="task.workspace_affinity"> · {{ task.workspace_affinity }}</span>
+                </div>
+              </div>
               <div class="detail-field">
                 <div class="detail-field-label">开始时间</div>
                 <div class="detail-field-value">{{ startText }}</div>

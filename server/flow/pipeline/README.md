@@ -7,7 +7,7 @@
 ```text
 RunPipeline → 保存 PipelineTask + 子 Task
            → BuildDAGFromTasks → GetNextRunnableTasks
-           → InjectOutputParams → task.RunTask（批量）
+           → InjectOutputParams → ResolveWorkspaceAffinity → task.RunTask（批量）
 Agent 执行 → UpdateTaskStatus（终态）
            → ReportTaskResult → UpdateNodeStatus 语义
            → GetNextRunnableTasks → … → MapDAGStatus 终态
@@ -32,6 +32,12 @@ Agent 执行 → UpdateTaskStatus（终态）
 - `InjectOutputParams`：合并运行入参到 `task.InputParams`，解析：
   - `${taskName.param}`：上游 `Output` / `InputParams`
   - `${param}` / `${run_by}`：运行入参与内置变量
+
+## 共享目录与 Agent 亲和
+
+本机 `shared/<pipelineTaskId>` 仅在**同一 Agent**上跨步骤可见。需要拉代码 / 本地构建 / 读 OCI 等步骤须声明 workspace 亲和，由编排钉死 `schedule_agent`。
+
+详见 **[WORKSPACE_AFFINITY_DESIGN.md](./WORKSPACE_AFFINITY_DESIGN.md)**（设计定稿，待实现）。
 
 ## 状态映射
 

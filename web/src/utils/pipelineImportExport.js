@@ -21,9 +21,16 @@ export function toPipelineExportPayload(tpl) {
     notify_webhook_url: String(tpl.notify_webhook_url || '').trim(),
     timeout_second: Number(tpl.timeout_second) > 0 ? Number(tpl.timeout_second) : 0,
     concurrency_group: String(tpl.concurrency_group || '').trim(),
+    workspace_backend: String(tpl.workspace_backend || 'local').trim() || 'local',
+    workspace_gc: String(tpl.workspace_gc || 'on_success').trim() || 'on_success',
+    workspace_object_uri: String(tpl.workspace_object_uri || '').trim(),
+    workspace_affinity: String(tpl.workspace_affinity || 'none').trim() || 'none',
     tasks: tasks.map((t) => ({ ...t })),
     labels: tpl.labels && typeof tpl.labels === 'object' ? { ...tpl.labels } : {},
     extras: tpl.extras && typeof tpl.extras === 'object' ? { ...tpl.extras } : {},
+    sub_catalog: Array.isArray(tpl.sub_catalog)
+      ? tpl.sub_catalog.map((s) => String(s || '').trim()).filter(Boolean)
+      : [],
     params: Array.isArray(tpl.params) ? tpl.params.map((p) => ({ ...p })) : [],
   }
 }

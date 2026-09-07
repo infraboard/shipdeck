@@ -10,4 +10,6 @@
 + 执行过程中的日志
 + debug.sh, 生产调试脚本, 基于改脚本，可以重复执行(记录执行中的参数，方便回放)
 + assets 资源目录, 支持把资源目录copy到workspace供 脚本使用
++ SharedDir：Pipeline=`shared/<pipeline_task_id>`；独立 Job=`shared/job/<task_id>`；终态可由控制面下发 WorkspaceGC 删除（见 `server/flow/pipeline/WORKSPACE_AFFINITY_DESIGN.md`）
++ CacheDir：默认 `cache/ns/<namespace>/`（`cache_dir_prefix`）；BuildKit 与语言包缓存，**不**随 WorkspaceGC；可用 `MSG_TYPE_CACHE_PRUNE` / `POST …/cache/prune` 清理；见 `plugins/container/image_build/BUILD_CACHE_DESIGN.md`
 + ...

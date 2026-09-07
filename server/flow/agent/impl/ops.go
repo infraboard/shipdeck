@@ -106,6 +106,73 @@ func (i *AgentServiceImpl) DrainAgent(ctx context.Context, agentID string, on bo
 	return agent.NewError(agent.CodeDispatchWriteFail, out.String())
 }
 
+func (i *AgentServiceImpl) WorkspaceGC(ctx context.Context, agentID, pipelineTaskID string) error {
+	agentID = strings.TrimSpace(agentID)
+	pipelineTaskID = strings.TrimSpace(pipelineTaskID)
+	if agentID == "" {
+		return exception.NewBadRequest("agent_id required")
+	}
+	if pipelineTaskID == "" {
+		return exception.NewBadRequest("pipeline_task_id required")
+	}
+	if i.dispatcher == nil {
+		return exception.NewInternalServerError("dispatcher not ready")
+	}
+	msg, err := agent.NewWorkspaceGCMessage(pipelineTaskID)
+	if err != nil {
+		return err
+	}
+	out, err := i.dispatcher.Dispatch(ctx, agentID, dispatch.Command{
+		Kind:    dispatch.KindWorkspaceGC,
+		Message: msg,
+	})
+	if out == dispatch.Acked || out == dispatch.AckTimeout || out == dispatch.NoSession {
+		// NoSession / AckTimeout：尽力而为；目录可能已不在或 Agent 短暂离线
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return agent.NewError(agent.CodeDispatchWriteFail, out.String())
+}
+
+func (i *AgentServiceImpl) CachePrune(ctx context.Context, in *agent.CachePruneRequest) error {
+	if in == nil {
+		return exception.NewBadRequest("cache prune request required")
+	}
+	agentID := strings.TrimSpace(in.AgentId)
+	if agentID == "" {
+		return exception.NewBadRequest("agent_id required")
+	}
+	scope := strings.TrimSpace(strings.ToLower(in.Scope))
+	if scope == "" {
+		scope = "all"
+	}
+	switch scope {
+	case "all", "buildkit", "lang":
+	default:
+		return exception.NewBadRequest("scope must be all|buildkit|lang")
+	}
+	if i.dispatcher == nil {
+		return exception.NewInternalServerError("dispatcher not ready")
+	}
+	msg, err := agent.NewCachePruneMessage(in.Namespace, scope)
+	if err != nil {
+		return err
+	}
+	out, err := i.dispatcher.Dispatch(ctx, agentID, dispatch.Command{
+		Kind:    dispatch.KindCachePrune,
+		Message: msg,
+	})
+	if out == dispatch.Acked || out == dispatch.AckTimeout || out == dispatch.NoSession {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return agent.NewError(agent.CodeDispatchWriteFail, out.String())
+}
+
 func (i *AgentServiceImpl) PauseEnv(ctx context.Context, in *agent.PauseEnvRequest) error {
 	if in == nil {
 		return exception.NewBadRequest("pause request required")

@@ -36,6 +36,10 @@ const (
 	MSG_TYPE_ECHO MessageType = 0x34
 	// Agent Drain：拒新 TASK_RUN，TERM 在途后断开
 	MSG_TYPE_DRAIN MessageType = 0x35
+	// Pipeline SharedDir GC：删除 shared/<pipeline_task_id>
+	MSG_TYPE_WORKSPACE_GC MessageType = 0x36
+	// Agent Build Cache prune：删除 cache/ns/<namespace>/…
+	MSG_TYPE_CACHE_PRUNE MessageType = 0x37
 
 	// 配置更新消息
 	MSG_TYPE_CONFIG_UPDATE MessageType = 0x60
@@ -73,6 +77,10 @@ func (t MessageType) String() string {
 		return "echo"
 	case MSG_TYPE_DRAIN:
 		return "drain"
+	case MSG_TYPE_WORKSPACE_GC:
+		return "workspace_gc"
+	case MSG_TYPE_CACHE_PRUNE:
+		return "cache_prune"
 	case MSG_TYPE_CONFIG_UPDATE:
 		return "config_update"
 	case MSG_TYPE_AGENT_INFO:
@@ -93,7 +101,7 @@ func IsValidMessageType(t MessageType) bool {
 		MSG_TYPE_TASK_RUN, MSG_TYPE_TASK_RESULT, MSG_TYPE_TASK_CONFIRM,
 		MSG_TYPE_TASK_CANCEL_REQUEST, MSG_TYPE_TASK_STATUS,
 		MSG_TYPE_TASK_LOG, MSG_TYPE_AGENT_METRIC, MSG_TYPE_TASK_LOG_EOF, MSG_TYPE_DUMP,
-		MSG_TYPE_ECHO, MSG_TYPE_DRAIN,
+		MSG_TYPE_ECHO, MSG_TYPE_DRAIN, MSG_TYPE_WORKSPACE_GC, MSG_TYPE_CACHE_PRUNE,
 		MSG_TYPE_CONFIG_UPDATE, MSG_TYPE_AGENT_INFO:
 		return true
 	default:

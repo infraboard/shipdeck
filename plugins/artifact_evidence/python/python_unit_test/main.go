@@ -1,0 +1,97 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"github.com/infraboard/shipdeck/plugins/artifact_evidence/common"
+)
+
+func main() {
+	cfg := common.LoadReportConfigFromEnv()
+	if cfg.Tool == "" {
+		cfg.Tool = "pytest"
+	}
+	if err := cfg.ValidateBase(); err != nil {
+		fatal(err)
+	}
+	m, hint, err := collect(cfg.Workspace, cfg.ReportPath)
+	status, summary, extra := "error", "", m.extra()
+	if err != nil {
+		summary = truncate(err.Error(), 480)
+		_ = common.PostEvidence(cfg, cfg.BasePayload("unit_test", status, summary, extra))
+		_ = common.WriteOutputEnv(outputKV(cfg, status, summary))
+		fatal(err)
+	}
+	status, summary = m.status(), m.summary()
+	if hint != "" {
+		fmt.Printf("[python_unit_test] %s\n", hint)
+	}
+	if err := common.PostEvidence(cfg, cfg.BasePayload("unit_test", status, summary, extra)); err != nil {
+		fatal(err)
+	}
+	if err := common.WriteOutputEnv(outputKV(cfg, status, summary)); err != nil {
+		fatal(err)
+	}
+	if status == "failed" {
+		os.Exit(1)
+	}
+}
+
+func collect(workspace, reportPath string) (unitMetrics, string, error) {
+	if p := strings.TrimSpace(reportPath); p != "" {
+		f, err := os.Open(p)
+		if err != nil {
+			return unitMetrics{}, "", err
+		}
+		defer f.Close()
+		m, err := parseJUnitXML(f)
+		return m, "parsed report_path", err
+	}
+	ws := strings.TrimSpace(workspace)
+	if ws == "" {
+		ws = "/workspace"
+	}
+	if p, err := findJUnit(ws); err == nil {
+		f, err := os.Open(p)
+		if err != nil {
+			return unitMetrics{}, "", err
+		}
+		defer f.Close()
+		m, err := parseJUnitXML(f)
+		return m, "auto-discovered "+p, err
+	}
+	out := filepath.Join(os.TempDir(), "pytest-junit.xml")
+	args := strings.Fields(envOr("pytest_args", "-q"))
+	args = append(args, "--junitxml="+out)
+	fmt.Printf("[python_unit_test] pytest %v\n", args)
+	cmd := exec.Command("pytest", args...)
+	cmd.Dir = ws
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	_ = cmd.Run()
+	f, err := os.Open(out)
+	if err != nil {
+		return unitMetrics{}, "", fmt.Errorf("after pytest: %w", err)
+	}
+	defer f.Close()
+	m, err := parseJUnitXML(f)
+	return m, "ran pytest", err
+}
+
+func outputKV(cfg common.ReportConfig, status, summary string) map[string]string {
+	return map[string]string{"status": status, "kind": "unit_test", "tool": cfg.Tool, "digest": cfg.Digest, "dry_run": fmt.Sprintf("%v", cfg.DryRun), "summary": summary}
+}
+func envOr(k, def string) string {
+	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		return v
+	}
+	return def
+}
+func truncate(s string, n int) string {
+	if len(s) <= n { return s }
+	return s[:n]
+}
+func fatal(err error) { fmt.Fprintf(os.Stderr, "[error] %v\n", err); os.Exit(1) }

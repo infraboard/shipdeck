@@ -1,0 +1,229 @@
+{
+  "name": "image_push",
+  "display_name": "镜像推送",
+  "description": "推送镜像：本地 Docker push、远程 crane copy（拉取后再推送）、OCI 布局推送",
+  "purpose": "pipeline",
+  "category": "build",
+  "subcategory": "image",
+  "runner_type": "docker_runner",
+  "icon": "",
+  "document_url": "",
+  "readme": "## image_push\\n\\nmode=copy|local|oci。详见 plugins/container/image_push/README.md\\n",
+  "runner_spec": [
+    {
+      "number": 1,
+      "name": "image",
+      "name_desc": "容器镜像",
+      "value_type": "text",
+      "required": true,
+      "is_hidden": false,
+      "example": "image_push:latest",
+      "value": "image_push:latest"
+    },
+    {
+      "number": 2,
+      "name": "container_command",
+      "name_desc": "容器命令",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "value": ""
+    },
+    {
+      "number": 3,
+      "name": "container_workdir",
+      "name_desc": "工作目录",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "value": "/workspace"
+    },
+    {
+      "number": 4,
+      "name": "platform",
+      "name_desc": "CPU 平台",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "value": ""
+    },
+    {
+      "number": 5,
+      "name": "network",
+      "name_desc": "网络模式",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "value": "host"
+    },
+    {
+      "number": 6,
+      "name": "privileged",
+      "name_desc": "特权模式",
+      "value_type": "boolean",
+      "required": false,
+      "is_hidden": true,
+      "value": "false"
+    },
+    {
+      "number": 7,
+      "name": "remove",
+      "name_desc": "结束后删除容器",
+      "value_type": "boolean",
+      "required": false,
+      "is_hidden": true,
+      "value": "true"
+    },
+    {
+      "number": 8,
+      "name": "mount_docker_sock",
+      "name_desc": "挂载 Docker Socket",
+      "value_type": "boolean",
+      "required": false,
+      "is_hidden": false,
+      "value": "true",
+      "example": "true",
+      "value_desc": "mode=local 时必须为 true"
+    }
+  ],
+  "input_params": [
+    {
+      "number": 1,
+      "name": "mode",
+      "name_desc": "推送模式",
+      "value_type": "enum",
+      "required": true,
+      "is_hidden": false,
+      "value": "copy",
+      "example": "copy",
+      "value_desc": "copy=远程拉取再推送；local=本地 docker push；oci=推送 OCI/tar"
+    },
+    {
+      "number": 2,
+      "name": "source_image",
+      "name_desc": "源镜像",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "docker.io/library/nginx:1.27",
+      "value_desc": "copy/local 必填"
+    },
+    {
+      "number": 3,
+      "name": "target_image",
+      "name_desc": "目标镜像",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "registry.cn-hangzhou.aliyuncs.com/godev/nginx:1.27",
+      "value_desc": "copy/oci 必填；local 可空（默认=source）"
+    },
+    {
+      "number": 4,
+      "name": "oci_path",
+      "name_desc": "OCI 路径",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "artifacts/demo-order.oci",
+      "value_desc": "mode=oci：相对 shared 或绝对路径"
+    },
+    {
+      "number": 5,
+      "name": "registry_username",
+      "name_desc": "Registry 用户名",
+      "value_type": "secret",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "${registry.metadata.username}"
+    },
+    {
+      "number": 6,
+      "name": "registry_password",
+      "name_desc": "Registry 密码/Token",
+      "value_type": "secret",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "${registry.value}"
+    },
+    {
+      "number": 7,
+      "name": "registry_host",
+      "name_desc": "Registry Host",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "registry.cn-hangzhou.aliyuncs.com"
+    },
+    {
+      "number": 8,
+      "name": "insecure",
+      "name_desc": "允许不安全 Registry",
+      "value_type": "boolean",
+      "required": false,
+      "is_hidden": true,
+      "value": "false"
+    },
+    {
+      "number": 9,
+      "name": "skip_if_unchanged",
+      "name_desc": "内容未变则跳过",
+      "value_type": "boolean",
+      "required": false,
+      "is_hidden": false,
+      "value": "true",
+      "example": "true",
+      "value_desc": "比较源与目标 name:tag 的 content digest（非仅 tag）；相同则跳过推送。Registry 仍会按层去重，本开关省协议往返"
+    }
+  ],
+  "output_result": [
+    {
+      "number": 1,
+      "name": "status",
+      "name_desc": "状态",
+      "value_type": "text",
+      "value_example": "succeeded"
+    },
+    {
+      "number": 2,
+      "name": "mode",
+      "name_desc": "模式",
+      "value_type": "text",
+      "value_example": "copy"
+    },
+    {
+      "number": 3,
+      "name": "target_image",
+      "name_desc": "目标镜像",
+      "value_type": "text",
+      "value_example": "registry/app:tag"
+    },
+    {
+      "number": 4,
+      "name": "image_digest",
+      "name_desc": "Digest",
+      "value_type": "text",
+      "value_example": "sha256:..."
+    },
+    {
+      "number": 5,
+      "name": "skipped",
+      "name_desc": "是否跳过推送",
+      "value_type": "text",
+      "value_example": "true"
+    }
+  ],
+  "labels": {
+    "plugin": "image_push",
+    "category": "build"
+  },
+  "extension": {
+    "uses_workspace": "true"
+  }
+}

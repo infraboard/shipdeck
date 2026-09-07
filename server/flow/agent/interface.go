@@ -61,6 +61,10 @@ type Service interface {
 	RepairOccupancy(ctx context.Context, agentID string) (*RepairOccupancyResult, error)
 	RepairOccupancyAll(ctx context.Context) ([]*RepairOccupancyResult, error)
 	DrainAgent(ctx context.Context, agentID string, on bool) error
+	// WorkspaceGC 通知锚点 Agent 删除 shared/<pipelineTaskId>。
+	WorkspaceGC(ctx context.Context, agentID, pipelineTaskID string) error
+	// CachePrune 通知 Agent 清理 cache/ns/<namespace>/（构建依赖缓存，非 SharedDir）。
+	CachePrune(ctx context.Context, in *CachePruneRequest) error
 	PauseEnv(ctx context.Context, in *PauseEnvRequest) error
 	ResumeEnv(ctx context.Context, in *ResumeEnvRequest) error
 }

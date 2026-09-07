@@ -1,0 +1,68 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/infraboard/shipdeck/plugins/artifact_evidence/common"
+)
+
+func main() {
+	cfg := common.LoadReportConfigFromEnv()
+	if cfg.Tool == "" {
+		cfg.Tool = "semgrep"
+	}
+	if err := cfg.ValidateBase(); err != nil {
+		fatal(err)
+	}
+	m, hint, err := collect(cfg.Workspace, cfg.ReportPath)
+	status, summary, extra := "error", "", m.extra()
+	if err != nil {
+		summary = truncate(err.Error(), 480)
+		_ = common.PostEvidence(cfg, cfg.BasePayload("sast", status, summary, extra))
+		_ = common.WriteOutputEnv(outputKV(cfg, status, summary))
+		fatal(err)
+	}
+	status, summary = "succeeded", m.summary()
+	if hint != "" {
+		fmt.Printf("[node_sast] %s\n", hint)
+	}
+	if err := common.PostEvidence(cfg, cfg.BasePayload("sast", status, summary, extra)); err != nil {
+		fatal(err)
+	}
+	if err := common.WriteOutputEnv(outputKV(cfg, status, summary)); err != nil {
+		fatal(err)
+	}
+}
+
+func collect(workspace, reportPath string) (sevMetrics, string, error) {
+	path, hint := strings.TrimSpace(reportPath), "parsed report_path"
+	if path == "" {
+		ws := strings.TrimSpace(workspace)
+		if ws == "" {
+			ws = "/workspace"
+		}
+		p, err := findSastReport(ws)
+		if err != nil {
+			return sevMetrics{}, "", err
+		}
+		path, hint = p, "auto-discovered "+p
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return sevMetrics{}, "", err
+	}
+	defer f.Close()
+	m, err := parseSastReport(f)
+	return m, hint, err
+}
+
+func outputKV(cfg common.ReportConfig, status, summary string) map[string]string {
+	return map[string]string{"status": status, "kind": "sast", "tool": cfg.Tool, "digest": cfg.Digest, "dry_run": fmt.Sprintf("%v", cfg.DryRun), "summary": summary}
+}
+func truncate(s string, n int) string {
+	if len(s) <= n { return s }
+	return s[:n]
+}
+func fatal(err error) { fmt.Fprintf(os.Stderr, "[error] %v\n", err); os.Exit(1) }

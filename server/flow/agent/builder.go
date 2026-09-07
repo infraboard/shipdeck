@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"strings"
+
 	"github.com/infraboard/shipdeck/agent/script"
 	"github.com/infraboard/shipdeck/server/flow/agent/protocol"
 	"github.com/infraboard/shipdeck/server/flow/agent_metric"
@@ -156,6 +158,46 @@ func NewDrainMessage(mode string, graceSec int) (*protocol.Message, error) {
 	msg := protocol.NewMessage(protocol.MSG_TYPE_DRAIN)
 	msg.Header.SetFlag(protocol.FLAG_JSON_BODY)
 	if err := msg.SetJSONBody(&DrainMessage{Mode: mode, GraceSec: graceSec}); err != nil {
+		return nil, err
+	}
+	return msg, nil
+}
+
+// WorkspaceGCMessage 删除 Agent 上 Pipeline SharedDir：shared/<pipeline_task_id>。
+type WorkspaceGCMessage struct {
+	PipelineTaskId string `json:"pipeline_task_id" description:"流水线运行 Id（SharedDir 子目录名）"`
+}
+
+func NewWorkspaceGCMessage(pipelineTaskID string) (*protocol.Message, error) {
+	msg := protocol.NewMessage(protocol.MSG_TYPE_WORKSPACE_GC)
+	msg.Header.SetFlag(protocol.FLAG_JSON_BODY)
+	msg.Header.SetFlag(protocol.FLAG_NEED_ACK)
+	if err := msg.SetJSONBody(&WorkspaceGCMessage{PipelineTaskId: strings.TrimSpace(pipelineTaskID)}); err != nil {
+		return nil, err
+	}
+	return msg, nil
+}
+
+// CachePruneMessage 删除 Agent 本机构建缓存：cache/ns/<namespace>/…
+type CachePruneMessage struct {
+	// Namespace 业务命名空间；空= _default；"*"= 清空整个 cache/ns（慎用）
+	Namespace string `json:"namespace" description:"命名空间；空=_default；*=全部 ns"`
+	// Scope: all | buildkit | lang
+	Scope string `json:"scope" description:"all|buildkit|lang"`
+}
+
+func NewCachePruneMessage(namespace, scope string) (*protocol.Message, error) {
+	scope = strings.TrimSpace(strings.ToLower(scope))
+	if scope == "" {
+		scope = "all"
+	}
+	msg := protocol.NewMessage(protocol.MSG_TYPE_CACHE_PRUNE)
+	msg.Header.SetFlag(protocol.FLAG_JSON_BODY)
+	msg.Header.SetFlag(protocol.FLAG_NEED_ACK)
+	if err := msg.SetJSONBody(&CachePruneMessage{
+		Namespace: strings.TrimSpace(namespace),
+		Scope:     scope,
+	}); err != nil {
 		return nil, err
 	}
 	return msg, nil

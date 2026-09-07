@@ -14,6 +14,28 @@
         <a-button @click="goInbox">通知</a-button>
         <PermAction code="flow.secret:manage">
           <template #default="{ disabled }">
+            <a-dropdown trigger="click" position="br" :disabled="disabled">
+              <a-button :disabled="disabled">
+                CI 凭据
+                <icon-down style="margin-left: 4px" />
+              </a-button>
+              <template #content>
+                <a-doption
+                  v-for="preset in ciSecretPresets"
+                  :key="preset.id"
+                  @click="goCreateCiPreset(preset)"
+                >
+                  <div class="ci-secret-option">
+                    <div class="ci-secret-option-title">{{ preset.title }}</div>
+                    <div class="ci-secret-option-hint">{{ preset.hint }}</div>
+                  </div>
+                </a-doption>
+              </template>
+            </a-dropdown>
+          </template>
+        </PermAction>
+        <PermAction code="flow.secret:manage">
+          <template #default="{ disabled }">
             <a-button type="primary" :disabled="disabled" @click="goCreate">
               <template #icon><icon-plus /></template>
               {{ createLabel }}
@@ -334,7 +356,7 @@
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Message, Modal } from '@arco-design/web-vue'
-import { IconPlus, IconRefresh, IconEdit, IconMoreVertical, IconDelete } from '@arco-design/web-vue/es/icon'
+import { IconPlus, IconRefresh, IconEdit, IconMoreVertical, IconDelete, IconDown } from '@arco-design/web-vue/es/icon'
 import API from '@/api'
 import { useSecretDomain } from '@/composables/useSecretDomain'
 import {
@@ -345,6 +367,7 @@ import {
   SECRET_VAULT_CONFIGURED,
   SECRET_VAULT_HEALTHY,
   SECRET_VAULT_ADDRESS,
+  CI_SECRET_PRESETS,
   accessModeLabel,
   ensureSecretCatalog,
   resolveSecretKind,
@@ -463,7 +486,7 @@ const pageTitle = computed(() => (isOps.value ? '密钥管理' : '凭证管理')
 const pageDesc = computed(() =>
   isOps.value
     ? '统一管理应用配置、公共设施与环境所用密钥；按用途类型与安全等级分类管控，密钥值加密存储且不回显'
-    : '管理 Job / 流水线所用敏感凭证与跨空间引用；用途类型与安全等级用于分类管控，密钥值加密且不回显',
+    : '管理 Job / 流水线凭证；可用「CI 凭据」快捷创建 devops_api_token / registry（预填名称与元数据）',
 )
 const createLabel = computed(() => (isOps.value ? '新建密钥' : '新建 Secret'))
 const emptyDesc = computed(() => (isOps.value ? '暂无密钥' : '暂无 Secret'))
@@ -595,6 +618,15 @@ const goCreate = () => {
   })
 }
 
+const ciSecretPresets = CI_SECRET_PRESETS
+
+const goCreateCiPreset = (preset) => {
+  router.push({
+    name: routes.value.create,
+    query: { ...(preset?.query || {}) },
+  })
+}
+
 const goInbox = () => {
   router.push({ name: routes.value.inbox })
 }
@@ -648,6 +680,25 @@ watch(domain, async () => {
   display: block;
   width: 100%;
   min-height: 280px;
+}
+
+.ci-secret-option {
+  max-width: 320px;
+  padding: 2px 0;
+}
+
+.ci-secret-option-title {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--color-text-1);
+}
+
+.ci-secret-option-hint {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--color-text-3);
+  white-space: normal;
 }
 
 /* Tip 区：画布上独立，与工作卡（list-panel）拉开 */

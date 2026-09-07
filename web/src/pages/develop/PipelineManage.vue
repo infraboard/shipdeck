@@ -7,7 +7,7 @@
           <a-tag color="arcoblue" size="medium">{{ pagination.total }}</a-tag>
         </div>
         <p class="detail-hero-desc">
-          从插件市场挑选步骤，拖拽连线编排可复用的流水线 DAG
+          从插件市场挑选步骤编排 DAG；也可从内置 CI 模板快速起步（需先导入对应 Job / Secret）
         </p>
       </div>
       <div class="detail-hero-actions">
@@ -26,9 +26,17 @@
         </a-radio-group>
         <PermAction code="flow.pipeline:manage">
           <template #default="{ disabled }">
+            <a-button :disabled="disabled" @click="builtinPickerVisible = true">
+              <template #icon><icon-apps /></template>
+              从内置创建
+            </a-button>
+          </template>
+        </PermAction>
+        <PermAction code="flow.pipeline:manage">
+          <template #default="{ disabled }">
             <a-button :disabled="disabled" @click="triggerImport">
               <template #icon><icon-upload /></template>
-              导入
+              导入文件
             </a-button>
           </template>
         </PermAction>
@@ -49,6 +57,11 @@
         />
       </div>
     </section>
+
+    <BuiltinPipelineTemplatePickerModal
+      v-model:visible="builtinPickerVisible"
+      @select="handleBuiltinImport"
+    />
 
     <div class="list-body">
       <div class="list-panel page-panel">
@@ -354,6 +367,8 @@ import {
   toPipelineExportPayload,
   downloadPipelineExport,
 } from '@/utils/pipelineImportExport'
+import { loadBuiltinPipelineTemplate } from '@/utils/pipelineBuiltinTemplates'
+import BuiltinPipelineTemplatePickerModal from './pipeline/BuiltinPipelineTemplatePickerModal.vue'
 
 const VIEW_MODE_KEY = 'devops.pipeline-template.view'
 const CARD_PAGE_SIZE = 12
@@ -365,6 +380,7 @@ const list = ref([])
 const searchKey = ref('')
 const filterEnabled = ref(undefined)
 const importInputRef = ref(null)
+const builtinPickerVisible = ref(false)
 const viewMode = ref(readViewMode())
 
 const pagination = reactive({
@@ -481,6 +497,17 @@ const handleImportFile = async (event) => {
     router.push({ name: 'PipelineTemplateCreate' })
   } catch (err) {
     Message.error(err?.message || '导入失败')
+  }
+}
+
+const handleBuiltinImport = (id) => {
+  try {
+    const payload = loadBuiltinPipelineTemplate(id)
+    savePipelineImportDraft(payload)
+    Message.success(`已载入内置模板「${payload.name}」。保存前请确认 Job/Secret 已导入，并修改 env_name`)
+    router.push({ name: 'PipelineTemplateCreate' })
+  } catch (err) {
+    Message.error(err?.message || '载入内置模板失败')
   }
 }
 

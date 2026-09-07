@@ -1021,6 +1021,8 @@ Agent 收到 SIGTERM / 管理 Drain
 
 任务离开 executing / terminating（Result / CANCEL / ABORT / Drain）：**Wait 收尸** → 插件收口容器/Pod → 删 reap 记录 → 删 workspace。Secret 不落盘。上行重试队列禁止明文 Secret。残留磁盘与 reap 账本 **不是** 续跑依据。
 
+此处 **workspace** = 单 Task 的 WorkDir。Pipeline 级本机共享目录 `shared/<pipelineTaskId>` 不随单 Task 结束删除，而绑定 run 生命周期与 **workspace 亲和锚点 Agent**；跨步骤同盘正确性见 [`../pipeline/WORKSPACE_AFFINITY_DESIGN.md`](../pipeline/WORKSPACE_AFFINITY_DESIGN.md)。
+
 ---
 
 ## 7. 包与接口（实现切分）

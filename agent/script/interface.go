@@ -30,6 +30,18 @@ func GetSharedDirAbsPath(sharedDir string) (string, error) {
 	return executor.GetSharedDirAbsPath(sharedDir)
 }
 
+// GetCacheDirAbsPath returns the absolute agent cache directory (durable; not WorkspaceGC).
+func GetCacheDirAbsPath(sub string) (string, error) {
+	executor := ioc.Controller().Get(APP_NAME).(*ScriptExcutor)
+	return executor.GetCacheDirAbsPath(sub)
+}
+
+// ResolveCacheScopeAbs returns namespace-scoped cache path under cache/ns/<ns>/….
+func ResolveCacheScopeAbs(namespace, sub string) (string, error) {
+	executor := ioc.Controller().Get(APP_NAME).(*ScriptExcutor)
+	return executor.ResolveCacheScopeAbs(namespace, sub)
+}
+
 // ExecuteScript 执行脚本的接口函数
 // 当前这个脚本引擎对象，别托管到ioc里了，直接暴露一个全局函数就好了，
 // 毕竟这个函数是我们对外提供的接口，没必要让调用者关心它是怎么实现的

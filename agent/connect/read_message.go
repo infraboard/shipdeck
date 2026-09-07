@@ -3,6 +3,8 @@ package connect
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"runtime/debug"
 	"strings"
 	"time"
@@ -159,6 +161,20 @@ func (c *Client) handleMessageSafe(rawData []byte) {
 		}
 		mode := strings.TrimSpace(strings.ToLower(req.Mode))
 		c.applyDrain(mode != "off")
+	case protocol.MSG_TYPE_WORKSPACE_GC:
+		var req agent.WorkspaceGCMessage
+		if err := msg.GetJSONBody(&req); err != nil {
+			c.log.Warn().Err(err).Msg("解析 WorkspaceGC 帧失败")
+			return
+		}
+		c.handleWorkspaceGC(req.PipelineTaskId)
+	case protocol.MSG_TYPE_CACHE_PRUNE:
+		var req agent.CachePruneMessage
+		if err := msg.GetJSONBody(&req); err != nil {
+			c.log.Warn().Err(err).Msg("解析 CachePrune 帧失败")
+			return
+		}
+		c.handleCachePrune(req.Namespace, req.Scope)
 	default:
 		c.log.Warn().Str("msg_type", msg.Header.GetMessageType().String()).Msg("未知的消息类型")
 	}
@@ -254,8 +270,17 @@ func (c *Client) handleTaskRunMessage(requestId string, t *task.Task) (*script.E
 	req.InputParams = t.InputParams
 	req.WorkDir = t.Id
 	req.TimeoutSecond = t.TimeoutSecond
-	req.SharedDir = t.PipelineTaskId
+	req.Namespace = strings.TrimSpace(t.Namespace)
+	// Pipeline：shared/<pipelineTaskId>；独立 Job：shared/job/<taskId>（避免撞全局 shared 根）
+	if pid := strings.TrimSpace(t.PipelineTaskId); pid != "" {
+		req.SharedDir = pid
+	} else {
+		req.SharedDir = "job/" + t.Id
+	}
 	req.SetTag("task_id", t.Id)
+	if req.Namespace != "" {
+		req.SetTag("namespace", req.Namespace)
+	}
 
 	req.TaskLogCallBack = func(log string) {
 		c.SendTaskLog(requestId, t.Id, log)
@@ -317,4 +342,100 @@ func (c *Client) handleTaskCancelMessage(requestId string, req *agent.TaskCancel
 		response.Error = "task not running on this agent"
 	}
 	return response, nil
+}
+
+// handleWorkspaceGC 删除 Pipeline SharedDir：shared/<pipeline_task_id>。
+func (c *Client) handleWorkspaceGC(pipelineTaskID string) {
+	pipelineTaskID = strings.TrimSpace(pipelineTaskID)
+	if pipelineTaskID == "" || pipelineTaskID == "." || pipelineTaskID == ".." ||
+		strings.ContainsAny(pipelineTaskID, `/\:`) {
+		c.log.Warn().Str("pipeline_task_id", pipelineTaskID).Msg("WorkspaceGC 拒绝非法 pipeline_task_id")
+		return
+	}
+	abs, err := script.GetSharedDirAbsPath(pipelineTaskID)
+	if err != nil {
+		c.log.Warn().Str("pipeline_task_id", pipelineTaskID).Err(err).Msg("WorkspaceGC 解析路径失败")
+		return
+	}
+	// 二次校验：必须落在 shared 前缀下
+	root, err := script.GetSharedDirAbsPath("")
+	if err != nil {
+		c.log.Warn().Err(err).Msg("WorkspaceGC 解析 shared 根失败")
+		return
+	}
+	rel, err := filepath.Rel(root, abs)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		c.log.Warn().Str("path", abs).Msg("WorkspaceGC 路径越界，拒绝删除")
+		return
+	}
+	if err := os.RemoveAll(abs); err != nil {
+		c.log.Warn().Str("path", abs).Err(err).Msg("WorkspaceGC 删除失败")
+		return
+	}
+	c.log.Info().Str("pipeline_task_id", pipelineTaskID).Str("path", abs).Msg("WorkspaceGC 已删除 SharedDir")
+}
+
+// handleCachePrune 删除 Agent 构建缓存：cache/ns/<namespace>/…（不碰 SharedDir）。
+func (c *Client) handleCachePrune(namespace, scope string) {
+	scope = strings.TrimSpace(strings.ToLower(scope))
+	if scope == "" {
+		scope = "all"
+	}
+	switch scope {
+	case "all", "buildkit", "lang":
+	default:
+		c.log.Warn().Str("scope", scope).Msg("CachePrune 拒绝非法 scope")
+		return
+	}
+
+	namespace = strings.TrimSpace(namespace)
+	root, err := script.GetCacheDirAbsPath("")
+	if err != nil {
+		c.log.Warn().Err(err).Msg("CachePrune 解析 cache 根失败")
+		return
+	}
+
+	var targets []string
+	if namespace == "*" {
+		nsRoot := filepath.Join(root, "ns")
+		targets = append(targets, nsRoot)
+		// 兼容 P0 扁平目录
+		if scope == "all" || scope == "buildkit" {
+			targets = append(targets, filepath.Join(root, "buildkit"))
+		}
+		if scope == "all" || scope == "lang" {
+			targets = append(targets, filepath.Join(root, "lang"))
+		}
+	} else {
+		sub := ""
+		switch scope {
+		case "buildkit":
+			sub = "buildkit"
+		case "lang":
+			sub = "lang"
+		}
+		abs, err := script.ResolveCacheScopeAbs(namespace, sub)
+		if err != nil {
+			c.log.Warn().Str("namespace", namespace).Err(err).Msg("CachePrune 解析路径失败")
+			return
+		}
+		targets = append(targets, abs)
+	}
+
+	for _, abs := range targets {
+		rel, err := filepath.Rel(root, abs)
+		if err != nil || strings.HasPrefix(rel, "..") {
+			c.log.Warn().Str("path", abs).Msg("CachePrune 路径越界，拒绝删除")
+			continue
+		}
+		if err := os.RemoveAll(abs); err != nil {
+			c.log.Warn().Str("path", abs).Err(err).Msg("CachePrune 删除失败")
+			continue
+		}
+		c.log.Info().
+			Str("namespace", namespace).
+			Str("scope", scope).
+			Str("path", abs).
+			Msg("CachePrune 已删除构建缓存")
+	}
 }

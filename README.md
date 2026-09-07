@@ -178,18 +178,18 @@ Go module：`github.com/infraboard/shipdeck`
 
 ### 演示应用
 
-[`docs/examples`](./docs/examples) 提供 7 个**无数据库**样例服务（商城 / 订单 / 支付 / 库存 / 网关 / Worker），镜像仓库可对接：
+样例服务已独立仓库：[infraboard/examples](https://github.com/infraboard/examples)（本地 `../examples`），含 7 个**无数据库**服务（商城 / 订单 / 支付 / 库存 / 网关 / Worker），镜像：
 
 `registry.cn-hangzhou.aliyuncs.com/godev/demo-*`
 
-用于走通：应用创建 → 制品 → 部署单元 → 发布会话 / 全链路。
+用于走通：应用创建 → 制品 → 部署单元 → 发布会话 / 全链路 / Webhook 触发。
 
 ```bash
-cd docs/examples
+git clone git@github.com:infraboard/examples.git
+cd examples
 make build-all TAG=v1.0.0
 make push-all  TAG=v1.0.0
 ```
-
 ---
 
 ## 仓库结构
@@ -200,7 +200,7 @@ shipdeck/
 ├── agent/           # 边缘执行 Agent
 ├── plugins/         # Job 插件（Docker 镜像，与 server/agent 平级）
 ├── web/             # 管理控制台
-├── docs/            # 产品说明、架构图、示例应用、截图
+├── docs/            # 产品说明、架构图、截图（演示样例见 infraboard/examples）
 ├── proxy/           # 辅助代理
 └── Makefile
 ```
@@ -213,7 +213,7 @@ shipdeck/
 |------|------|
 | [产品说明](./docs/产品说明.md) | 定位、场景、竞品对比、卖点 |
 | [架构说明](./docs/ARCHITECTURE.md) | 域边界、数据流、部署拓扑 |
-| [示例应用](./docs/examples/README.md) | 全场景发布演练样例 |
+| [示例应用](https://github.com/infraboard/examples) | 全场景发布演练样例（独立仓） |
 | [贡献指南](./CONTRIBUTING.md) | 如何提 Issue / PR |
 
 ---

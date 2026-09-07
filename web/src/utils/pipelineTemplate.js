@@ -49,6 +49,8 @@ export function tasksToFlow(tasks = []) {
         ignore_error: !!task.ignore_error,
         on_failure_policy: task.on_failure_policy || (task.ignore_error ? 'continue' : ''),
         when_condition: task.when_condition || '',
+        uses_workspace: !!task.uses_workspace,
+        workspace_affinity: task.workspace_affinity || '',
         input_params: { ...(task.input_params || {}) },
         job_snapshot: null,
       },
@@ -74,24 +76,170 @@ export function tasksToFlow(tasks = []) {
   return { nodes, edges }
 }
 
-/** 运行页只读 DAG 预览（隐藏首尾悬空 Handle） */
-export function templateTasksToPreviewFlow(tasks = []) {
-  const { nodes, edges: rawEdges } = tasksToFlow(tasks)
-  const nodeIds = new Set(nodes.map((n) => n.id))
-  const edges = (rawEdges || []).filter(
-    (edge) => edge?.source && edge?.target && nodeIds.has(edge.source) && nodeIds.has(edge.target),
-  )
-  const incoming = new Set(edges.map((e) => e.target))
-  const outgoing = new Set(edges.map((e) => e.source))
+/**
+ * 按依赖最长路径分层排布：同层 = 可并发并排，层间 = 清晰流向。
+ * TB：上→下；LR：左→右。预览默认 TB，忽略手工坐标以免左右连线把并发画成串联。
+ */
+export function layoutFlowByDependencyRank(nodes = [], edges = [], options = {}) {
+  const {
+    direction = 'TB',
+    nodeWidth = 240,
+    nodeHeight = 88,
+    rankGap = 88,
+    nodeGap = 36,
+    originX = 64,
+    originY = 48,
+  } = options
 
-  nodes.forEach((node) => {
-    node.data = {
-      ...node.data,
-      show_target: incoming.has(node.id),
-      show_source: outgoing.has(node.id),
-    }
+  const list = Array.isArray(nodes) ? nodes.filter((n) => n?.id) : []
+  if (!list.length) return []
+
+  const ids = list.map((n) => n.id)
+  const idSet = new Set(ids)
+  const parents = new Map(ids.map((id) => [id, []]))
+
+  ;(edges || []).forEach((edge) => {
+    const source = edge?.source
+    const target = edge?.target
+    if (!source || !target || !idSet.has(source) || !idSet.has(target)) return
+    parents.get(target).push(source)
   })
 
+  const rank = new Map()
+  const visiting = new Set()
+
+  const resolveRank = (id) => {
+    if (rank.has(id)) return rank.get(id)
+    if (visiting.has(id)) return 0
+    visiting.add(id)
+    const deps = parents.get(id) || []
+    const next = deps.length ? Math.max(...deps.map(resolveRank)) + 1 : 0
+    visiting.delete(id)
+    rank.set(id, next)
+    return next
+  }
+  ids.forEach(resolveRank)
+
+  const byRank = new Map()
+  ids.forEach((id) => {
+    const r = rank.get(id) || 0
+    if (!byRank.has(r)) byRank.set(r, [])
+    byRank.get(r).push(id)
+  })
+
+  const ranks = [...byRank.keys()].sort((a, b) => a - b)
+  const maxCount = Math.max(1, ...ranks.map((r) => byRank.get(r).length))
+  const maxSpan =
+    direction === 'TB'
+      ? maxCount * nodeWidth + (maxCount - 1) * nodeGap
+      : maxCount * nodeHeight + (maxCount - 1) * nodeGap
+
+  const pos = new Map()
+  ranks.forEach((r) => {
+    const row = byRank.get(r)
+    const span =
+      direction === 'TB'
+        ? row.length * nodeWidth + Math.max(0, row.length - 1) * nodeGap
+        : row.length * nodeHeight + Math.max(0, row.length - 1) * nodeGap
+    const start = (maxSpan - span) / 2
+
+    row.forEach((id, i) => {
+      if (direction === 'TB') {
+        pos.set(id, {
+          x: originX + start + i * (nodeWidth + nodeGap),
+          y: originY + r * (nodeHeight + rankGap),
+        })
+      } else {
+        pos.set(id, {
+          x: originX + r * (nodeWidth + rankGap),
+          y: originY + start + i * (nodeHeight + nodeGap),
+        })
+      }
+    })
+  })
+
+  return list.map((node) => ({
+    ...node,
+    position: pos.get(node.id) || node.position,
+  }))
+}
+
+/**
+ * 给节点打上 TB Handle，并按依赖分层排布（编辑器 / 预览共用）。
+ * @param {object} [options]
+ * @param {boolean} [options.previewHandles] 预览时隐藏悬空端点
+ * @param {object} [options.layout] 传给 layoutFlowByDependencyRank
+ */
+export function applyTbDependencyLayout(nodes = [], edges = [], options = {}) {
+  const { previewHandles = false, layout = {} } = options
+  const laid = layoutFlowByDependencyRank(nodes, edges, {
+    direction: 'TB',
+    ...layout,
+  })
+  const incoming = new Set((edges || []).map((e) => e.target))
+  const outgoing = new Set((edges || []).map((e) => e.source))
+
+  return laid.map((node) => ({
+    ...node,
+    data: {
+      ...node.data,
+      handle_orientation: 'tb',
+      ...(previewHandles
+        ? {
+            show_target: incoming.has(node.id),
+            show_source: outgoing.has(node.id),
+          }
+        : {}),
+    },
+  }))
+}
+
+function normalizeDagEdges(edges = []) {
+  return (edges || [])
+    .filter((edge) => edge?.source && edge?.target)
+    .map((edge) => ({
+      ...edge,
+      type: 'smoothstep',
+      pathOptions: edge.pathOptions || { borderRadius: 14 },
+      animated: !!edge.animated,
+    }))
+}
+
+/** 编排编辑器：依赖分层 TB + 上下连线（导入/加载时忽略旧 ui 坐标） */
+export function tasksToEditorFlow(tasks = []) {
+  const { nodes: rawNodes, edges: rawEdges } = tasksToFlow(tasks)
+  const nodeIds = new Set(rawNodes.map((n) => n.id))
+  const edges = normalizeDagEdges(
+    (rawEdges || []).filter(
+      (edge) => nodeIds.has(edge.source) && nodeIds.has(edge.target),
+    ),
+  )
+  const nodes = applyTbDependencyLayout(rawNodes, edges)
+  return { nodes, edges }
+}
+
+/** 编辑器内「自动排布」：保持节点 data，只重算坐标与连线样式 */
+export function relayoutEditorFlow(nodes = [], edges = []) {
+  const nodeIds = new Set((nodes || []).map((n) => n?.id).filter(Boolean))
+  const nextEdges = normalizeDagEdges(
+    (edges || []).filter(
+      (edge) => nodeIds.has(edge?.source) && nodeIds.has(edge?.target),
+    ),
+  )
+  const nextNodes = applyTbDependencyLayout(nodes || [], nextEdges)
+  return { nodes: nextNodes, edges: nextEdges }
+}
+
+/** 运行页只读 DAG 预览：TB 分层 + 上下 Handle，并发同排 */
+export function templateTasksToPreviewFlow(tasks = []) {
+  const { nodes: rawNodes, edges: rawEdges } = tasksToFlow(tasks)
+  const nodeIds = new Set(rawNodes.map((n) => n.id))
+  const edges = normalizeDagEdges(
+    (rawEdges || []).filter(
+      (edge) => nodeIds.has(edge.source) && nodeIds.has(edge.target),
+    ),
+  )
+  const nodes = applyTbDependencyLayout(rawNodes, edges, { previewHandles: true })
   return { nodes, edges }
 }
 
@@ -116,6 +264,8 @@ export function flowToTasks(nodes = [], edges = []) {
       agent_lable: {
         env_name: String(data.env_name || '').trim(),
       },
+      uses_workspace: !!data.uses_workspace,
+      workspace_affinity: String(data.workspace_affinity || '').trim() || undefined,
       input_params: { ...(data.input_params || {}) },
       ignore_error: !!data.ignore_error || data.on_failure_policy === 'continue',
       on_failure_policy: String(data.on_failure_policy || '').trim() || undefined,
@@ -141,6 +291,7 @@ const NODE_GRID_COLS = 4
 
 /**
  * 在已有节点旁找空白落点，避免点击添加时叠在一起。
+ * 编辑器为 TB 流向：优先在最底下一行下方落点。
  */
 export function findEmptyNodePosition(nodes = []) {
   const list = Array.isArray(nodes) ? nodes : []
@@ -161,6 +312,15 @@ export function findEmptyNodePosition(nodes = []) {
       return dx < w + NODE_GAP.x && dy < h + NODE_GAP.y
     })
 
+  const maxY = Math.max(...boxes.map((b) => b.y))
+  const bottomY = maxY + h + NODE_GAP.y
+  for (let col = 0; col < NODE_GRID_COLS; col += 1) {
+    const x = NODE_ORIGIN.x + col * (w + NODE_GAP.x)
+    if (!overlaps(x, bottomY)) {
+      return { x, y: bottomY }
+    }
+  }
+
   for (let row = 0; row < 40; row += 1) {
     for (let col = 0; col < NODE_GRID_COLS; col += 1) {
       const x = NODE_ORIGIN.x + col * (w + NODE_GAP.x)
@@ -171,8 +331,7 @@ export function findEmptyNodePosition(nodes = []) {
     }
   }
 
-  const maxY = Math.max(...boxes.map((b) => b.y))
-  return { x: NODE_ORIGIN.x, y: maxY + h + NODE_GAP.y }
+  return { x: NODE_ORIGIN.x, y: bottomY + h + NODE_GAP.y }
 }
 
 export function createPluginNodeFromJob(job, position, existingNames = new Set()) {
@@ -194,6 +353,9 @@ export function createPluginNodeFromJob(job, position, existingNames = new Set()
       ignore_error: false,
       on_failure_policy: job?.on_failure_policy || '',
       when_condition: '',
+      uses_workspace: String(job?.extension?.uses_workspace || '').toLowerCase() === 'true',
+      workspace_affinity: '',
+      handle_orientation: 'tb',
       input_params: Object.fromEntries(
         (job?.input_params || [])
           .filter((p) => p?.name)

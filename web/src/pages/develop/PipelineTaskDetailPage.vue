@@ -118,6 +118,21 @@
                         label="触发来源"
                         :value="triggerDisplayText"
                       />
+                      <DetailTabMetricChip
+                        v-if="workspaceAnchorText"
+                        label="Workspace 锚点"
+                        :value="workspaceAnchorText"
+                        mono
+                      />
+                      <DetailTabMetricChip
+                        v-if="workspaceGcText"
+                        label="SharedDir 回收"
+                        :value="workspaceGcText"
+                      />
+                      <DetailTabMetricChip
+                        label="Workspace 后端"
+                        :value="workspaceBackendText"
+                      />
                       <DetailTabStatusPanel label="耗时">
                         <span>{{ liveDurationText }}</span>
                         <span v-if="timeoutBudgetText" class="timeout-budget"> / {{ timeoutBudgetText }}</span>
@@ -624,6 +639,8 @@ const detail = ref(null)
 const catalog = reactive({
   statusMap: {},
   triggerMap: {},
+  workspaceGcMap: {},
+  workspaceBackendMap: {},
 })
 
 const { activeTab } = useTabAnchor(['run', 'steps', 'params'], {
@@ -691,6 +708,27 @@ const triggerLink = computed(() => resolvePipelineTriggerLink(detail.value))
 const triggerDisplayText = computed(() =>
   triggerLinkLabel(detail.value, catalog.triggerMap),
 )
+
+const workspaceAnchorText = computed(() => {
+  const id = String(detail.value?.workspace_anchor_agent_id || '').trim()
+  return id || ''
+})
+
+const workspaceGcText = computed(() => {
+  const raw = String(detail.value?.workspace_gc || 'on_success').trim()
+  return (
+    catalog.workspaceGcMap[raw] ||
+    ({ on_success: '成功后回收', on_terminal: '终态回收', retain: '保留' }[raw] || raw)
+  )
+})
+
+const workspaceBackendText = computed(() => {
+  const raw = String(detail.value?.workspace_backend || 'local').trim()
+  return (
+    catalog.workspaceBackendMap[raw] ||
+    (raw === 'object_storage' ? '对象存储（软亲和）' : '本机 SharedDir')
+  )
+})
 
 const notifyWebhookDisplay = computed(() => {
   const raw =
@@ -1326,6 +1364,8 @@ onMounted(async () => {
   await ensureTaskCatalog()
   catalog.statusMap = cat.statusMap
   catalog.triggerMap = cat.triggerMap
+  catalog.workspaceGcMap = cat.workspaceGcMap || {}
+  catalog.workspaceBackendMap = cat.workspaceBackendMap || {}
   await loadDetail()
   startLiveTimer()
 })

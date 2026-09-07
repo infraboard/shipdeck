@@ -118,11 +118,98 @@ run_docker() {
 		args+=(-v "${SHARED_DIR_ABS}:${shared_in}")
 	fi
 
+	# 本地 docker push / docker tag 等需要访问宿主机 daemon
+	if [ "${DOCKER_RUNNER_MOUNT_DOCKER_SOCK:-0}" = "1" ]; then
+		if [ -S /var/run/docker.sock ]; then
+			args+=(-v /var/run/docker.sock:/var/run/docker.sock)
+			log_info "mounting host docker.sock into container"
+		else
+			log_error "mount_docker_sock=true but /var/run/docker.sock is missing on agent host"
+			return 1
+		fi
+	fi
+
+	# Agent 持久 BuildKit 根：按 namespace 隔离（cache/ns/<ns>/buildkit），跨 Job 保留层与 cache mount
+	if [ "${DOCKER_RUNNER_MOUNT_BUILD_CACHE:-0}" = "1" ]; then
+		if [ -z "${CACHE_DIR_ABS:-}" ]; then
+			log_error "mount_build_cache=true but CACHE_DIR_ABS is empty"
+			return 1
+		fi
+		local ns_safe
+		ns_safe="$(printf '%s' "${DEVOPS_NAMESPACE:-}" | tr -c 'A-Za-z0-9._-' '_' | sed 's/^[._-]*//;s/[._-]*$//')"
+		if [ -z "$ns_safe" ] || [ "$ns_safe" = "." ] || [ "$ns_safe" = ".." ]; then
+			ns_safe="_default"
+		fi
+		local bk_host="${CACHE_DIR_ABS}/ns/${ns_safe}/buildkit"
+		mkdir -p "$bk_host"
+		args+=(-v "${bk_host}:/var/lib/buildkit")
+		log_info "mounting build cache ${bk_host} -> /var/lib/buildkit (ns=${ns_safe})"
+	fi
+
+	# 语言包缓存（shell Job）；路径 cache/ns/<ns>/lang/*
+	if [ -n "${DOCKER_RUNNER_CACHE_LANGS:-}" ]; then
+		if [ -z "${CACHE_DIR_ABS:-}" ]; then
+			log_error "cache_langs set but CACHE_DIR_ABS is empty"
+			return 1
+		fi
+		local ns_safe
+		ns_safe="$(printf '%s' "${DEVOPS_NAMESPACE:-}" | tr -c 'A-Za-z0-9._-' '_' | sed 's/^[._-]*//;s/[._-]*$//')"
+		if [ -z "$ns_safe" ] || [ "$ns_safe" = "." ] || [ "$ns_safe" = ".." ]; then
+			ns_safe="_default"
+		fi
+		local lang_root="${CACHE_DIR_ABS}/ns/${ns_safe}/lang"
+		local IFS=','
+		local -a langs
+		read -r -a langs <<< "${DOCKER_RUNNER_CACHE_LANGS}"
+		local lang
+		for lang in "${langs[@]}"; do
+			lang="$(echo "$lang" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+			[ -z "$lang" ] && continue
+			case "$lang" in
+			go)
+				mkdir -p "${lang_root}/go/mod" "${lang_root}/go/build"
+				args+=(-v "${lang_root}/go/mod:/go/pkg/mod")
+				args+=(-v "${lang_root}/go/build:/root/.cache/go-build")
+				args+=(-e "GOMODCACHE=/go/pkg/mod" -e "GOCACHE=/root/.cache/go-build")
+				log_info "mounting go module/build cache"
+				;;
+			maven | mvn)
+				mkdir -p "${lang_root}/maven"
+				args+=(-v "${lang_root}/maven:/root/.m2")
+				log_info "mounting maven cache -> /root/.m2"
+				;;
+			gradle)
+				mkdir -p "${lang_root}/gradle"
+				args+=(-v "${lang_root}/gradle:/root/.gradle")
+				log_info "mounting gradle cache -> /root/.gradle"
+				;;
+			pip | python | pypi)
+				mkdir -p "${lang_root}/pip"
+				args+=(-v "${lang_root}/pip:/root/.cache/pip")
+				log_info "mounting pip cache -> /root/.cache/pip"
+				;;
+			npm)
+				mkdir -p "${lang_root}/npm"
+				args+=(-v "${lang_root}/npm:/root/.npm")
+				log_info "mounting npm cache -> /root/.npm"
+				;;
+			*)
+				log_error "unknown cache_langs entry: ${lang} (want go,maven,gradle,pip,npm)"
+				return 1
+				;;
+			esac
+		done
+	fi
+
 	if [ -n "${SCRIPT_WORKSPACE_ENV_FILE:-}" ] && [ -s "$SCRIPT_WORKSPACE_ENV_FILE" ]; then
 		args+=(--env-file "$SCRIPT_WORKSPACE_ENV_FILE")
 	fi
 	# env-file 里的 OUTPUT_ENV_* 是宿主机路径，容器内应写挂载点
 	args+=(-e "OUTPUT_ENV_FILE=${out_in}" -e "OUTPUT_ENV_ABS=${out_in}")
+	if [ "${DOCKER_RUNNER_MOUNT_BUILD_CACHE:-0}" = "1" ]; then
+		# 覆盖 env-file 同名项，确保插件能探测到持久缓存
+		args+=(-e "BUILDKIT_CACHE_MOUNTED=1" -e "BUILDKIT_ROOT=/var/lib/buildkit")
+	fi
 
 	args+=("$image")
 

@@ -1,0 +1,355 @@
+{
+  "name": "register_artifact",
+  "display_name": "制品登记",
+  "description": "调用 POST /artifact/register，将推送后的镜像 digest/URI 幂等登记为平台制品（供部署与证据关联）",
+  "purpose": "pipeline",
+  "category": "artifact",
+  "subcategory": "register",
+  "runner_type": "docker_runner",
+  "icon": "",
+  "document_url": "",
+  "readme": "## register_artifact\\n\\n登记制品到平台。详见 plugins/artifact_evidence/register/README.md\\n",
+  "runner_spec": [
+    {
+      "number": 1,
+      "name": "image",
+      "name_desc": "容器镜像",
+      "value_type": "text",
+      "required": true,
+      "is_hidden": false,
+      "example": "register_artifact:latest",
+      "value": "register_artifact:latest",
+      "value_desc": "本插件镜像"
+    },
+    {
+      "number": 2,
+      "name": "container_command",
+      "name_desc": "容器命令",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "value": ""
+    },
+    {
+      "number": 3,
+      "name": "container_workdir",
+      "name_desc": "工作目录",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "value": "/workspace"
+    },
+    {
+      "number": 4,
+      "name": "platform",
+      "name_desc": "CPU 平台",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "value": ""
+    },
+    {
+      "number": 5,
+      "name": "network",
+      "name_desc": "网络模式",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "value": "host",
+      "value_desc": "便于访问 devops-server"
+    },
+    {
+      "number": 6,
+      "name": "privileged",
+      "name_desc": "特权模式",
+      "value_type": "boolean",
+      "required": false,
+      "is_hidden": true,
+      "value": "false"
+    },
+    {
+      "number": 7,
+      "name": "remove",
+      "name_desc": "结束后删除容器",
+      "value_type": "boolean",
+      "required": false,
+      "is_hidden": true,
+      "value": "true"
+    }
+  ],
+  "input_params": [
+    {
+      "number": 1,
+      "name": "server_url",
+      "name_desc": "平台服务地址",
+      "value_type": "secret",
+      "required": true,
+      "is_hidden": false,
+      "value": "${devops_api_token.metadata.server_url}",
+      "example": "${devops_api_token.metadata.server_url}",
+      "value_desc": "制品上报凭证 Secret 的 server_url"
+    },
+    {
+      "number": 2,
+      "name": "api_token",
+      "name_desc": "平台 API Token",
+      "value_type": "secret",
+      "required": true,
+      "is_hidden": false,
+      "value": "${devops_api_token.value}",
+      "example": "${devops_api_token.value}",
+      "value_desc": "空间制品上报服务账号 Token"
+    },
+    {
+      "number": 3,
+      "name": "namespace",
+      "name_desc": "空间 code",
+      "value_type": "text",
+      "required": true,
+      "is_hidden": false,
+      "value": "",
+      "example": "default"
+    },
+    {
+      "number": 4,
+      "name": "service_id",
+      "name_desc": "应用服务 Id",
+      "value_type": "text",
+      "required": true,
+      "is_hidden": false,
+      "value": "",
+      "example": "svc_xxx"
+    },
+    {
+      "number": 5,
+      "name": "environment_id",
+      "name_desc": "目标环境 Id",
+      "value_type": "text",
+      "required": true,
+      "is_hidden": false,
+      "value": "",
+      "example": "env_xxx"
+    },
+    {
+      "number": 6,
+      "name": "digest",
+      "name_desc": "镜像 Digest",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "${image_push.image_digest}",
+      "value_desc": "通常接上游 image_push.image_digest；幂等键"
+    },
+    {
+      "number": 7,
+      "name": "image",
+      "name_desc": "镜像 URI",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "${image_push.target_image}",
+      "value_desc": "name:tag；可自动拆 repository/tag"
+    },
+    {
+      "number": 8,
+      "name": "type",
+      "name_desc": "制品类型",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "image",
+      "example": "image",
+      "value_desc": "image|package|binary|chart|other"
+    },
+    {
+      "number": 9,
+      "name": "tag",
+      "name_desc": "Tag",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "v1.0.0"
+    },
+    {
+      "number": 10,
+      "name": "repository",
+      "name_desc": "仓库路径",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "value": ""
+    },
+    {
+      "number": 11,
+      "name": "registry_facility_id",
+      "name_desc": "制品库设施 Id",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": ""
+    },
+    {
+      "number": 12,
+      "name": "platform",
+      "name_desc": "平台架构",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "linux/amd64"
+    },
+    {
+      "number": 13,
+      "name": "application_id",
+      "name_desc": "应用 Id",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "value": ""
+    },
+    {
+      "number": 14,
+      "name": "env_name",
+      "name_desc": "环境名称",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "value": ""
+    },
+    {
+      "number": 15,
+      "name": "pipeline_task_id",
+      "name_desc": "流水线运行 Id",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "value": "",
+      "example": "${pipeline.id}"
+    },
+    {
+      "number": 16,
+      "name": "build_id",
+      "name_desc": "构建 Id",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "value": ""
+    },
+    {
+      "number": 17,
+      "name": "git_sha",
+      "name_desc": "Git SHA",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "${git_clone.commit_sha}"
+    },
+    {
+      "number": 18,
+      "name": "git_ref",
+      "name_desc": "Git Ref",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "main"
+    },
+    {
+      "number": 19,
+      "name": "slot",
+      "name_desc": "槽位",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "value": "main"
+    },
+    {
+      "number": 20,
+      "name": "variant",
+      "name_desc": "变体",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "value": "release"
+    },
+    {
+      "number": 21,
+      "name": "deployable",
+      "name_desc": "允许部署",
+      "value_type": "boolean",
+      "required": false,
+      "is_hidden": false,
+      "value": "true"
+    },
+    {
+      "number": 22,
+      "name": "labels",
+      "name_desc": "标签",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "value": "",
+      "example": "source=ci,lang=go"
+    },
+    {
+      "number": 23,
+      "name": "dry_run",
+      "name_desc": "仅打印不提交",
+      "value_type": "boolean",
+      "required": false,
+      "is_hidden": false,
+      "value": "true",
+      "example": "false",
+      "value_desc": "生产显式 dry_run=false"
+    }
+  ],
+  "output_result": [
+    {
+      "number": 1,
+      "name": "status",
+      "name_desc": "状态",
+      "value_type": "text",
+      "value_example": "succeeded"
+    },
+    {
+      "number": 2,
+      "name": "artifact_id",
+      "name_desc": "制品 Id",
+      "value_type": "text",
+      "value_example": "art_xxx"
+    },
+    {
+      "number": 3,
+      "name": "digest",
+      "name_desc": "Digest",
+      "value_type": "text",
+      "value_example": "sha256:..."
+    },
+    {
+      "number": 4,
+      "name": "uri",
+      "name_desc": "URI",
+      "value_type": "text",
+      "value_example": "registry/app:tag"
+    },
+    {
+      "number": 5,
+      "name": "dry_run",
+      "name_desc": "是否 dry-run",
+      "value_type": "text",
+      "value_example": "false"
+    }
+  ],
+  "labels": {
+    "plugin": "register_artifact",
+    "category": "artifact"
+  },
+  "extension": {
+    "uses_workspace": "false"
+  }
+}

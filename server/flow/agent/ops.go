@@ -22,6 +22,13 @@ type DrainRequest struct {
 	On bool `json:"on"`
 }
 
+// CachePruneRequest 清理 Agent 本机构建缓存（cache/ns/<namespace>/）。
+type CachePruneRequest struct {
+	AgentId   string `json:"agent_id" description:"目标 Agent Id（路径参数亦可）"`
+	Namespace string `json:"namespace" description:"命名空间；空=_default；*=全部 ns"`
+	Scope     string `json:"scope" description:"all|buildkit|lang，默认 all"`
+}
+
 type KickRequest struct {
 	AgentID string `json:"agent_id"`
 }

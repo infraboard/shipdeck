@@ -693,6 +693,35 @@ const loadDetail = async () => {
         onSecurityLevelChange('l3')
       }
     }
+    const name = String(route.query.name || route.query.secret_name || '').trim()
+    if (name) form.value.secret_name = name
+    const desc = String(route.query.desc || route.query.secret_desc || '').trim()
+    if (desc) form.value.secret_desc = desc
+
+    // 快捷创建：预填 metadata（空字符串也写入键，方便表单展示）
+    const metaSeed = {}
+    for (const key of ['server_url', 'username', 'endpoint', 'host']) {
+      if (Object.prototype.hasOwnProperty.call(route.query, key)) {
+        metaSeed[key] = String(route.query[key] ?? '')
+      }
+    }
+    if (Object.keys(metaSeed).length) {
+      form.value.metadata = { ...form.value.metadata, ...metaSeed }
+    }
+
+    const labelSeed = {}
+    if (Object.prototype.hasOwnProperty.call(route.query, 'issuer')) {
+      labelSeed.issuer = String(route.query.issuer ?? '')
+    }
+    if (Object.prototype.hasOwnProperty.call(route.query, 'scope')) {
+      labelSeed.scope = String(route.query.scope ?? '')
+    }
+    if (Object.prototype.hasOwnProperty.call(route.query, 'system')) {
+      labelSeed.system = String(route.query.system ?? '')
+    }
+    if (Object.keys(labelSeed).length) {
+      form.value.secret_label = { ...form.value.secret_label, ...labelSeed }
+    }
     return
   }
   try {

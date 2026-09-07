@@ -51,6 +51,7 @@ func (i *PipelineServiceImpl) stopPipelineTasks(ctx context.Context, p *pipeline
 	if err := i.SavePipeline(ctx, p); err != nil {
 		return err
 	}
+	pipeline.TriggerWorkspaceGC(ctx, p)
 	for _, t := range p.Tasks {
 		if t == nil || t.Status.IsComplete() {
 			continue

@@ -52,6 +52,8 @@ type RunTaskRequest struct {
 	WorkDir string `json:"work_dir"`
 	// 共享目录, 任务执行过程中产生的文件都放在这个目录下, 由Agent负责清理
 	SharedDir string `json:"shared_dir"`
+	// Namespace 业务命名空间；用于 Agent 本机 cache/ns/<ns>/ 隔离（非 SharedDir）
+	Namespace string `json:"namespace,omitempty"`
 	// 任务超时时间, 0表示不超时
 	TimeoutSecond int64 `json:"timeout_second"`
 	// 元数据

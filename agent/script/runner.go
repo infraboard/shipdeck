@@ -24,6 +24,7 @@ func init() {
 		WorkDirPrefix:           "workspace",
 		ScriptDirPrefix:         "shells",
 		SharedDirPrefix:         "shared",
+		CacheDirPrefix:          "cache",
 		ReapDirPrefix:           "data/reap",
 		IsVerifyScriptIntegrity: false,
 		runningCommands:         make(map[string]*ExecuteScriptRequest),
@@ -40,6 +41,8 @@ type ScriptExcutor struct {
 	ScriptDirPrefix string `toml:"script_dir_prefix" json:"script_dir_prefix" yaml:"script_dir_prefix"`
 	// 共享目录前缀，用于确保共享目录在指定的目录下, 避免执行不安全的共享目录
 	SharedDirPrefix string `toml:"shared_dir_prefix" json:"shared_dir_prefix" yaml:"shared_dir_prefix"`
+	// CacheDirPrefix Agent 本机持久缓存（BuildKit 根、语言包管理器）；不参与 Pipeline WorkspaceGC
+	CacheDirPrefix string `toml:"cache_dir_prefix" json:"cache_dir_prefix" yaml:"cache_dir_prefix"`
 	// ReapDirPrefix 本地收尸账本目录（不是续跑）
 	ReapDirPrefix string `toml:"reap_dir_prefix" json:"reap_dir_prefix" yaml:"reap_dir_prefix"`
 	// 是否启用脚本完整性校验, 通过编译时嵌入的脚本 hash 来校验脚本的完整性, 防止脚本被篡改
@@ -60,6 +63,9 @@ func (e *ScriptExcutor) Init() error {
 	e.integrityManager = NewScriptIntegrityManager(e.ScriptDirPrefix, e.IsVerifyScriptIntegrity)
 	if strings.TrimSpace(e.ReapDirPrefix) == "" {
 		e.ReapDirPrefix = "data/reap"
+	}
+	if strings.TrimSpace(e.CacheDirPrefix) == "" {
+		e.CacheDirPrefix = "cache"
 	}
 	e.ReapOnStart()
 	return nil
@@ -142,6 +148,14 @@ func (e *ScriptExcutor) ExecuteScript(ctx context.Context, in *ExecuteScriptRequ
 	if err := e.InjectEnv(in); err != nil {
 		e.log.Error().Str("task_id", in.metadata.ID).Err(err).Msg("注入脚本环境失败")
 		return nil, err
+	}
+
+	// 对象存储 workspace：执行前拉取
+	if absShared, absErr := filepath.Abs(in.sharedDir); absErr == nil && strings.TrimSpace(absShared) != "" {
+		if pullErr := MaybePullObjectWorkspace(absShared, in.envVars); pullErr != nil {
+			e.log.Error().Str("task_id", in.metadata.ID).Err(pullErr).Msg("对象存储 workspace 拉取失败")
+			return nil, pullErr
+		}
 	}
 
 	// 根据超时设置创建 context
@@ -285,6 +299,22 @@ func (e *ScriptExcutor) ExecuteScript(ctx context.Context, in *ExecuteScriptRequ
 
 	applyExitCodeSemantics(result)
 
+	// 对象存储 workspace：成功后推送（deferred 也推，便于跨机续跑）
+	if result.Success || result.Deferred {
+		if absShared, absErr := filepath.Abs(in.sharedDir); absErr == nil && strings.TrimSpace(absShared) != "" {
+			if pushErr := MaybePushObjectWorkspace(absShared, in.envVars); pushErr != nil {
+				e.log.Error().Str("task_id", taskId).Err(pushErr).Msg("对象存储 workspace 推送失败")
+				if result.Success {
+					result.Success = false
+					result.Error = pushErr.Error()
+					if err == nil {
+						err = pushErr
+					}
+				}
+			}
+		}
+	}
+
 	// 解析脚本输出参数（无论成功或失败都收集）
 	if outputParams, parseErr := ParseOutputParams(outputFile); parseErr == nil && len(outputParams) > 0 {
 		result.OutputParams = outputParams
@@ -394,6 +424,23 @@ func (s *ScriptExcutor) GetSharedDirAbsPath(sharedDir string) (string, error) {
 	return filepath.Abs(rel)
 }
 
+// GetCacheDirAbsPath resolves agent-local durable cache root (or a subpath under it).
+func (s *ScriptExcutor) GetCacheDirAbsPath(sub string) (string, error) {
+	prefix := strings.TrimSpace(s.CacheDirPrefix)
+	if prefix == "" {
+		prefix = "cache"
+	}
+	rel := prefix
+	sub = strings.TrimSpace(strings.TrimPrefix(sub, "/"))
+	if sub != "" {
+		rel = filepath.Join(prefix, sub)
+	}
+	if filepath.IsAbs(rel) {
+		return rel, nil
+	}
+	return filepath.Abs(rel)
+}
+
 // saveResult 保存执行结果到文件
 func (s *ExecuteScriptRequest) saveResult(result *ExecutionResult) error {
 	if result == nil {
@@ -427,6 +474,12 @@ func (e *ScriptExcutor) InjectEnv(in *ExecuteScriptRequest) error {
 		if absShared, err := filepath.Abs(in.sharedDir); err == nil {
 			in.SetEnv("SHARED_DIR_ABS", absShared)
 		}
+	}
+
+	// Agent 持久缓存根（BuildKit / 语言包）；跨流水线复用，不随 SharedDir GC
+	if absCache, err := e.GetCacheDirAbsPath(""); err == nil {
+		in.SetEnv("CACHE_DIR_ABS", absCache)
+		_ = os.MkdirAll(absCache, 0o755)
 	}
 
 	// 创建 output.env 文件（用于脚本输出参数）

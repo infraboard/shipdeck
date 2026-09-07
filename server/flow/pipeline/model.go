@@ -131,6 +131,9 @@ func (p *PipelineTask) InitEmbeddedFields() *PipelineTask {
 	} else {
 		p.TriggerSource = NormalizeTriggerSource(p.TriggerSource)
 	}
+	p.WorkspaceAffinity = NormalizeWorkspaceAffinity(p.WorkspaceAffinity)
+	p.WorkspaceGC = NormalizeWorkspaceGC(p.WorkspaceGC)
+	p.WorkspaceBackend = NormalizeWorkspaceBackend(p.WorkspaceBackend)
 	p.backfillTriggerRefId()
 	if p.Tasks == nil {
 		p.Tasks = []*task.Task{}
@@ -473,9 +476,12 @@ func (p *PipelineTask) MarkedSuccess() {
 
 func NewRunPipelineRequest() *RunPipelineRequest {
 	return &RunPipelineRequest{
-		Params:        PipelineRunParams{},
-		Labels:        make(map[string]string),
-		TriggerSource: TRIGGER_SOURCE_MANUAL,
+		Params:            PipelineRunParams{},
+		Labels:            make(map[string]string),
+		TriggerSource:     TRIGGER_SOURCE_MANUAL,
+		WorkspaceAffinity: WORKSPACE_AFFINITY_NONE,
+		WorkspaceGC:       WORKSPACE_GC_ON_SUCCESS,
+		WorkspaceBackend:  WORKSPACE_BACKEND_LOCAL,
 	}
 }
 
@@ -510,6 +516,14 @@ type RunPipelineRequest struct {
 	TriggerSource TRIGGER_SOURCE `gorm:"column:trigger_source;type:varchar(32);not null;default:'manual'" json:"trigger_source,omitempty" yaml:"trigger_source,omitempty" diff:"触发来源" description:"触发来源，如 manual|cron|webhook"`
 	// TriggerRefId 触发来源关联 ID（如 cron_schedule_id、service_deploy_id）。
 	TriggerRefId string `gorm:"column:trigger_ref_id;type:varchar(100);index" json:"trigger_ref_id,omitempty" yaml:"trigger_ref_id,omitempty" diff:"触发关联" description:"触发来源关联 Id"`
+	// WorkspaceAffinity 运行级共享目录亲和默认策略：none|pipeline。
+	WorkspaceAffinity WORKSPACE_AFFINITY `gorm:"column:workspace_affinity;type:varchar(32);not null;default:'none'" json:"workspace_affinity,omitempty" yaml:"workspace_affinity,omitempty" diff:"共享目录亲和" description:"运行级共享目录亲和：none|pipeline"`
+	// WorkspaceGC SharedDir 回收策略：on_success|on_terminal|retain（Phase 2 执行）。
+	WorkspaceGC WORKSPACE_GC `gorm:"column:workspace_gc;type:varchar(32);not null;default:'on_success'" json:"workspace_gc,omitempty" yaml:"workspace_gc,omitempty" diff:"共享目录回收" description:"SharedDir 回收策略"`
+	// WorkspaceBackend SharedDir 后端：local|object_storage（Phase 3）。
+	WorkspaceBackend WORKSPACE_BACKEND `gorm:"column:workspace_backend;type:varchar(32);not null;default:'local'" json:"workspace_backend,omitempty" yaml:"workspace_backend,omitempty" diff:"共享目录后端" description:"SharedDir 后端 local|object_storage"`
+	// WorkspaceObjectURI 对象存储前缀（http(s)://...）；完整对象为 {uri}/{pipeline_id}.tar.gz。
+	WorkspaceObjectURI string `gorm:"column:workspace_object_uri;type:varchar(512);default:''" json:"workspace_object_uri,omitempty" yaml:"workspace_object_uri,omitempty" diff:"对象存储 URI" description:"对象存储 URI 前缀（http/https）"`
 	// RunBy 发起人（API 从 Token 注入，落库至 PipelineTask.run_by）。
 	RunBy string `gorm:"-" json:"run_by,omitempty" yaml:"run_by,omitempty" description:"发起人（通常由服务端注入）"`
 }
@@ -564,4 +578,6 @@ type PipelineTaskStatus struct {
 	// EscalationAt 整单超时前告警时刻；非空表示已告警过（幂等）。
 	EscalationAt *time.Time        `gorm:"column:escalation_at" json:"escalation_at,omitempty" yaml:"escalation_at,omitempty" description:"整单超时前告警时刻"`
 	Output       map[string]string `gorm:"column:output;type:json;serializer:json" json:"output,omitempty" yaml:"output,omitempty" description:"运行入参快照（展示用）"`
+	// WorkspaceAnchorAgentId sticky workspace 锚点 Agent；首个 sticky 步调度成功后 CAS 写入。
+	WorkspaceAnchorAgentId string `gorm:"column:workspace_anchor_agent_id;type:varchar(255);index" json:"workspace_anchor_agent_id,omitempty" yaml:"workspace_anchor_agent_id,omitempty" description:"Workspace 亲和锚点 Agent Id"`
 }

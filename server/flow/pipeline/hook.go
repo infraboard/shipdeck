@@ -10,7 +10,11 @@ import (
 var AfterPipelineTerminal func(ctx context.Context, p *PipelineTask)
 
 func notifyAfterTerminal(ctx context.Context, p *PipelineTask) {
-	if AfterPipelineTerminal == nil || p == nil || !p.IsComplete() {
+	if p == nil || !p.IsComplete() {
+		return
+	}
+	TriggerWorkspaceGC(ctx, p)
+	if AfterPipelineTerminal == nil {
 		return
 	}
 	if strings.TrimSpace(p.RefBlueprintId) == "" {
