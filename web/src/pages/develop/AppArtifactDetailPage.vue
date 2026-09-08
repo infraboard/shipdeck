@@ -338,6 +338,15 @@
                                 </span>
                               </div>
                               <div class="row-tool muted">{{ latestByKind[kind].tool || '-' }}</div>
+                              <a-button
+                                v-if="latestByKind[kind].has_report"
+                                type="text"
+                                size="mini"
+                                class="report-link"
+                                @click="openEvidenceReport(latestByKind[kind])"
+                              >
+                                查看报告
+                              </a-button>
                             </template>
                             <span v-else class="row-empty">尚未上报证据，流水线或插件上报后将展示在此</span>
                           </div>
@@ -537,6 +546,15 @@ function formatMetric(v) {
     return Number.isInteger(v) ? String(v) : v.toFixed(4)
   }
   return String(v)
+}
+
+function openEvidenceReport(ev) {
+  if (!ev?.id) return
+  if (ev.report_uri && String(ev.report_uri).startsWith('/api/')) {
+    window.open(ev.report_uri, '_blank', 'noopener,noreferrer')
+    return
+  }
+  window.open(API.flow.ArtifactEvidenceReportPath(ev.id), '_blank', 'noopener,noreferrer')
 }
 
 async function loadDetail() {
@@ -939,6 +957,13 @@ onMounted(async () => {
 .row-tool {
   margin-top: 6px;
   font-size: 12px;
+}
+
+.report-link {
+  margin-top: 4px;
+  padding: 0;
+  height: auto;
+  color: rgb(var(--primary-6));
 }
 
 .row-empty {

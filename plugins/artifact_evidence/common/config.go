@@ -16,6 +16,7 @@ type ReportConfig struct {
 	PipelineTaskID  string
 	ServiceID       string
 	Namespace       string
+	EnvironmentID   string // 制品所属环境（upload-url 选桶；≠ Agent env_name）
 	GitSHA          string
 	GitRef          string
 	Tool            string
@@ -57,6 +58,7 @@ func LoadReportConfigFromEnv() ReportConfig {
 		PipelineTaskID: env("pipeline_task_id", ""),
 		ServiceID:      env("service_id", ""),
 		Namespace:      env("namespace", ""),
+		EnvironmentID:  env("environment_id", env("ENVIRONMENT_ID", "")),
 		GitSHA:         env("git_sha", ""),
 		GitRef:         env("git_ref", ""),
 		Tool:           env("tool", ""),

@@ -1,6 +1,8 @@
 package api
 
 import (
+	"io"
+	"net/http"
 	"strconv"
 
 	"github.com/infraboard/shipdeck/server/flow/artifact"
@@ -251,6 +253,73 @@ func (h *ArtifactRestfulApiHandler) ReportEvidence(r *restful.Request, w *restfu
 		return
 	}
 	response.Success(w, out)
+}
+
+func (h *ArtifactRestfulApiHandler) CreateEvidenceUploadURL(r *restful.Request, w *restful.Response) {
+	req := &artifact.CreateEvidenceUploadURLRequest{}
+	if err := r.ReadEntity(req); err != nil {
+		response.Failed(w, err)
+		return
+	}
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		if ns := tk.CurrentNamespace(); ns != "" && req.Namespace == "" {
+			req.Namespace = ns
+		}
+	}
+	out, err := h.svc.CreateEvidenceUploadURL(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
+}
+
+func (h *ArtifactRestfulApiHandler) GetEvidenceReportURL(r *restful.Request, w *restful.Response) {
+	req := &artifact.GetEvidenceReportURLRequest{
+		EvidenceID: r.PathParameter("evidence_id"),
+	}
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		req.Namespace = tk.CurrentNamespace()
+	}
+	out, err := h.svc.GetEvidenceReportURL(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
+}
+
+func (h *ArtifactRestfulApiHandler) GetEvidenceReport(r *restful.Request, w *restful.Response) {
+	evidenceID := r.PathParameter("evidence_id")
+	redirect := r.QueryParameter("redirect") == "1" || r.QueryParameter("redirect") == "true"
+	if redirect {
+		out, err := h.svc.GetEvidenceReportURL(r.Request.Context(), &artifact.GetEvidenceReportURLRequest{
+			EvidenceID: evidenceID,
+		})
+		if err != nil {
+			response.Failed(w, err)
+			return
+		}
+		http.Redirect(w.ResponseWriter, r.Request, out.URL, http.StatusFound)
+		return
+	}
+	body, contentType, contentLength, _, err := h.svc.OpenEvidenceReport(r.Request.Context(), evidenceID)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	defer body.Close()
+	if contentType != "" {
+		w.Header().Set("Content-Type", contentType)
+	}
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data: https: http:; script-src 'none'")
+	if contentLength > 0 {
+		w.Header().Set("Content-Length", strconv.FormatInt(contentLength, 10))
+	}
+	if _, err := io.Copy(w.ResponseWriter, body); err != nil {
+		return
+	}
 }
 
 func (h *ArtifactRestfulApiHandler) ListEvidence(r *restful.Request, w *restful.Response) {

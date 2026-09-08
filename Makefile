@@ -72,6 +72,9 @@ smoke-platform-scope: ## HTTP smoke: platform shelf / Fork / Sync dry_run / froz
 migrate-job-images-acr: ## Rewrite imported Job runner images to Aliyun ACR (DRY_RUN=1 to preview)
 	./server/scripts/job-images-to-acr.sh
 
+migrate-job-evidence-env-id: ## Add environment_id input_param to imported evidence Jobs (DRY_RUN=1 to preview)
+	./server/scripts/job-evidence-env-id.sh
+
 test-coverage: ## Run tests with coverage
 	@$(GOWORK_ENV) go test -short -coverprofile cover.out -covermode=atomic ${PKG_LIST} 
 	@cat cover.out >> coverage.txt

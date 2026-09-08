@@ -20,6 +20,8 @@ const (
 	KIND_GATEWAY KIND = "gateway"
 	// KIND_SERVICE_REGISTRY 服务注册 / 发现（Nacos / Consul / Eureka）
 	KIND_SERVICE_REGISTRY KIND = "service_registry"
+	// KIND_OBJECT_STORAGE 环境对象存储（MinIO / S3 兼容）；CI 报告等 blob，非镜像
+	KIND_OBJECT_STORAGE KIND = "object_storage"
 	// 可选公共中间件（不计入建设完整度）
 	KIND_DATABASE KIND = "database"
 	KIND_CACHE    KIND = "cache"

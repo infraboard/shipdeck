@@ -117,9 +117,24 @@
                   <a-option value="consul" label="Consul" />
                   <a-option value="eureka" label="Eureka" />
                 </a-select>
+                <a-select
+                  v-else-if="isObjectStorage"
+                  v-model="form.provider"
+                  placeholder="选择对象存储产品"
+                  allow-clear
+                >
+                  <a-option value="minio" label="MinIO" />
+                  <a-option value="s3" label="Amazon S3" />
+                  <a-option value="oss" label="阿里云 OSS" />
+                  <a-option value="cos" label="腾讯云 COS" />
+                  <a-option value="other" label="其他 S3 兼容" />
+                </a-select>
                 <a-input v-else v-model="form.provider" placeholder="如 grafana / harbor" allow-clear />
                 <template v-if="form.kind === 'service_registry'" #extra>
                   应用自选注册中心实现；labels 可填 nacos_namespace、consul_datacenter 等。
+                </template>
+                <template v-else-if="isObjectStorage" #extra>
+                  MinIO / S3 兼容用于 CI 报告等 blob；镜像请用「镜像仓库」。不要登记为「制品库」。
                 </template>
               </a-form-item>
               <a-form-item label="状态">
@@ -184,7 +199,44 @@
                 <template v-if="isK8s" #extra>
                   由 kubeconfig 解析并在连通性检查通过后自动填充
                 </template>
+                <template v-else-if="isObjectStorage" #extra>
+                  Agent 预签名 PUT 使用的 S3 API（内网）；如
+                  http://127.0.0.1:9000 或 http://minio.env.svc:9000
+                </template>
               </a-form-item>
+              <template v-if="isObjectStorage">
+                <a-form-item label="报告桶">
+                  <a-input
+                    v-model="osLabels.bucket_reports"
+                    placeholder="shipdeck-reports"
+                    allow-clear
+                  />
+                </a-form-item>
+                <a-form-item label="Path Style">
+                  <a-switch v-model="osForcePathStyle" />
+                  <template #extra>MinIO 通常开启；AWS 虚拟主机风格可关</template>
+                </a-form-item>
+                <a-form-item label="Region">
+                  <a-input v-model="osLabels.s3_region" placeholder="us-east-1" allow-clear />
+                </a-form-item>
+                <a-form-item label="浏览器/CP 入口" class="is-full">
+                  <a-input
+                    v-model="osLabels.presign_endpoint"
+                    placeholder="可选；空则回退接入地址"
+                    allow-clear
+                  />
+                  <template #extra>
+                    控制面反代与浏览器预签名 GET 的 Host；与内网 address 可分离（见对象存储设计 T1）
+                  </template>
+                </a-form-item>
+                <a-form-item label="上传上限 (bytes)">
+                  <a-input
+                    v-model="osLabels.max_upload_bytes"
+                    placeholder="104857600"
+                    allow-clear
+                  />
+                </a-form-item>
+              </template>
               <a-form-item v-if="isK8s" label="同构调度池" class="is-full">
                 <a-input
                   v-model="form.pool"
@@ -384,14 +436,39 @@ const k8sProbeConnected = ref(false)
 const k8sProbeMessage = ref('')
 const form = ref(emptyFacilityForm())
 const isK8s = computed(() => form.value.kind === 'kubernetes')
+const isObjectStorage = computed(() => form.value.kind === 'object_storage')
+const osLabels = computed({
+  get() {
+    if (!form.value.labels || typeof form.value.labels !== 'object') {
+      form.value.labels = {}
+    }
+    return form.value.labels
+  },
+  set(v) {
+    form.value.labels = v || {}
+  },
+})
+const osForcePathStyle = computed({
+  get() {
+    const v = String(osLabels.value.s3_force_path_style ?? 'true').toLowerCase()
+    return v === '' || v === 'true' || v === '1' || v === 'yes'
+  },
+  set(on) {
+    osLabels.value.s3_force_path_style = on ? 'true' : 'false'
+  },
+})
 const needsCredential = computed(
-  () => isK8s.value || (form.value.auth_type && form.value.auth_type !== 'none'),
+  () =>
+    isK8s.value ||
+    isObjectStorage.value ||
+    (form.value.auth_type && form.value.auth_type !== 'none'),
 )
-const credentialRequired = computed(() => isK8s.value)
+const credentialRequired = computed(() => isK8s.value || isObjectStorage.value)
 const k8sAddressReadonly = computed(() => isK8s.value && k8sProbeConnected.value)
 
 const addressPlaceholder = computed(() => {
   if (isK8s.value) return 'kube-apiserver 地址，如 https://apiserver:6443'
+  if (isObjectStorage.value) return 'S3 API，如 http://127.0.0.1:9000'
   return '完整接入串；可留空由协议+主机+端口拼装'
 })
 
@@ -409,10 +486,14 @@ const kindLockedHint = computed(() => {
 const heroDesc = computed(() => {
   if (editMode.value) {
     if (isK8s.value) return '更新 apiserver、凭证与同构调度池'
+    if (isObjectStorage.value) return '更新 S3 接入、报告桶与预签名入口'
     return '更新接入地址、控制台与使用说明'
   }
   if (isK8s.value) {
     return '关联 kubeconfig Secret，通过 /version 验证连通性后自动填充集群信息'
+  }
+  if (isObjectStorage.value) {
+    return '登记 MinIO/S3：Agent 直传报告，人经控制面查看；凭证 Secret 存 access_key/secret_key JSON'
   }
   return '登记环境级公共设施（仅公示目录；业务自建勿登记；部署时由服务自行选用）'
 })
@@ -504,6 +585,7 @@ const fillForm = (data) => {
     credential_secret_id: data.credential_secret_id || undefined,
     pool: data.pool || 'default',
     owners: [...(data.owners || [])],
+    labels: { ...(data.labels || {}) },
   }
 }
 
@@ -525,11 +607,29 @@ const applyCreateDefaults = () => {
     form.value.provider = 'nacos'
     form.value.auth_type = 'token'
   }
+  if (kind === 'object_storage') {
+    form.value.provider = 'minio'
+    form.value.protocol = 'http'
+    form.value.auth_type = 'password'
+    form.value.labels = {
+      s3_force_path_style: 'true',
+      s3_region: 'us-east-1',
+      bucket_reports: 'shipdeck-reports',
+      max_upload_bytes: '104857600',
+    }
+  }
   return true
 }
 
 const buildPayload = () => {
   const f = form.value
+  const labels = { ...(f.labels || {}) }
+  if (f.kind === 'object_storage') {
+    // 清掉空 label，避免污染
+    for (const k of Object.keys(labels)) {
+      if (String(labels[k] ?? '').trim() === '') delete labels[k]
+    }
+  }
   return {
     environment_id: envId.value,
     name: String(f.name || '').trim(),
@@ -565,6 +665,7 @@ const buildPayload = () => {
     healthcheck_url: String(f.healthcheck_url || '').trim(),
     maintenance_window: String(f.maintenance_window || '').trim(),
     version: String(f.version || '').trim(),
+    labels,
   }
 }
 
@@ -595,6 +696,10 @@ const submitBlockReason = computed(() => {
     } else if (!hasAddress) {
       return '缺少 kube-apiserver 接入地址，请检查连通性或补全'
     }
+  }
+  if (isObjectStorage.value) {
+    if (!String(form.value.address || '').trim()) return '请填写 S3 API 接入地址'
+    if (!form.value.credential_secret_id) return '请选择含 access_key/secret_key 的 Secret'
   }
   return ''
 })

@@ -23,6 +23,7 @@ type EvidenceMeta struct {
 	Status         EVIDENCE_STATUS `json:"status" gorm:"column:status;type:varchar(32);index" description:"状态"`
 	Summary        string          `json:"summary,omitempty" gorm:"column:summary;type:varchar(512)"`
 	ReportURI      string          `json:"report_uri,omitempty" gorm:"column:report_uri;type:varchar(1024)"`
+	RawRef         string          `json:"raw_ref,omitempty" gorm:"column:raw_ref;type:varchar(1024)" description:"对象存储稳定引用 osf:// 或 s3://"`
 	IdempotencyKey string          `json:"idempotency_key,omitempty" gorm:"column:idempotency_key;type:varchar(191);index"`
 	SchemaVersion  int             `json:"schema_version" gorm:"column:schema_version"`
 	CreateBy       string          `json:"create_by,omitempty" gorm:"column:create_by;type:varchar(60)"`
@@ -178,6 +179,9 @@ type EvidenceSummary struct {
 	Tool           string          `json:"tool,omitempty" description:"采集工具"`
 	Status         EVIDENCE_STATUS `json:"status" description:"状态"`
 	Summary        string          `json:"summary,omitempty" description:"汇总"`
+	ReportURI      string          `json:"report_uri,omitempty" description:"平台稳定报告入口"`
+	RawRef         string          `json:"raw_ref,omitempty" description:"对象存储稳定引用"`
+	HasReport      bool            `json:"has_report" description:"是否有可打开的全文报告"`
 	RecordedAt     time.Time       `json:"recorded_at" description:"记录时间"`
 	Metrics        map[string]any  `json:"metrics,omitempty" description:"指标"`
 }

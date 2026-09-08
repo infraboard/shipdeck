@@ -58,7 +58,9 @@ func DefaultFacilityCatalog() *FacilityCatalog {
 		catalog.Opt(string(KIND_MQ), "消息队列", catalog.Group("optional"),
 			catalog.Desc("环境共享 MQ 入口")),
 		catalog.Opt(string(KIND_ARTIFACT), "制品库", catalog.Group("optional"),
-			catalog.Desc("通用制品 / 包仓库")),
+			catalog.Desc("Nexus / Artifactory 等包仓库产品；不要把 MinIO 登记到这里")),
+		catalog.Opt(string(KIND_OBJECT_STORAGE), "环境对象存储", catalog.Group("optional"),
+			catalog.Desc("MinIO / S3 / OSS / COS：CI 报告、静态站与包分发；镜像仍用「镜像仓库」")),
 		catalog.Opt(string(KIND_CI), "CI/CD", catalog.Group("optional"),
 			catalog.Desc("环境关联的流水线 / 构建平台")),
 	}

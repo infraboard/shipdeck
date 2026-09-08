@@ -9,7 +9,7 @@
 |------|--------|------|
 | **`{lang}/`** | 与语言/构建工具强绑定的证据 Job | [`go/`](./go/)、[`java/`](./java/)、[`node/`](./node/)、[`python/`](./python/) |
 | **本目录直下** | **跨语言通用** Job | [`register/`](./register/)、[`image_scan/`](./image_scan/)、[`sbom/`](./sbom/)、[`signature/`](./signature/) |
-| **`common/`** | 共用 HTTP 客户端 | `PostEvidence` / `PostRegister` |
+| **`common/`** | 共用 HTTP 客户端 | `PostEvidence` / `PostRegister` / `AttachReport`（预签名上传） |
 
 ## 插件清单
 
@@ -68,7 +68,9 @@
 2. 必须 `api_token`（空间服务账号）  
 3. 默认 `dry_run=true`；生产显式 `false`  
 4. 写 `/tmp/output.env`；禁止 Token 进 Git  
-5. **制品凭据不是独立 Job**：Secret `devops_api_token` 注入 `server_url` + `api_token`
+5. **制品凭据不是独立 Job**：Secret `devops_api_token` 注入 `server_url` + `api_token`  
+6. **全文报告**：成功路径调用 `common.AttachReport`；须注入 **`environment_id`=制品所属环境**（非 Agent `env_name`）；环境需登记 `kind=object_storage`（本地 MinIO 见 [OBJECT_STORAGE_DESIGN §9](../../server/cmdb/facility/OBJECT_STORAGE_DESIGN.md)）  
+7. 库内只存 `raw_ref`（`osf://...`）；勿把本地路径或预签名 URL 写入 `report_uri`
 
 ## 构建
 

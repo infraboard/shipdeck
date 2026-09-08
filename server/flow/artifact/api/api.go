@@ -81,10 +81,43 @@ func (h *ArtifactRestfulApiHandler) Init() error {
 		Writes(artifact.AppArtifact{}).
 		Returns(200, "OK", artifact.AppArtifact{}))
 
+	ws.Route(ws.POST("/evidence/upload-url").To(h.CreateEvidenceUploadURL).
+		Doc("申请证据报告上传预签名").
+		Notes("Agent 上传全文报告前调用。environment_id 必须为制品/证据所属环境（非 Agent env_name）。返回 osf:// raw_ref 与 PUT 预签名（Host=设施内网 address）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Reads(artifact.CreateEvidenceUploadURLRequest{}).
+		Writes(artifact.CreateEvidenceUploadURLResponse{}).
+		Returns(200, "OK", artifact.CreateEvidenceUploadURLResponse{}))
+
+	ws.Route(ws.GET("/evidence/{evidence_id}/report-url").To(h.GetEvidenceReportURL).
+		Doc("获取证据报告短时 URL").
+		Notes("按 raw_ref（osf://）解析源环境设施，返回预签名 GET（Host=presign_endpoint||address）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("evidence_id", "证据 Id")).
+		Writes(artifact.EvidenceReportURLResponse{}).
+		Returns(200, "OK", artifact.EvidenceReportURLResponse{}))
+
+	ws.Route(ws.GET("/evidence/{evidence_id}/report").To(h.GetEvidenceReport).
+		Doc("打开证据报告（控制面反代）").
+		Notes("鉴权后由控制面从对象存储拉取并反代对象流；Query redirect=1 时 302 到短时预签名。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("evidence_id", "证据 Id")).
+		Param(restful.QueryParameter("redirect", "1 则 302 到预签名 URL").DataType("string")).
+		Returns(200, "OK", nil))
+
 	ws.Route(ws.POST("/evidence/{kind}").To(h.ReportEvidence).
 		Doc("上报制品证据").
 		Notes("按路径 kind 上报一类证据（单元测试、覆盖率、SAST、镜像扫描等）。body 需带 digest 或 artifact_id 关联到已登记制品；部分 kind 另有分型字段（如 unit_test 的 passed/failed）。\n\n"+
-			"可用 idempotency_key 避免重复写入；上报后会刷新该制品的证据摘要与质量评估。").
+			"可用 idempotency_key 避免重复写入；上报后会刷新该制品的证据摘要与质量评估。可带 raw_ref（osf://）；服务端可回填平台 report_uri。").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactRead)).

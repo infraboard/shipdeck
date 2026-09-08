@@ -351,6 +351,12 @@ const FLOW_API = {
   ArtifactGC: (data) => client.post('/api/devops-server/v1/artifact/gc', data),
   ArtifactEvidenceReport: (kind, data) =>
     client.post(`/api/devops-server/v1/artifact/evidence/${kind}`, data),
+  ArtifactEvidenceUploadURL: (data) =>
+    client.post('/api/devops-server/v1/artifact/evidence/upload-url', data),
+  ArtifactEvidenceReportURL: (evidenceId) =>
+    client.get(`/api/devops-server/v1/artifact/evidence/${evidenceId}/report-url`),
+  ArtifactEvidenceReportPath: (evidenceId, redirect = false) =>
+    `/api/devops-server/v1/artifact/evidence/${evidenceId}/report${redirect ? '?redirect=1' : ''}`,
   ArtifactEvidenceList: (id, params) =>
     client.get(`/api/devops-server/v1/artifact/${id}/evidence`, { params }),
   ArtifactQualityEval: (id, params) =>

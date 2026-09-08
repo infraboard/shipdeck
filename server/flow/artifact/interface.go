@@ -2,6 +2,7 @@ package artifact
 
 import (
 	"context"
+	"io"
 	"strings"
 
 	"github.com/infraboard/mcube/v2/exception"
@@ -36,6 +37,10 @@ type Service interface {
 
 	ReportEvidence(ctx context.Context, in *ReportEvidenceRequest) (*EvidenceSummary, error)
 	ListArtifactEvidence(ctx context.Context, in *ListArtifactEvidenceRequest) (*ArtifactEvidenceBundle, error)
+
+	CreateEvidenceUploadURL(ctx context.Context, in *CreateEvidenceUploadURLRequest) (*CreateEvidenceUploadURLResponse, error)
+	GetEvidenceReportURL(ctx context.Context, in *GetEvidenceReportURLRequest) (*EvidenceReportURLResponse, error)
+	OpenEvidenceReport(ctx context.Context, evidenceID string) (body io.ReadCloser, contentType string, contentLength int64, meta EvidenceMeta, err error)
 
 	ListQualityProfiles(ctx context.Context) ([]*ArtifactQualityProfile, error)
 	GetQualityProfile(ctx context.Context, criticality string) (*ArtifactQualityProfile, error)

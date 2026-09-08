@@ -2,6 +2,7 @@ package artifact
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/infraboard/mcube/v2/exception"
@@ -23,6 +24,7 @@ type ReportEvidenceRequest struct {
 	Status         EVIDENCE_STATUS `json:"status" description:"证据状态，如 passed|failed|error"`
 	Summary        string          `json:"summary" description:"一句话摘要"`
 	ReportURI      string          `json:"report_uri" description:"完整报告地址"`
+	RawRef         string          `json:"raw_ref" description:"对象存储稳定引用 osf:// 或 s3://"`
 	IdempotencyKey string          `json:"idempotency_key" description:"幂等键，避免重复上报"`
 	CreateBy       string          `json:"-"`
 
@@ -91,6 +93,7 @@ func (r *ReportEvidenceRequest) Normalize() {
 	}
 	r.Summary = strings.TrimSpace(r.Summary)
 	r.ReportURI = strings.TrimSpace(r.ReportURI)
+	r.RawRef = strings.TrimSpace(r.RawRef)
 	r.IdempotencyKey = strings.TrimSpace(r.IdempotencyKey)
 	r.Rating = strings.TrimSpace(r.Rating)
 	r.GateStatus = strings.TrimSpace(r.GateStatus)
@@ -146,8 +149,17 @@ func (r *ReportEvidenceRequest) ApplyMeta(m *EvidenceMeta) {
 	m.Status = r.Status
 	m.Summary = r.Summary
 	m.ReportURI = r.ReportURI
+	m.RawRef = r.RawRef
 	m.IdempotencyKey = r.IdempotencyKey
 	m.CreateBy = r.CreateBy
+	if m.RawRef != "" && m.ReportURI == "" {
+		m.ReportURI = StableEvidenceReportPath(m.Id)
+	}
+}
+
+// StableEvidenceReportPath 平台稳定报告入口（相对 API 前缀路径）。
+func StableEvidenceReportPath(evidenceID string) string {
+	return fmt.Sprintf("/api/devops-server/v1/artifact/evidence/%s/report", strings.TrimSpace(evidenceID))
 }
 
 type ListArtifactEvidenceRequest struct {

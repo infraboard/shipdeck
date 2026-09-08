@@ -60,8 +60,10 @@ DeployUnit.Target
 | 类别 | kind | 计入完整度 |
 |------|------|------------|
 | 推荐 | `kubernetes` / `gateway` / `dns` / `jump_server` / `monitor` / `registry` / `log` / `secret_store` | 是（≥1） |
-| 可选 | `database` / `cache` / `mq` / `artifact` / `ci` | 否 |
+| 可选 | `database` / `cache` / `mq` / `artifact` / `ci` / **`object_storage`** | 否 |
 | 其他 | `other` | 否 |
+
+**对象存储（MinIO / S3）**：环境级通用 blob（CI 报告、后期静态站与包分发）。定位、预签名、与制品证据衔接见 [OBJECT_STORAGE_DESIGN.md](./OBJECT_STORAGE_DESIGN.md)。镜像仍用 `kind=registry`。
 
 ## 核心字段
 

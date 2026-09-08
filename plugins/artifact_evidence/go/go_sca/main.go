@@ -45,6 +45,7 @@ func main() {
 	}
 
 	payload := cfg.BasePayload("sca", status, summary, extra)
+	common.AttachReport(cfg, &payload, cfg.ReportPath, local)
 	if err := common.PostEvidence(cfg, payload); err != nil {
 		fatal(err)
 	}

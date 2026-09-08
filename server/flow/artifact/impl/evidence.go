@@ -353,6 +353,9 @@ func baseSummary(kind artifact.EVIDENCE_KIND, m artifact.EvidenceMeta, metrics m
 		Tool:           m.Tool,
 		Status:         m.Status,
 		Summary:        m.Summary,
+		ReportURI:      m.ReportURI,
+		RawRef:         m.RawRef,
+		HasReport:      strings.TrimSpace(m.RawRef) != "" || strings.TrimSpace(m.ReportURI) != "",
 		RecordedAt:     m.RecordedAt,
 		Metrics:        metrics,
 	}

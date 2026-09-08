@@ -34,6 +34,7 @@ func main() {
 		fmt.Printf("[java_sast] %s\n", hint)
 	}
 	payload := cfg.BasePayload("sast", status, summary, extra)
+	common.AttachReport(cfg, &payload, cfg.ReportPath, common.PathFromCollectHint(hint))
 	if err := common.PostEvidence(cfg, payload); err != nil {
 		fatal(err)
 	}

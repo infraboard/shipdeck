@@ -35,6 +35,7 @@ func main() {
 		fmt.Printf("[java_coverage] %s\n", hint)
 	}
 	payload := cfg.BasePayload("coverage", status, summary, extra)
+	common.AttachReport(cfg, &payload, cfg.ReportPath, common.PathFromCollectHint(hint))
 	if err := common.PostEvidence(cfg, payload); err != nil {
 		fatal(err)
 	}

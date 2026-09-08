@@ -756,8 +756,10 @@ server/flow/artifact/
 | `tool` / `tool_version` | 如 `gotest` / `trivy` / `sonarqube` |
 | `status` | `succeeded` \| `failed` \| `error` \| `skipped`（工具执行态，非门禁） |
 | `summary` | 短摘要，列表用 |
-| `report_uri` | 完整报告外链（对象存储 / Job 产物）；大 JSON **不进行内** |
-| `raw_ref` | 可选，对象存储 key |
+| `report_uri` | 完整报告入口（**平台稳定路径**或外链）；大 JSON **不进库内** |
+| `raw_ref` | 对象存储稳定引用（主用 `osf://{env}/{facility}/{bucket}/{key}`；兼容 `s3://`）；访问时动态预签名 / 控制面反代 |
+
+> **环境对象存储设施**：报告全文落环境 `kind=object_storage`（MinIO/S3），Agent 预签名上传、制品详情按权限签发查看 — 见 [OBJECT_STORAGE_DESIGN.md](../../cmdb/facility/OBJECT_STORAGE_DESIGN.md)。
 | `recorded_at` / `create_by` | |
 | `schema_version` | 本表专有列演进版本 |
 
@@ -1141,7 +1143,7 @@ idempotency_key?   # 建议：pipeline_task_id + kind + tool
 | 幂等 | 同 `idempotency_key`（或 task+kind+tool）重复提交 → upsert 最新度量，不炸多行垃圾 |
 | 历史 | 不同 task / 不同 tool 允许多版本；Eval 默认取该 kind **最新成功**一条 |
 | create_by | 取自 Token 用户名（机器凭证对应服务账号用户） |
-| 大报告 | 先传对象存储再报 `report_uri`；禁止把数 MB XML/JSON 塞进 body |
+| 大报告 | 先传**环境 object_storage** 再报 `raw_ref`（+ 平台 `report_uri`）；禁止把数 MB XML/JSON 塞进 body；详见 [OBJECT_STORAGE_DESIGN.md](../../cmdb/facility/OBJECT_STORAGE_DESIGN.md) |
 
 只读聚合仍走：`GET /artifact/{id}/evidence`（人用，ROLE_USER）。
 

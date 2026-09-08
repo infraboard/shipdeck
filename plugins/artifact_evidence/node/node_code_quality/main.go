@@ -30,7 +30,9 @@ func main() {
 	if hint != "" {
 		fmt.Printf("[node_code_quality] %s\n", hint)
 	}
-	if err := common.PostEvidence(cfg, cfg.BasePayload("code_quality", status, summary, extra)); err != nil {
+	payload := cfg.BasePayload("code_quality", status, summary, extra)
+	common.AttachReport(cfg, &payload, cfg.ReportPath, common.PathFromCollectHint(hint))
+	if err := common.PostEvidence(cfg, payload); err != nil {
 		fatal(err)
 	}
 	if err := common.WriteOutputEnv(outputKV(cfg, status, summary)); err != nil {

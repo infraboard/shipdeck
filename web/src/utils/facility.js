@@ -201,5 +201,6 @@ export function emptyFacilityForm() {
     healthcheck_url: '',
     maintenance_window: '',
     version: '',
+    labels: {},
   }
 }

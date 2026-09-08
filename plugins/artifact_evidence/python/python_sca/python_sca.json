@@ -178,7 +178,18 @@
       "value_desc": "与 service_id 至少填一"
     },
     {
-      "number": 9,
+      "name": "environment_id",
+      "name_desc": "制品环境 Id",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "environment_id",
+      "value_desc": "制品所属环境（upload-url 选桶）；≠ Agent env_name。有全文报告时必填",
+      "number": 9
+    },
+    {
+      "number": 10,
       "name": "git_sha",
       "name_desc": "Git SHA",
       "value_type": "text",
@@ -189,7 +200,7 @@
       "value_desc": "溯源"
     },
     {
-      "number": 10,
+      "number": 11,
       "name": "git_ref",
       "name_desc": "Git Ref",
       "value_type": "text",
@@ -200,7 +211,7 @@
       "value_desc": "分支/tag"
     },
     {
-      "number": 11,
+      "number": 12,
       "name": "workspace",
       "name_desc": "源码目录",
       "value_type": "text",
@@ -211,7 +222,7 @@
       "value_desc": "容器内 Maven/工程根（通常 /workspace/shared/<repo>）"
     },
     {
-      "number": 12,
+      "number": 13,
       "name": "report_path",
       "name_desc": "报告路径",
       "value_type": "text",
@@ -222,7 +233,7 @@
       "value_desc": "pip-audit JSON；空则执行 pip-audit"
     },
     {
-      "number": 13,
+      "number": 14,
       "name": "dry_run",
       "name_desc": "Dry Run",
       "value_type": "boolean",
@@ -233,7 +244,7 @@
       "value_desc": "true=只打印不上报；联调/生产请设 false"
     },
     {
-      "number": 14,
+      "number": 15,
       "name": "tool",
       "name_desc": "工具名",
       "value_type": "text",
@@ -244,7 +255,7 @@
       "value_desc": "默认 pip_audit"
     },
     {
-      "number": 15,
+      "number": 16,
       "name": "tool_version",
       "name_desc": "工具版本",
       "value_type": "text",

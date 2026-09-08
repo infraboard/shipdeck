@@ -35,6 +35,7 @@ func main() {
 		fmt.Printf("[java_sca] %s\n", hint)
 	}
 	payload := cfg.BasePayload("sca", status, summary, extra)
+	common.AttachReport(cfg, &payload, cfg.ReportPath, common.PathFromCollectHint(hint))
 	if err := common.PostEvidence(cfg, payload); err != nil {
 		fatal(err)
 	}

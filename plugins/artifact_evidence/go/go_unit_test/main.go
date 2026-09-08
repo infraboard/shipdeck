@@ -36,9 +36,6 @@ func main() {
 			summary = summary[:480]
 		}
 		payload := cfg.BasePayload("unit_test", status, summary, extra)
-		if cfg.ReportPath != "" {
-			payload.ReportURI = cfg.ReportPath
-		}
 		_ = common.PostEvidence(cfg, payload)
 		_ = common.WriteOutputEnv(outputKV(cfg, status, summary))
 		fatal(err)
@@ -52,6 +49,7 @@ func main() {
 	}
 
 	payload := cfg.BasePayload("unit_test", status, summary, extra)
+	common.AttachReport(cfg, &payload, cfg.ReportPath, reportLocal)
 	if err := common.PostEvidence(cfg, payload); err != nil {
 		fatal(err)
 	}
