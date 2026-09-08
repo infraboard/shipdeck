@@ -61,38 +61,90 @@ const JOB_RAW = {
   python_sca: python_scaJson,
 }
 
+/**
+ * @typedef {{
+ *   id: string,
+ *   title: string,
+ *   hint: string,
+ *   catalog: string,
+ *   catalogLabel: string,
+ *   badge: string,
+ *   accent: string,
+ *   jobNames: string[],
+ * }} BuiltinJobPack
+ */
+
+/** @type {BuiltinJobPack[]} */
 export const JOB_BUILTIN_PACKS = [
   {
     id: 'ci-image-common',
     title: '镜像 CI 通用',
     hint: 'git_clone / image_build / image_push / register + 镜像证据',
-    jobNames: ['git_clone', 'image_build', 'image_push', 'register_artifact', 'image_scan', 'sbom', 'signature'],
+    catalog: 'common',
+    catalogLabel: '通用',
+    badge: 'CI',
+    accent: '#86909c',
+    jobNames: [
+      'git_clone',
+      'image_build',
+      'image_push',
+      'register_artifact',
+      'image_scan',
+      'sbom',
+      'signature',
+    ],
   },
   {
     id: 'go-evidence',
     title: 'Go 源码证据',
     hint: 'go_unit_test 至 go_sca 五项',
+    catalog: 'golang',
+    catalogLabel: 'Go',
+    badge: 'Go',
+    accent: '#00ADD8',
     jobNames: ['go_unit_test', 'go_coverage', 'go_code_quality', 'go_sast', 'go_sca'],
   },
   {
     id: 'java-evidence',
     title: 'Java 源码证据',
     hint: 'java_* 五项',
+    catalog: 'java',
+    catalogLabel: 'Java',
+    badge: 'J',
+    accent: '#E76F00',
     jobNames: ['java_unit_test', 'java_coverage', 'java_code_quality', 'java_sast', 'java_sca'],
   },
   {
     id: 'node-evidence',
     title: 'Node 源码证据',
     hint: 'node_* 五项',
+    catalog: 'nodejs',
+    catalogLabel: 'Node.js',
+    badge: 'N',
+    accent: '#539E43',
     jobNames: ['node_unit_test', 'node_coverage', 'node_code_quality', 'node_sast', 'node_sca'],
   },
   {
     id: 'python-evidence',
     title: 'Python 源码证据',
     hint: 'python_* 五项',
-    jobNames: ['python_unit_test', 'python_coverage', 'python_code_quality', 'python_sast', 'python_sca'],
+    catalog: 'python',
+    catalogLabel: 'Python',
+    badge: 'Py',
+    accent: '#3776AB',
+    jobNames: [
+      'python_unit_test',
+      'python_coverage',
+      'python_code_quality',
+      'python_sast',
+      'python_sca',
+    ],
   },
 ]
+
+export function builtinJobPackCount(pack) {
+  return Array.isArray(pack?.jobNames) ? pack.jobNames.length : 0
+}
 
 /**
  * @param {string} packId

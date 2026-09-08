@@ -268,6 +268,7 @@ func (c *Client) handleTaskRunMessage(requestId string, t *task.Task) (*script.E
 
 	req.RunnerSpec = t.RunnerSpec
 	req.InputParams = t.InputParams
+	req.EnvFileDenyKeys = secretEnvDenyKeysFromTask(t)
 	req.WorkDir = t.Id
 	req.TimeoutSecond = t.TimeoutSecond
 	req.Namespace = strings.TrimSpace(t.Namespace)

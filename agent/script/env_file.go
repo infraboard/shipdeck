@@ -14,14 +14,19 @@ const (
 	workspaceEnvFileName = "intput.env"
 )
 
-// applyEnvFileVars writes envVars (except SCRIPT_WORKSPACE_ENV_FILE, set after the file exists) to workspace intput.env and sets WorkspaceEnvPathVar.
+// applyEnvFileVars writes envVars (except SCRIPT_WORKSPACE_ENV_FILE and EnvFileDenyKeys) to workspace intput.env and sets WorkspaceEnvPathVar.
 func applyEnvFileVars(in *ExecuteScriptRequest) error {
 	if len(in.envVars) == 0 {
 		return nil
 	}
+	deny := in.envFileDenyKeys
 	fileVars := make(map[string]string, len(in.envVars))
 	for k, v := range in.envVars {
 		if strings.EqualFold(k, WorkspaceEnvPathVar) {
+			continue
+		}
+		uk := strings.ToUpper(strings.TrimSpace(k))
+		if _, skip := deny[uk]; skip {
 			continue
 		}
 		fileVars[k] = v

@@ -120,6 +120,20 @@ func TestDispatchNSMismatch(t *testing.T) {
 	}
 }
 
+func TestDispatchAllowPlatformNS(t *testing.T) {
+	d := New(Options{
+		NodeID:   "gw1",
+		Presence: &fakePresence{sess: &presence.Session{AgentID: "a1", NodeID: "gw1", Epoch: 1, Namespace: "system"}},
+		Gateway:  &fakeGW{has: true, epoch: 1},
+	})
+	out, err := d.Dispatch(context.Background(), "a1", Command{
+		Kind: KindRun, Namespace: "ns-shop", AllowPlatformNS: "system", Message: runMsg(),
+	})
+	if err != nil || out != Acked {
+		t.Fatalf("platform allow: out=%s err=%v", out, err)
+	}
+}
+
 func TestDispatchUnsealedForbiddenOnFabric(t *testing.T) {
 	d := New(Options{
 		NodeID:   "gw1",

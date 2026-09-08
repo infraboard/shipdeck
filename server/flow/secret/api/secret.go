@@ -230,6 +230,38 @@ func (h *SecretRestfulApiHandler) CreateSecret(r *restful.Request, w *restful.Re
 	response.Success(w, ins)
 }
 
+func (h *SecretRestfulApiHandler) ProvisionPlatformCI(r *restful.Request, w *restful.Response) {
+	req := &secret.ProvisionPlatformCIRequest{}
+	_ = r.ReadEntity(req)
+	if req == nil {
+		req = &secret.ProvisionPlatformCIRequest{}
+	}
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		req.Operator = tk.UserName
+		req.Namespace = tk.CurrentNamespace()
+	}
+	ins, err := h.svc.ProvisionPlatformCI(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, ins)
+}
+
+func (h *SecretRestfulApiHandler) DescribePlatformCIStatus(r *restful.Request, w *restful.Response) {
+	req := &secret.DescribePlatformCIStatusRequest{}
+	_ = binding.Query.Bind(r.Request, req)
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		req.Namespace = tk.CurrentNamespace()
+	}
+	ins, err := h.svc.DescribePlatformCIStatus(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, ins)
+}
+
 func (h *SecretRestfulApiHandler) UpdateSecret(r *restful.Request, w *restful.Response) {
 	req := secret.NewUpdateSecretRequest()
 	if err := r.ReadEntity(req); err != nil {

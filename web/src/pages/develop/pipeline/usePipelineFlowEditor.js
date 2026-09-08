@@ -204,14 +204,25 @@ export function usePipelineFlowEditor({
   const updateNodeData = (id, partial) => {
     nodes.value = nodes.value.map((n) => {
       if (n.id !== id) return n
+      const nextPartial = { ...partial }
+      if (Object.prototype.hasOwnProperty.call(partial, 'env_name')) {
+        nextPartial.agent_lable = {
+          ...(n.data.agent_lable || {}),
+          ...(partial.agent_lable || {}),
+          env_name: String(partial.env_name || '').trim(),
+        }
+      }
       return {
         ...n,
         data: {
           ...n.data,
-          ...partial,
-          input_params: partial.input_params
-            ? { ...partial.input_params }
+          ...nextPartial,
+          input_params: nextPartial.input_params
+            ? { ...nextPartial.input_params }
             : n.data.input_params,
+          agent_lable: nextPartial.agent_lable
+            ? { ...nextPartial.agent_lable }
+            : n.data.agent_lable,
         },
       }
     })

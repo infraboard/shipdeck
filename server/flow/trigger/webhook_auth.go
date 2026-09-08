@@ -8,8 +8,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/infraboard/shipdeck/server/flow/pipeline"
-
 	"github.com/infraboard/mcube/v2/exception"
 )
 
@@ -82,16 +80,4 @@ func matchGitHubSignature(secret, header string, body []byte) bool {
 		return false
 	}
 	return subtle.ConstantTimeCompare([]byte(strings.ToLower(want)), []byte(strings.ToLower(gotHex))) == 1
-}
-
-// PipelineTriggerSource 由 TriggerRecord.TriggerType 映射到流水线 TriggerSource。
-func PipelineTriggerSource(triggerType TRIGGER_TYPE) pipeline.TRIGGER_SOURCE {
-	switch triggerType {
-	case TRIGGER_TYPE_MANUAL:
-		return pipeline.TRIGGER_SOURCE_MANUAL
-	case TRIGGER_TYPE_CRON:
-		return pipeline.TRIGGER_SOURCE_CRON
-	default:
-		return pipeline.TRIGGER_SOURCE_WEBHOOK
-	}
 }

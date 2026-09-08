@@ -16,7 +16,10 @@ clone →（语言源码证据并行）→ image_build → image_push
 
 > 「制品凭据」不是独立 Job，靠 Secret 展开进 Job 环境变量。
 
-**控制台快捷创建：** 凭证管理 → **CI 凭据** →「制品上报凭据」/「镜像仓库凭据」（预填 name/kind/metadata，粘贴密钥值后保存）。  
+**推荐（业务空间）：** 凭证管理 → **开通平台 CI** → 后端幂等创建托管 **reference**（`managed`+`platform_ci`，本地无密文、禁止改绑；已有同名则跳过）。  
+前提：平台管理员已在 **系统空间** 创建上述 Secret，并在「跨空间共享」中授权当前业务空间。权限：`flow.secret:provision_platform_ci`。
+
+**系统空间：** 凭证管理 → **CI 凭据** 预填创建密文值，再配置 Share。业务空间勿占用约定名手工新建。  
 Docker Desktop 下 `server_url` 常用 `http://host.docker.internal:8080`。
 
 ## 2. 通用 Job（所有完整模板）
@@ -67,7 +70,7 @@ make build-common   # register + image_scan + sbom + signature
 
 控制台亦可：
 
-1. **凭证管理** → **CI 凭据**（`devops_api_token` / `registry` 预填）
+1. **凭证管理** → **开通平台 CI**（业务空间托管引用系统空间已 Share 的 `devops_api_token` / `registry`）
 2. **插件市场** → **从内置导入**（Job 包：批量 Create + 自动发布）
 3. **流水线模板** → **从内置创建**（模板草稿）
 

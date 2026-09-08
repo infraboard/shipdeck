@@ -73,6 +73,7 @@ func DefaultEnumCatalog() *EnumCatalog {
 				catalog.Opt("unit", "单元测试"),
 				catalog.Opt("integration", "集成测试"),
 				catalog.Opt("e2e", "端到端"),
+				catalog.Opt("code_quality", "代码质量"),
 				catalog.Opt("other", "其他"),
 			),
 			categoryNode(CATEGORY_SECURITY, "安全", "扫描、签名、合规检查",

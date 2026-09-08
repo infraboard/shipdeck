@@ -81,7 +81,9 @@ type CreateSecretSpec struct {
 	Domain DOMAIN `json:"domain" gorm:"column:domain;type:varchar(32);index;default:delivery" diff:"产品域" description:"Domain 产品目录归属；创建时写入，更新忽略（见 DESIGN「产品域」）"`
 	// Status 创建态；pending 允许空密文。写入 SecretStatus，不另落列
 	Status STATUS `json:"status,omitempty" gorm:"-" description:"Status 创建态；pending 允许空密文。写入 SecretStatus，不另落列"`
-	UpdateSecretSpec `diff:"密钥"`
+	// AllowManagedPlatformCIProvision 内部：开通平台 CI 可写托管标签 / 约定名（勿经 JSON 伪造）
+	AllowManagedPlatformCIProvision bool `json:"-" gorm:"-" diff:"-"`
+	UpdateSecretSpec                `diff:"密钥"`
 }
 
 func (r *CreateSecretSpec) Validate() error {

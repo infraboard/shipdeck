@@ -14,6 +14,11 @@
     <p class="picker-lead">
       挑选一份开箱即用的 CI 编排草稿。确认后进入新建编排页（不会立即落库）；请先准备好对应 Job / Secret，并统一 Agent 环境。
     </p>
+    <a-alert type="info" class="picker-alert" show-icon>
+      内置 JSON 为本地草稿，不含平台货架
+      <code>fork_meta</code>
+      ，也不会自动调度平台 CI Runner。需要平台机请从系统空间模板「Fork」或「引用运行」。
+    </a-alert>
 
     <div class="picker-toolbar">
       <a-input-search
@@ -157,12 +162,16 @@ watch(
 
 <style scoped>
 .picker-lead {
-  margin: 0 0 20px;
+  margin: 0 0 12px;
   max-width: 52em;
   font-size: 14px;
   line-height: 1.7;
   color: var(--color-text-2);
   text-wrap: pretty;
+}
+
+.picker-alert {
+  margin-bottom: 16px;
 }
 
 .picker-toolbar {

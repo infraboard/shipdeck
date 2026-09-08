@@ -95,6 +95,8 @@ type ExecuteScriptRequest struct {
 	sharedDir string
 	// 脚本执行环境变量（默认空）：SetEnv 写入；InjectEnv 会将其同步落盘为 workspace env 文件并设置 SCRIPT_WORKSPACE_ENV_FILE。
 	envVars map[string]string
+	// envFileDenyKeys 禁止写入 intput.env 的键（Secret）；进程 env 仍保留。
+	envFileDenyKeys map[string]struct{}
 	// 脚本执行日志文件路径（默认空，表示不记录日志）
 	logFile string
 	// 脚本执行超时时间（默认 0，表示不超时）
@@ -191,6 +193,20 @@ func (s *ExecuteScriptRequest) SetEnv(key, value string) {
 	s.envVars[key] = value
 	if s.metadata != nil {
 		s.metadata.EnvVars[key] = value
+	}
+}
+
+// SetEnvFileDenyKeys 标记不得写入 intput.env 的键（大小写不敏感，内部统一大写）。
+func (s *ExecuteScriptRequest) SetEnvFileDenyKeys(keys []string) {
+	if s.envFileDenyKeys == nil {
+		s.envFileDenyKeys = map[string]struct{}{}
+	}
+	for _, k := range keys {
+		k = strings.ToUpper(strings.TrimSpace(k))
+		if k == "" {
+			continue
+		}
+		s.envFileDenyKeys[k] = struct{}{}
 	}
 }
 

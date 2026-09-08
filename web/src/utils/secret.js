@@ -120,6 +120,15 @@ export function isSecretReference(secretOrKind) {
   return String(kind || '').trim().toLowerCase() === 'reference'
 }
 
+/** 是否托管平台 CI 引用（secret_label.managed + source=platform_ci） */
+export function isManagedPlatformCiRef(secret) {
+  if (!secret || !isSecretReference(secret)) return false
+  const labels = secret.secret_label || {}
+  const managed = String(labels.managed || '').trim().toLowerCase()
+  const source = String(labels.source || '').trim().toLowerCase()
+  return managed === 'true' && source === 'platform_ci'
+}
+
 export function secretShareModeLabel(mode) {
   const k = String(mode || '').trim() || 'none'
   return labelOf(SECRET_SHARE_MODE_OPTIONS, k, k)
@@ -613,3 +622,83 @@ export const CI_SECRET_PRESETS = [
     },
   },
 ]
+
+/** 平台 CI 凭据约定名（与流水线模板 ${}、IMPORT.md 一致） */
+export const PLATFORM_CI_SECRET_NAMES = CI_SECRET_PRESETS.map((p) =>
+  String(p.query?.name || p.id).trim(),
+).filter(Boolean)
+
+/**
+ * 从可引用列表中为约定名挑选最佳目标（优先系统空间）。
+ * @param {object[]} shareableItems
+ * @param {string} secretName
+ */
+export function pickShareableCiTarget(shareableItems, secretName) {
+  const name = String(secretName || '').trim()
+  if (!name) return null
+  const hits = (shareableItems || []).filter(
+    (s) => String(s?.secret_name || '').trim() === name,
+  )
+  if (!hits.length) return null
+  const systemHit = hits.find(
+    (s) => String(s?.namespace || '').trim() === SYSTEM_NS_CODE,
+  )
+  return systemHit || hits[0]
+}
+
+/**
+ * 业务空间一键开通托管平台 CI 引用（后端 Provision API；幂等）。
+ * @param {object} [opts]
+ * @param {string} [opts.domain] delivery|ops
+ * @returns {Promise<{
+ *   created: string[],
+ *   skipped: string[],
+ *   missing: string[],
+ *   upgraded: string[],
+ *   failed: { name: string, message: string }[],
+ * }>}
+ */
+export async function provisionPlatformCiCredentialRefs(opts = {}) {
+  const domain = String(opts.domain || 'delivery').trim() || 'delivery'
+  try {
+    const res = await API.flow.ProvisionPlatformCI({ domain })
+    return {
+      created: res?.created || [],
+      skipped: res?.skipped || [],
+      missing: res?.missing || [],
+      upgraded: res?.upgraded || [],
+      failed: res?.failed || [],
+    }
+  } catch (err) {
+    throw new Error(err?.response?.data?.message || err?.message || '开通平台 CI 凭据失败')
+  }
+}
+
+/**
+ * 查询平台 CI 开通状态（需 provision 权限；403 时返回 null）。
+ * @param {object} [opts]
+ * @param {string} [opts.domain]
+ */
+export async function fetchPlatformCiStatus(opts = {}) {
+  const domain = String(opts.domain || 'delivery').trim() || 'delivery'
+  try {
+    return await API.flow.PlatformCIStatus({ domain })
+  } catch (err) {
+    const status = err?.response?.status
+    if (status === 403 || status === 401) return null
+    throw new Error(err?.response?.data?.message || err?.message || '查询平台 CI 状态失败')
+  }
+}
+
+/** @param {object|null} status */
+export function platformCiMissingNames(status) {
+  if (!status) return []
+  if (Array.isArray(status.missing) && status.missing.length) {
+    return status.missing.map((n) => String(n).trim()).filter(Boolean)
+  }
+  return (status.items || [])
+    .filter((it) => !it?.ready)
+    .map((it) => String(it?.name || '').trim())
+    .filter(Boolean)
+}
+

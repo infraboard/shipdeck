@@ -38,6 +38,7 @@ func (t *TaskDebugRunner) Run(ctx context.Context, spec *tasks.RunTaskRequest) (
 	for k, v := range spec.InputParams {
 		req.SetEnv(k, v)
 	}
+	req.SetEnvFileDenyKeys(spec.EnvFileDenyKeys)
 
 	return script.ExecuteScript(ctx, req)
 }

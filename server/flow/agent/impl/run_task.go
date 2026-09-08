@@ -11,6 +11,7 @@ import (
 	"github.com/infraboard/shipdeck/server/flow/agent/presence"
 	"github.com/infraboard/shipdeck/server/flow/scheduler"
 	"github.com/infraboard/shipdeck/server/flow/task"
+	"github.com/infraboard/shipdeck/server/flow/template"
 
 	"github.com/google/uuid"
 )
@@ -55,28 +56,77 @@ func envPausedErr(ctx context.Context, pres presence.Presence, ns, env string) e
 
 func (i *AgentServiceImpl) selectOccupyAndDispatch(ctx context.Context, in *task.Task) (*task.Task, error) {
 	envName := strings.TrimSpace(in.AgentLable["env_name"])
-	ns := strings.TrimSpace(in.Namespace)
+	runtimeNS := strings.TrimSpace(in.Namespace)
+	lookupNS := runtimeNS
+	lookupEnv := envName
+	crossNS := false
+	quotaHeld := false
 	in.LogInfo(fmt.Sprintf("开始调度任务到环境: %v", in.AgentLable))
 
-	if err := envPausedErr(ctx, i.presence, ns, envName); err != nil {
+	if err := envPausedErr(ctx, i.presence, lookupNS, lookupEnv); err != nil {
 		return nil, err
 	}
 
-	ids, err := i.presence.Candidates(ctx, ns, envName)
+	ids, err := i.presence.Candidates(ctx, lookupNS, lookupEnv)
 	if err != nil {
 		in.LogError(fmt.Sprintf("查询在线候选失败: %s", err.Error()))
 		return nil, err
 	}
+	if len(ids) == 0 && i.allowPlatformCrossNS(in) {
+		cfg := template.GetPlatformScopeConfig()
+		pNS := template.TaskPlatformRunnerNS(in)
+		pEnv := template.TaskPlatformRunnerEnv(in)
+		if err := envPausedErr(ctx, i.presence, pNS, pEnv); err != nil {
+			return nil, err
+		}
+		if _, qerr := i.presence.TryIncrPlatformQuota(ctx, runtimeNS, cfg.MaxConcurrentPerRuntimeNS); qerr != nil {
+			in.LogError(qerr.Error())
+			return nil, qerr
+		}
+		quotaHeld = true
+		ids, err = i.presence.Candidates(ctx, pNS, pEnv)
+		if err != nil {
+			_ = i.presence.DecrPlatformQuota(ctx, runtimeNS)
+			in.LogError(fmt.Sprintf("查询平台 CI Runner 候选失败: %s", err.Error()))
+			return nil, err
+		}
+		if len(ids) == 0 {
+			_ = i.presence.DecrPlatformQuota(ctx, runtimeNS)
+			msg := fmt.Sprintf(
+				"本空间与平台 CI Runner 池（%s:%s）均无在线 Agent；请在本空间注册 Agent，或确保 system 空间有 env=%s 的平台 Runner",
+				pNS, pEnv, pEnv,
+			)
+			in.LogError(msg)
+			return nil, agent.NewError(agent.CodeScheduleNoCandidate, msg)
+		}
+		crossNS = true
+		lookupNS = pNS
+		lookupEnv = pEnv
+		in.InitEmbeddedFields()
+		if in.Extras == nil {
+			in.Extras = map[string]string{}
+		}
+		in.Extras[template.ExtraCrossNSSchedule] = "true"
+		in.Extras["agent_namespace"] = pNS
+		in.Extras["runtime_namespace"] = runtimeNS
+		in.LogInfo(fmt.Sprintf("本空间无候选，使用平台 CI Runner（%s:%s）", pNS, pEnv))
+	}
 	if len(ids) == 0 {
-		return nil, i.emptyCandidateError(ctx, in, ns, envName)
+		return nil, i.emptyCandidateError(ctx, in, runtimeNS, envName)
 	}
 
-	inventory, err := i.loadInventory(ctx, in, ns, envName, ids)
+	inventory, err := i.loadInventory(ctx, in, lookupNS, lookupEnv, ids)
 	if err != nil {
+		if quotaHeld {
+			_ = i.presence.DecrPlatformQuota(ctx, runtimeNS)
+		}
 		return nil, err
 	}
 	if len(inventory) == 0 {
-		in.LogError(fmt.Sprintf("环境 [%s] 在线会话无法匹配启用档案", envName))
+		if quotaHeld {
+			_ = i.presence.DecrPlatformQuota(ctx, runtimeNS)
+		}
+		in.LogError(fmt.Sprintf("环境 [%s] 在线会话无法匹配启用档案", lookupEnv))
 		return nil, agent.NewError(agent.CodeScheduleNoCandidate, "no enabled inventory for live candidates")
 	}
 
@@ -96,6 +146,9 @@ func (i *AgentServiceImpl) selectOccupyAndDispatch(ctx context.Context, in *task
 			lastErr = err
 			switch agent.CodeOf(err) {
 			case agent.CodePresenceUnavailable:
+				if quotaHeld {
+					_ = i.presence.DecrPlatformQuota(ctx, runtimeNS)
+				}
 				return nil, err
 			case agent.CodeScheduleOccupancyFull:
 				full++
@@ -116,7 +169,7 @@ func (i *AgentServiceImpl) selectOccupyAndDispatch(ctx context.Context, in *task
 			Hop:        agent.HopSchedule,
 			Code:       agent.ExplainOK,
 			AgentID:    picked.Id,
-			Env:        envName,
+			Env:        lookupEnv,
 			Candidates: len(order),
 			Filter:     filters,
 			Algorithm:  "rr",
@@ -126,35 +179,70 @@ func (i *AgentServiceImpl) selectOccupyAndDispatch(ctx context.Context, in *task
 			if decrErr := i.presence.DecrRunning(ctx, picked.Id); decrErr != nil {
 				i.log.Warn().Str("task_id", in.Id).Str("agent_id", picked.Id).Err(decrErr).Msg("下发失败后还槽失败")
 			}
+			// 跨 NS 配额在全部候选失败时统一还；单次下发失败保留配额继续试同池
 			go func(ns, env string) {
 				wctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 				defer cancel()
 				_, _ = task.GetService().WakeQueued(wctx, ns, env, 1)
-			}(strings.TrimSpace(in.Namespace), in.EnvName())
+			}(runtimeNS, envName)
 			lastErr = err
 			in.LogWarn(fmt.Sprintf("Agent [%s] 下发失败，还槽后试下一个: %s", picked.Name, err.Error()))
 			continue
 		}
-		in.LogSuccess(fmt.Sprintf("任务已成功调度到Agent [%s] (节点: %s)", picked.Name, picked.NodeName))
+		in.LogSuccess(fmt.Sprintf("任务已成功调度到Agent [%s] (节点: %s) cross_ns=%v", picked.Name, picked.NodeName, crossNS))
 		return out, nil
 	}
 
+	if quotaHeld {
+		_ = i.presence.DecrPlatformQuota(ctx, runtimeNS)
+	}
 	if full > 0 {
 		in.AppendDispatchHop(task.DispatchHop{
 			Hop:        agent.HopSchedule,
 			Code:       agent.CodeScheduleOccupancyFull,
-			Env:        envName,
+			Env:        lookupEnv,
 			Candidates: len(order),
 			Filter:     filters,
 			Algorithm:  "rr",
 		})
-		in.LogError(fmt.Sprintf("环境 [%s] 中所有在线 Agent 槽位已满", envName))
+		in.LogError(fmt.Sprintf("环境 [%s] 中所有在线 Agent 槽位已满", lookupEnv))
 		return nil, agent.NewError(agent.CodeScheduleOccupancyFull, "all candidates occupancy full")
 	}
 	if lastErr != nil {
 		return nil, lastErr
 	}
-	return nil, i.emptyCandidateError(ctx, in, ns, envName)
+	return nil, i.emptyCandidateError(ctx, in, runtimeNS, envName)
+}
+
+// allowPlatformCrossNS 本空间优先失败后是否可查平台池（需 flag + Expand 打标 + 非亲和强制本机）。
+func (i *AgentServiceImpl) allowPlatformCrossNS(in *task.Task) bool {
+	if in == nil || !template.CrossNSPlatformScheduleEnabled() {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(in.Extras[template.ExtraAffinityLocalOnly]), "true") {
+		return false
+	}
+	return template.TaskStampedPlatformEligible(in)
+}
+
+func platformAllowNS(in *task.Task) string {
+	if in == nil {
+		return ""
+	}
+	if !strings.EqualFold(strings.TrimSpace(in.Extras[template.ExtraCrossNSSchedule]), "true") {
+		return ""
+	}
+	return template.TaskPlatformRunnerNS(in)
+}
+
+func releasePlatformQuotaIfHeld(ctx context.Context, pres presence.Presence, in *task.Task) {
+	if pres == nil || in == nil {
+		return
+	}
+	if !strings.EqualFold(strings.TrimSpace(in.Extras[template.ExtraCrossNSSchedule]), "true") {
+		return
+	}
+	_ = pres.DecrPlatformQuota(ctx, strings.TrimSpace(in.Namespace))
 }
 
 func (i *AgentServiceImpl) dispatchOccupied(ctx context.Context, in *task.Task, agentIns *agent.Agent) (*task.Task, error) {
@@ -163,6 +251,7 @@ func (i *AgentServiceImpl) dispatchOccupied(ctx context.Context, in *task.Task, 
 		if decrErr := i.presence.DecrRunning(ctx, agentIns.Id); decrErr != nil {
 			i.log.Warn().Str("task_id", in.Id).Str("agent_id", agentIns.Id).Err(decrErr).Msg("下发失败后还槽失败")
 		}
+		releasePlatformQuotaIfHeld(ctx, i.presence, in)
 		go func(ns, env string) {
 			wctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 			defer cancel()
@@ -202,10 +291,11 @@ func (i *AgentServiceImpl) dispatchToAgent(ctx context.Context, in *task.Task, a
 		return nil, err
 	}
 	out, err := i.dispatcher.Dispatch(ctx, agentIns.Id, dispatch.Command{
-		Kind:      dispatch.KindRun,
-		Namespace: in.Namespace,
-		Message:   msg,
-		Unsealed:  hasUnsealedSecrets(in),
+		Kind:            dispatch.KindRun,
+		Namespace:       in.Namespace,
+		AllowPlatformNS: platformAllowNS(in),
+		Message:         msg,
+		Unsealed:        hasUnsealedSecrets(in),
 	})
 	path := "fabric"
 	if i.Has(agentIns.Id) {
@@ -295,8 +385,22 @@ func (i *AgentServiceImpl) occupySpecified(ctx context.Context, in *task.Task, a
 	}
 	ns := strings.TrimSpace(in.Namespace)
 	if ns != "" && strings.TrimSpace(ag.Namespace) != "" && ag.Namespace != ns {
-		in.LogError(fmt.Sprintf("指定 Agent [%s] 不属于当前空间", ag.Name))
-		return nil, agent.NewError(agent.CodeInvNotFound, "agent namespace mismatch")
+		if !(i.allowPlatformCrossNS(in) && ag.Namespace == template.TaskPlatformRunnerNS(in)) {
+			in.LogError(fmt.Sprintf("指定 Agent [%s] 不属于当前空间", ag.Name))
+			return nil, agent.NewError(agent.CodeInvNotFound, "agent namespace mismatch")
+		}
+		cfg := template.GetPlatformScopeConfig()
+		if _, qerr := i.presence.TryIncrPlatformQuota(ctx, ns, cfg.MaxConcurrentPerRuntimeNS); qerr != nil {
+			return nil, qerr
+		}
+		in.InitEmbeddedFields()
+		if in.Extras == nil {
+			in.Extras = map[string]string{}
+		}
+		in.Extras[template.ExtraCrossNSSchedule] = "true"
+		in.Extras["agent_namespace"] = ag.Namespace
+		in.Extras["runtime_namespace"] = ns
+		in.LogInfo(fmt.Sprintf("指定平台 CI Runner Agent [%s]", ag.Name))
 	}
 	if !ag.IsEnabled() {
 		in.LogError(fmt.Sprintf("指定 Agent [%s] 已停用", ag.Name))

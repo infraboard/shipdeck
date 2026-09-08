@@ -31,6 +31,9 @@ clone → 构建 → 上传 →（制品凭据注入）→ 制品登记 → 证�
 
 控制台：**流水线模板** → **从内置创建** 可直接载入本目录 JSON；**插件市场** → **从内置导入** 可批量上架对应 Job 包。
 
+平台标准模板归属、跨空间执行与凭证引用的产品设计见：  
+[`server/flow/template/PLATFORM_SCOPE_DESIGN.md`](../../server/flow/template/PLATFORM_SCOPE_DESIGN.md)。
+
 ---
 
 ## 插件就绪

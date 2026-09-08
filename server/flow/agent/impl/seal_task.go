@@ -17,14 +17,31 @@ import (
 )
 
 // sealSensitiveInputParams 在选定 Agent 后、下发前，用 Agent 绑定的 API Key 公钥密封敏感入参。
-// 未绑定 enc_api_key_id 时保持明文（兼容旧 Agent）。
+// 未绑定 enc_api_key_id 时保持明文（兼容旧 Agent），但仍打标 secret_env_deny_keys（S0）。
 func sealSensitiveInputParams(ctx context.Context, agentIns *agent.Agent, in *task.Task) error {
 	if agentIns == nil || in == nil {
 		return nil
 	}
 	in.InitEmbeddedFields()
+
+	keys := map[string]struct{}{}
+	for k, tmpl := range in.InputParamsTemplate {
+		if secret.ContainsSecretRef(tmpl) {
+			keys[k] = struct{}{}
+		}
+	}
+	for _, k := range []string{"DEVOPS_RUNTIME_TOKEN", task.InputKeyCallbackToken} {
+		if v := strings.TrimSpace(in.InputParams[k]); v != "" {
+			keys[k] = struct{}{}
+		}
+	}
+	stampSecretEnvDenyKeys(in, keys)
+
 	keyIDRaw := agentIns.GetEncAPIKeyID()
 	if keyIDRaw == "" {
+		return nil
+	}
+	if len(keys) == 0 {
 		return nil
 	}
 	keyID, err := strconv.ParseUint(keyIDRaw, 10, 64)
@@ -59,21 +76,6 @@ func sealSensitiveInputParams(ctx context.Context, agentIns *agent.Agent, in *ta
 			"Agent 上报 enc_kid=%s 与绑定公钥 kid=%s 不一致，请同步私钥或更新绑定",
 			reported, profile.Kid,
 		)
-	}
-
-	keys := map[string]struct{}{}
-	for k, tmpl := range in.InputParamsTemplate {
-		if secret.ContainsSecretRef(tmpl) {
-			keys[k] = struct{}{}
-		}
-	}
-	for _, k := range []string{"DEVOPS_RUNTIME_TOKEN", task.InputKeyCallbackToken} {
-		if v := strings.TrimSpace(in.InputParams[k]); v != "" {
-			keys[k] = struct{}{}
-		}
-	}
-	if len(keys) == 0 {
-		return nil
 	}
 
 	sealed := make(map[string]task.SealedParam, len(keys))
@@ -119,4 +121,28 @@ func hasUnsealedSecrets(in *task.Task) bool {
 		}
 	}
 	return false
+}
+
+func stampSecretEnvDenyKeys(in *task.Task, keys map[string]struct{}) {
+	if in == nil {
+		return
+	}
+	in.InitEmbeddedFields()
+	if len(keys) == 0 {
+		delete(in.Extras, "secret_env_deny_keys")
+		return
+	}
+	list := make([]string, 0, len(keys))
+	for k := range keys {
+		list = append(list, k)
+	}
+	// stable order
+	for i := 0; i < len(list); i++ {
+		for j := i + 1; j < len(list); j++ {
+			if list[j] < list[i] {
+				list[i], list[j] = list[j], list[i]
+			}
+		}
+	}
+	in.Extras["secret_env_deny_keys"] = strings.Join(list, ",")
 }

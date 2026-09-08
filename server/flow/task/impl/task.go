@@ -121,7 +121,7 @@ func (i *TaskServiceImpl) RunTask(ctx context.Context, in *task.Task) (*task.Tas
 	// 流水线预创建的任务已存在，须 Save；独立任务则 Create。
 	if err := i.persistRunTask(ctx, taskIns); err != nil {
 		if !taskIns.Status.OccupiesSlot() {
-			i.releaseOccupancy(ctx, taskIns.GetScheduledAgentId(), taskIns.Namespace, taskIns.EnvName(), taskIns.Status, task.STATUS_QUEUED)
+			i.releaseOccupancy(ctx, taskIns, taskIns.Status, task.STATUS_QUEUED)
 			if casClaimed {
 				_ = i.RevertSchedulingToQueued(ctx, in.Id)
 			}
@@ -231,7 +231,6 @@ func (i *TaskServiceImpl) ReRunTask(ctx context.Context, in *task.ReRunTaskReque
 		// 克隆为新任务
 		targetTask = oldTask.Clone()
 	} else {
-		oldAgent := oldTask.GetScheduledAgentId()
 		oldStatus := oldTask.Status
 		oldTask.ResetForRerun()
 		oldTask.MarkQueued()
@@ -239,7 +238,7 @@ func (i *TaskServiceImpl) ReRunTask(ctx context.Context, in *task.ReRunTaskReque
 		if err := datasource.DBFromCtx(ctx).Save(targetTask).Error; err != nil {
 			return nil, err
 		}
-		i.releaseOccupancy(ctx, oldAgent, targetTask.Namespace, targetTask.EnvName(), oldStatus, task.STATUS_QUEUED)
+		i.releaseOccupancy(ctx, targetTask, oldStatus, task.STATUS_QUEUED)
 		i.log.Debug().
 			Str("task_id", targetTask.Id).
 			Str("reset_status", string(targetTask.Status)).
@@ -290,7 +289,6 @@ func (i *TaskServiceImpl) UpdateTaskStatus(ctx context.Context, in *task.UpdateT
 		return err
 	}
 	prevStatus := ins.Status
-	prevAgent := ins.GetScheduledAgentId()
 	occupancyReleased := false
 	if ins.Status.IsComplete() {
 		i.log.Warn().
@@ -350,7 +348,6 @@ func (i *TaskServiceImpl) UpdateTaskStatus(ctx context.Context, in *task.UpdateT
 					ins.SpillTaskStateIfNeeded(ctx)
 				}
 				ins.IncRetryCount()
-				oldAgent := ins.GetScheduledAgentId()
 				oldStatus := ins.Status
 				ins.ResetForRerun()
 				ins.MarkQueued()
@@ -365,7 +362,7 @@ func (i *TaskServiceImpl) UpdateTaskStatus(ctx context.Context, in *task.UpdateT
 					i.log.Error().Str("task_id", ins.Id).Err(err).Msg("auto retry persist queued failed")
 					in.Message = fmt.Sprintf("自动重试落库失败: %s; 原错误: %s", err.Error(), failMsg)
 				} else {
-					i.releaseOccupancy(ctx, oldAgent, ins.Namespace, ins.EnvName(), oldStatus, task.STATUS_QUEUED)
+					i.releaseOccupancy(ctx, ins, oldStatus, task.STATUS_QUEUED)
 					occupancyReleased = true
 					if _, err := i.RunTask(ctx, ins); err == nil {
 						i.log.Info().
@@ -437,7 +434,7 @@ func (i *TaskServiceImpl) UpdateTaskStatus(ctx context.Context, in *task.UpdateT
 	}
 
 	if !occupancyReleased {
-		i.releaseOccupancy(ctx, prevAgent, ins.Namespace, ins.EnvName(), prevStatus, in.Status)
+		i.releaseOccupancy(ctx, ins, prevStatus, in.Status)
 	}
 
 	if in.Status == task.STATUS_WAITING {

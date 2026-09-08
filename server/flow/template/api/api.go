@@ -69,6 +69,27 @@ func (h *TemplateRestfulApiHandler) Init() error {
 		Writes(template.Template{}).
 		Returns(200, "OK", template.Template{}))
 
+	ws.Route(ws.POST("/fork").To(h.ForkTemplate).
+		Doc("Fork 平台模板").
+		Notes("从系统空间平台模板 Fork 到当前业务空间：写 fork_meta+指纹，冻结步 env=ci。需 flow.template:fork（不由 pipeline:run 隐含）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowTemplateFork)).
+		Reads(template.ForkTemplateRequest{}).
+		Writes(template.Template{}).
+		Returns(200, "OK", template.Template{}))
+
+	ws.Route(ws.POST("/{id}/sync_fork").To(h.SyncForkFromSource).
+		Doc("同步升级 Fork 副本").
+		Notes("从平台源模板只升不降同步冻结步。body: dry_run 预览 Diff；restore_deleted_steps 恢复已删冻结步；skip_added_steps 跳过平台新增步。需 flow.template:fork。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowTemplateFork)).
+		Param(restful.PathParameter("id", "模板 ID")).
+		Reads(template.SyncForkFromSourceRequest{}).
+		Writes(template.SyncForkDiff{}).
+		Returns(200, "OK", template.SyncForkDiff{}))
+
 	ws.Route(ws.GET("/{id}").To(h.DescribeTemplate).
 		Doc("模板详情").
 		Notes("模板详情。路径参数见 Path；部分字段可能按 Query 展开装配。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").

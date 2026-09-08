@@ -64,6 +64,12 @@ type Service interface {
 	MigrateSecretDomain(ctx context.Context, req *MigrateSecretDomainRequest) (*Secret, error)
 	// MigrateStorage 显式迁仓（application ↔ vault）；见 STORAGE_BACKEND_DESIGN §10
 	MigrateStorage(ctx context.Context, req *MigrateStorageRequest) (*Secret, error)
+	// ProvisionPlatformCI 业务空间幂等开通托管平台 CI 引用（见 PLATFORM_SCOPE_DESIGN §6）
+	ProvisionPlatformCI(ctx context.Context, req *ProvisionPlatformCIRequest) (*ProvisionPlatformCIResult, error)
+	// DescribePlatformCIStatus 查询本空间平台 CI 约定名是否已开通
+	DescribePlatformCIStatus(ctx context.Context, req *DescribePlatformCIStatusRequest) (*PlatformCIStatus, error)
+	// PeekSecretSecurityLevel 仅读安全等级（不解密文）；引用类型看目标等级。未找到返回 ("", nil)
+	PeekSecretSecurityLevel(ctx context.Context, namespace, secretName string) (SECURITY_LEVEL, error)
 
 	// 轮转运行时
 	MintRotationToken(ctx context.Context, req *MintRotationTokenRequest) (*MintRotationTokenResult, error)
@@ -569,6 +575,64 @@ func (r *MigrateSecretDomainRequest) Validate() error {
 		return exception.NewBadRequest("target_domain 无效，可选: delivery / ops")
 	}
 	r.TargetDomain = d
+	return nil
+}
+
+// ProvisionPlatformCIRequest 业务空间开通托管平台 CI 引用。
+type ProvisionPlatformCIRequest struct {
+	Namespace string `json:"namespace,omitempty" description:"目标空间；API 层默认当前空间"`
+	Domain    DOMAIN `json:"domain,omitempty" description:"产品域 delivery|ops；默认 delivery"`
+	Operator  string `json:"-"`
+}
+
+func (r *ProvisionPlatformCIRequest) Validate() error {
+	if r == nil {
+		return exception.NewBadRequest("request is required")
+	}
+	r.Namespace = strings.TrimSpace(r.Namespace)
+	r.Domain = NormalizeDomain(r.Domain)
+	if r.Domain == "" {
+		r.Domain = DOMAIN_DELIVERY
+	}
+	if !IsValidDomain(r.Domain) {
+		return exception.NewBadRequest("domain 无效，可选: delivery / ops")
+	}
+	return nil
+}
+
+// ProvisionPlatformCIResult 开通结果（幂等摘要）。
+type ProvisionPlatformCIResult struct {
+	Created []string                     `json:"created" description:"新创建的约定名"`
+	Skipped []string                     `json:"skipped" description:"已存在或冲突跳过"`
+	Missing []string                     `json:"missing" description:"无可引用目标"`
+	Failed  []ProvisionPlatformCIFailure `json:"failed" description:"失败项"`
+	Upgraded []string                    `json:"upgraded,omitempty" description:"已有引用补打托管标签"`
+}
+
+// ProvisionPlatformCIFailure 单项失败。
+type ProvisionPlatformCIFailure struct {
+	Name    string `json:"name"`
+	Message string `json:"message"`
+}
+
+// DescribePlatformCIStatusRequest 查询平台 CI 开通状态。
+type DescribePlatformCIStatusRequest struct {
+	Namespace string `json:"namespace,omitempty"`
+	Domain    DOMAIN `json:"domain,omitempty" form:"domain"`
+}
+
+func (r *DescribePlatformCIStatusRequest) Validate() error {
+	if r == nil {
+		return exception.NewBadRequest("request is required")
+	}
+	r.Namespace = strings.TrimSpace(r.Namespace)
+	r.Domain = NormalizeDomain(r.Domain)
+	if r.Domain == "" {
+		r.Domain = DOMAIN_DELIVERY
+	}
+	if !IsValidDomain(r.Domain) {
+		return exception.NewBadRequest("domain 无效，可选: delivery / ops")
+	}
 	return nil
 }
 

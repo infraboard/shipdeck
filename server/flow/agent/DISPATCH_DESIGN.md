@@ -150,7 +150,7 @@ L1  → L2                    唯一上行入口（帧）
 2. **同一 Task 只占一次槽**：先 CAS 任务行（queued→scheduling 或等价），成功才 TryIncr；CAS 失败禁止 INCR。已 INCR 后 CAS 失败必须立刻 DECR。  
 3. **Session fencing**：每次成功注册 `epoch++`；连接与写出携带 epoch；旧连接发现 epoch 落后则关闭。禁止两 Gateway 同时持有同一 Agent 的 live session。  
 4. **索引带租户**：倒排键为 `agent:idx:{namespace}:{env}`，禁止跨空间选人。  
-5. **Fabric 无明文 Secret**：含 Secret 的任务进 NATS 前必须已密封；未绑 MLE 的 Agent 只允许本节点直写，否则 `DISPATCH_UNSEALED_FORBIDDEN`。  
+5. **Fabric 无明文 Secret**：含 Secret 的任务进 NATS 前必须已密封；未绑 MLE 的 Agent 只允许本节点直写，否则 `DISPATCH_UNSEALED_FORBIDDEN`。**Secret 禁止写入 Pipeline SharedDir**（共享盘只承载数据；见 `template/PLATFORM_SCOPE_DESIGN.md` §5.5.5）。  
 6. **Presence 不可用时禁止离线屠宰**：Redis 报错则看门狗跳过「无 session → 失败任务」。Gateway `Touch` 若本地有连接但 session 键丢失，必须 **重新 Put**（自愈），避免 Redis 闪断或 flush 后误杀运行中任务。  
 7. **同一 `task_id` 同一时刻只允许一个 Agent 执行。** 一旦 Select 占槽并开始 Dispatch，在 Confirm 时钟结束前禁止改派。`ack_timeout` 按 **maybe-delivered**，不得当成「没送到」再选第二台。只有本进程 `Write` **明确失败** 才还槽再选。回收 CAS 成功后才允许新的 `TASK_RUN`（含 `max_retry`）。  
 8. **取消必须先落账。** 用户取消时立刻写 `cancel_requested`（及截止时间），再尽力 Dispatch cancel。Agent 不在线也不得只依赖「L3 失败就当没取消」。重连 Dump / 看门狗按该标志收口。

@@ -13,6 +13,8 @@
                 {{ isEnabled ? '启用' : '停用' }}
               </a-tag>
               <a-tag color="arcoblue" size="medium">{{ taskCount }} 步骤</a-tag>
+              <a-tag v-if="isForked" color="purple" size="medium">Fork 自平台</a-tag>
+              <a-tag v-if="isPlatformShelf" color="purple" size="medium">平台货架</a-tag>
               <a-tag v-if="catalogLabel !== '-'" color="gray" size="medium">
                 {{ catalogLabel }}
               </a-tag>
@@ -37,7 +39,7 @@
               <span class="disabled-btn-wrap">
                 <a-button type="outline" disabled>
                   <template #icon><icon-play-arrow /></template>
-                  运行
+                  {{ isPlatformShelf ? '引用运行' : '运行' }}
                 </a-button>
               </span>
             </a-tooltip>
@@ -47,19 +49,43 @@
                   <span class="disabled-btn-wrap">
                     <a-button type="outline" disabled>
                       <template #icon><icon-play-arrow /></template>
-                      运行
+                      {{ isPlatformShelf ? '引用运行' : '运行' }}
                     </a-button>
                   </span>
                 </a-tooltip>
                 <a-button v-else type="outline" @click="goRun">
                   <template #icon><icon-play-arrow /></template>
-                  运行
+                  {{ isPlatformShelf ? '引用运行' : '运行' }}
                 </a-button>
               </template>
             </PermAction>
-            <PermAction code="flow.pipeline:manage">
+            <PermAction v-if="isPlatformShelf" code="flow.template:fork">
               <template #default="{ disabled }">
-                <a-tooltip v-if="disabled" content="无编排权限">
+                <a-tooltip v-if="disabled" content="无 Fork 权限（可引用运行，但不能 Fork）">
+                  <span class="disabled-btn-wrap">
+                    <a-button disabled :loading="forking">Fork 到当前空间</a-button>
+                  </span>
+                </a-tooltip>
+                <a-button v-else :loading="forking" @click="handleFork">
+                  Fork 到当前空间
+                </a-button>
+              </template>
+            </PermAction>
+            <PermAction v-if="isForked" code="flow.template:fork">
+              <template #default="{ disabled }">
+                <a-tooltip v-if="disabled" content="无同步升级权限">
+                  <span class="disabled-btn-wrap">
+                    <a-button disabled :loading="syncing">同步平台版本</a-button>
+                  </span>
+                </a-tooltip>
+                <a-button v-else :loading="syncing" @click="openSyncForkPreview">
+                  同步平台版本
+                </a-button>
+              </template>
+            </PermAction>
+            <PermAction code="flow.template:manage">
+              <template #default="{ disabled }">
+                <a-tooltip v-if="disabled" content="无模板管理权限">
                   <span class="disabled-btn-wrap">
                     <a-button type="primary" disabled>
                       <template #icon><icon-edit /></template>
@@ -77,6 +103,28 @@
         </section>
 
         <div class="detail-body">
+          <a-alert
+            v-if="ciGuide.needsGuide"
+            type="warning"
+            show-icon
+            class="platform-ci-guide"
+          >
+            <div class="platform-ci-guide-row">
+              <p>{{ ciGuide.guideText }}</p>
+              <a-space>
+                <a-button size="small" @click="ciGuide.goSecrets">凭证管理</a-button>
+                <a-button
+                  v-if="ciGuide.canProvision"
+                  type="primary"
+                  size="small"
+                  :loading="ciGuide.provisioning"
+                  @click="ciGuide.provision"
+                >
+                  开通平台 CI
+                </a-button>
+              </a-space>
+            </div>
+          </a-alert>
           <div class="detail-tabs-card page-panel">
             <a-tabs v-model:active-key="activeTab" type="line">
               <a-tab-pane key="basic" title="基础信息">
@@ -278,6 +326,7 @@
                   <div class="detail-blocks">
                     <PipelineTemplateDagPreview
                       :tasks="detail.tasks || []"
+                      :fork-meta="detail.fork_meta || null"
                       :height="520"
                       interactive
                     />
@@ -375,6 +424,55 @@
         <a-button type="primary" @click="goBack">返回</a-button>
       </a-empty>
     </a-spin>
+
+    <a-modal
+      v-model:visible="syncModalVisible"
+      title="同步平台版本"
+      :ok-text="syncHasChanges ? '确认同步' : '关闭'"
+      :ok-button-props="{ disabled: syncing || !syncPreview }"
+      :confirm-loading="syncing"
+      unmount-on-close
+      @ok="confirmSyncFork"
+    >
+      <a-spin :loading="syncPreviewLoading">
+        <template v-if="syncPreview">
+          <p class="sync-version-line">
+            版本：
+            <code>{{ syncPreview.old_source_version || '（空）' }}</code>
+            →
+            <code>{{ syncPreview.new_source_version || '（空）' }}</code>
+          </p>
+          <a-empty v-if="!syncHasChanges" description="与平台源一致，无需同步" />
+          <div v-else class="sync-diff-blocks">
+            <section v-if="syncPreview.updated_steps?.length">
+              <h4>将更新</h4>
+              <ul>
+                <li v-for="k in syncPreview.updated_steps" :key="`u-${k}`"><code>{{ k }}</code></li>
+              </ul>
+            </section>
+            <section v-if="syncPreview.added_steps?.length">
+              <h4>平台新增</h4>
+              <ul>
+                <li v-for="k in syncPreview.added_steps" :key="`a-${k}`"><code>{{ k }}</code></li>
+              </ul>
+              <a-checkbox v-model="syncSkipAdded">跳过平台新增步（不同步加入）</a-checkbox>
+            </section>
+            <section v-if="syncPreview.removed_frozen_still_gone?.length">
+              <h4>你已删除的冻结步</h4>
+              <ul>
+                <li
+                  v-for="k in syncPreview.removed_frozen_still_gone"
+                  :key="`d-${k}`"
+                >
+                  <code>{{ k }}</code>
+                </li>
+              </ul>
+              <a-checkbox v-model="syncRestoreDeleted">恢复这些步骤</a-checkbox>
+            </section>
+          </div>
+        </template>
+      </a-spin>
+    </a-modal>
   </div>
 </template>
 
@@ -394,6 +492,7 @@ import FavoriteButton from '@/components/FavoriteButton.vue'
 import DetailTabOverviewShell from '@/components/shared/DetailTabOverviewShell.vue'
 import DetailTabMetricChip from '@/components/shared/DetailTabMetricChip.vue'
 import { useFootprintBack } from '@/composables/useFootprintBack'
+import { usePlatformCiCredentialGuide } from '@/composables/usePlatformCiCredentialGuide'
 import { useTabAnchor } from '@/composables/useTabAnchor'
 import { formatDurationSeconds } from '@/utils/pipelineRun'
 import { ensurePipelineTaskCatalog } from '@/utils/pipelineTask'
@@ -414,6 +513,32 @@ const workspaceMaps = reactive({
 
 const isEnabled = computed(() => detail.value?.enabled !== false)
 const taskCount = computed(() => (detail.value?.tasks || []).length)
+const isForked = computed(() => !!detail.value?.fork_meta?.source_template_id)
+const isPlatformShelf = computed(
+  () => String(detail.value?.namespace || '').trim() === 'system' && !isForked.value,
+)
+const ciGuideEnabled = computed(() => !isPlatformShelf.value)
+const ciGuide = usePlatformCiCredentialGuide({
+  enabled: ciGuideEnabled,
+  domain: 'delivery',
+})
+const forking = ref(false)
+const syncing = ref(false)
+const syncModalVisible = ref(false)
+const syncPreviewLoading = ref(false)
+const syncPreview = ref(null)
+const syncRestoreDeleted = ref(false)
+const syncSkipAdded = ref(false)
+
+const syncHasChanges = computed(() => {
+  const d = syncPreview.value
+  if (!d) return false
+  return (
+    (d.updated_steps || []).length > 0 ||
+    (d.added_steps || []).length > 0 ||
+    (d.removed_frozen_still_gone || []).length > 0
+  )
+})
 const paramCount = computed(() => (detail.value?.params || []).length)
 const runRoles = computed(() =>
   (detail.value?.run_roles || []).map((r) => String(r || '').trim()).filter(Boolean),
@@ -542,12 +667,80 @@ const loadDetail = async () => {
   }
   try {
     loading.value = true
-    detail.value = await API.flow.PipelineTemplateDetail(id)
+    const params = {}
+    const sn = String(route.query.source_namespace || '').trim()
+    if (sn) params.source_namespace = sn
+    detail.value = await API.flow.PipelineTemplateDetail(id, params)
+    await ciGuide.refresh()
   } catch (err) {
     detail.value = null
     Message.error(err?.message || '加载模板失败')
   } finally {
     loading.value = false
+  }
+}
+
+const handleFork = async () => {
+  const id = String(detail.value?.id || '').trim()
+  if (!id) return
+  try {
+    forking.value = true
+    const created = await API.flow.ForkPipelineTemplate({
+      source_template_id: id,
+      source_namespace: 'system',
+    })
+    Message.success('已 Fork 到当前空间')
+    router.push({
+      name: 'PipelineTemplateDetail',
+      params: { id: created.id },
+    })
+  } catch (err) {
+    Message.error(err?.message || 'Fork 失败')
+  } finally {
+    forking.value = false
+  }
+}
+
+const openSyncForkPreview = async () => {
+  const id = String(detail.value?.id || '').trim()
+  if (!id) return
+  syncModalVisible.value = true
+  syncPreview.value = null
+  syncRestoreDeleted.value = false
+  syncSkipAdded.value = false
+  syncPreviewLoading.value = true
+  try {
+    syncPreview.value = await API.flow.SyncForkPipelineTemplate(id, { dry_run: true })
+  } catch (err) {
+    syncModalVisible.value = false
+    Message.error(err?.message || '预览同步失败')
+  } finally {
+    syncPreviewLoading.value = false
+  }
+}
+
+const confirmSyncFork = async () => {
+  if (!syncHasChanges.value) {
+    syncModalVisible.value = false
+    return
+  }
+  const id = String(detail.value?.id || '').trim()
+  if (!id) return Promise.reject()
+  try {
+    syncing.value = true
+    const diff = await API.flow.SyncForkPipelineTemplate(id, {
+      dry_run: false,
+      restore_deleted_steps: syncRestoreDeleted.value,
+      skip_added_steps: syncSkipAdded.value,
+    })
+    Message.success(diff?.applied ? `同步完成：${diff.message || 'ok'}` : '无变更')
+    syncModalVisible.value = false
+    await loadDetail()
+  } catch (err) {
+    Message.error(err?.message || '同步失败')
+    return Promise.reject(err)
+  } finally {
+    syncing.value = false
   }
 }
 
@@ -563,9 +756,14 @@ const goRun = () => {
     Message.warning(runBlockReason.value)
     return
   }
+  const q = {}
+  const sn = String(route.query.source_namespace || '').trim()
+  if (sn) q.source_namespace = sn
+  else if (isPlatformShelf.value) q.source_namespace = 'system'
   router.push({
     name: 'PipelineRun',
     params: { templateId: String(detail.value?.id || route.params.id) },
+    query: q,
   })
 }
 
@@ -614,5 +812,43 @@ onMounted(async () => {
 .muted-text {
   font-size: 12px;
   color: var(--color-text-3);
+}
+
+.platform-ci-guide {
+  margin-bottom: 12px;
+}
+
+.platform-ci-guide-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.platform-ci-guide-row p {
+  margin: 0;
+  flex: 1;
+  min-width: 200px;
+}
+
+.sync-version-line {
+  margin: 0 0 12px;
+  color: var(--color-text-2);
+}
+
+.sync-diff-blocks section {
+  margin-bottom: 12px;
+}
+
+.sync-diff-blocks h4 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sync-diff-blocks ul {
+  margin: 0 0 8px;
+  padding-left: 18px;
 }
 </style>

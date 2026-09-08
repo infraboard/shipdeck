@@ -16,6 +16,8 @@
       </div>
       <code class="plugin-flow-node-code">{{ data.ref_job_name || data.node_name }}</code>
       <div class="plugin-flow-node-tags">
+        <span v-if="data.frozen" class="mini-tag frozen">平台冻结 · 使用平台 CI Runner</span>
+        <span v-else-if="data.local_runner" class="mini-tag local">仅本空间 Runner</span>
         <span v-if="categoryLabel" class="mini-tag">{{ categoryLabel }}</span>
         <span v-if="data.env_name" class="mini-tag env">{{ data.env_name }}</span>
         <span v-else class="mini-tag warn">未设环境</span>
@@ -169,6 +171,18 @@ const avatarBg = computed(() => {
   color: rgb(var(--primary-6));
   background: rgb(var(--primary-1));
   border-color: transparent;
+}
+
+.mini-tag.frozen {
+  color: #722ed1;
+  background: #f5e8ff;
+  border-color: #d3adf7;
+}
+
+.mini-tag.local {
+  color: var(--color-text-2);
+  background: var(--color-fill-2);
+  border-color: var(--color-border-2);
 }
 
 .mini-tag.warn {

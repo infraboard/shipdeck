@@ -3,8 +3,8 @@
   "display_name": "Python 代码质量上报",
   "description": "解析 Ruff JSON，上报 code_quality",
   "purpose": "pipeline",
-  "category": "quality",
-  "subcategory": "python",
+  "category": "test",
+  "subcategory": "code_quality",
   "runner_type": "docker_runner",
   "icon": "",
   "document_url": "",
@@ -17,9 +17,9 @@
       "value_type": "text",
       "required": true,
       "is_hidden": false,
-      "example": "python_code_quality:latest",
-      "value": "python_code_quality:latest",
-      "value_desc": "本地构建的插件镜像"
+      "example": "registry.cn-hangzhou.aliyuncs.com/infraboard/plugin_python_code_quality:latest",
+      "value": "registry.cn-hangzhou.aliyuncs.com/infraboard/plugin_python_code_quality:latest",
+      "value_desc": "阿里云 ACR 插件镜像"
     },
     {
       "number": 2,

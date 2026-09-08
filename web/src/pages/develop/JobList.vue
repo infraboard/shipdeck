@@ -30,27 +30,14 @@
         </a-button>
         <PermAction code="flow.job:manage">
           <template #default="{ disabled }">
-            <a-dropdown trigger="click" position="br" :disabled="disabled || builtinImporting">
-              <a-button :disabled="disabled || builtinImporting" :loading="builtinImporting">
-                <template #icon><icon-apps /></template>
-                从内置导入
-                <icon-down style="margin-left: 4px" />
-              </a-button>
-              <template #content>
-                <a-doption
-                  v-for="pack in builtinPacks"
-                  :key="pack.id"
-                  @click="handleBuiltinPackImport(pack.id)"
-                >
-                  <div class="builtin-option">
-                    <div class="builtin-option-title">{{ pack.title }}</div>
-                    <div class="builtin-option-hint">
-                      {{ pack.hint }} · {{ pack.jobNames.length }} 个
-                    </div>
-                  </div>
-                </a-doption>
-              </template>
-            </a-dropdown>
+            <a-button
+              :disabled="disabled || builtinImporting"
+              :loading="builtinImporting"
+              @click="builtinPickerVisible = true"
+            >
+              <template #icon><icon-apps /></template>
+              从内置导入
+            </a-button>
           </template>
         </PermAction>
         <a-button @click="triggerImport">
@@ -74,6 +61,12 @@
         />
       </div>
     </section>
+
+    <BuiltinJobPackPickerModal
+      v-model:visible="builtinPickerVisible"
+      :importing="builtinImporting"
+      @select="handleBuiltinPackImport"
+    />
 
     <div class="list-body">
       <div class="list-panel page-panel market-panel">
@@ -290,15 +283,19 @@
                             导出
                           </span>
                         </a-doption>
-                        <a-doption
-                          v-if="isOwnedJob(record) && canDeleteJob(record.status)"
-                          @click="confirmDelete(record)"
-                        >
-                          <span class="actions-more-item actions-more-danger">
-                            <icon-delete />
-                            删除
-                          </span>
-                        </a-doption>
+                        <PermAction v-if="isOwnedJob(record)" code="flow.job:manage">
+                          <template #default="{ disabled }">
+                            <a-doption
+                              :disabled="disabled"
+                              @click="confirmDelete(record)"
+                            >
+                              <span class="actions-more-item actions-more-danger">
+                                <icon-delete />
+                                删除
+                              </span>
+                            </a-doption>
+                          </template>
+                        </PermAction>
                       </template>
                     </a-dropdown>
                   </a-space>
@@ -413,12 +410,12 @@
                             导出
                           </span>
                         </a-doption>
-                        <PermAction
-                          v-if="isOwnedJob(record) && canDeleteJob(record.status)"
-                          code="flow.job:manage"
-                        >
+                        <PermAction v-if="isOwnedJob(record)" code="flow.job:manage">
                           <template #default="{ disabled }">
-                            <a-doption :disabled="disabled" @click="confirmDelete(record)">
+                            <a-doption
+                              :disabled="disabled"
+                              @click="confirmDelete(record)"
+                            >
                               <span class="actions-more-item actions-more-danger">
                                 <icon-delete />
                                 删除
@@ -474,7 +471,6 @@ import {
   IconApps,
   IconList,
   IconBook,
-  IconDown,
 } from '@arco-design/web-vue/es/icon'
 import API from '@/api'
 import PermAction from '@/components/PermAction.vue'
@@ -482,6 +478,7 @@ import token from '@/stores/token'
 import {
   JOB_CATEGORY_OPTIONS,
   JOB_PURPOSE_OPTIONS,
+  JOB_STATUS_DRAFT,
   canDeleteJob,
   canEditJobDefinition,
   ensureJobEnumCatalog,
@@ -504,6 +501,7 @@ import {
   downloadJobJson,
 } from '@/utils/jobImportExport'
 import { JOB_BUILTIN_PACKS, loadBuiltinJobPack } from '@/utils/jobBuiltinPacks'
+import BuiltinJobPackPickerModal from './job/BuiltinJobPackPickerModal.vue'
 
 const VIEW_MODE_KEY = 'devops.plugin-market.view'
 const CARD_PAGE_SIZE = 12
@@ -512,7 +510,7 @@ const TABLE_PAGE_SIZE = 10
 const router = useRouter()
 const loading = ref(false)
 const builtinImporting = ref(false)
-const builtinPacks = JOB_BUILTIN_PACKS
+const builtinPickerVisible = ref(false)
 const jobList = ref([])
 const searchKey = ref('')
 const filterStatus = ref(undefined)
@@ -754,7 +752,7 @@ const publishJobIfNeeded = async (job) => {
 }
 
 const handleBuiltinPackImport = async (packId) => {
-  const pack = builtinPacks.find((p) => p.id === packId)
+  const pack = JOB_BUILTIN_PACKS.find((p) => p.id === packId)
   if (!pack) return
   let payloads
   try {
@@ -830,6 +828,7 @@ const handleBuiltinPackImport = async (packId) => {
       Message.warning(`${summary}，失败 ${failed.length}（${failed[0]}）`)
     } else {
       Message.success(summary)
+      builtinPickerVisible.value = false
     }
     await loadJobs()
   } finally {
@@ -852,15 +851,26 @@ const handleExport = async (record) => {
 }
 
 const confirmDelete = (record) => {
-  if (!canDeleteJob(record.status)) {
-    Message.warning('已发布的插件请先撤回或废弃后再删除')
+  if (!isOwnedJob(record)) {
+    Message.warning('仅可删除本空间插件')
     return
   }
+  const name = record.display_name || record.name
+  const needUnpublish = !canDeleteJob(record.status)
   Modal.warning({
     title: '确认删除',
-    content: `确定要删除插件「${record.display_name || record.name}」吗？此操作不可恢复。`,
+    content: needUnpublish
+      ? `插件「${name}」当前为已发布。删除前将先撤回为草案（流水线将无法再引用），且不可恢复。确定继续？`
+      : `确定要删除插件「${name}」吗？此操作不可恢复。`,
     hideCancel: false,
     onOk: async () => {
+      if (needUnpublish) {
+        await API.flow.ChangeJobStatus(record.id, {
+          id: record.id,
+          status: JOB_STATUS_DRAFT,
+          change_describe: '删除前撤回为草案',
+        })
+      }
       await API.flow.DeleteJob(record.id)
       Message.success('插件已删除')
       await loadJobs()
@@ -1062,25 +1072,6 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 12px;
-}
-
-.builtin-option {
-  max-width: 320px;
-  padding: 2px 0;
-}
-
-.builtin-option-title {
-  font-size: 13px;
-  line-height: 20px;
-  color: var(--color-text-1);
-}
-
-.builtin-option-hint {
-  margin-top: 2px;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--color-text-3);
-  white-space: normal;
 }
 
 .plugin-card-shelf {

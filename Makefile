@@ -66,6 +66,9 @@ test-secret-lifecycle: ## Secret lifecycle notify acceptance unit tests (§11)
 smoke-secret-lifecycle: ## HTTP smoke: lifecycle preview/stats/scan + webhook fail (#7)
 	./server/scripts/secret-lifecycle-smoke.sh
 
+smoke-platform-scope: ## HTTP smoke: platform shelf / Fork / Sync dry_run / frozen guard / provision CI
+	./server/scripts/platform-scope-smoke.sh
+
 test-coverage: ## Run tests with coverage
 	@$(GOWORK_ENV) go test -short -coverprofile cover.out -covermode=atomic ${PKG_LIST} 
 	@cat cover.out >> coverage.txt

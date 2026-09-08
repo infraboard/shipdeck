@@ -133,6 +133,9 @@ func BuildTaskFromJob(j *Job, opt *BuildTaskOptions) (*task.Task, error) {
 	for k, v := range opt.Label {
 		label[k] = v
 	}
+	if ver := strings.TrimSpace(j.Version); ver != "" {
+		label["job_version"] = ver
+	}
 
 	tmpl := map[string]string{}
 	for k, v := range inputParams {

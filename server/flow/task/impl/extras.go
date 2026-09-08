@@ -91,6 +91,7 @@ func (i *TaskServiceImpl) CheckpointDispatch(ctx context.Context, in *task.Task)
 		"scheduled_at":        in.ScheduledAt,
 		"scheduled_confirmed": false,
 		"update_at":           now,
+		"extras":              in.Extras,
 	}
 	if in.ScheduledConfirmTTL > 0 {
 		updates["scheduled_confirm_ttl"] = in.ScheduledConfirmTTL

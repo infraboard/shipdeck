@@ -24,7 +24,7 @@
             <icon-list />
           </a-radio>
         </a-radio-group>
-        <PermAction code="flow.pipeline:manage">
+        <PermAction code="flow.template:manage">
           <template #default="{ disabled }">
             <a-button :disabled="disabled" @click="builtinPickerVisible = true">
               <template #icon><icon-apps /></template>
@@ -32,7 +32,7 @@
             </a-button>
           </template>
         </PermAction>
-        <PermAction code="flow.pipeline:manage">
+        <PermAction code="flow.template:manage">
           <template #default="{ disabled }">
             <a-button :disabled="disabled" @click="triggerImport">
               <template #icon><icon-upload /></template>
@@ -40,7 +40,7 @@
             </a-button>
           </template>
         </PermAction>
-        <PermAction code="flow.pipeline:manage">
+        <PermAction code="flow.template:manage">
           <template #default="{ disabled }">
             <a-button type="primary" :disabled="disabled" @click="goCreate">
               <template #icon><icon-plus /></template>
@@ -145,6 +145,9 @@
                   <a-tag v-if="record.strict" size="small" color="orangered">
                     严格模式
                   </a-tag>
+                  <a-tag v-if="isSystemTemplate(record)" size="small" color="purple">
+                    平台货架
+                  </a-tag>
                 </div>
 
                 <div class="tpl-card-footer" @click.stop>
@@ -160,11 +163,11 @@
                           @click="goRun(record)"
                         >
                           <template #icon><icon-play-arrow /></template>
-                          运行
+                          {{ isSystemTemplate(record) ? '引用运行' : '运行' }}
                         </a-button>
                       </template>
                     </PermAction>
-                    <PermAction code="flow.pipeline:manage">
+                    <PermAction code="flow.template:manage">
                       <template #default="{ disabled }">
                         <a-button
                           type="text"
@@ -199,7 +202,7 @@
                             导出 YAML
                           </span>
                         </a-doption>
-                        <PermAction code="flow.pipeline:manage">
+                        <PermAction code="flow.template:manage">
                           <template #default="{ disabled }">
                             <a-doption :disabled="disabled" @click="confirmDelete(record)">
                               <span class="actions-more-item actions-more-danger">
@@ -260,11 +263,11 @@
                           @click="goRun(record)"
                         >
                           <template #icon><icon-play-arrow /></template>
-                          运行
+                          {{ isSystemTemplate(record) ? '引用运行' : '运行' }}
                         </a-button>
                       </template>
                     </PermAction>
-                    <PermAction code="flow.pipeline:manage">
+                    <PermAction code="flow.template:manage">
                       <template #default="{ disabled }">
                         <a-button
                           type="text"
@@ -300,7 +303,7 @@
                             导出 YAML
                           </span>
                         </a-doption>
-                        <PermAction code="flow.pipeline:manage">
+                        <PermAction code="flow.template:manage">
                           <template #default="{ disabled }">
                             <a-doption :disabled="disabled" @click="confirmDelete(record)">
                               <span class="actions-more-item actions-more-danger">
@@ -440,6 +443,7 @@ const loadList = async () => {
       page_number: pagination.current,
       keywords: searchKey.value || undefined,
       enabled: filterEnabled.value,
+      include_system: true,
     })
     list.value = resp?.items || []
     pagination.total = Number(resp?.total || 0)
@@ -465,8 +469,18 @@ const handlePageChange = (page) => {
 }
 
 const goCreate = () => router.push({ name: 'PipelineTemplateCreate' })
-const goDetail = (record) =>
-  router.push({ name: 'PipelineTemplateDetail', params: { id: record.id } })
+const isSystemTemplate = (record) => String(record?.namespace || '').trim() === 'system'
+const goDetail = (record) => {
+  const q = {}
+  if (String(record?.namespace || '') === 'system') {
+    q.source_namespace = 'system'
+  }
+  router.push({
+    name: 'PipelineTemplateDetail',
+    params: { id: record.id },
+    query: q,
+  })
+}
 const goEdit = (record) =>
   router.push({ name: 'PipelineTemplateEdit', params: { id: record.id } })
 const goRun = (record) => {
@@ -474,7 +488,15 @@ const goRun = (record) => {
     Message.warning('模板已停用，请先启用后再运行')
     return
   }
-  router.push({ name: 'PipelineRun', params: { templateId: record.id } })
+  const q = {}
+  if (String(record?.namespace || '') === 'system') {
+    q.source_namespace = 'system'
+  }
+  router.push({
+    name: 'PipelineRun',
+    params: { templateId: record.id },
+    query: q,
+  })
 }
 const goRuns = (record) =>
   router.push({ name: 'PipelineTaskList', query: { template_id: record.id } })

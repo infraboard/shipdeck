@@ -17,9 +17,9 @@
       "value_type": "text",
       "required": true,
       "is_hidden": false,
-      "example": "go_coverage:latest",
-      "value": "go_coverage:latest",
-      "value_desc": "本地构建的插件镜像"
+      "example": "registry.cn-hangzhou.aliyuncs.com/infraboard/plugin_go_coverage:latest",
+      "value": "registry.cn-hangzhou.aliyuncs.com/infraboard/plugin_go_coverage:latest",
+      "value_desc": "阿里云 ACR 插件镜像"
     },
     {
       "number": 2,

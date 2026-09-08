@@ -24,6 +24,7 @@ const (
 	CodeScheduleOccupancyFull     = "SCHEDULE_OCCUPANCY_FULL"
 	CodeScheduleNoCandidate       = "SCHEDULE_NO_CANDIDATE"
 	CodeScheduleWaitTimeout       = "SCHEDULE_WAIT_TIMEOUT"
+	CodePlatformQuotaExceeded     = "PLATFORM_QUOTA_EXCEEDED"
 	CodeEnvPaused                 = "ENV_PAUSED"
 	CodeQueueFull                 = "QUEUE_FULL"
 	CodeAgentOccupancyReject      = "AGENT_OCCUPANCY_REJECT"

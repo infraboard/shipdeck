@@ -115,6 +115,16 @@ func IsValidSecurityLevel(level SECURITY_LEVEL) bool {
 	}
 }
 
+// DeniesPlatformRunner 是否因安全等级禁止「使用平台 CI Runner」（S2：L3+/L4）。
+func DeniesPlatformRunner(level SECURITY_LEVEL) bool {
+	switch NormalizeSecurityLevel(level) {
+	case SECURITY_L3, SECURITY_L4:
+		return true
+	default:
+		return false
+	}
+}
+
 type ACCESS_MODE string
 
 const (

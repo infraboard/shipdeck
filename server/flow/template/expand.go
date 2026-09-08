@@ -19,6 +19,8 @@ type ExpandOptions struct {
 	ParamOverlay      map[string]any
 	LabelOverlay      map[string]string
 	Namespace         string
+	// JobNamespace Job 物化查询空间；空则同 Namespace。platform_ref：Job 在 system，任务 Namespace 为业务。
+	JobNamespace      string
 	Description       string
 	SkipParamValidate bool
 	// AgentLabel 合并到每个步骤（至少需 env_name，可覆盖模板任务上的标签）。
@@ -61,7 +63,11 @@ func ExpandToRunPipelineRequest(ctx context.Context, tpl *Template, opt *ExpandO
 		return nil, err
 	}
 	if !opt.SkipJobHydrate {
-		tasks, err = hydrateTasksFromJobs(ctx, tasks, ns, opt.AgentLabel)
+		jobNS := strings.TrimSpace(opt.JobNamespace)
+		if jobNS == "" {
+			jobNS = ns
+		}
+		tasks, err = hydrateTasksFromJobs(ctx, tasks, jobNS, ns, opt.AgentLabel)
 		if err != nil {
 			return nil, err
 		}
@@ -109,10 +115,37 @@ func ExpandToRunPipelineRequest(ctx context.Context, tpl *Template, opt *ExpandO
 	req.WorkspaceGC = pipeline.NormalizeWorkspaceGC(tpl.WorkspaceGC)
 	req.WorkspaceBackend = pipeline.NormalizeWorkspaceBackend(tpl.WorkspaceBackend)
 	req.WorkspaceObjectURI = strings.TrimSpace(tpl.WorkspaceObjectURI)
+
+	StampPlatformEligibility(tasks, tpl.ForkMeta, RunParamNameSet(tpl.Params))
+	// platform_ref：直接跑系统空间平台模板（无 fork_meta）时，整图视为平台资格（P1d）
+	if tpl.ForkMeta == nil && strings.TrimSpace(tpl.Namespace) == namespace.SYSTEM_NS_CODE {
+		cfg := GetPlatformScopeConfig()
+		for _, t := range tasks {
+			if t == nil {
+				continue
+			}
+			t.InitEmbeddedFields()
+			if t.Extras == nil {
+				t.Extras = map[string]string{}
+			}
+			ForcePlatformRunnerEnv(t, cfg.PlatformRunnerEnv)
+			t.Extras[ExtraPlatformEligible] = "true"
+			t.Extras[ExtraPlatformRunnerNS] = cfg.PlatformRunnerNS
+			t.Extras[ExtraPlatformRunnerEnv] = cfg.PlatformRunnerEnv
+			StampSecretEnvDenyKeys(t)
+		}
+	}
+	if err := ApplyS2PlatformDeny(ctx, tasks, ns, nil); err != nil {
+		return nil, err
+	}
+	if err := ApplyS1TokenBrokerGate(ctx, tasks, ns, "", DefaultTokenBroker); err != nil {
+		return nil, err
+	}
+
 	return req, nil
 }
 
-func hydrateTasksFromJobs(ctx context.Context, tasks []*task.Task, ns string, agentOverlay map[string]string) ([]*task.Task, error) {
+func hydrateTasksFromJobs(ctx context.Context, tasks []*task.Task, jobNS, runtimeNS string, agentOverlay map[string]string) ([]*task.Task, error) {
 	out := make([]*task.Task, 0, len(tasks))
 	for i, t := range tasks {
 		if t == nil {
@@ -126,9 +159,12 @@ func hydrateTasksFromJobs(ctx context.Context, tasks []*task.Task, ns string, ag
 		if refJob == "" {
 			return nil, fmt.Errorf("task %q ref_job_name required", nodeName)
 		}
-		j, err := job.GetService().DescribeJob(ctx, job.NewDescribeJobRequest(refJob).SetNamespace(ns))
+		j, err := job.GetService().DescribeJob(ctx, job.NewDescribeJobRequest(refJob).SetNamespace(jobNS))
 		if err != nil {
 			return nil, fmt.Errorf("describe job %q for node %q: %w", refJob, nodeName, err)
+		}
+		if err := AssertPinnedJobVersion(t, j); err != nil {
+			return nil, err
 		}
 
 		agentLabel := map[string]string{}
@@ -145,9 +181,10 @@ func hydrateTasksFromJobs(ctx context.Context, tasks []*task.Task, ns string, ag
 			v := false
 			usesWS = &v
 		}
+		pinned := TaskJobVersion(t)
 		built, err := job.BuildTaskFromJob(j, &job.BuildTaskOptions{
 			NodeName:          nodeName,
-			Namespace:         ns,
+			Namespace:         runtimeNS,
 			Description:       t.Description,
 			InputParams:       t.InputParams,
 			AgentLabel:        agentLabel,
@@ -164,6 +201,9 @@ func hydrateTasksFromJobs(ctx context.Context, tasks []*task.Task, ns string, ag
 		})
 		if err != nil {
 			return nil, fmt.Errorf("build task from job %q (node %q): %w", refJob, nodeName, err)
+		}
+		if pinned == "" {
+			SetTaskJobVersion(built, "")
 		}
 		built.Id = t.Id
 		if built.Id == "" {

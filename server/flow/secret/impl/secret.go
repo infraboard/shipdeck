@@ -37,6 +37,11 @@ func (i *SecretServiceImpl) CreateSecret(ctx context.Context, req *secret.Create
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
+	if !req.AllowManagedPlatformCIProvision {
+		if err := secret.RejectUnauthorizedPlatformCICreate(req); err != nil {
+			return nil, err
+		}
+	}
 	if err := secret.ValidatePoliciesByLevel(req.SecurityLevel, &req.AccessPolicy, &req.StoragePolicy, &req.RotationPolicy, i.allowedEngines()...); err != nil {
 		return nil, err
 	}
@@ -131,6 +136,11 @@ func (i *SecretServiceImpl) UpdateSecret(ctx context.Context, req *secret.Update
 		return nil, err
 	}
 
+	wasManagedPlatformCI := secret.IsManagedPlatformCIRef(ins)
+	if err := secret.RejectManagedPlatformCIMutation(ins, req.SecretKind, req.RefSecretId, req.SecretValue, false); err != nil {
+		return nil, err
+	}
+
 	before := *ins
 	before.SecretLabel = cloneStringMap(ins.SecretLabel)
 	before.SecretExtension = cloneStringMap(ins.SecretExtension)
@@ -168,6 +178,12 @@ func (i *SecretServiceImpl) UpdateSecret(ctx context.Context, req *secret.Update
 	if req.StoragePolicy.MaxVersions > 0 && req.StoragePolicy.MaxVersions != prevStorage.MaxVersions {
 		ins.StoragePolicy.MaxVersions = req.StoragePolicy.MaxVersions
 		maxVersionsChanged = true
+	}
+
+	if wasManagedPlatformCI {
+		ins.SecretLabel = secret.EnsureManagedPlatformCILabels(ins.SecretLabel)
+		ins.SecretKind = prevKind
+		ins.RefSecretId = prevRef
 	}
 
 	// L2+ 若仍为 open（常见于从 L1 升级），自动改为空 allowlist（默认拒绝，待配置规则）

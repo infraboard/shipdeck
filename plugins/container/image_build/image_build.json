@@ -17,9 +17,9 @@
       "value_type": "text",
       "required": true,
       "is_hidden": false,
-      "example": "image_build:latest",
-      "value": "image_build:latest",
-      "value_desc": "本插件镜像"
+      "example": "registry.cn-hangzhou.aliyuncs.com/infraboard/plugin_image_build:latest",
+      "value": "registry.cn-hangzhou.aliyuncs.com/infraboard/plugin_image_build:latest",
+      "value_desc": "阿里云 ACR 插件镜像"
     },
     {
       "number": 2,
@@ -81,7 +81,7 @@
       "is_hidden": true,
       "value": "true"
     },
-	{
+    {
       "number": 8,
       "name": "mount_docker_sock",
       "name_desc": "挂载 Docker Socket",

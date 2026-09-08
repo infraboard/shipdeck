@@ -599,7 +599,8 @@ func (i *TriggerServiceImpl) dispatchPipeline(ctx context.Context, rec *trigger.
 	if aid := strings.TrimSpace(rec.AppId); aid != "" {
 		runReq.Labels["application_id"] = aid
 	}
-	runReq.TriggerSource = trigger.PipelineTriggerSource(rec.TriggerType)
+	// TRIGGER_TYPE 与 pipeline.TRIGGER_SOURCE 同字面量（manual|cron|webhook）
+	runReq.TriggerSource = pipeline.NormalizeTriggerSource(pipeline.TRIGGER_SOURCE(rec.TriggerType))
 	runReq.TriggerRefId = rec.ID
 	if rec.TriggerType == trigger.TRIGGER_TYPE_CRON {
 		if sid := strings.TrimSpace(runReq.Labels["cron_schedule_id"]); sid != "" {

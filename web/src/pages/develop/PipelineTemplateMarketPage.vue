@@ -7,7 +7,7 @@
           <a-tag color="arcoblue" size="medium">{{ filteredList.length }}</a-tag>
         </div>
         <p class="detail-hero-desc">
-          挑选已启用的模板，填写运行参数后发起一次流水线运行
+          挑选已启用的模板（含平台货架），填写运行参数后发起一次流水线运行
         </p>
       </div>
       <div class="detail-hero-actions">
@@ -54,6 +54,13 @@
                 </div>
               </div>
               <div class="market-card-meta">
+                <a-tag
+                  v-if="isSystemTemplate(item)"
+                  size="small"
+                  color="purple"
+                >
+                  平台货架
+                </a-tag>
                 <a-tag size="small" color="arcoblue">{{ (item.tasks || []).length }} 步骤</a-tag>
                 <a-tag v-if="item.catalog && item.catalog !== '*'" size="small">
                   {{ item.catalog }}
@@ -67,13 +74,13 @@
                   <span class="disabled-btn-wrap">
                     <a-button type="primary" disabled>
                       <template #icon><icon-play-arrow /></template>
-                      运行
+                      {{ isSystemTemplate(item) ? '引用运行' : '运行' }}
                     </a-button>
                   </span>
                 </a-tooltip>
                 <a-button v-else type="primary" @click="goRun(item)">
                   <template #icon><icon-play-arrow /></template>
-                  运行
+                  {{ isSystemTemplate(item) ? '引用运行' : '运行' }}
                 </a-button>
                 <a-button
                   v-if="latestRunMap.get(item.id)"
@@ -117,6 +124,8 @@ const runBlockReason = (item) => {
   return auth.ok ? '' : auth.reason
 }
 
+const isSystemTemplate = (item) => String(item?.namespace || '').trim() === 'system'
+
 const filteredList = computed(() => {
   const kw = searchKey.value.trim().toLowerCase()
   return (list.value || []).filter((item) => {
@@ -142,6 +151,7 @@ const loadList = async () => {
         page_size: 200,
         page_number: 1,
         enabled: true,
+        include_system: true,
       }),
       API.flow.PipelineTaskList({
         page_size: 300,
@@ -163,9 +173,24 @@ const resetFilters = () => {
 }
 
 const goManage = () => router.push({ name: 'PipelineManage' })
-const goRun = (item) => router.push({ name: 'PipelineRun', params: { templateId: item.id } })
-const goDetail = (item) =>
-  router.push({ name: 'PipelineTemplateDetail', params: { id: item.id } })
+const goRun = (item) => {
+  const q = {}
+  if (isSystemTemplate(item)) q.source_namespace = 'system'
+  router.push({
+    name: 'PipelineRun',
+    params: { templateId: item.id },
+    query: q,
+  })
+}
+const goDetail = (item) => {
+  const q = {}
+  if (isSystemTemplate(item)) q.source_namespace = 'system'
+  router.push({
+    name: 'PipelineTemplateDetail',
+    params: { id: item.id },
+    query: q,
+  })
+}
 const goLastRun = (templateId) => {
   const run = latestRunMap.value.get(templateId)
   if (!run?.id) return

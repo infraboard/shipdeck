@@ -10,6 +10,14 @@
           移除
         </a-button>
       </div>
+      <a-alert
+        v-if="isFrozen"
+        type="warning"
+        class="frozen-tip"
+        show-icon
+      >
+        平台冻结步：可删除或改展示名/失败策略/条件；不可改插件体、Agent 环境、共享目录与入参（保存时服务端校验指纹）。若步骤绑定 L3/L4 Secret，运行时不可使用平台 CI Runner，仅本空间 Runner。
+      </a-alert>
       <a-form layout="vertical" class="node-config-form">
         <a-form-item label="节点名称" required>
           <a-input :model-value="node.data.node_name || node.id" disabled />
@@ -47,6 +55,8 @@
         >
           <AgentEnvField
             :model-value="node.data.env_name || ''"
+            :disabled="isFrozen"
+            disabled-reason="平台冻结步不可改 Agent 环境"
             @update:model-value="(v) => patch({ env_name: v || '' })"
           />
         </a-form-item>
@@ -56,6 +66,7 @@
         >
           <a-switch
             :model-value="!!node.data.uses_workspace"
+            :disabled="isFrozen"
             @update:model-value="(v) => patchUsesWorkspace(v)"
           />
         </a-form-item>
@@ -68,6 +79,7 @@
             :model-value="affinitySelectValue"
             allow-clear
             placeholder="默认（跟随）"
+            :disabled="isFrozen"
             @change="(v) => patchAffinity(v)"
           >
             <a-option value="pipeline">跟随流水线粘滞组</a-option>
@@ -80,6 +92,7 @@
             :model-value="sameAsNode"
             placeholder="上游节点名，如 clone"
             allow-clear
+            :disabled="isFrozen"
             @update:model-value="(v) => patchSameAsNode(v)"
           />
         </a-form-item>
@@ -111,6 +124,7 @@
             <a-input
               :model-value="node.data.input_params?.[key] ?? ''"
               allow-clear
+              :disabled="isFrozen"
               @update:model-value="(v) => patchParam(key, v)"
             />
           </div>
@@ -131,6 +145,8 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['update', 'remove'])
+
+const isFrozen = computed(() => !!props.node?.data?.frozen)
 
 const paramEntries = computed(() => Object.keys(props.node?.data?.input_params || {}))
 
@@ -228,6 +244,17 @@ watch(
       const detail = await API.flow.JobDetail(name)
       // 异步返回时节点可能已切换
       if (!props.node || props.node.id !== nodeId) return
+      // 冻结步禁止用 Job 定义重写入参（会改指纹）
+      if (props.node.data.frozen) {
+        patch({
+          job_snapshot: detail,
+          runner_type: props.node.data.runner_type || detail.runner_type,
+          category: props.node.data.category || detail.category,
+          display_name:
+            props.node.data.display_name || detail.display_name || detail.name,
+        })
+        return
+      }
       const params = Object.fromEntries(
         (detail?.input_params || [])
           .filter((p) => p?.name)
@@ -301,6 +328,10 @@ watch(
 .node-config-form {
   padding: 12px 16px 24px;
   box-sizing: border-box;
+}
+
+.frozen-tip {
+  margin: 12px 16px 0;
 }
 
 .build-cache-tip {

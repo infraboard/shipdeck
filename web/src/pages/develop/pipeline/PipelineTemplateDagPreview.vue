@@ -84,6 +84,8 @@ const props = defineProps({
   showToolbar: { type: Boolean, default: true },
   /** 受控选中节点 id */
   selectedNodeId: { type: String, default: '' },
+  /** Fork 元数据：用于冻结 / 仅本空间徽章 */
+  forkMeta: { type: Object, default: null },
 })
 
 const emit = defineEmits(['node-click', 'pane-click', 'update:selectedNodeId', 'fullscreen-change'])
@@ -116,7 +118,9 @@ const applySelection = (list, selectedId) =>
   }))
 
 const rebuild = () => {
-  const flow = templateTasksToPreviewFlow(props.tasks || [])
+  const flow = templateTasksToPreviewFlow(props.tasks || [], {
+    forkMeta: props.forkMeta || null,
+  })
   nodes.value = applySelection(flow.nodes, props.selectedNodeId)
   edges.value = flow.edges.map((edge) => ({
     ...edge,
@@ -213,6 +217,7 @@ const onKeydown = (e) => {
 }
 
 watch(() => props.tasks, rebuild, { immediate: true, deep: true })
+watch(() => props.forkMeta, rebuild, { deep: true })
 watch(
   () => props.selectedNodeId,
   () => {

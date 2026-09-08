@@ -46,6 +46,8 @@ type RunTaskRequest struct {
 
 	// 运行参数, 比如构建任务的代码分支、部署任务的目标环境等 作为环境变量传递给任务脚本执行
 	InputParams map[string]string `json:"input_params"`
+	// EnvFileDenyKeys 禁止写入 Task 私有 intput.env 的键（Secret / 令牌）；仍可进进程 env。
+	EnvFileDenyKeys []string `json:"env_file_deny_keys,omitempty"`
 	// RunnerSpec 为 Runner 专用配置（map），例如 docker_runner 的 docker_runner_spec JSON 放在此 map 的对应键下
 	RunnerSpec map[string]string `json:"runner_spec"`
 	// 工作目录, 任务执行过程中产生的文件都放在这个目录下, 由Agent负责清理

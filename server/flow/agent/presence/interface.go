@@ -25,6 +25,8 @@ type Presence interface {
 	ProjectIndex(ctx context.Context, agentID, namespace, env string, enabled bool, maxRunning int) error
 	TryIncrRunning(ctx context.Context, agentID string) (int, error)
 	DecrRunning(ctx context.Context, agentID string) error
+	TryIncrPlatformQuota(ctx context.Context, runtimeNS string, limit int) (int, error)
+	DecrPlatformQuota(ctx context.Context, runtimeNS string) error
 	Running(ctx context.Context, agentID string) (int, error)
 	SetDraining(ctx context.Context, agentID string, on bool) error
 	RepairOccupancy(ctx context.Context, agentID string, count int) (int, error)

@@ -42,7 +42,11 @@ const (
 	PermFlowTaskRead        = "flow.task:read"
 	PermFlowSecretRead      = "flow.secret:read"
 	PermFlowSecretManage    = "flow.secret:manage"
+	// PermFlowSecretProvisionPlatformCI 开通托管平台 CI 引用（与 manage/run 正交）
+	PermFlowSecretProvisionPlatformCI = "flow.secret:provision_platform_ci"
 	PermFlowTemplateRead    = "flow.template:read"
+	// PermFlowTemplateFork 从平台货架 Fork 到当前空间（与 run/read/manage 正交，不隐含）
+	PermFlowTemplateFork    = "flow.template:fork"
 	PermFlowTemplateManage  = "flow.template:manage"
 	PermFlowApplicationRead = "flow.application:read"
 	PermFlowApplicationManage = "flow.application:manage"

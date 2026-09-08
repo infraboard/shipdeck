@@ -44,10 +44,7 @@ func (h *PipelineRestfulApiHandler) authorizeTemplateRunAtAPI(r *restful.Request
 	if ns == "" {
 		ns = namespaceFromToken(r)
 	}
-	tpl, err := h.templateSvc.DescribeTemplate(r.Request.Context(), &template.DescribeTemplateRequest{
-		Id:        tid,
-		Namespace: ns,
-	})
+	tpl, err := template.ResolveForRun(r.Request.Context(), tid, ns)
 	if err != nil {
 		return err
 	}

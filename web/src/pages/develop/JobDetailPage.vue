@@ -587,7 +587,7 @@ const isOwned = computed(() => {
 })
 const nextStatuses = computed(() => jobNextStatuses(detail.value?.status))
 const canEdit = computed(() => isOwned.value && canEditJobDefinition(detail.value?.status))
-const canRemove = computed(() => isOwned.value && canDeleteJob(detail.value?.status))
+const canRemove = computed(() => isOwned.value)
 const canPublish = computed(
   () =>
     isOwned.value &&
@@ -752,15 +752,26 @@ const confirmUnpublish = () => {
 
 const confirmDelete = () => {
   if (!detail.value) return
-  if (!canDeleteJob(detail.value.status)) {
-    Message.warning('已发布的插件请先撤回或废弃后再删除')
+  if (!isOwned.value) {
+    Message.warning('仅可删除本空间插件')
     return
   }
+  const name = detail.value.display_name || detail.value.name
+  const needUnpublish = !canDeleteJob(detail.value.status)
   Modal.warning({
     title: '确认删除',
-    content: `确定要删除插件「${detail.value.display_name || detail.value.name}」吗？此操作不可恢复。`,
+    content: needUnpublish
+      ? `插件「${name}」当前为已发布。删除前将先撤回为草案（流水线将无法再引用），且不可恢复。确定继续？`
+      : `确定要删除插件「${name}」吗？此操作不可恢复。`,
     hideCancel: false,
     onOk: async () => {
+      if (needUnpublish) {
+        await API.flow.ChangeJobStatus(detail.value.id, {
+          id: detail.value.id,
+          status: JOB_STATUS_DRAFT,
+          change_describe: '删除前撤回为草案',
+        })
+      }
       await API.flow.DeleteJob(detail.value.id)
       Message.success('插件已删除')
       router.replace({ name: 'JobList' })

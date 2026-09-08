@@ -62,7 +62,7 @@ func (h *SecretRestfulApiHandler) Init() error {
 
 	ws.Route(ws.POST("").To(h.CreateSecret).
 		Doc("创建密钥").
-		Notes("创建密钥。OpenAPI 可用；可传 secret_value 明文，或 secret_value_sealed（用 GET /secret/platform_encryption 公钥密封）。二者勿同时传。需 flow.secret:manage。").
+		Notes("创建密钥。OpenAPI 可用；可传 secret_value 明文，或 secret_value_sealed（用 GET /secret/platform_encryption 公钥密封）。二者勿同时传。需 flow.secret:manage。平台 CI 约定名请用 POST /secret/provision_platform_ci。").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.OpenAPI(true)).
@@ -70,6 +70,26 @@ func (h *SecretRestfulApiHandler) Init() error {
 		Reads(secret.CreateSecretSpec{}).
 		Writes(secret.Secret{}).
 		Returns(200, "OK", secret.Secret{}))
+
+	ws.Route(ws.POST("/provision_platform_ci").To(h.ProvisionPlatformCI).
+		Doc("开通平台 CI 托管引用").
+		Notes("业务空间幂等创建 devops_api_token / registry 托管 reference（本地无密文）。需 flow.secret:provision_platform_ci。系统空间禁止调用。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowSecretProvisionPlatformCI)).
+		Reads(secret.ProvisionPlatformCIRequest{}).
+		Writes(secret.ProvisionPlatformCIResult{}).
+		Returns(200, "OK", secret.ProvisionPlatformCIResult{}))
+
+	ws.Route(ws.GET("/platform_ci_status").To(h.DescribePlatformCIStatus).
+		Doc("平台 CI 凭据开通状态").
+		Notes("查询约定名 devops_api_token / registry 是否已开通可解析引用。需 flow.secret:provision_platform_ci（与开通同权，便于 Run 引导）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowSecretProvisionPlatformCI)).
+		Param(restful.QueryParameter("domain", "产品域 delivery|ops").DataType("string")).
+		Writes(secret.PlatformCIStatus{}).
+		Returns(200, "OK", secret.PlatformCIStatus{}))
 
 	ws.Route(ws.PUT("").To(h.UpdateSecret).
 		Doc("更新密钥").

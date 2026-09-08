@@ -69,6 +69,8 @@ type Command struct {
 	Kind      string
 	CorrID    string
 	Namespace string
+	// AllowPlatformNS 非空时：session.ns 可为该平台空间（业务→system:ci 例外，P1c）。
+	AllowPlatformNS string
 	Epoch     int64
 	Message   *protocol.Message
 	Unsealed  bool

@@ -634,21 +634,29 @@ func hydratePipelineTasksBatch(ctx context.Context, items []*pipeline.PipelineTa
 }
 
 func expandFromTemplate(ctx context.Context, in *pipeline.RunPipelineRequest) (*pipeline.RunPipelineRequest, *template.Template, error) {
-	reqNS := strings.TrimSpace(in.Namespace)
-	tpl, err := template.GetService().DescribeTemplate(ctx, &template.DescribeTemplateRequest{
-		Id:        strings.TrimSpace(in.TemplateId),
-		Namespace: reqNS,
-	})
+	callerNS := strings.TrimSpace(in.Namespace)
+	tpl, err := template.ResolveForRun(ctx, strings.TrimSpace(in.TemplateId), callerNS)
 	if err != nil {
 		return nil, nil, err
 	}
 	tpl.InitDefaults()
-	// 展开与 Job 水合须使用模板落库空间（与 Describe/List 一致）
-	runNS := strings.TrimSpace(tpl.Namespace)
+
+	// 运行时 namespace 恒为调用方业务空间（platform_ref：定义在 system，任务记业务 ns）
+	runNS := callerNS
 	if runNS == "" {
-		runNS = reqNS
+		runNS = strings.TrimSpace(tpl.Namespace)
+	}
+	if runNS == "" {
+		runNS = namespace.DEFAULT_NS_NAME
 	}
 	in.Namespace = runNS
+
+	// Job 物化从模板所在空间取（平台 Job 在 system）
+	jobNS := strings.TrimSpace(tpl.Namespace)
+	if jobNS == "" {
+		jobNS = runNS
+	}
+
 	overlay := map[string]any{}
 	for _, p := range in.Params {
 		if p == nil || strings.TrimSpace(p.Name) == "" {
@@ -662,19 +670,18 @@ func expandFromTemplate(ctx context.Context, in *pipeline.RunPipelineRequest) (*
 	}
 	req, err := template.ExpandToRunPipelineRequest(ctx, tpl, &template.ExpandOptions{
 		ParamOverlay: overlay,
-		LabelOverlay: in.Labels, // 含 blueprint_plan_key / entity / stage 等，须覆盖模板 labels
+		LabelOverlay: in.Labels,
 		Namespace:    runNS,
+		JobNamespace: jobNS,
 		Description:  in.Description,
 		AgentLabel:   agentLabel,
 	})
 	if err != nil {
 		return nil, nil, exception.NewBadRequest("expand template: %s", err)
 	}
-	// 保留调用方显式 Strict（若传入）
 	if in.Strict != nil {
 		req.Strict = in.Strict
 	}
-	// 蓝图入口：Expand 重建 Request 时须保留所属蓝图与计划键
 	req.RefBlueprintId = strings.TrimSpace(in.RefBlueprintId)
 	if key := strings.TrimSpace(in.BlueprintPlanKey); key != "" {
 		req.BlueprintPlanKey = key

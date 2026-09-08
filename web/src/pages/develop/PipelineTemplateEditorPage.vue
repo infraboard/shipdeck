@@ -12,6 +12,7 @@
               {{ isEditMode ? '编辑编排' : '新建编排' }}
             </a-tag>
             <a-tag color="gray" size="medium">{{ nodes.length }} 步骤</a-tag>
+            <a-tag v-if="form.fork_meta" color="purple" size="medium">平台冻结</a-tag>
           </div>
           <p class="detail-hero-desc">
             从左侧插件货架挑选步骤，拖拽连线编排 DAG；右侧配置 Agent 环境与入参
@@ -22,15 +23,36 @@
             统一 Agent 环境
           </a-button>
           <a-button @click="goBack">取消</a-button>
-          <PermAction code="flow.pipeline:manage">
+          <PermAction code="flow.template:manage">
             <template #default="{ disabled }">
-              <a-button type="primary" :disabled="disabled" :loading="saving" @click="handleSave">
+              <a-tooltip v-if="disabled" content="无模板管理权限">
+                <span class="disabled-btn-wrap">
+                  <a-button type="primary" disabled :loading="saving">
+                    保存模板
+                  </a-button>
+                </span>
+              </a-tooltip>
+              <a-button
+                v-else
+                type="primary"
+                :loading="saving"
+                @click="handleSave"
+              >
                 保存模板
               </a-button>
             </template>
           </PermAction>
         </div>
       </section>
+
+      <a-alert
+        v-if="form.fork_meta"
+        type="info"
+        show-icon
+        class="import-checklist"
+      >
+        本模板由平台 Fork：带「平台冻结」标记的步骤可删不可改体；新增步骤仅本空间 Agent。开启平台选人后，冻结步可「使用平台 CI Runner」。
+      </a-alert>
 
       <a-alert
         v-if="importChecklistVisible"
@@ -385,7 +407,7 @@
                 :key="selectedNodeId || 'empty'"
                 :node="selectedNode"
                 @update="updateNodeData"
-                @remove="removeNode"
+                @remove="confirmRemoveNode"
               />
             </div>
           </div>
@@ -405,7 +427,7 @@
 <script setup>
 import { computed, markRaw, ref, reactive, onMounted, onBeforeUnmount, provide, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
-import { Message } from '@arco-design/web-vue'
+import { Message, Modal } from '@arco-design/web-vue'
 import {
   IconLeft,
   IconRight,
@@ -484,6 +506,7 @@ const form = reactive({
   workspace_affinity: 'none',
   labels: {},
   extras: {},
+  fork_meta: null,
 })
 
 const runParams = ref([])
@@ -547,6 +570,23 @@ const {
   defaultViewport,
 })
 
+const confirmRemoveNode = (id) => {
+  const node = nodes.value.find((n) => n.id === id)
+  if (!node) return
+  if (node.data?.frozen) {
+    Modal.confirm({
+      title: '删除平台冻结步？',
+      content:
+        '删除后该步将失去平台 CI Runner 资格快照中的对应项；可继续编排本空间步骤。此操作保存后生效。',
+      okText: '删除',
+      okButtonProps: { status: 'danger' },
+      onOk: () => removeNode(id),
+    })
+    return
+  }
+  removeNode(id)
+}
+
 const openBulkEnvPicker = () => {
   if (!nodes.value.length) {
     Message.warning('请先添加步骤')
@@ -563,10 +603,22 @@ const applyBulkEnv = (picked) => {
     Message.warning('请选择 Agent 环境')
     return
   }
+  let applied = 0
+  let skipped = 0
   for (const n of nodes.value) {
+    if (n.data?.frozen) {
+      skipped += 1
+      continue
+    }
     updateNodeData(n.id, { env_name: env })
+    applied += 1
   }
-  Message.success(`已将 ${nodes.value.length} 个步骤的 Agent 环境设为「${env}」`)
+  if (!applied) {
+    Message.warning('所选步骤均为平台冻结步，不可批量改环境')
+    return
+  }
+  const skipHint = skipped ? `（跳过 ${skipped} 个冻结步）` : ''
+  Message.success(`已将 ${applied} 个步骤的 Agent 环境设为「${env}」${skipHint}`)
   importChecklistVisible.value = false
 }
 
@@ -729,7 +781,7 @@ const onKeydown = (e) => {
   if (!deleteKeys.has(e.key) || !selectedNodeId.value) return
   if (isEditableKeyTarget(e.target)) return
   e.preventDefault()
-  removeNode(selectedNodeId.value)
+  confirmRemoveNode(selectedNodeId.value)
 }
 
 const validateBeforeSave = () => {
@@ -881,8 +933,9 @@ const applyImportDraft = (draft) => {
   form.workspace_affinity = String(draft.workspace_affinity || 'none').trim() || 'none'
   form.labels = draft.labels && typeof draft.labels === 'object' ? { ...draft.labels } : {}
   form.extras = draft.extras && typeof draft.extras === 'object' ? { ...draft.extras } : {}
+  form.fork_meta = draft.fork_meta || null
   runParams.value = (draft.params || []).map((item) => ({ ...item }))
-  const flow = tasksToEditorFlow(draft.tasks || [])
+  const flow = tasksToEditorFlow(draft.tasks || [], { forkMeta: form.fork_meta })
   nodes.value = flow.nodes
   edges.value = flow.edges
 }

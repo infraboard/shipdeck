@@ -17,9 +17,9 @@
       "value_type": "text",
       "required": true,
       "is_hidden": false,
-      "example": "stateful_demo:latest",
-      "value": "stateful_demo:latest",
-      "value_desc": "本地构建的 stateful_demo 镜像"
+      "example": "registry.cn-hangzhou.aliyuncs.com/infraboard/plugin_stateful_demo:latest",
+      "value": "registry.cn-hangzhou.aliyuncs.com/infraboard/plugin_stateful_demo:latest",
+      "value_desc": "阿里云 ACR 插件镜像"
     },
     {
       "number": 2,
@@ -99,9 +99,18 @@
       "value": "ticket",
       "example": "ticket",
       "enum_options": [
-        { "label": "工单轮询", "value": "ticket" },
-        { "label": "分批处理", "value": "batch" },
-        { "label": "人工门禁", "value": "gate" }
+        {
+          "label": "工单轮询",
+          "value": "ticket"
+        },
+        {
+          "label": "分批处理",
+          "value": "batch"
+        },
+        {
+          "label": "人工门禁",
+          "value": "gate"
+        }
       ]
     },
     {
@@ -134,9 +143,18 @@
       "value": "",
       "example": "approved",
       "enum_options": [
-        { "label": "按轮询次数", "value": "" },
-        { "label": "本轮通过", "value": "approved" },
-        { "label": "本轮拒绝", "value": "rejected" }
+        {
+          "label": "按轮询次数",
+          "value": ""
+        },
+        {
+          "label": "本轮通过",
+          "value": "approved"
+        },
+        {
+          "label": "本轮拒绝",
+          "value": "rejected"
+        }
       ]
     },
     {

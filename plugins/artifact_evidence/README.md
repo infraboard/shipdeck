@@ -72,22 +72,19 @@
 
 ## 构建
 
-```bash
-cd plugins/artifact_evidence
-docker build --pull=false -f register/Dockerfile -t register_artifact:latest .
-docker build --pull=false -f go/go_unit_test/Dockerfile -t go_unit_test:latest .
-docker build --pull=false -f java/java_unit_test/Dockerfile -t java_unit_test:latest .
-docker build --pull=false -f node/node_unit_test/Dockerfile -t node_unit_test:latest .
-docker build --pull=false -f python/python_unit_test/Dockerfile -t python_unit_test:latest .
-# … 其余同前
-```
+镜像统一推到阿里云 ACR：
 
-语言 CI 模板与导入清单见 [`docs/templates`](../../docs/templates/)、[`docs/templates/IMPORT.md`](../../docs/templates/IMPORT.md)。
-
-一键构建：
+`registry.cn-hangzhou.aliyuncs.com/infraboard/plugin_<name>:latest`
 
 ```bash
 cd plugins/artifact_evidence
 make build-all   # 或 make build-go / build-java / build-node / build-python / build-common
+make push-all    # 构建并推送
 make test
+```
+
+全仓插件（含 git/container/mdeploy 等）：
+
+```bash
+cd plugins && make push-all
 ```

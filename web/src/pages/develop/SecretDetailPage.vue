@@ -19,6 +19,7 @@
                 {{ secretKindLabel(resolveSecretKind(detail)) }}
               </a-tag>
               <a-tag v-if="isReference" color="purple" size="medium">一级引用</a-tag>
+              <a-tag v-if="isManagedPlatformCi" color="magenta" size="medium">平台托管</a-tag>
               <a-tag :color="secretSecurityLevelColor(detail.security_level)" size="medium">
                 {{ secretSecurityLevelLabel(detail.security_level) }}
               </a-tag>
@@ -109,6 +110,15 @@
         </section>
 
         <div class="detail-body">
+          <a-alert
+            v-if="isManagedPlatformCi"
+            type="warning"
+            class="rotation-reminder"
+            :show-icon="true"
+            banner
+          >
+            平台托管 CI 引用：禁止改绑目标 / 改成值类型 / 写入本地密文；密文与 Share 由系统空间维护。可调整本空间 AccessPolicy；关闭开通请删除本条。
+          </a-alert>
           <a-alert
             v-if="apiKeySyncSource"
             type="info"
@@ -949,6 +959,7 @@ import {
   encryptTypeLabel,
   ensureSecretCatalog,
   isSecretReference,
+  isManagedPlatformCiRef,
   resolveSecretKind,
   resourceKindLabel,
   rotationModeLabel,
@@ -987,6 +998,7 @@ const { goBack } = useFootprintBack({ name: routes.value.list })
 const { activeTab } = useTabAnchor(['basic', 'share', 'access', 'rotation', 'versions', 'events'])
 
 const isReference = computed(() => isSecretReference(detail.value))
+const isManagedPlatformCi = computed(() => isManagedPlatformCiRef(detail.value))
 const shareNamespaces = computed(() => detail.value?.share_policy?.allowed_namespaces || [])
 
 const loading = ref(false)

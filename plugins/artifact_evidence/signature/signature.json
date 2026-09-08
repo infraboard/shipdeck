@@ -17,9 +17,9 @@
       "value_type": "text",
       "required": true,
       "is_hidden": false,
-      "example": "signature:latest",
-      "value": "signature:latest",
-      "value_desc": "本地构建的 signature 镜像"
+      "example": "registry.cn-hangzhou.aliyuncs.com/infraboard/plugin_signature:latest",
+      "value": "registry.cn-hangzhou.aliyuncs.com/infraboard/plugin_signature:latest",
+      "value_desc": "阿里云 ACR 插件镜像"
     },
     {
       "number": 2,

@@ -73,11 +73,11 @@ func (i *TaskServiceImpl) taskRowExists(ctx context.Context, taskID string) (boo
 	return n > 0, err
 }
 
-func (i *TaskServiceImpl) releaseOccupancy(ctx context.Context, agentID, namespace, env string, from, to task.STATUS) {
-	if !from.OccupiesSlot() || to.OccupiesSlot() {
+func (i *TaskServiceImpl) releaseOccupancy(ctx context.Context, t *task.Task, from, to task.STATUS) {
+	if t == nil || !from.OccupiesSlot() || to.OccupiesSlot() {
 		return
 	}
-	agentID = strings.TrimSpace(agentID)
+	agentID := strings.TrimSpace(t.GetScheduledAgentId())
 	if agentID == "" {
 		return
 	}
@@ -85,8 +85,13 @@ func (i *TaskServiceImpl) releaseOccupancy(ctx context.Context, agentID, namespa
 	if err := pres.DecrRunning(ctx, agentID); err != nil {
 		i.log.Warn().Str("agent_id", agentID).Str("from", string(from)).Str("to", string(to)).Err(err).Msg("还槽失败")
 	}
-	ns := strings.TrimSpace(namespace)
-	ev := strings.TrimSpace(env)
+	if strings.EqualFold(strings.TrimSpace(t.Extras["cross_ns_platform_schedule"]), "true") {
+		if err := pres.DecrPlatformQuota(ctx, strings.TrimSpace(t.Namespace)); err != nil {
+			i.log.Warn().Str("namespace", t.Namespace).Err(err).Msg("还平台配额失败")
+		}
+	}
+	ns := strings.TrimSpace(t.Namespace)
+	ev := strings.TrimSpace(t.EnvName())
 	if ns == "" || ev == "" {
 		if sess, err := pres.Get(ctx, agentID); err == nil && sess != nil {
 			if ns == "" {

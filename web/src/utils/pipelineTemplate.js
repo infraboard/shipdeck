@@ -20,16 +20,35 @@ export function slugifyNodeName(base, existing = new Set()) {
   return name
 }
 
-export function tasksToFlow(tasks = []) {
+/** fork_meta.frozen_steps → step_key 集合 */
+export function frozenStepKeySet(forkMeta) {
+  const set = new Set()
+  const steps = forkMeta?.frozen_steps
+  if (!Array.isArray(steps)) return set
+  steps.forEach((s) => {
+    const k = String(s?.step_key || '').trim()
+    if (k) set.add(k)
+  })
+  return set
+}
+
+export function tasksToFlow(tasks = [], options = {}) {
   const nodes = []
   const edges = []
   const list = Array.isArray(tasks) ? tasks.filter(Boolean) : []
+  const frozenKeys = frozenStepKeySet(options.forkMeta)
 
   list.forEach((task, index) => {
     const id = String(task.node_name || task.name || `step_${index + 1}`).trim()
     if (!id) return
     const x = Number(task.extras?.ui_x)
     const y = Number(task.extras?.ui_y)
+    const agentLable =
+      task.agent_lable && typeof task.agent_lable === 'object'
+        ? { ...task.agent_lable }
+        : {}
+    const extras =
+      task.extras && typeof task.extras === 'object' ? { ...task.extras } : {}
     nodes.push({
       id,
       type: 'plugin',
@@ -45,13 +64,29 @@ export function tasksToFlow(tasks = []) {
         subcategory: task.label?.subcategory || '',
         purpose: task.label?.purpose || '',
         runner_type: task.name || '',
-        env_name: task.agent_lable?.env_name || '',
+        env_name: agentLable.env_name || '',
+        agent_lable: agentLable,
+        schedule_agent: task.schedule_agent || '',
+        runner_spec:
+          task.runner_spec && typeof task.runner_spec === 'object'
+            ? { ...task.runner_spec }
+            : {},
         ignore_error: !!task.ignore_error,
         on_failure_policy: task.on_failure_policy || (task.ignore_error ? 'continue' : ''),
         when_condition: task.when_condition || '',
         uses_workspace: !!task.uses_workspace,
         workspace_affinity: task.workspace_affinity || '',
         input_params: { ...(task.input_params || {}) },
+        input_params_template:
+          task.input_params_template && typeof task.input_params_template === 'object'
+            ? { ...task.input_params_template }
+            : {},
+        label:
+          task.label && typeof task.label === 'object' ? { ...task.label } : {},
+        extras,
+        frozen: frozenKeys.has(id),
+        // Fork 副本中非冻结步：仅本空间 Runner（§5.x）
+        local_runner: !!options.forkMeta && !frozenKeys.has(id),
         job_snapshot: null,
       },
     })
@@ -206,8 +241,8 @@ function normalizeDagEdges(edges = []) {
 }
 
 /** 编排编辑器：依赖分层 TB + 上下连线（导入/加载时忽略旧 ui 坐标） */
-export function tasksToEditorFlow(tasks = []) {
-  const { nodes: rawNodes, edges: rawEdges } = tasksToFlow(tasks)
+export function tasksToEditorFlow(tasks = [], options = {}) {
+  const { nodes: rawNodes, edges: rawEdges } = tasksToFlow(tasks, options)
   const nodeIds = new Set(rawNodes.map((n) => n.id))
   const edges = normalizeDagEdges(
     (rawEdges || []).filter(
@@ -231,8 +266,8 @@ export function relayoutEditorFlow(nodes = [], edges = []) {
 }
 
 /** 运行页只读 DAG 预览：TB 分层 + 上下 Handle，并发同排 */
-export function templateTasksToPreviewFlow(tasks = []) {
-  const { nodes: rawNodes, edges: rawEdges } = tasksToFlow(tasks)
+export function templateTasksToPreviewFlow(tasks = [], options = {}) {
+  const { nodes: rawNodes, edges: rawEdges } = tasksToFlow(tasks, options)
   const nodeIds = new Set(rawNodes.map((n) => n.id))
   const edges = normalizeDagEdges(
     (rawEdges || []).filter(
@@ -255,31 +290,56 @@ export function flowToTasks(nodes = [], edges = []) {
   return nodes.map((node) => {
     const data = node.data || {}
     const nodeName = String(data.node_name || node.id || '').trim()
-    return {
+    const agentLable =
+      data.agent_lable && typeof data.agent_lable === 'object'
+        ? { ...data.agent_lable }
+        : {}
+    agentLable.env_name = String(data.env_name || agentLable.env_name || '').trim()
+    const extras =
+      data.extras && typeof data.extras === 'object' ? { ...data.extras } : {}
+    extras.ui_x = String(Math.round(node.position?.x || 0))
+    extras.ui_y = String(Math.round(node.position?.y || 0))
+    const label =
+      data.label && typeof data.label === 'object'
+        ? { ...data.label }
+        : {
+            category: data.category || '',
+            subcategory: data.subcategory || '',
+            purpose: data.purpose || '',
+          }
+    if (!label.category && data.category) label.category = data.category
+    if (!label.subcategory && data.subcategory) label.subcategory = data.subcategory
+    if (!label.purpose && data.purpose) label.purpose = data.purpose
+
+    const task = {
       node_name: nodeName,
       name: data.runner_type || '',
       ref_job_name: String(data.ref_job_name || '').trim(),
       description: String(data.display_name || data.ref_job_name || nodeName).trim(),
       depends_tasks: depsMap.get(node.id) || depsMap.get(nodeName) || [],
-      agent_lable: {
-        env_name: String(data.env_name || '').trim(),
-      },
+      agent_lable: agentLable,
+      schedule_agent: String(data.schedule_agent || '').trim(),
+      runner_spec:
+        data.runner_spec && typeof data.runner_spec === 'object'
+          ? { ...data.runner_spec }
+          : {},
       uses_workspace: !!data.uses_workspace,
       workspace_affinity: String(data.workspace_affinity || '').trim() || undefined,
       input_params: { ...(data.input_params || {}) },
       ignore_error: !!data.ignore_error || data.on_failure_policy === 'continue',
       on_failure_policy: String(data.on_failure_policy || '').trim() || undefined,
       when_condition: String(data.when_condition || '').trim(),
-      label: {
-        category: data.category || '',
-        subcategory: data.subcategory || '',
-        purpose: data.purpose || '',
-      },
-      extras: {
-        ui_x: String(Math.round(node.position?.x || 0)),
-        ui_y: String(Math.round(node.position?.y || 0)),
-      },
+      label,
+      extras,
     }
+    if (
+      data.input_params_template &&
+      typeof data.input_params_template === 'object' &&
+      Object.keys(data.input_params_template).length
+    ) {
+      task.input_params_template = { ...data.input_params_template }
+    }
+    return task
   })
 }
 

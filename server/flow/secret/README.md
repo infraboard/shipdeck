@@ -37,6 +37,20 @@
 3. 取密（`GetSecretForResource*`）时：校验本空间 AccessPolicy → 解引用一次 → 校验目标仍授权 → 使用目标密文
 4. 查询可引用目标：`GET /secret/shareable`
 
+### 托管平台 CI 引用（Managed Platform CI Ref）
+
+约定名：`devops_api_token`、`registry`（见 `PLATFORM_SCOPE_DESIGN.md` §6）。
+
+| 能力 | 入口 |
+|------|------|
+| 开通 | `POST /secret/provision_platform_ci`（`flow.secret:provision_platform_ci`） |
+| 普通 Create | **拒绝**约定名与伪造 `source=platform_ci` / `managed` |
+| 冻结 | 禁止改绑 / 改值类型 / 本地密文 / Share |
+| 关闭 | `Delete`（`flow.secret:manage`） |
+
+与**平台标准流水线模板**的配合见  
+[`../template/PLATFORM_SCOPE_DESIGN.md`](../template/PLATFORM_SCOPE_DESIGN.md)。
+
 ## 安全等级
 
 | Level | 含义 | Access | 到期 / 通知 |

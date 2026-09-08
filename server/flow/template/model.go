@@ -74,6 +74,8 @@ type TemplateSpec struct {
 	BlueprintPriority     int             `gorm:"column:blueprint_priority;type:int;not null;default:0" json:"blueprint_priority,omitempty" yaml:"blueprint_priority,omitempty" description:"蓝图匹配优先级"`
 	SupportedEvents       []*OnEvent      `gorm:"column:supported_events;type:json;serializer:json" json:"supported_events,omitempty" yaml:"supported_events,omitempty" description:"支持的事件声明"`
 	Params                []*job.RunParam `gorm:"column:params;type:json;serializer:json" json:"params,omitempty" yaml:"params,omitempty" description:"参数声明"`
+	// ForkMeta 平台模板 Fork 快照；无则默认不可用平台 CI Runner（§5.5）。
+	ForkMeta *ForkMeta `gorm:"column:fork_meta;type:json;serializer:json" json:"fork_meta,omitempty" yaml:"fork_meta,omitempty" description:"ForkMeta 平台模板 Fork 快照"`
 }
 
 // OnEvent 模板声明支持的事件三元组。

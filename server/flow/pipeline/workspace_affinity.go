@@ -56,6 +56,54 @@ func EffectiveWorkspaceAffinity(p *PipelineTask, t *task.Task) (string, error) {
 	}
 }
 
+// AffinityGroupRequiresLocalNS sticky 组含任一非平台资格步 → 整组仅本空间（§5.5.4）。
+func AffinityGroupRequiresLocalNS(p *PipelineTask) bool {
+	if p == nil {
+		return false
+	}
+	for _, t := range p.Tasks {
+		if t == nil {
+			continue
+		}
+		eff, err := EffectiveWorkspaceAffinity(p, t)
+		if err != nil || eff == string(WORKSPACE_AFFINITY_NONE) {
+			continue
+		}
+		if !taskStampedPlatformEligible(t) {
+			return true
+		}
+	}
+	return false
+}
+
+func taskStampedPlatformEligible(t *task.Task) bool {
+	if t == nil {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(t.Extras["platform_eligible"]), "true")
+}
+
+// MarkAffinityLocalOnly 将 sticky 组整组标记为禁平台选人。
+func MarkAffinityLocalOnly(p *PipelineTask) {
+	if p == nil || !AffinityGroupRequiresLocalNS(p) {
+		return
+	}
+	for _, t := range p.Tasks {
+		if t == nil {
+			continue
+		}
+		eff, err := EffectiveWorkspaceAffinity(p, t)
+		if err != nil || eff == string(WORKSPACE_AFFINITY_NONE) {
+			continue
+		}
+		t.InitEmbeddedFields()
+		if t.Extras == nil {
+			t.Extras = map[string]string{}
+		}
+		t.Extras["platform_affinity_local_only"] = "true"
+	}
+}
+
 // ResolveWorkspaceAffinity 在 RunTask 前写入 ScheduleAgent / 校验冲突；选锚单飞时 Defer。
 // anchorFlightTaken：本批 Advance 是否已放行一个「无锚点 sticky 首步」。
 func ResolveWorkspaceAffinity(p *PipelineTask, t *task.Task, anchorFlightTaken bool) (affinityDecision, error) {
@@ -63,6 +111,7 @@ func ResolveWorkspaceAffinity(p *PipelineTask, t *task.Task, anchorFlightTaken b
 	if p == nil || t == nil {
 		return d, nil
 	}
+	MarkAffinityLocalOnly(p)
 	soft := SoftWorkspaceAffinity(p)
 	d.Soft = soft
 	if soft {

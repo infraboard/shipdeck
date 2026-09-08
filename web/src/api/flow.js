@@ -71,6 +71,14 @@ const FLOW_API = {
   CreateSecret: (data) => {
     return client.post('/api/devops-server/v1/secret', data)
   },
+  /** 开通托管平台 CI 引用（需 flow.secret:provision_platform_ci） */
+  ProvisionPlatformCI: (data) => {
+    return client.post('/api/devops-server/v1/secret/provision_platform_ci', data || {})
+  },
+  /** 平台 CI 约定名开通状态 */
+  PlatformCIStatus: (params) => {
+    return client.get('/api/devops-server/v1/secret/platform_ci_status', { params })
+  },
   UpdateSecret: (data) => {
     return client.put('/api/devops-server/v1/secret', data)
   },
@@ -216,8 +224,15 @@ const FLOW_API = {
   PipelineTemplateList: (params) => {
     return client.get('/api/devops-server/v1/pipeline_template', { params })
   },
-  PipelineTemplateDetail: (id) => {
-    return client.get(`/api/devops-server/v1/pipeline_template/${id}`)
+  PipelineTemplateDetail: (id, params) => {
+    return client.get(`/api/devops-server/v1/pipeline_template/${id}`, { params })
+  },
+  /** Fork 系统空间平台模板到当前空间（需 flow.template:fork） */
+  ForkPipelineTemplate: (data) => {
+    return client.post('/api/devops-server/v1/pipeline_template/fork', data)
+  },
+  SyncForkPipelineTemplate: (id, data) => {
+    return client.post(`/api/devops-server/v1/pipeline_template/${id}/sync_fork`, data || {})
   },
   PipelineTemplateCatalog: () => {
     return client.get('/api/devops-server/v1/pipeline_template/catalog-options')

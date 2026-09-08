@@ -71,6 +71,29 @@
           </a-tooltip>
         </div>
 
+        <a-alert
+          v-if="ciGuide.needsGuide"
+          type="warning"
+          show-icon
+          class="platform-ci-guide"
+        >
+          <div class="platform-ci-guide-row">
+            <p>{{ ciGuide.guideText }}</p>
+            <a-space>
+              <a-button size="small" @click="ciGuide.goSecrets">凭证管理</a-button>
+              <a-button
+                v-if="ciGuide.canProvision"
+                type="primary"
+                size="small"
+                :loading="ciGuide.provisioning"
+                @click="ciGuide.provision"
+              >
+                开通平台 CI
+              </a-button>
+            </a-space>
+          </div>
+        </a-alert>
+
         <div class="run-workbench">
           <div class="run-main">
             <section class="run-section page-panel">
@@ -491,6 +514,7 @@ import DetailTabMetricChip from '@/components/shared/DetailTabMetricChip.vue'
 import ModalSubmitFooter from '@/components/ModalSubmitFooter.vue'
 import RunParamsEditor from '@/components/RunParamsEditor.vue'
 import { useFootprintBack } from '@/composables/useFootprintBack'
+import { usePlatformCiCredentialGuide } from '@/composables/usePlatformCiCredentialGuide'
 import PipelineTemplateDagPreview from './pipeline/PipelineTemplateDagPreview.vue'
 import { formatRelativeRunTime } from '@/utils/pipelineCheckpoint'
 import {
@@ -507,6 +531,7 @@ const route = useRoute()
 const router = useRouter()
 const templateId = computed(() => String(route.params.templateId || ''))
 const { goBack } = useFootprintBack({ name: 'PipelineManage' })
+const ciGuide = usePlatformCiCredentialGuide({ domain: 'delivery' })
 
 const loading = ref(false)
 const submitting = ref(false)
@@ -690,7 +715,11 @@ const loadLatestRun = async () => {
 const loadTemplate = async () => {
   try {
     loading.value = true
-    const detail = await API.flow.PipelineTemplateDetail(templateId.value)
+    const sn = String(route.query.source_namespace || '').trim()
+    const detail = await API.flow.PipelineTemplateDetail(
+      templateId.value,
+      sn ? { source_namespace: sn } : undefined,
+    )
     template.value = detail
     description.value = `manual: ${detail.name || detail.id}`
     paramValues.value = paramValuesFromTemplate(detail.params || [])
@@ -699,6 +728,7 @@ const loadTemplate = async () => {
     needsSecret.value ? loadSecrets() : Promise.resolve(),
     loadLatestRun(),
     ensurePipelineTaskCatalog().catch(() => null),
+    ciGuide.refresh(),
   ])
   } catch {
     template.value = null
@@ -812,6 +842,24 @@ onBeforeUnmount(() => {
 .page-spin {
   display: block;
   min-height: 480px;
+}
+
+.platform-ci-guide {
+  margin-bottom: 12px;
+}
+
+.platform-ci-guide-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.platform-ci-guide-row p {
+  margin: 0;
+  flex: 1;
+  min-width: 200px;
 }
 
 .run-metrics {

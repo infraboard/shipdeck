@@ -112,7 +112,10 @@ func (s *Service) Dispatch(ctx context.Context, agentID string, cmd Command) (Ou
 		return NoSession, agent.NewError(agent.CodeDispatchNoSession, "no session")
 	}
 	if ns := strings.TrimSpace(cmd.Namespace); ns != "" && strings.TrimSpace(sess.Namespace) != "" && sess.Namespace != ns {
-		return WriteFail, agent.NewError(agent.CodeDispatchNSMismatch, "session namespace mismatch")
+		allow := strings.TrimSpace(cmd.AllowPlatformNS)
+		if allow == "" || sess.Namespace != allow {
+			return WriteFail, agent.NewError(agent.CodeDispatchNSMismatch, "session namespace mismatch")
+		}
 	}
 	cmd.Epoch = sess.Epoch
 

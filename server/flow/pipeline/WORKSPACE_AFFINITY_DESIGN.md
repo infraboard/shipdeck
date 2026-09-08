@@ -2,7 +2,8 @@
 
 > **状态**：Phase 1–3 已落地（2026-09-07）；Phase 3.1 模板 Workspace UI 已落地；原生 s3:// SDK 为后续增强  
 > **关联**：[`PRODUCT_DESIGN.md`](./PRODUCT_DESIGN.md)、[`README.md`](./README.md)、[`../agent/DISPATCH_DESIGN.md`](../agent/DISPATCH_DESIGN.md)、[`../../agent/script/`](../../../agent/script/)、[`../../agent/tasks/docker_runner/`](../../../agent/tasks/docker_runner/)  
-> **定稿原则**：**本机共享目录只在同 Agent 上正确**；需要共享盘的步骤必须显式声明 workspace 亲和，编排层负责钉死 `schedule_agent`；跨 Agent 交付走参数链或外置制品，不假装本机盘可穿透。
+> **定稿原则**：**本机共享目录只在同 Agent 上正确**；需要共享盘的步骤必须显式声明 workspace 亲和，编排层负责钉死 `schedule_agent`；跨 Agent 交付走参数链或外置制品，不假装本机盘可穿透。  
+> **Secret**：SharedDir **只共享数据**；Secret **禁止**写入 `shared/`，仅由平台按 Task 密封注入当前容器（见 [`../template/PLATFORM_SCOPE_DESIGN.md`](../template/PLATFORM_SCOPE_DESIGN.md) §5.5.5）。与 Dispatch「Secret 不落盘」一致，且显式包含 SharedDir。
 
 ---
 

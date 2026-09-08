@@ -12,7 +12,29 @@
       </div>
       <div class="detail-hero-actions">
         <a-button @click="goInbox">通知</a-button>
-        <PermAction code="flow.secret:manage">
+        <PermAction v-if="!isOps" code="flow.secret:provision_platform_ci">
+          <template #default="{ disabled }">
+            <a-tooltip v-if="provisionCiBlockReason || disabled" :content="provisionCiTooltip(disabled)">
+              <span class="disabled-btn-wrap">
+                <a-button
+                  :disabled="disabled || !!provisionCiBlockReason || provisioningCiRefs"
+                  :loading="provisioningCiRefs"
+                  @click="confirmProvisionPlatformCi"
+                >
+                  开通平台 CI
+                </a-button>
+              </span>
+            </a-tooltip>
+            <a-button
+              v-else
+              :loading="provisioningCiRefs"
+              @click="confirmProvisionPlatformCi"
+            >
+              开通平台 CI
+            </a-button>
+          </template>
+        </PermAction>
+        <PermAction v-if="isOps || isSystemNs" code="flow.secret:manage">
           <template #default="{ disabled }">
             <a-dropdown trigger="click" position="br" :disabled="disabled">
               <a-button :disabled="disabled">
@@ -219,9 +241,14 @@
               </template>
 
               <template #secret_kind="{ record }">
-                <a-tag size="small" color="cyan">
-                  {{ secretKindLabel(resolveSecretKind(record)) }}
-                </a-tag>
+                <a-space :size="4">
+                  <a-tag size="small" color="cyan">
+                    {{ secretKindLabel(resolveSecretKind(record)) }}
+                  </a-tag>
+                  <a-tag v-if="isManagedPlatformCiRef(record)" size="small" color="purple">
+                    平台托管
+                  </a-tag>
+                </a-space>
               </template>
 
               <template #security_level="{ record }">
@@ -368,8 +395,11 @@ import {
   SECRET_VAULT_HEALTHY,
   SECRET_VAULT_ADDRESS,
   CI_SECRET_PRESETS,
+  PLATFORM_CI_SECRET_NAMES,
   accessModeLabel,
   ensureSecretCatalog,
+  isManagedPlatformCiRef,
+  provisionPlatformCiCredentialRefs,
   resolveSecretKind,
   rotationModeLabel,
   secretKindLabel,
@@ -381,6 +411,7 @@ import {
   secretExpiryStateLabel,
   storageEngineLabel,
 } from '@/utils/secret'
+import { SYSTEM_NS_CODE } from '@/utils/namespace'
 import PermAction from '@/components/PermAction.vue'
 import token from '@/stores/token'
 
@@ -486,8 +517,26 @@ const pageTitle = computed(() => (isOps.value ? '密钥管理' : '凭证管理')
 const pageDesc = computed(() =>
   isOps.value
     ? '统一管理应用配置、公共设施与环境所用密钥；按用途类型与安全等级分类管控，密钥值加密存储且不回显'
-    : '管理 Job / 流水线凭证；可用「CI 凭据」快捷创建 devops_api_token / registry（预填名称与元数据）',
+    : '管理 Job / 流水线凭证；业务空间用「开通平台 CI」生成托管引用（不可改绑），系统空间维护密文与 Share',
 )
+
+const currentNamespace = computed(() =>
+  String(route.query.namespace || token.value?.namespace_name || '').trim(),
+)
+const isSystemNs = computed(() => currentNamespace.value === SYSTEM_NS_CODE)
+const provisionCiBlockReason = computed(() => {
+  if (isSystemNs.value) {
+    return '系统空间请直接维护平台 CI 凭据并配置跨空间共享，无需创建引用'
+  }
+  return ''
+})
+const provisioningCiRefs = ref(false)
+
+const provisionCiTooltip = (permDisabled) => {
+  if (provisionCiBlockReason.value) return provisionCiBlockReason.value
+  if (permDisabled) return '无开通平台 CI 权限（flow.secret:provision_platform_ci）'
+  return ''
+}
 const createLabel = computed(() => (isOps.value ? '新建密钥' : '新建 Secret'))
 const emptyDesc = computed(() => (isOps.value ? '暂无密钥' : '暂无 Secret'))
 const emptyCreateLabel = computed(() => (isOps.value ? '创建第一个密钥' : '创建第一个 Secret'))
@@ -627,6 +676,54 @@ const goCreateCiPreset = (preset) => {
   })
 }
 
+const confirmProvisionPlatformCi = () => {
+  if (provisionCiBlockReason.value || provisioningCiRefs.value) return
+  const names = PLATFORM_CI_SECRET_NAMES.join('、')
+  Modal.confirm({
+    title: '开通平台 CI',
+    content: `将为本空间幂等开通托管引用（${names}）：本地无密文、禁止改绑；若已有同名非托管凭证则跳过。请确认系统空间已创建并 Share 这些凭据。`,
+    okText: '开始开通',
+    cancelText: '取消',
+    onOk: () => runProvisionPlatformCi(),
+  })
+}
+
+const runProvisionPlatformCi = async () => {
+  if (provisionCiBlockReason.value || provisioningCiRefs.value) return
+  provisioningCiRefs.value = true
+  try {
+    const result = await provisionPlatformCiCredentialRefs({
+      domain: domain.value,
+    })
+    const parts = []
+    if (result.created.length) parts.push(`已创建 ${result.created.join('、')}`)
+    if (result.upgraded?.length) parts.push(`已托管化 ${result.upgraded.join('、')}`)
+    if (result.skipped.length) parts.push(`跳过 ${result.skipped.join('；')}`)
+    if (result.missing.length) {
+      parts.push(
+        `未找到可引用目标：${result.missing.join('、')}（请先在系统空间创建并授权共享）`,
+      )
+    }
+    if (result.failed.length) {
+      parts.push(
+        `失败：${result.failed.map((f) => `${f.name}（${f.message}）`).join('；')}`,
+      )
+    }
+    if (!parts.length) {
+      Message.info('没有需要处理的平台 CI 凭据')
+    } else if (result.failed.length || result.missing.length) {
+      Message.warning({ content: parts.join('。'), duration: 8000 })
+    } else {
+      Message.success({ content: parts.join('。'), duration: 6000 })
+    }
+    if (result.created.length || result.upgraded?.length) await loadSecrets()
+  } catch (e) {
+    Message.error(e?.message || '开通平台 CI 失败')
+  } finally {
+    provisioningCiRefs.value = false
+  }
+}
+
 const goInbox = () => {
   router.push({ name: routes.value.inbox })
 }
@@ -680,6 +777,10 @@ watch(domain, async () => {
   display: block;
   width: 100%;
   min-height: 280px;
+}
+
+.disabled-btn-wrap {
+  display: inline-flex;
 }
 
 .ci-secret-option {

@@ -64,3 +64,38 @@ func (c *Client) unsealTaskInputParams(t *task.Task) error {
 	t.InputParamsSealed = nil
 	return nil
 }
+
+func secretEnvDenyKeysFromTask(t *task.Task) []string {
+	if t == nil {
+		return nil
+	}
+	raw := strings.TrimSpace(t.Extras["secret_env_deny_keys"])
+	if raw == "" {
+		// fallback: sealed keys before clear already done; use template refs
+		seen := map[string]struct{}{}
+		var out []string
+		for k, tmpl := range t.InputParamsTemplate {
+			if strings.Contains(tmpl, "${secret:") || strings.Contains(tmpl, ".value}") || strings.Contains(tmpl, ".metadata.") {
+				k = strings.TrimSpace(k)
+				if k == "" {
+					continue
+				}
+				if _, ok := seen[k]; ok {
+					continue
+				}
+				seen[k] = struct{}{}
+				out = append(out, k)
+			}
+		}
+		return out
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}

@@ -441,6 +441,7 @@ import {
   isSecretReference,
   isStorageEngineEnabled,
   normalizeStoragePolicy,
+  PLATFORM_CI_SECRET_NAMES,
   resolveSecretKind,
   secretKindLabel,
   secretKindRecommendation,
@@ -756,6 +757,10 @@ const handleSubmit = async () => {
   }
   if (!editMode.value && !/^[a-z0-9_]+$/.test(name)) {
     Message.error('名称只能包含小写字母、数字、下划线')
+    return
+  }
+  if (!editMode.value && PLATFORM_CI_SECRET_NAMES.includes(name)) {
+    Message.error('该名称为平台 CI 保留名，请在凭证列表使用「开通平台 CI」')
     return
   }
   if (!editMode.value && refMode && !form.value.ref_secret_id) {

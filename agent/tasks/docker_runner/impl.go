@@ -46,6 +46,7 @@ func (t *DockerRunner) Run(ctx context.Context, spec *tasks.RunTaskRequest) (*sc
 	for k, v := range spec.InputParams {
 		req.SetEnv(k, v)
 	}
+	req.SetEnvFileDenyKeys(spec.EnvFileDenyKeys)
 
 	// 添加 runner 参数
 	req.SetEnv("DOCKER_RUNNER_IMAGE", runnerSpec.Image)
