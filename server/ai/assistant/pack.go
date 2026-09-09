@@ -458,6 +458,7 @@ func fillArtifactQuality(ctx context.Context, pack *ContextPack, ref *ContextRef
 				"has_report":  s.HasReport || strings.TrimSpace(s.RawRef) != "",
 				"tool":        s.Tool,
 				"recorded_at": s.RecordedAt,
+				"metrics":     s.Metrics,
 			})
 		}
 		pack.Resources["evidences"] = evs

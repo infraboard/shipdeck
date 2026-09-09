@@ -275,6 +275,28 @@
       "value": "test",
       "example": "test",
       "value_desc": "npm run 脚本名"
+    },
+    {
+      "number": 18,
+      "name": "base_ref",
+      "name_desc": "增量基线 Ref",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "origin/main",
+      "value_desc": "非空时用 git diff ∩ coverage-final.json 写 diff_rate；需同时有 json-summary + json 报告"
+    },
+    {
+      "number": 19,
+      "name": "compare_ref",
+      "name_desc": "增量对比 Ref",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "HEAD",
+      "example": "HEAD",
+      "value_desc": "默认 HEAD"
     }
   ],
   "output_result": [

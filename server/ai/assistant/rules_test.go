@@ -71,6 +71,7 @@ func TestExplainArtifactQuality_HasGateAndEvidence(t *testing.T) {
 				map[string]any{
 					"id": "ev-1", "kind": "coverage", "status": "succeeded",
 					"summary": "line 40%", "has_report": true,
+					"metrics": map[string]any{"line_rate": 0.4, "diff_rate": 0.5},
 				},
 			},
 		},
@@ -83,6 +84,12 @@ func TestExplainArtifactQuality_HasGateAndEvidence(t *testing.T) {
 	}
 	if !strings.Contains(ans.Markdown, "get_report_excerpt") {
 		t.Fatalf("expected report excerpt hint: %s", ans.Markdown)
+	}
+	if !strings.Contains(ans.Markdown, "待补测行") || !strings.Contains(ans.Markdown, "diff_rate") {
+		t.Fatalf("expected diff coverage guidance: %s", ans.Markdown)
+	}
+	if !strings.Contains(ans.Markdown, "查看增量覆盖") {
+		t.Fatalf("expected product CTA hint: %s", ans.Markdown)
 	}
 	if len(ans.SuggestedActions) == 0 {
 		t.Fatal("expected suggested actions")

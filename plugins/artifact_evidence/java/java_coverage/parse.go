@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/infraboard/shipdeck/plugins/artifact_evidence/common"
 )
 
 // covMetrics 与平台 coverage 证据字段对齐。
@@ -14,10 +16,28 @@ type covMetrics struct {
 	LineRate   float64
 	BranchRate float64
 	DiffRate   float64
+	Hits       common.LineHits
 }
 
 type jacocoReport struct {
 	Counters []jacocoCounter `xml:"counter"`
+	Packages []jacocoPackage `xml:"package"`
+}
+
+type jacocoPackage struct {
+	Name        string            `xml:"name,attr"`
+	SourceFiles []jacocoSourceFile `xml:"sourcefile"`
+}
+
+type jacocoSourceFile struct {
+	Name  string       `xml:"name,attr"`
+	Lines []jacocoLine `xml:"line"`
+}
+
+type jacocoLine struct {
+	Nr int `xml:"nr,attr"`
+	Mi int `xml:"mi,attr"`
+	Ci int `xml:"ci,attr"`
 }
 
 type jacocoCounter struct {
@@ -36,6 +56,7 @@ func parseJacocoXML(r io.Reader) (covMetrics, error) {
 		return covMetrics{}, fmt.Errorf("jacoco xml: %w", err)
 	}
 	var m covMetrics
+	m.Hits = make(common.LineHits)
 	for _, c := range report.Counters {
 		total := c.Missed + c.Covered
 		if total <= 0 {
@@ -47,6 +68,30 @@ func parseJacocoXML(r io.Reader) (covMetrics, error) {
 			m.LineRate = rate
 		case "BRANCH":
 			m.BranchRate = rate
+		}
+	}
+	for _, pkg := range report.Packages {
+		pkgPath := strings.ReplaceAll(pkg.Name, ".", "/")
+		for _, sf := range pkg.SourceFiles {
+			rel := sf.Name
+			if pkgPath != "" {
+				rel = pkgPath + "/" + sf.Name
+			}
+			// 常见源码根前缀，便于与 git 路径后缀匹配
+			candidates := []string{
+				rel,
+				"src/main/java/" + rel,
+				"src/test/java/" + rel,
+			}
+			for _, line := range sf.Lines {
+				if line.Nr <= 0 {
+					continue
+				}
+				covered := line.Ci > 0
+				for _, key := range candidates {
+					m.Hits.SetHit(key, line.Nr, covered)
+				}
+			}
 		}
 	}
 	return m, nil

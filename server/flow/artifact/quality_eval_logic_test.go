@@ -86,6 +86,40 @@ func TestPickSucceededLatestIgnoresNewerFailed(t *testing.T) {
 	}
 }
 
+func TestEvaluateCoverageMinDiffRate(t *testing.T) {
+	profile := &ArtifactQualityProfile{
+		Enabled: true,
+		Rules: []QualityRule{
+			{Kind: EVIDENCE_COVERAGE, Require: true, MinDiffRate: f64Ptr(0.80)},
+		},
+	}
+	latest := map[string]*EvidenceSummary{
+		"coverage": {
+			Kind: EVIDENCE_COVERAGE, Status: EVIDENCE_STATUS_SUCCEEDED,
+			Metrics: map[string]any{"line_rate": 0.95, "diff_rate": 0.5},
+		},
+	}
+	pass, reasons := EvaluateAgainstProfile(profile, latest)
+	if pass {
+		t.Fatalf("expected fail on diff_rate: %+v", reasons)
+	}
+	found := false
+	for _, r := range reasons {
+		if r.Kind == EVIDENCE_COVERAGE && !r.Passed && r.Message != "" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected coverage fail reason: %+v", reasons)
+	}
+
+	latest["coverage"].Metrics["diff_rate"] = 0.85
+	pass, _ = EvaluateAgainstProfile(profile, latest)
+	if !pass {
+		t.Fatal("expected pass when diff_rate meets threshold")
+	}
+}
+
 func TestRatingRank(t *testing.T) {
 	if ratingRank("A") <= ratingRank("B") {
 		t.Fatal("A should > B")

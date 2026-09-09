@@ -1,6 +1,7 @@
 package assistant
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -432,10 +433,25 @@ func ExplainArtifactQuality(pack *ContextPack, presetPrompt string) *RuleAnswer 
 			if summary != "" {
 				line += " — " + truncateRunes(summary, 120)
 			}
-			if hasReport {
-				line += "（有全文报告，可用 get_report_excerpt）"
+			if metrics, ok := ev["metrics"].(map[string]any); ok && len(metrics) > 0 {
+				if kind == "coverage" {
+					if dr, ok := metricAsFloat(metrics["diff_rate"]); ok {
+						line += fmt.Sprintf(" · diff_rate=%.0f%%", dr*100)
+					}
+					if lr, ok := metricAsFloat(metrics["line_rate"]); ok {
+						line += fmt.Sprintf(" · line_rate=%.0f%%", lr*100)
+					}
+				}
 			}
-			b.WriteString(line + "\n")
+			if hasReport {
+				if kind == "coverage" {
+					line += "（有增量/覆盖报告：用 get_report_excerpt 读文末「待补测行 / AI digest」指导补测）"
+				} else {
+					line += "（有全文报告，可用 get_report_excerpt）"
+				}
+			}
+			b.WriteString(line)
+			b.WriteString("\n")
 			if eid != "" && hasReport {
 				ans.Citations = append(ans.Citations, Citation{
 					Kind:  "evidence",
@@ -446,6 +462,12 @@ func ExplainArtifactQuality(pack *ContextPack, presetPrompt string) *RuleAnswer 
 		}
 	} else {
 		b.WriteString("\n_暂无证据条目。_\n")
+	}
+
+	if covHint := coverageImproveHint(pack); covHint != "" {
+		b.WriteString("\n### 提升增量覆盖率\n")
+		b.WriteString(covHint)
+		b.WriteString("\n")
 	}
 
 	if len(pack.Notes) > 0 {
@@ -536,7 +558,7 @@ func ExplainGeneric(pack *ContextPack, presetPrompt string) *RuleAnswer {
 		b.WriteString("\n")
 	}
 
-	if pack != nil && pack.Links != nil {
+	if pack.Links != nil {
 		if p := pack.Links["pipeline_tasks"]; p != "" {
 			ans.SuggestedActions = append(ans.SuggestedActions, SuggestedAction{
 				ID: "open_pipeline_tasks", Label: "流水线任务", UIPath: p,
@@ -650,8 +672,8 @@ func ExplainReleaseSession(pack *ContextPack, presetPrompt string) *RuleAnswer {
 			label, confirm, writeLike := releaseSessionActionHint(act)
 			path := uiPath + "?action=" + act
 			sa := SuggestedAction{
-				ID:    "session_" + act,
-				Label: label,
+				ID:     "session_" + act,
+				Label:  label,
 				UIPath: path,
 			}
 			if writeLike {
@@ -767,6 +789,62 @@ func lookupAgentError(code string) (label, desc string) {
 		}
 	}
 	return catalog.LabelOf(nil, code, code), ""
+}
+
+func coverageImproveHint(pack *ContextPack) string {
+	if pack == nil {
+		return ""
+	}
+	rawEvs, ok := pack.Resources["evidences"].([]any)
+	if !ok {
+		return ""
+	}
+	for _, item := range rawEvs {
+		ev, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		if kind, _ := ev["kind"].(string); kind != "coverage" {
+			continue
+		}
+		hasReport, _ := ev["has_report"].(bool)
+		eid, _ := ev["id"].(string)
+		metrics, _ := ev["metrics"].(map[string]any)
+		dr, hasDR := metricAsFloat(metrics["diff_rate"])
+		var b strings.Builder
+		if hasDR {
+			b.WriteString(fmt.Sprintf("- 当前 **diff_rate=%.0f%%**。", dr*100))
+		} else {
+			b.WriteString("- 已有 coverage 证据。")
+		}
+		if hasReport && eid != "" {
+			b.WriteString(fmt.Sprintf(" 在制品页点「查看增量覆盖」看绿/红行；或对证据 `%s` 调用 **get_report_excerpt** 读文末 **待补测行 / AI digest**。\n", eid))
+		} else if hasReport {
+			b.WriteString(" 在制品页打开「查看增量覆盖」，或用 **get_report_excerpt** 读取未覆盖行。\n")
+		} else {
+			b.WriteString(" 流水线需配置 `base_ref` 并重新上报，才会生成增量报告。\n")
+		}
+		return b.String()
+	}
+	return ""
+}
+
+func metricAsFloat(v any) (float64, bool) {
+	switch t := v.(type) {
+	case float64:
+		return t, true
+	case float32:
+		return float64(t), true
+	case int:
+		return float64(t), true
+	case int64:
+		return float64(t), true
+	case json.Number:
+		f, err := t.Float64()
+		return f, err == nil
+	default:
+		return 0, false
+	}
 }
 
 func firstNonEmpty(vals ...string) string {

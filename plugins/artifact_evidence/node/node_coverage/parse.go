@@ -6,12 +6,16 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
+
+	"github.com/infraboard/shipdeck/plugins/artifact_evidence/common"
 )
 
 type covMetrics struct {
 	LineRate   float64
 	BranchRate float64
 	DiffRate   float64
+	Hits       common.LineHits
 }
 
 func parseCoverageSummary(r io.Reader) (covMetrics, error) {
@@ -31,6 +35,7 @@ func parseCoverageSummary(r io.Reader) (covMetrics, error) {
 	return covMetrics{
 		LineRate:   report.Total.Lines.rate(),
 		BranchRate: report.Total.Branches.rate(),
+		Hits:       make(common.LineHits),
 	}, nil
 }
 
@@ -45,6 +50,53 @@ func (p pctField) rate() float64 {
 	return p.Pct
 }
 
+// istanbulFile 解析 coverage-final.json 单文件块（statementMap + s → 行命中）。
+type istanbulFile struct {
+	Path         string `json:"path"`
+	StatementMap map[string]struct {
+		Start struct {
+			Line int `json:"line"`
+		} `json:"start"`
+		End struct {
+			Line int `json:"line"`
+		} `json:"end"`
+	} `json:"statementMap"`
+	S map[string]int `json:"s"`
+}
+
+func parseIstanbulFinal(r io.Reader) (common.LineHits, error) {
+	raw, err := io.ReadAll(r)
+	if err != nil {
+		return nil, err
+	}
+	var root map[string]istanbulFile
+	if err := json.Unmarshal(raw, &root); err != nil {
+		return nil, fmt.Errorf("istanbul coverage-final: %w", err)
+	}
+	hits := make(common.LineHits)
+	for key, f := range root {
+		path := strings.TrimSpace(f.Path)
+		if path == "" {
+			path = key
+		}
+		path = filepath.ToSlash(path)
+		for id, loc := range f.StatementMap {
+			start, end := loc.Start.Line, loc.End.Line
+			if start <= 0 {
+				continue
+			}
+			if end < start {
+				end = start
+			}
+			covered := f.S[id] > 0
+			for ln := start; ln <= end; ln++ {
+				hits.SetHit(path, ln, covered)
+			}
+		}
+	}
+	return hits, nil
+}
+
 func findCoverageSummary(workspace string) (string, error) {
 	candidates := []string{
 		filepath.Join(workspace, "coverage", "coverage-summary.json"),
@@ -56,6 +108,41 @@ func findCoverageSummary(workspace string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("coverage-summary.json not found under %s", workspace)
+}
+
+func findCoverageFinal(workspace, nearSummary string) string {
+	cands := []string{
+		filepath.Join(workspace, "coverage", "coverage-final.json"),
+		filepath.Join(workspace, "coverage-final.json"),
+	}
+	if nearSummary != "" {
+		cands = append([]string{filepath.Join(filepath.Dir(nearSummary), "coverage-final.json")}, cands...)
+	}
+	for _, p := range cands {
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return p
+		}
+	}
+	return ""
+}
+
+func attachIstanbulHits(m *covMetrics, workspace, summaryPath string) {
+	final := findCoverageFinal(workspace, summaryPath)
+	if final == "" {
+		return
+	}
+	f, err := os.Open(final)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	hits, err := parseIstanbulFinal(f)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[node_coverage] coverage-final parse skip: %v\n", err)
+		return
+	}
+	m.Hits = hits
+	fmt.Printf("[node_coverage] loaded line hits from %s\n", final)
 }
 
 func (m covMetrics) summary() string {

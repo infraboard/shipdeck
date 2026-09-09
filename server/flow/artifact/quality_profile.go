@@ -15,6 +15,7 @@ type QualityRule struct {
 	MinPassRate       *float64      `json:"min_pass_rate,omitempty" description:"最低通过率 0–1（unit_test）"`
 	MinLineRate       *float64      `json:"min_line_rate,omitempty" description:"最低行覆盖率 0–1"`
 	MinBranchRate     *float64      `json:"min_branch_rate,omitempty" description:"最低分支覆盖率 0–1"`
+	MinDiffRate       *float64      `json:"min_diff_rate,omitempty" description:"最低增量覆盖率 0–1（需证据填 diff_rate）"`
 	MinScore          *float64      `json:"min_score,omitempty" description:"最低质量分"`
 	MinRating         string        `json:"min_rating,omitempty" description:"最低评级，如 A|B|C"`
 	RequireGatePassed bool          `json:"require_gate_passed,omitempty" description:"是否要求外部门禁通过"`

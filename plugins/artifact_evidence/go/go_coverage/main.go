@@ -41,6 +41,28 @@ func main() {
 		fatal(err)
 	}
 
+	diffReport := ""
+	if len(m.Hits) > 0 {
+		res, path := common.ApplyDiffCoverage(cfg.Workspace, m.Hits)
+		if res.OK {
+			m.DiffRate = res.Rate
+		}
+		if path != "" {
+			diffReport = path
+			fmt.Printf("[go_coverage] diff report: %s\n", path)
+		}
+		extra = m.extra()
+		if res.Total > 0 || res.BaseRef != "" {
+			extra["diff_instrumented"] = res.Total
+			extra["diff_covered"] = res.Covered
+			extra["diff_uncovered"] = res.Uncovered
+			if res.BaseRef != "" {
+				extra["base_ref"] = res.BaseRef
+				extra["compare_ref"] = res.CompareRef
+			}
+		}
+	}
+
 	status = "succeeded"
 	summary = m.summary()
 	if reportLocal != "" && cfg.ReportPath == "" {
@@ -48,7 +70,8 @@ func main() {
 	}
 
 	payload := cfg.BasePayload("coverage", status, summary, extra)
-	common.AttachReport(cfg, &payload, cfg.ReportPath, reportLocal)
+	// 优先挂增量 Markdown（给人 / AI）；否则挂原始 coverprofile
+	common.AttachReport(cfg, &payload, diffReport, cfg.ReportPath, reportLocal)
 	if err := common.PostEvidence(cfg, payload); err != nil {
 		fatal(err)
 	}

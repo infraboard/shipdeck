@@ -275,6 +275,28 @@
       "value": "",
       "example": "",
       "value_desc": "空则自动取 go version"
+    },
+    {
+      "number": 18,
+      "name": "base_ref",
+      "name_desc": "增量基线 Ref",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "origin/main",
+      "value_desc": "非空时用 git diff base_ref...compare_ref 与 coverprofile 求交，写入 diff_rate；空则 diff_rate=0"
+    },
+    {
+      "number": 19,
+      "name": "compare_ref",
+      "name_desc": "增量对比 Ref",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "HEAD",
+      "example": "HEAD",
+      "value_desc": "默认 HEAD；需 workspace 内有 .git，且镜像可执行 git"
     }
   ],
   "output_result": [

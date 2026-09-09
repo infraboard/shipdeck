@@ -18,6 +18,19 @@ foo/b.go:3.1,4.2 3 0
 	if m.LineRate < 0.39 || m.LineRate > 0.41 {
 		t.Fatalf("line_rate=%v", m.LineRate)
 	}
+	if !m.Hits["foo/a.go"][1] || !m.Hits["foo/a.go"][2] {
+		t.Fatalf("hits a.go: %#v", m.Hits["foo/a.go"])
+	}
+	if m.Hits["foo/b.go"][3] {
+		t.Fatalf("b.go:3 should be uncovered")
+	}
+}
+
+func TestParseCoverBlockPos(t *testing.T) {
+	file, s, e, ok := parseCoverBlockPos("github.com/x/y/z.go:10.2,12.5")
+	if !ok || file != "github.com/x/y/z.go" || s != 10 || e != 12 {
+		t.Fatalf("got %v %d %d %v", file, s, e, ok)
+	}
 }
 
 func TestParseCoverFunc(t *testing.T) {

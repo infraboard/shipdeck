@@ -216,6 +216,8 @@ func guessContentType(filename string) string {
 	switch {
 	case strings.HasSuffix(lower, ".html"), strings.HasSuffix(lower, ".htm"):
 		return "text/html; charset=utf-8"
+	case strings.HasSuffix(lower, ".md"), strings.HasSuffix(lower, ".markdown"):
+		return "text/markdown; charset=utf-8"
 	case strings.HasSuffix(lower, ".json"), strings.HasSuffix(lower, ".sarif"):
 		return "application/json"
 	case strings.HasSuffix(lower, ".xml"):

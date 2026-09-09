@@ -75,15 +75,45 @@
                       </template>
                       <template v-else-if="rule.kind === 'coverage'">
                         <a-col :span="8">
-                          <a-form-item label="min_line_rate">
+                          <a-form-item label="最低全量行覆盖">
                             <a-input-number
                               v-model="rule.min_line_rate"
                               :min="0"
                               :max="1"
                               :step="0.01"
+                              placeholder="如 0.80"
                               style="width: 100%"
                             />
                           </a-form-item>
+                        </a-col>
+                        <a-col :span="8">
+                          <a-form-item label="最低增量覆盖">
+                            <a-input-number
+                              v-model="rule.min_diff_rate"
+                              :min="0"
+                              :max="1"
+                              :step="0.01"
+                              placeholder="如 0.80"
+                              style="width: 100%"
+                            />
+                          </a-form-item>
+                        </a-col>
+                        <a-col :span="8">
+                          <a-form-item label="最低分支覆盖">
+                            <a-input-number
+                              v-model="rule.min_branch_rate"
+                              :min="0"
+                              :max="1"
+                              :step="0.01"
+                              placeholder="可选"
+                              style="width: 100%"
+                            />
+                          </a-form-item>
+                        </a-col>
+                        <a-col :span="24">
+                          <div class="rule-hint">
+                            增量覆盖（diff_rate）需流水线配置 base_ref 并由 coverage 插件上报；未配置时勿强开此项，否则门禁易误杀。
+                          </div>
                         </a-col>
                       </template>
                       <template v-else-if="rule.kind === 'code_quality'">
@@ -189,6 +219,8 @@ const ensureRules = (rules) => {
     max_failed: undefined,
     min_pass_rate: undefined,
     min_line_rate: undefined,
+    min_diff_rate: undefined,
+    min_branch_rate: undefined,
     min_rating: '',
     require_gate_passed: false,
     max_critical: undefined,
@@ -238,6 +270,8 @@ const handleSave = async () => {
         if (r.max_failed != null && r.max_failed !== '') out.max_failed = Number(r.max_failed)
         if (r.min_pass_rate != null && r.min_pass_rate !== '') out.min_pass_rate = Number(r.min_pass_rate)
         if (r.min_line_rate != null && r.min_line_rate !== '') out.min_line_rate = Number(r.min_line_rate)
+        if (r.min_diff_rate != null && r.min_diff_rate !== '') out.min_diff_rate = Number(r.min_diff_rate)
+        if (r.min_branch_rate != null && r.min_branch_rate !== '') out.min_branch_rate = Number(r.min_branch_rate)
         if (r.min_rating) out.min_rating = r.min_rating
         if (r.require_gate_passed) out.require_gate_passed = true
         if (r.max_critical != null && r.max_critical !== '') out.max_critical = Number(r.max_critical)

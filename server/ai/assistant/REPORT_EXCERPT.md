@@ -44,7 +44,8 @@
 
 - Catalog 已启用  
 - `POST /assistant/context-pack`：`surface=artifact_quality`，`resource_id`=制品 Id  
-- Pack：`resources.artifact` + `quality_eval` + `evidences[]`（summary / report_uri / has_report）+ SCM；**无报告全文**  
+- Pack：`resources.artifact` + `quality_eval` + `evidences[]`（summary / metrics / report_uri / has_report）+ SCM；**无报告全文**  
+- coverage 含 `metrics.diff_rate` / `line_rate` 时，规则回答会提示用 `get_report_excerpt` 读增量报告文末「待补测行 / AI digest」  
 - 页内 `/assistant/chat` 规则引擎：`ExplainArtifactQuality`  
 - 前端：制品详情 Hero「问助手」  
 

@@ -9,7 +9,9 @@ RUN go mod tidy && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" 
 FROM golang:1.25-bookworm
 COPY _tools/get-pip.py /tmp/get-pip.py
 COPY _tools/pywheels /tmp/pywheels
-RUN python3 /tmp/get-pip.py --break-system-packages --no-index --find-links=/tmp/pywheels \
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && python3 /tmp/get-pip.py --break-system-packages --no-index --find-links=/tmp/pywheels \
  && python3 -m pip install --break-system-packages --no-index --find-links=/tmp/pywheels pytest coverage \
  && rm -rf /tmp/get-pip.py /tmp/pywheels /root/.cache
 WORKDIR /workspace

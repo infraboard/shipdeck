@@ -298,6 +298,53 @@
                         </span>
                       </div>
 
+                      <section v-if="coverageEvidence" class="coverage-diff-callout">
+                        <div class="coverage-diff-callout-main">
+                          <div
+                            class="coverage-diff-callout-rate"
+                            :class="coverageDiffTone"
+                          >
+                            {{ coverageDiffPctLabel }}
+                          </div>
+                          <div>
+                            <div class="coverage-diff-callout-title">增量覆盖率（Patch Coverage）</div>
+                            <p class="coverage-diff-callout-desc">
+                              相对基线改动行：绿 = 已测到，红 = 未测到（与 IDE / MR 标注同一认知）
+                            </p>
+                            <div class="coverage-diff-callout-metrics">
+                              <span v-if="coverageLinePct != null">全量行覆盖 {{ coverageLinePct }}%</span>
+                              <span v-if="coverageBranchPct != null">分支 {{ coverageBranchPct }}%</span>
+                            </div>
+                          </div>
+                        </div>
+                        <div class="coverage-diff-callout-actions">
+                          <a-tooltip
+                            :content="
+                              coverageEvidence.has_report
+                                ? '按文件查看绿/红行对照'
+                                : '暂无增量报告：流水线需配置 base_ref 并重新上报'
+                            "
+                          >
+                            <span class="coverage-diff-cta-wrap">
+                              <a-button
+                                type="primary"
+                                :disabled="!coverageEvidence.has_report"
+                                @click="openCoverageDiff"
+                              >
+                                查看增量覆盖
+                              </a-button>
+                            </span>
+                          </a-tooltip>
+                          <a-button
+                            v-if="coverageEvidence.has_report"
+                            type="text"
+                            @click="openEvidenceReport(coverageEvidence)"
+                          >
+                            原始报告
+                          </a-button>
+                        </div>
+                      </section>
+
                       <section class="evidence-matrix">
                         <div class="evidence-matrix-head">
                           <span>检查项</span>
@@ -337,13 +384,23 @@
                                   v-for="(val, key) in latestByKind[kind].metrics"
                                   :key="key"
                                   class="metric-chip"
+                                  :class="metricChipClass(kind, key, val)"
                                 >
-                                  {{ key }}={{ formatMetric(val) }}
+                                  {{ formatMetricLabel(kind, key, val) }}
                                 </span>
                               </div>
                               <div class="row-tool muted">{{ latestByKind[kind].tool || '-' }}</div>
                               <a-button
-                                v-if="latestByKind[kind].has_report"
+                                v-if="kind === 'coverage' && latestByKind[kind].has_report"
+                                type="text"
+                                size="mini"
+                                class="report-link"
+                                @click="openCoverageDiffFrom(latestByKind[kind])"
+                              >
+                                查看增量覆盖
+                              </a-button>
+                              <a-button
+                                v-else-if="latestByKind[kind].has_report"
                                 type="text"
                                 size="mini"
                                 class="report-link"
@@ -387,6 +444,11 @@
       </template>
       <a-empty v-else-if="!loading" description="制品不存在或无权访问" />
     </a-spin>
+
+    <CoverageDiffDrawer
+      v-model:visible="coverageDiffVisible"
+      :evidence-id="coverageDiffEvidenceId"
+    />
   </div>
 </template>
 
@@ -396,6 +458,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { Message } from '@arco-design/web-vue'
 import { IconBulb, IconCopy, IconLeft, IconRefresh, IconStorage } from '@arco-design/web-vue/es/icon'
 import API from '@/api'
+import CoverageDiffDrawer from '@/components/CoverageDiffDrawer.vue'
 import { useAssistant } from '@/composables/useAssistant'
 import { useFootprintBack } from '@/composables/useFootprintBack'
 import { useTabAnchor } from '@/composables/useTabAnchor'
@@ -483,6 +546,8 @@ const evalLoading = ref(false)
 const detail = ref(null)
 const evidenceBundle = ref(null)
 const evalResult = ref(null)
+const coverageDiffVisible = ref(false)
+const coverageDiffEvidenceId = ref('')
 
 const evidenceKindOrder = computed(() => {
   const fromCat = ARTIFACT_EVIDENCE_KIND_OPTIONS.map((o) => o.value).filter(Boolean)
@@ -501,6 +566,28 @@ const evidenceKindOrder = computed(() => {
 })
 
 const latestByKind = computed(() => evidenceBundle.value?.latest || {})
+
+const coverageEvidence = computed(() => latestByKind.value.coverage || null)
+
+function rateToPct(v) {
+  if (typeof v !== 'number' || Number.isNaN(v)) return null
+  return Math.round(v * 1000) / 10
+}
+
+const coverageDiffPct = computed(() => rateToPct(coverageEvidence.value?.metrics?.diff_rate))
+const coverageLinePct = computed(() => rateToPct(coverageEvidence.value?.metrics?.line_rate))
+const coverageBranchPct = computed(() => rateToPct(coverageEvidence.value?.metrics?.branch_rate))
+
+const coverageDiffPctLabel = computed(() => {
+  if (coverageDiffPct.value == null) return '—'
+  return `${coverageDiffPct.value}%`
+})
+
+const coverageDiffTone = computed(() => {
+  const p = coverageDiffPct.value
+  if (p == null) return ''
+  return p >= 80 ? 'is-ok' : 'is-bad'
+})
 
 const kindResultMap = computed(() => {
   const map = {}
@@ -572,6 +659,41 @@ function formatMetric(v) {
     return Number.isInteger(v) ? String(v) : v.toFixed(4)
   }
   return String(v)
+}
+
+function formatMetricLabel(kind, key, val) {
+  if (kind === 'coverage' && typeof val === 'number') {
+    const pct = rateToPct(val)
+    const names = {
+      line_rate: '全量行覆盖',
+      branch_rate: '分支覆盖',
+      diff_rate: '增量覆盖',
+    }
+    if (names[key] && pct != null) return `${names[key]} ${pct}%`
+  }
+  return `${key}=${formatMetric(val)}`
+}
+
+function metricChipClass(kind, key, val) {
+  if (kind !== 'coverage' || typeof val !== 'number') return ''
+  if (key === 'diff_rate' || key === 'line_rate') {
+    return val >= 0.8 ? 'is-ok' : 'is-warn'
+  }
+  return ''
+}
+
+function openCoverageDiff() {
+  openCoverageDiffFrom(coverageEvidence.value)
+}
+
+function openCoverageDiffFrom(ev) {
+  if (!ev?.id) return
+  if (!ev.has_report) {
+    Message.warning('暂无增量报告：请在流水线配置 base_ref 后重新上报 coverage')
+    return
+  }
+  coverageDiffEvidenceId.value = ev.id
+  coverageDiffVisible.value = true
 }
 
 function openEvidenceReport(ev) {
@@ -1040,6 +1162,86 @@ onMounted(async () => {
 }
 
 .evidence-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.metric-chip {
+  font-size: 12px;
+  padding: 1px 6px;
+  border: 1px solid var(--color-border-2);
+  background: #f7f8fa;
+  font-variant-numeric: tabular-nums;
+}
+.metric-chip.is-ok {
+  color: #00b42a;
+  border-color: #b7f0c0;
+  background: #e8ffea;
+}
+.metric-chip.is-warn {
+  color: #f53f3f;
+  border-color: #fdcdc5;
+  background: #ffece8;
+}
+
+.coverage-diff-callout {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: center;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  border: 1px solid var(--color-border-2, #e5e6eb);
+  background: #fff;
+}
+.coverage-diff-callout-main {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  min-width: 0;
+}
+.coverage-diff-callout-rate {
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-1);
+}
+.coverage-diff-callout-rate.is-ok {
+  color: #00b42a;
+}
+.coverage-diff-callout-rate.is-bad {
+  color: #f53f3f;
+}
+.coverage-diff-callout-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+.coverage-diff-callout-desc {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--color-text-3);
+}
+.coverage-diff-callout-metrics {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--color-text-2);
+  font-variant-numeric: tabular-nums;
+}
+.coverage-diff-callout-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.coverage-diff-cta-wrap {
+  display: inline-block;
+}
   display: flex;
   flex-wrap: wrap;
   gap: 6px;

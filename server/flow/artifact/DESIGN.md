@@ -803,7 +803,14 @@ coverage                       sca
 | 表 | kind | 专有列（示例） | 典型阈值 |
 |----|------|----------------|----------|
 | `mflow_artifact_unit_tests` | `unit_test` | `total`, `passed`, `failed`, `skipped`, `pass_rate`, `duration_ms` | `failed==0`；`pass_rate>=0.95` |
-| `mflow_artifact_coverage` | `coverage` | `line_rate`, `branch_rate`, `diff_rate` | `line_rate>=0.80` |
+| `mflow_artifact_coverage` | `coverage` | `line_rate`, `branch_rate`, `diff_rate` | `line_rate>=0.80`；可选 `min_diff_rate`（插件填 `base_ref` 后） |
+
+**增量覆盖产品定位（自研兜底）**
+
+- 默认：插件内自研 Patch Coverage（`git diff` ∩ 行覆盖）→ `diff_rate` + **IDE 风格 HTML**（绿已覆盖 / 红未覆盖）+ 内嵌 JSON；制品证据 Tab「查看增量覆盖」抽屉与行业 MR/IDE 认知对齐。语言：`go_coverage` / `java_coverage` / `node_coverage` / `python_coverage`。
+- 扩展：Codecov / Sonar / GitLab 等另做**对接插件**上报同一 `kind=coverage`（或 misc），不替换自研兜底。
+- 无独立「增量覆盖开放规范」；互通优先 Cobertura/JaCoCo 全量格式（后续可选）。
+
 | `mflow_artifact_code_qualities` | `code_quality` | `score` / `rating`（A–E）、`gate_status`、`duplication_pct`、`smell_count`、`dimensions` (json) | `gate_status=passed`；`rating` 不低于阈值 |
 | `mflow_artifact_sasts` | `sast` | `critical`, `high`, `medium`, `low`, `findings_count` | `critical==0`；`high<=N` |
 | `mflow_artifact_scas` | `sca` | `critical`, `high`, `medium`, `low`, `component_count` | `critical==0`；`high<=N` |
@@ -938,7 +945,7 @@ ArtifactQualityProfile
 ```text
 rules:
   - kind: unit_test       require / max_failed / min_pass_rate
-  - kind: coverage        require / min_line_rate / min_branch_rate?
+  - kind: coverage        require / min_line_rate / min_branch_rate? / min_diff_rate?
   - kind: code_quality    require / min_rating / min_score / require_gate_passed
   - kind: sast            require / max_critical / max_high
   - kind: sca             require / max_critical / max_high

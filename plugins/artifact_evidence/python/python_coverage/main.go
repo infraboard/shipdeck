@@ -25,12 +25,35 @@ func main() {
 		_ = common.WriteOutputEnv(outputKV(cfg, status, summary))
 		fatal(err)
 	}
+
+	diffReport := ""
+	if len(m.Hits) > 0 {
+		res, path := common.ApplyDiffCoverage(cfg.Workspace, m.Hits)
+		if res.OK {
+			m.DiffRate = res.Rate
+		}
+		if path != "" {
+			diffReport = path
+			fmt.Printf("[python_coverage] diff report: %s\n", path)
+		}
+		extra = m.extra()
+		if res.Total > 0 || res.BaseRef != "" {
+			extra["diff_instrumented"] = res.Total
+			extra["diff_covered"] = res.Covered
+			extra["diff_uncovered"] = res.Uncovered
+			if res.BaseRef != "" {
+				extra["base_ref"] = res.BaseRef
+				extra["compare_ref"] = res.CompareRef
+			}
+		}
+	}
+
 	status, summary = "succeeded", m.summary()
 	if hint != "" {
 		fmt.Printf("[python_coverage] %s\n", hint)
 	}
 	payload := cfg.BasePayload("coverage", status, summary, extra)
-	common.AttachReport(cfg, &payload, cfg.ReportPath, common.PathFromCollectHint(hint))
+	common.AttachReport(cfg, &payload, diffReport, cfg.ReportPath, common.PathFromCollectHint(hint))
 	if err := common.PostEvidence(cfg, payload); err != nil {
 		fatal(err)
 	}
@@ -90,7 +113,9 @@ func outputKV(cfg common.ReportConfig, status, summary string) map[string]string
 	return map[string]string{"status": status, "kind": "coverage", "tool": cfg.Tool, "digest": cfg.Digest, "dry_run": fmt.Sprintf("%v", cfg.DryRun), "summary": summary}
 }
 func truncate(s string, n int) string {
-	if len(s) <= n { return s }
+	if len(s) <= n {
+		return s
+	}
 	return s[:n]
 }
 func fatal(err error) { fmt.Fprintf(os.Stderr, "[error] %v\n", err); os.Exit(1) }

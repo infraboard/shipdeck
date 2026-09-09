@@ -8,9 +8,21 @@
 
 1. `report_path` 有值 → 识别 coverprofile（`mode:`）或 `go tool cover -func` 文本  
 2. 否则在 `workspace` 执行：`go test {packages} -coverprofile=… -covermode=set -count=1`  
-3. 度量：`line_rate`（语句覆盖）；`branch_rate` / `diff_rate` 暂为 0（go cover 不直接提供）  
-4. `POST …/artifact/evidence/coverage`  
-5. 写 `/tmp/output.env`
+3. 度量：`line_rate`（语句覆盖）；`branch_rate` 暂为 0；`diff_rate` 在提供 `base_ref` 时由 **coverprofile ∩ git diff** 计算（仅统计报告中出现的改动行）  
+4. 有 `base_ref` 时生成 **IDE 风格 HTML 增量报告**（绿/红行 gutter + 内嵌 JSON + 文末 AI digest），优先作为证据全文；制品页「查看增量覆盖」抽屉解析展示  
+5. `POST …/artifact/evidence/coverage`  
+6. 写 `/tmp/output.env`
+
+### 增量覆盖率（`diff_rate`）
+
+| 参数 | 说明 |
+|------|------|
+| `base_ref` | 基线（如 `origin/main` / merge-base SHA）；**空则不算增量** |
+| `compare_ref` | 对比端，默认 `HEAD` |
+
+要求：`workspace` 为 git 工作树，容器内有 `git`。diff 失败只打日志，不阻断全量 `line_rate` 上报。
+
+产品：自研为平台兜底；Codecov/Sonar 等另做对接插件。报告交互对齐 IDE / MR「绿覆盖 / 红未覆盖」。
 
 ## 本地调试
 
@@ -27,6 +39,7 @@ docker run --rm --network host \
   -e namespace=default \
   -e workspace=/workspace \
   -e packages=./plugins/artifact_evidence/go/go_coverage \
+  -e base_ref=HEAD~1 \
   -e dry_run=true \
   go_coverage:latest
 ```

@@ -8,15 +8,35 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/infraboard/shipdeck/plugins/artifact_evidence/common"
 )
 
 type covMetrics struct {
 	LineRate, BranchRate, DiffRate float64
+	Hits                           common.LineHits
 }
 
 type cobertura struct {
-	LineRate   string `xml:"line-rate,attr"`
-	BranchRate string `xml:"branch-rate,attr"`
+	LineRate   string             `xml:"line-rate,attr"`
+	BranchRate string             `xml:"branch-rate,attr"`
+	Packages   []coberturaPackage `xml:"packages>package"`
+	// 部分生成器把 package 直接挂在 root
+	PackagesAlt []coberturaPackage `xml:"package"`
+}
+
+type coberturaPackage struct {
+	Classes []coberturaClass `xml:"classes>class"`
+}
+
+type coberturaClass struct {
+	Filename string          `xml:"filename,attr"`
+	Lines    []coberturaLine `xml:"lines>line"`
+}
+
+type coberturaLine struct {
+	Number int `xml:"number,attr"`
+	Hits   int `xml:"hits,attr"`
 }
 
 func parseCoverageXML(r io.Reader) (covMetrics, error) {
@@ -28,7 +48,31 @@ func parseCoverageXML(r io.Reader) (covMetrics, error) {
 	if err := xml.Unmarshal(raw, &doc); err != nil {
 		return covMetrics{}, fmt.Errorf("coverage xml: %w", err)
 	}
-	return covMetrics{LineRate: parseRate(doc.LineRate), BranchRate: parseRate(doc.BranchRate)}, nil
+	m := covMetrics{
+		LineRate:   parseRate(doc.LineRate),
+		BranchRate: parseRate(doc.BranchRate),
+		Hits:       make(common.LineHits),
+	}
+	pkgs := doc.Packages
+	if len(pkgs) == 0 {
+		pkgs = doc.PackagesAlt
+	}
+	for _, pkg := range pkgs {
+		for _, cls := range pkg.Classes {
+			path := filepath.ToSlash(strings.TrimSpace(cls.Filename))
+			if path == "" {
+				continue
+			}
+			for _, line := range cls.Lines {
+				if line.Number <= 0 {
+					continue
+				}
+				covered := line.Hits > 0
+				m.Hits.SetHit(path, line.Number, covered)
+			}
+		}
+	}
+	return m, nil
 }
 
 func parseRate(s string) float64 {

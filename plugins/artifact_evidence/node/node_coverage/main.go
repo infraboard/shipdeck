@@ -25,12 +25,35 @@ func main() {
 		_ = common.WriteOutputEnv(outputKV(cfg, status, summary))
 		fatal(err)
 	}
+
+	diffReport := ""
+	if len(m.Hits) > 0 {
+		res, path := common.ApplyDiffCoverage(cfg.Workspace, m.Hits)
+		if res.OK {
+			m.DiffRate = res.Rate
+		}
+		if path != "" {
+			diffReport = path
+			fmt.Printf("[node_coverage] diff report: %s\n", path)
+		}
+		extra = m.extra()
+		if res.Total > 0 || res.BaseRef != "" {
+			extra["diff_instrumented"] = res.Total
+			extra["diff_covered"] = res.Covered
+			extra["diff_uncovered"] = res.Uncovered
+			if res.BaseRef != "" {
+				extra["base_ref"] = res.BaseRef
+				extra["compare_ref"] = res.CompareRef
+			}
+		}
+	}
+
 	status, summary = "succeeded", m.summary()
 	if hint != "" {
 		fmt.Printf("[node_coverage] %s\n", hint)
 	}
 	payload := cfg.BasePayload("coverage", status, summary, extra)
-	common.AttachReport(cfg, &payload, cfg.ReportPath, common.PathFromCollectHint(hint))
+	common.AttachReport(cfg, &payload, diffReport, cfg.ReportPath, common.PathFromCollectHint(hint))
 	if err := common.PostEvidence(cfg, payload); err != nil {
 		fatal(err)
 	}
@@ -40,6 +63,10 @@ func main() {
 }
 
 func collect(workspace, reportPath string) (covMetrics, string, error) {
+	ws := strings.TrimSpace(workspace)
+	if ws == "" {
+		ws = "/workspace"
+	}
 	if p := strings.TrimSpace(reportPath); p != "" {
 		f, err := os.Open(p)
 		if err != nil {
@@ -47,11 +74,11 @@ func collect(workspace, reportPath string) (covMetrics, string, error) {
 		}
 		defer f.Close()
 		m, err := parseCoverageSummary(f)
-		return m, "parsed report_path", err
-	}
-	ws := strings.TrimSpace(workspace)
-	if ws == "" {
-		ws = "/workspace"
+		if err != nil {
+			return m, "", err
+		}
+		attachIstanbulHits(&m, ws, p)
+		return m, "parsed report_path", nil
 	}
 	if p, err := findCoverageSummary(ws); err == nil {
 		f, err := os.Open(p)
@@ -60,11 +87,15 @@ func collect(workspace, reportPath string) (covMetrics, string, error) {
 		}
 		defer f.Close()
 		m, err := parseCoverageSummary(f)
-		return m, "auto-discovered "+p, err
+		if err != nil {
+			return m, "", err
+		}
+		attachIstanbulHits(&m, ws, p)
+		return m, "auto-discovered "+p, nil
 	}
 	script := envOr("coverage_script", "test")
-	fmt.Printf("[node_coverage] npm run %s -- --coverage --coverageReporters=json-summary\n", script)
-	cmd := exec.Command("npm", "run", script, "--", "--coverage", "--coverageReporters=json-summary")
+	fmt.Printf("[node_coverage] npm run %s -- --coverage --coverageReporters=json-summary --coverageReporters=json\n", script)
+	cmd := exec.Command("npm", "run", script, "--", "--coverage", "--coverageReporters=json-summary", "--coverageReporters=json")
 	cmd.Dir = ws
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	_ = cmd.Run()
@@ -78,7 +109,11 @@ func collect(workspace, reportPath string) (covMetrics, string, error) {
 	}
 	defer f.Close()
 	m, err := parseCoverageSummary(f)
-	return m, "ran npm coverage", err
+	if err != nil {
+		return m, "", err
+	}
+	attachIstanbulHits(&m, ws, p)
+	return m, "ran npm coverage", nil
 }
 
 func outputKV(cfg common.ReportConfig, status, summary string) map[string]string {

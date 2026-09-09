@@ -80,6 +80,12 @@ func evaluateRule(rule QualityRule, ev *EvidenceSummary) QualityEvalReason {
 				failReason(&r, "branch_rate 不足", fmt.Sprintf("%.4f", rate), fmt.Sprintf(">=%.4f", *rule.MinBranchRate))
 			}
 		}
+		if rule.MinDiffRate != nil {
+			rate := metricFloat(m, "diff_rate")
+			if rate < *rule.MinDiffRate {
+				failReason(&r, "diff_rate 不足", fmt.Sprintf("%.4f", rate), fmt.Sprintf(">=%.4f", *rule.MinDiffRate))
+			}
+		}
 	case EVIDENCE_CODE_QUALITY:
 		if rule.MinScore != nil {
 			score := metricFloat(m, "score")

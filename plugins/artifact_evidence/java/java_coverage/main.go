@@ -29,13 +29,34 @@ func main() {
 		_ = common.WriteOutputEnv(outputKV(cfg, status, summary))
 		fatal(err)
 	}
+	diffReport := ""
+	if len(m.Hits) > 0 {
+		res, path := common.ApplyDiffCoverage(cfg.Workspace, m.Hits)
+		if res.OK {
+			m.DiffRate = res.Rate
+		}
+		if path != "" {
+			diffReport = path
+			fmt.Printf("[java_coverage] diff report: %s\n", path)
+		}
+		extra = m.extra()
+		if res.Total > 0 || res.BaseRef != "" {
+			extra["diff_instrumented"] = res.Total
+			extra["diff_covered"] = res.Covered
+			extra["diff_uncovered"] = res.Uncovered
+			if res.BaseRef != "" {
+				extra["base_ref"] = res.BaseRef
+				extra["compare_ref"] = res.CompareRef
+			}
+		}
+	}
 	status = "succeeded"
 	summary = m.summary()
 	if hint != "" {
 		fmt.Printf("[java_coverage] %s\n", hint)
 	}
 	payload := cfg.BasePayload("coverage", status, summary, extra)
-	common.AttachReport(cfg, &payload, cfg.ReportPath, common.PathFromCollectHint(hint))
+	common.AttachReport(cfg, &payload, diffReport, cfg.ReportPath, common.PathFromCollectHint(hint))
 	if err := common.PostEvidence(cfg, payload); err != nil {
 		fatal(err)
 	}
