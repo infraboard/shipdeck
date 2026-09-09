@@ -48,6 +48,10 @@ run-proxy: ## Run ShipDeck Proxy
 run-web: ## Run ShipDeck Web
 	@cd web && { [ -d node_modules ] || npm install; } && npm run dev
 
+build-mcp: ## Build shipdeck-mcp (stdio MCP for IDE)
+	@mkdir -p dist
+	@$(GOWORK_ENV) go build -o dist/shipdeck-mcp ./server/ai/mcp/cmd/shipdeck-mcp
+
 build: dep ## Build the binary file
 	@$(GOWORK_ENV) go build -a -o dist/${OUTPUT_NAME} -ldflags "-s -w" -ldflags "-X '${VERSION_PATH}.GIT_BRANCH=${BUILD_BRANCH}' -X '${VERSION_PATH}.GIT_COMMIT=${BUILD_COMMIT}' -X '${VERSION_PATH}.BUILD_TIME=${BUILD_TIME}' -X '${VERSION_PATH}.GO_VERSION=${BUILD_GO_VERSION}' -X '${VERSION_PATH}.GIT_TAG=${GIT_TAG}'" ${MAIN_FILE}
 

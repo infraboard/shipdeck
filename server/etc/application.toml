@@ -47,6 +47,15 @@
     path_prefix = "devops/mflow"
     timeout_seconds = 10
 
+# 页内 AI Provider（默认关闭；生产用 api_key_secret_id，见 server/ai/provider/PROVIDER.md）
+# [ai_provider]
+#   enabled = false
+#   base_url = "https://litellm.internal"
+#   api_key_secret_id = ""
+#   model = "gpt-4o-mini"
+#   timeout_sec = 60
+#   fallback = "rules"
+
 # 流水线 Webhook 触发鉴权（生产务必配置 secret；本地默认可不配）
 # [trigger]
 # webhook_secret = "change-me"

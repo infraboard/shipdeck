@@ -108,6 +108,8 @@
                         </main>
                     </a-watermark>
 
+                    <AssistantDrawer />
+
                     <!-- 页脚（会随内容滚动） -->
                     <footer class="layout-footer">
                         <p>© 2026 研发交付平台 · 让软件交付更高效</p>
@@ -132,7 +134,11 @@ import { resolveMenuIcon } from '@/utils/menuIcons'
 import { useAuthzStore } from '@/stores/authz'
 import { resolveMenusForSystem } from '@/utils/perm'
 import { usePendingAccessRequests } from '@/composables/usePendingAccessRequests'
+import { provideAssistant } from '@/composables/useAssistant'
+import AssistantDrawer from '@/components/AssistantDrawer.vue'
 import { goCurrentNamespaceMembers } from '@/utils/namespaceNav'
+
+provideAssistant()
 
 const router = useRouter()
 const route = useRoute()

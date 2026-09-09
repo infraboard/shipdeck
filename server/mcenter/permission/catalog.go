@@ -127,6 +127,15 @@ func BuiltinPermissions() []Spec {
 		withApply(spec(PermCmdbFacilityManage, "cmdb", "facility", "manage", w, g, "管理设施", false), role.ROLE_PLATFORM_OPS, "需要管理公共设施"),
 		spec(PermCmdbResourceRead, "cmdb", "resource", "read", r, g, "查看资源", false),
 		withApply(spec(PermCmdbResourceManage, "cmdb", "resource", "manage", w, g, "管理资源", false), role.ROLE_PLATFORM_OPS, "需要管理云资源分配"),
+
+		withDesc(spec(PermAiAssistantRead, "ai", "assistant", "read", r, n, "查看 AI 上下文", false),
+			"组装 Context Pack / 读取 AI catalog；可供空间 API Key（外部 IDE / MCP）。"),
+		withDesc(spec(PermAiAssistantChat, "ai", "assistant", "chat", w, n, "使用页内 AI 助手", false),
+			"调用页内 /assistant/chat；仅用户会话，不对 API Key 开放。"),
+		withDesc(spec(PermAiKnowledgeManage, "ai", "knowledge", "manage", w, n, "管理空间 Runbook", false),
+			"空间知识 / Runbook 条目增删改。"),
+		withDesc(spec(PermAiQuotaManage, "ai", "quota", "manage", w, n, "管理空间 LLM 配额", false),
+			"覆盖空间页内 LLM rpm/日 token/并发；不对 API Key 开放。"),
 	}
 }
 
@@ -170,6 +179,7 @@ func BuiltinRolePermissions() map[string][]string {
 			PermFlowApplicationRead, PermFlowArtifactRead,
 			PermFlowTemplateRead, PermFlowEventRead,
 			PermMdeployReleaseRead, PermMdeployDeployRead, PermMdeployDiscoveryRead,
+			PermAiAssistantRead, PermAiAssistantChat,
 		},
 
 		// 空间管理员：治理委托（非 Owner）；不含发布/网关写
@@ -181,6 +191,7 @@ func BuiltinRolePermissions() map[string][]string {
 			PermMdeployReleaseRead, PermMdeployDeployRead, PermMdeployDiscoveryRead,
 			PermMcenterNamespaceMemberManage, PermMcenterServiceAccountManage,
 			PermMcenterAccessRequestReview,
+			PermAiAssistantRead, PermAiAssistantChat, PermAiKnowledgeManage, PermAiQuotaManage,
 		},
 
 		role.ROLE_BIZ_DEV: {
@@ -194,6 +205,7 @@ func BuiltinRolePermissions() map[string][]string {
 			PermFlowCrontabRead, PermFlowCrontabManage,
 			PermFlowTriggerRead, PermFlowTriggerManage, PermFlowEventRead,
 			PermMdeployDeployRead, PermMdeployReleaseRead, PermMdeployInstanceOpsRead,
+			PermAiAssistantRead, PermAiAssistantChat, PermAiKnowledgeManage, PermAiQuotaManage,
 		},
 
 		role.ROLE_BIZ_OPS: {
@@ -208,6 +220,7 @@ func BuiltinRolePermissions() map[string][]string {
 			// 兼容：运维仍可管成员；专职委托请用 ns_admin
 			PermMcenterNamespaceMemberManage, PermMcenterServiceAccountManage,
 			PermMcenterAccessRequestReview,
+			PermAiAssistantRead, PermAiAssistantChat, PermAiKnowledgeManage, PermAiQuotaManage,
 		},
 
 		role.ROLE_BIZ_TEST: {
@@ -215,6 +228,17 @@ func BuiltinRolePermissions() map[string][]string {
 			PermFlowJobRead, PermFlowTemplateRead, PermFlowApplicationRead,
 			PermFlowArtifactRead, PermFlowBlueprintRead, PermFlowEventRead,
 			PermMdeployReleaseRead, PermMdeployDeployRead, PermMdeployDiscoveryRead, PermMdeployInstanceOpsRead,
+			PermAiAssistantRead, PermAiAssistantChat,
+		},
+
+		// 外部 AI/MCP：只读子集；无 secret；无 chat（模型在客户端）
+		// cmdb.*:read 为全局能力，不进空间角色包（resolve_facility 需另行授权或平台运维 Key）
+		role.ROLE_AI_READER: {
+			PermFlowPipelineRead, PermFlowTaskRead, PermFlowTaskLogRead,
+			PermFlowJobRead, PermFlowApplicationRead, PermFlowArtifactRead,
+			PermFlowTemplateRead, PermFlowEventRead,
+			PermMdeployReleaseRead, PermMdeployDeployRead, PermMdeployDiscoveryRead,
+			PermAiAssistantRead,
 		},
 	}
 }

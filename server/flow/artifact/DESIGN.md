@@ -3,7 +3,8 @@
 > 状态：**P0 已落地（MVP）**；设计正文见下文与分期清单。  
 > 包路径：`server/flow/artifact`  
 > 上级域：[flow README](../README.md)  
-> 消费方：[mdeploy ServiceDeploy](../../mdeploy/READMD.md)（选制品 / 钉快照）
+> 消费方：[mdeploy ServiceDeploy](../../mdeploy/READMD.md)（选制品 / 钉快照）  
+> AI 语境：`git_sha`/`git_ref`/证据报告进 Context Pack — [AI_INTEGRATION_DESIGN.md](../../../docs/AI_INTEGRATION_DESIGN.md)
 
 ## 一句话
 

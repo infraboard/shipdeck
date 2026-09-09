@@ -213,6 +213,7 @@ shipdeck/
 |------|------|
 | [产品说明](./docs/产品说明.md) | 定位、场景、竞品对比、卖点 |
 | [架构说明](./docs/ARCHITECTURE.md) | 域边界、数据流、部署拓扑 |
+| [AI 集成设计](./docs/AI_INTEGRATION_DESIGN.md) | 域 `server/ai`（assistant/provider/mcp…）：页内助手、IDE/MCP、告警握手 |
 | [示例应用](https://github.com/infraboard/examples) | 全场景发布演练样例（独立仓） |
 | [贡献指南](./CONTRIBUTING.md) | 如何提 Issue / PR |
 

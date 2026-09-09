@@ -43,6 +43,7 @@ func TestBuiltinRolePermissions_Scheme1ScopeSplit(t *testing.T) {
 	assertPackScope(role.ROLE_BIZ_DEV, permission.SCOPE_NAMESPACE)
 	assertPackScope(role.ROLE_BIZ_OPS, permission.SCOPE_NAMESPACE)
 	assertPackScope(role.ROLE_BIZ_TEST, permission.SCOPE_NAMESPACE)
+	assertPackScope(role.ROLE_AI_READER, permission.SCOPE_NAMESPACE)
 
 	guestUI := authz.BuildUIActions(packs[role.ROLE_GUEST])
 	userUI := authz.BuildUIActions(packs[role.ROLE_USER])
@@ -74,5 +75,21 @@ func TestBuiltinRolePermissions_Scheme1ScopeSplit(t *testing.T) {
 	}
 	if has(permission.PermMdeployDeployWrite) || has(permission.PermMdeployReleaseWrite) {
 		t.Fatal("ns_admin must not include deploy/release write")
+	}
+
+	aiReader := packs[role.ROLE_AI_READER]
+	aiHas := func(code string) bool {
+		for _, c := range aiReader {
+			if c == code {
+				return true
+			}
+		}
+		return false
+	}
+	if !aiHas(permission.PermAiAssistantRead) || !aiHas(permission.PermFlowTaskLogRead) {
+		t.Fatal("ai_reader must include assistant read + task_log read")
+	}
+	if aiHas(permission.PermAiAssistantChat) || aiHas(permission.PermFlowSecretRead) || aiHas(permission.PermFlowPipelineRun) {
+		t.Fatal("ai_reader must not include chat / secret / run")
 	}
 }

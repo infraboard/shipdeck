@@ -105,6 +105,56 @@ const router = createRouter({
           },
         },
         {
+          path: ':id/ai/quota/edit',
+          name: 'ProjectAiQuotaEdit',
+          component: () => import('@/pages/project/ProjectAiQuotaFormPage.vue'),
+          meta: {
+            title: 'LLM 配额',
+            parentTitle: '项目管理',
+            activeMenu: 'ProjectList',
+          },
+        },
+        {
+          path: ':id/ai/llm/edit',
+          name: 'ProjectAiLlmEdit',
+          component: () => import('@/pages/project/ProjectAiLlmFormPage.vue'),
+          meta: {
+            title: 'LLM 出口',
+            parentTitle: '项目管理',
+            activeMenu: 'ProjectList',
+          },
+        },
+        {
+          path: ':id/ai/knowledge',
+          name: 'ProjectAiKnowledgeList',
+          component: () => import('@/pages/project/ProjectAiKnowledgeListPage.vue'),
+          meta: {
+            title: 'Runbook / 知识',
+            parentTitle: '项目管理',
+            activeMenu: 'ProjectList',
+          },
+        },
+        {
+          path: ':id/ai/knowledge/create',
+          name: 'ProjectAiKnowledgeCreate',
+          component: () => import('@/pages/project/ProjectAiKnowledgeFormPage.vue'),
+          meta: {
+            title: '新建 Runbook',
+            parentTitle: '项目管理',
+            activeMenu: 'ProjectList',
+          },
+        },
+        {
+          path: ':id/ai/knowledge/:entryId/edit',
+          name: 'ProjectAiKnowledgeEdit',
+          component: () => import('@/pages/project/ProjectAiKnowledgeFormPage.vue'),
+          meta: {
+            title: '编辑 Runbook',
+            parentTitle: '项目管理',
+            activeMenu: 'ProjectList',
+          },
+        },
+        {
           path: ':id/build-policy/edit',
           name: 'ProjectBuildPolicyEdit',
           component: () => import('@/pages/project/ProjectBuildPolicyFormPage.vue'),

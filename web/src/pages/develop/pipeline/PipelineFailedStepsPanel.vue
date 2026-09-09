@@ -25,6 +25,9 @@
             <span v-if="task.message" class="failed-msg">{{ task.message }}</span>
           </div>
           <a-space :size="4">
+            <a-button type="text" size="mini" @click="$emit('ask', task)">
+              问助手
+            </a-button>
             <a-button type="text" size="mini" @click="$emit('focus', task, { logSearch: 'ERROR' })">
               查看完整日志
             </a-button>
@@ -54,7 +57,7 @@ const props = defineProps({
   tailLines: { type: Number, default: 12 },
 })
 
-defineEmits(['focus'])
+defineEmits(['focus', 'ask'])
 
 const expandedMap = reactive({})
 const tailMap = reactive({})

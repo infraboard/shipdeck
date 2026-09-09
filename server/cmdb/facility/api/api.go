@@ -31,10 +31,11 @@ func (h *FacilityRestfulApiHandler) Init() error {
 
 	ws.Route(ws.GET("").To(h.QueryFacility).
 		Doc("公共设施列表").
-		Notes("公共设施列表。支持分页与筛选（见 Query 参数）。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Notes("公共设施列表。支持分页与筛选。AI Key（ai_reader）可读 monitor/log 入口。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermCmdbFacilityRead)).
+		Metadata(middleware.OpenAPI(true)).
 		Param(restful.QueryParameter("environment_id", "环境 Id").DataType("string").Required(true)).
 		Param(restful.QueryParameter("keywords", "关键词").DataType("string")).
 		Param(restful.QueryParameter("kind", "类型").DataType("string")).
@@ -44,19 +45,21 @@ func (h *FacilityRestfulApiHandler) Init() error {
 
 	ws.Route(ws.GET("/catalog").To(h.GetFacilityCatalog).
 		Doc("公共设施字典目录（类型分组/状态等；前端筛选项唯一数据源）").
-		Notes("公共设施字典目录（类型分组/状态等；前端筛选项唯一数据源）。返回枚举/选项目录。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Notes("公共设施字典目录。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermCmdbFacilityRead)).
+		Metadata(middleware.OpenAPI(true)).
 		Writes(facility.FacilityCatalog{}).
 		Returns(200, "OK", facility.FacilityCatalog{}))
 
 	ws.Route(ws.GET("/{id}").To(h.DescribeFacility).
 		Doc("公共设施详情").
-		Notes("公共设施详情。路径参数见 Path。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Notes("公共设施详情。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermCmdbFacilityRead)).
+		Metadata(middleware.OpenAPI(true)).
 		Param(restful.PathParameter("id", "设施 Id")).
 		Writes(facility.Facility{}).
 		Returns(200, "OK", facility.Facility{}))

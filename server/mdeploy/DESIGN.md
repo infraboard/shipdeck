@@ -3,7 +3,8 @@
 > **状态：设计评审通过（2026-08 第五轮 — 发布会话动作统一人工细节）**  
 > **范围**：部署单元（DeployUnit）、部署动作（ServiceDeploy）、流量控制（Traffic）概念与字段定义  
 > **本期落地**：部署单元 + 部署动作 + **流量账本与 APISIX 执行面**（见 [traffic/DESIGN.md](./traffic/DESIGN.md)，A–F 已实施）  
-> 实施摘要与包索引：[READMD.md](./READMD.md)
+> 实施摘要与包索引：[READMD.md](./READMD.md)  
+> AI：发布会话进助手 Pack / 告警变更关联 — [AI_INTEGRATION_DESIGN.md](../../docs/AI_INTEGRATION_DESIGN.md)
 
 ---
 

@@ -43,6 +43,10 @@
             </p>
           </div>
           <div class="detail-hero-actions">
+            <a-button @click="askAssistant">
+              <template #icon><icon-bulb /></template>
+              问助手
+            </a-button>
             <a-button @click="goEnvArtifacts">
               <template #icon><icon-storage /></template>
               环境制品
@@ -390,10 +394,12 @@
 import { computed, defineComponent, h, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Message } from '@arco-design/web-vue'
-import { IconCopy, IconLeft, IconRefresh, IconStorage } from '@arco-design/web-vue/es/icon'
+import { IconBulb, IconCopy, IconLeft, IconRefresh, IconStorage } from '@arco-design/web-vue/es/icon'
 import API from '@/api'
+import { useAssistant } from '@/composables/useAssistant'
 import { useFootprintBack } from '@/composables/useFootprintBack'
 import { useTabAnchor } from '@/composables/useTabAnchor'
+import token from '@/stores/token'
 import {
   ARTIFACT_EVIDENCE_KIND_OPTIONS,
   artifactStatusColor,
@@ -443,6 +449,26 @@ const CopyCode = defineComponent({
 const route = useRoute()
 const router = useRouter()
 const { goBack } = useFootprintBack({ name: 'AppArtifactList' })
+const assistant = useAssistant()
+
+const askAssistant = () => {
+  const art = detail.value
+  if (!art?.id) {
+    Message.warning('制品未加载')
+    return
+  }
+  assistant.open({
+    namespace: art.namespace || token.value?.namespace_name || 'default',
+    surface: 'artifact_quality',
+    resource_kind: 'artifact',
+    resource_id: art.id,
+    hints: {
+      artifact_id: art.id,
+      digest: art.digest || '',
+    },
+    preset_prompt: '解释这门禁结论，缺哪类证据，下一步怎么修',
+  })
+}
 
 const goPipelineRun = () => {
   const id = detail.value?.pipeline_task_id

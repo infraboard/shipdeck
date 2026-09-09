@@ -1,6 +1,7 @@
 # mcenter 权限系统重构设计
 
-> 产品契约与实施说明。现状入口见各子模块 README（`role/`、`policy/`、`token/`、`namespace/`、`endpoint/`）。
+> 产品契约与实施说明。现状入口见各子模块 README（`role/`、`policy/`、`token/`、`namespace/`、`endpoint/`）。  
+> AI 工具 / 页内助手身份边界见 [AI_INTEGRATION_DESIGN.md](../../docs/AI_INTEGRATION_DESIGN.md)（页内用用户会话；外部用空间 `ai_reader` API Key；告警/ChatOps 只读握手同文）。
 
 ## 1. 目标与原则
 
@@ -363,6 +364,7 @@ Validate Token（会话 / PAT / API Key）          ← 统一中间件
 | guest | 个人面最小 + 可申请 |
 | platform_ops | 环境、设施、资源目录等平台运维 |
 | **member** | 空间基础成员（加入默认）：本空间只读浏览 |
+| **`ai_reader`** | 外部 AI/MCP/告警入站只读子集；内置角色 + 权限包见 [AI_INTEGRATION_DESIGN §3](../../docs/AI_INTEGRATION_DESIGN.md)；开通步骤 [AI_READER_SETUP.md](../ai/AI_READER_SETUP.md) |
 | **ns_admin** | **空间管理员**：成员/审批/服务账号治理委托（可多人）；**不能**转让 Owner、删空间 |
 | biz_dev | 应用/流水线/Job 开发与调试 |
 | biz_ops | 本空间发布与日常运维（兼容含成员治理；专职委托用 ns_admin） |

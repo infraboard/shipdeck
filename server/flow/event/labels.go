@@ -62,6 +62,7 @@ const (
 	ResourceKindServiceAccount   = "service_account"
 	ResourceKindSpaceBuildPolicy = "space_build_policy"
 	ResourceKindSpaceReleasePolicy = "space_release_policy"
+	ResourceKindAssistant        = "assistant"
 )
 
 // 常见事件类型（EventSpec.Type）。
@@ -216,6 +217,12 @@ const (
 
 	TypeSpaceBuildPolicyUpdated   = "space_build_policy.updated"
 	TypeSpaceReleasePolicyUpdated = "space_release_policy.updated"
+
+	TypeAssistantChat             = "assistant.chat"
+	TypeAssistantContextPack      = "assistant.context_pack"
+	TypeAssistantCorrelateChanges = "assistant.correlate_changes"
+	TypeAssistantReportExcerpt    = "assistant.report_excerpt"
+	TypeAssistantChatOps          = "assistant.chatops"
 
 	TypeStoragePurged = "storage.purged"
 )

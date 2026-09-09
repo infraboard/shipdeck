@@ -15,6 +15,8 @@ const (
 	ROLE_BIZ_DEV  = "biz_dev"  // 业务开发
 	ROLE_BIZ_OPS  = "biz_ops"  // 业务运维
 	ROLE_BIZ_TEST = "biz_test" // 业务测试
+	// ROLE_AI_READER 外部 AI/MCP/告警入站专用只读子集（非人类日常角色）
+	ROLE_AI_READER = "ai_reader"
 
 	// 全局角色（SCOPE_GLOBAL）
 	// platform_ops = Platform Ops（平台运维）：负责环境、公共设施与资源目录等平台侧运维
@@ -93,6 +95,12 @@ func BuiltinRoles() []BuiltinRoleSpec {
 			Description: "空间内业务测试：测试环境验证与质量相关操作",
 			Scope:       SCOPE_NAMESPACE,
 		},
+		{
+			Name:        ROLE_AI_READER,
+			DisplayName: "AI 只读",
+			Description: "外部 AI/MCP/自动化专用：空间交付只读子集；禁止 Secret 与一切写；勿绑给人类日常账号",
+			Scope:       SCOPE_NAMESPACE,
+		},
 	}
 }
 
@@ -100,7 +108,7 @@ func BuiltinRoles() []BuiltinRoleSpec {
 func IsBuiltinRoleName(name string) bool {
 	switch name {
 	case ROLE_ADMIN, ROLE_USER, ROLE_GUEST, ROLE_PLATFORM_OPS,
-		ROLE_MEMBER, ROLE_NS_ADMIN, ROLE_BIZ_DEV, ROLE_BIZ_OPS, ROLE_BIZ_TEST:
+		ROLE_MEMBER, ROLE_NS_ADMIN, ROLE_BIZ_DEV, ROLE_BIZ_OPS, ROLE_BIZ_TEST, ROLE_AI_READER:
 		return true
 	default:
 		return false
@@ -120,6 +128,8 @@ func NamespaceRoleSortKey(name string) int {
 		return 40
 	case ROLE_BIZ_TEST:
 		return 50
+	case ROLE_AI_READER:
+		return 60
 	default:
 		return 100
 	}

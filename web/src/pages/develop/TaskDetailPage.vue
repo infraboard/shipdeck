@@ -99,6 +99,10 @@
               <template #icon><icon-play-arrow /></template>
               重新运行
             </a-button>
+            <a-button v-if="isFailedTask" @click="askAssistant">
+              <template #icon><icon-bulb /></template>
+              问助手
+            </a-button>
             <a-button @click="loadAll">
               <template #icon><icon-refresh /></template>
               刷新
@@ -285,10 +289,12 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Message, Modal } from '@arco-design/web-vue'
-import { IconLeft, IconPlayArrow } from '@arco-design/web-vue/es/icon'
+import { IconBulb, IconLeft, IconPlayArrow } from '@arco-design/web-vue/es/icon'
 import API from '@/api'
+import { useAssistant } from '@/composables/useAssistant'
 import { useFootprintBack } from '@/composables/useFootprintBack'
 import { useTabAnchor } from '@/composables/useTabAnchor'
+import token from '@/stores/token'
 import PipelineStepLogPanel from './pipeline/PipelineStepLogPanel.vue'
 import {
   ensureTaskCatalog,
@@ -302,6 +308,7 @@ import {
 const route = useRoute()
 const router = useRouter()
 const { goBack } = useFootprintBack({ name: 'TaskList' })
+const assistant = useAssistant()
 const loading = ref(false)
 const detail = ref(null)
 const canceling = ref(false)
@@ -404,6 +411,27 @@ const canRerun = computed(() => {
   if (refJobId.value) return true
   return Boolean(String(task.ref_job_name || '').trim())
 })
+
+const isFailedTask = computed(() => String(detail.value?.status || '') === '失败')
+
+const askAssistant = () => {
+  const task = detail.value
+  if (!task?.id) {
+    Message.warning('任务未加载')
+    return
+  }
+  assistant.open({
+    namespace: token.value?.namespace_name || 'default',
+    surface: 'pipeline_task_failed',
+    resource_kind: 'pipeline_task',
+    resource_id: task.id,
+    hints: {
+      failed_step_id: task.id,
+      pipeline_task_id: String(task.pipeline_task_id || ''),
+    },
+    preset_prompt: '解释这次失败，并给出可执行的下一步',
+  })
+}
 
 const goJobDetail = () => {
   if (!refJobId.value) return
@@ -537,6 +565,12 @@ onMounted(async () => {
   await loadAll()
   if (isRunning(detail.value?.status)) {
     startDetailPoll()
+  }
+  if (String(route.query.action || '') === 'rerun') {
+    const q = { ...route.query }
+    delete q.action
+    router.replace({ query: q })
+    goRerun()
   }
 })
 

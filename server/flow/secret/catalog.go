@@ -136,6 +136,7 @@ func DefaultSecretCatalog(opts ...CatalogOptions) *SecretCatalog {
 			catalog.Opt(string(RESOURCE_PIPELINE), "流水线"),
 			catalog.Opt(string(RESOURCE_SERVICE_ACCOUNT), "服务账号"),
 			catalog.Opt(string(RESOURCE_DEPLOY_UNIT), "部署单元"),
+			catalog.Opt(string(RESOURCE_ASSISTANT), "AI 助手"),
 		},
 		StorageEngines: []*CatalogOption{
 			catalog.Opt(string(STORAGE_APPLICATION), "应用内加密（数据库存储）",

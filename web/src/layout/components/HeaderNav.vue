@@ -13,6 +13,16 @@
         </a-menu>
       </div>
       <div class="user-section">
+        <button
+          type="button"
+          class="header-api-btn"
+          title="ShipDeck 助手"
+          aria-label="打开 ShipDeck 助手"
+          @click="openGlobalAssistant"
+        >
+          <icon-bulb />
+          <span>助手</span>
+        </button>
         <a-dropdown trigger="click" position="br">
           <button type="button" class="header-api-btn" title="平台 API 文档">
             <icon-code-block />
@@ -211,6 +221,7 @@ import {
   IconCodeBlock,
   IconBook,
   IconPlayArrow,
+  IconBulb,
 } from '@arco-design/web-vue/es/icon'
 import API from '@/api'
 import token from '@/stores/token'
@@ -221,8 +232,10 @@ import { isSystemVisibleInAuthz } from '@/utils/perm'
 import { usePendingAccessRequests } from '@/composables/usePendingAccessRequests'
 import AccessReviewModal from '@/components/AccessReviewModal.vue'
 import { goCurrentNamespaceMembers } from '@/utils/namespaceNav'
+import { useAssistant } from '@/composables/useAssistant'
 
 const router = useRouter()
+const assistant = useAssistant()
 const authzStore = useAuthzStore()
 const { count: pendingAccessCount, canReview, refresh } = usePendingAccessRequests()
 const emit = defineEmits(['system-change', 'user-option-click'])
@@ -240,6 +253,16 @@ const openApiDoc = (url) => {
 const goApiKeyGuide = () => {
   Message.info('在项目详情中打开服务账号，即可创建与管理 API Key')
   router.push({ name: 'ProjectList' })
+}
+
+const openGlobalAssistant = () => {
+  assistant.open({
+    namespace: token.value?.namespace_name || 'default',
+    surface: 'generic',
+    resource_kind: '',
+    resource_id: '',
+    preset_prompt: '',
+  })
 }
 
 const showAccessBell = computed(() => authzStore.loaded && canReview())

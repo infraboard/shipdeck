@@ -46,6 +46,10 @@
             </p>
           </div>
           <div class="detail-hero-actions">
+            <a-button @click="askAssistant">
+              <template #icon><icon-bulb /></template>
+              问助手
+            </a-button>
             <a-button
               v-if="session?.pipeline_task_id"
               type="outline"
@@ -917,10 +921,10 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Message, Modal } from '@arco-design/web-vue'
-import { IconApps, IconLaunch, IconLeft, IconRefresh, IconRight } from '@arco-design/web-vue/es/icon'
+import { IconApps, IconBulb, IconLaunch, IconLeft, IconRefresh, IconRight } from '@arco-design/web-vue/es/icon'
 import API from '@/api'
 import ModalSubmitFooter from '@/components/ModalSubmitFooter.vue'
 import PermAction from '@/components/PermAction.vue'
@@ -928,8 +932,10 @@ import QuickDeployRollPanel from '@/components/QuickDeployRollPanel.vue'
 import DetailTabMetricChip from '@/components/shared/DetailTabMetricChip.vue'
 import DetailTabOverviewShell from '@/components/shared/DetailTabOverviewShell.vue'
 import DetailTabStatusPanel from '@/components/shared/DetailTabStatusPanel.vue'
+import { useAssistant } from '@/composables/useAssistant'
 import { useFootprintBack } from '@/composables/useFootprintBack'
 import { useTabAnchor } from '@/composables/useTabAnchor'
+import token from '@/stores/token'
 import {
   deployUnitPhaseColor,
   deployUnitPhaseLabel,
@@ -1013,8 +1019,30 @@ const trafficObserveLoading = ref(false)
 const trafficObserveError = ref('')
 
 const { goBack } = useFootprintBack({ name: 'ReleaseSessionList' })
+const assistant = useAssistant()
 const { activeTab } = useTabAnchor(['timeline', 'units', 'deploys'], { defaultTab: 'timeline' })
 const active = computed(() => isReleaseSessionActive(session.value?.status))
+
+const askAssistant = () => {
+  const s = session.value
+  if (!s?.id) {
+    Message.warning('会话未加载')
+    return
+  }
+  assistant.open({
+    namespace: s.namespace || token.value?.namespace_name || 'default',
+    surface: 'release_session',
+    resource_kind: 'release_session',
+    resource_id: s.id,
+    hints: {
+      release_session_id: s.id,
+      service_id: s.service_id || '',
+      environment_id: s.environment_id || '',
+      artifact_id: s.artifact_id || '',
+    },
+    preset_prompt: '解释当前发布会话阶段与风险，并说明下一步该在页面上做什么（不代执行）',
+  })
+}
 
 const UNIT_LEVEL_ACTIONS = ['deploy.roll', 'deploy.config_only']
 
@@ -2076,6 +2104,23 @@ onMounted(async () => {
   ])
   await loadSession()
 })
+
+/** P3：助手深链 ?action=… → 会话页写操作入口（仍人在环确认）。 */
+watch(
+  () => [session.value?.id, route.query.action],
+  async ([sid, act]) => {
+    const action = String(act || '').trim()
+    if (!sid || !action) return
+    const q = { ...route.query }
+    delete q.action
+    await router.replace({ query: q })
+    if (action === 'complete' || action === 'cancel' || action === 'fail') {
+      doAction(action)
+      return
+    }
+    await onActionClick(action)
+  },
+)
 </script>
 
 <style scoped>

@@ -813,6 +813,205 @@
                 </div>
               </a-tab-pane>
 
+              <a-tab-pane key="ai" title="AI / 助手">
+                <div class="detail-tab-panel">
+                  <DetailTabOverviewShell
+                    title="空间 AI"
+                    subtitle="页内助手的模型出口、用量配额与空间 Runbook。"
+                  >
+                    <template #actions>
+                      <a-button :loading="aiLoading" @click="loadAiSettings">
+                        <template #icon><icon-refresh /></template>
+                        刷新
+                      </a-button>
+                    </template>
+                    <template #metrics>
+                      <DetailTabMetricChip
+                        label="LLM"
+                        :value="aiLlmEnabledLabel"
+                      />
+                      <DetailTabMetricChip
+                        label="配额"
+                        :value="aiQuotaSourceLabel"
+                      />
+                      <DetailTabMetricChip
+                        label="出口"
+                        :value="aiLlmSourceLabel"
+                      />
+                      <DetailTabMetricChip
+                        label="Runbook"
+                        :value="aiKnowledgeCount"
+                      />
+                    </template>
+                  </DetailTabOverviewShell>
+
+                  <a-alert
+                    v-if="aiLoadWarning"
+                    type="warning"
+                    class="delivery-load-warn"
+                  >
+                    {{ aiLoadWarning }}
+                  </a-alert>
+
+                  <a-spin :loading="aiLoading && !aiLoaded" class="delivery-spin">
+                    <div class="delivery-hub-grid ai-hub-grid">
+                      <article class="delivery-hub-card">
+                        <div class="delivery-hub-card-top">
+                          <div class="delivery-hub-icon" aria-hidden="true">
+                            <icon-safe />
+                          </div>
+                          <a-tag
+                            size="small"
+                            :color="aiQuotaOverride ? 'green' : 'gray'"
+                          >
+                            {{ aiQuotaOverride ? '已覆盖' : '平台默认' }}
+                          </a-tag>
+                        </div>
+                        <h3 class="delivery-hub-title">LLM 配额</h3>
+                        <p class="delivery-hub-desc">
+                          空间 rpm、日 token、并发上限；超限回落规则引擎。
+                        </p>
+                        <dl class="delivery-hub-facts">
+                          <div class="delivery-hub-fact">
+                            <dt>rpm</dt>
+                            <dd>{{ aiQuotaFact('space_rpm') }}</dd>
+                          </div>
+                          <div class="delivery-hub-fact">
+                            <dt>日 token</dt>
+                            <dd>{{ aiQuotaFact('space_daily_tokens') }}</dd>
+                          </div>
+                          <div class="delivery-hub-fact">
+                            <dt>并发</dt>
+                            <dd>
+                              空间 {{ aiQuotaFact('max_inflight_per_space') }} /
+                              用户 {{ aiQuotaFact('max_inflight_per_user') }}
+                            </dd>
+                          </div>
+                        </dl>
+                        <div class="delivery-hub-actions">
+                          <PermAction code="ai.quota:manage">
+                            <template #default="{ disabled, reason }">
+                              <a-tooltip v-if="disabled" :content="reason || '无权限编辑'">
+                                <span class="disabled-btn-wrap">
+                                  <a-button type="outline" :disabled="true">编辑</a-button>
+                                </span>
+                              </a-tooltip>
+                              <a-button
+                                v-else
+                                :type="aiQuotaOverride ? 'outline' : 'primary'"
+                                @click="goAiQuotaEdit"
+                              >
+                                {{ aiQuotaOverride ? '编辑配额' : '配置配额' }}
+                              </a-button>
+                            </template>
+                          </PermAction>
+                        </div>
+                      </article>
+
+                      <article class="delivery-hub-card is-release">
+                        <div class="delivery-hub-card-top">
+                          <div class="delivery-hub-icon is-release" aria-hidden="true">
+                            <icon-code />
+                          </div>
+                          <a-tag
+                            size="small"
+                            :color="aiLlmOverride ? 'green' : 'gray'"
+                          >
+                            {{ aiLlmOverride ? '已覆盖' : '平台默认' }}
+                          </a-tag>
+                        </div>
+                        <h3 class="delivery-hub-title">LLM 出口</h3>
+                        <p class="delivery-hub-desc">
+                          enabled / base_url / model / Secret；页内助手按空间合并。
+                        </p>
+                        <dl class="delivery-hub-facts">
+                          <div class="delivery-hub-fact">
+                            <dt>启用</dt>
+                            <dd>{{ aiLlmEnabledLabel }}</dd>
+                          </div>
+                          <div class="delivery-hub-fact">
+                            <dt>model</dt>
+                            <dd :class="{ 'is-muted': !aiLlmView?.effective?.model }">
+                              {{ aiLlmView?.effective?.model || '—' }}
+                            </dd>
+                          </div>
+                          <div class="delivery-hub-fact">
+                            <dt>base_url</dt>
+                            <dd
+                              class="ai-url-dd"
+                              :class="{ 'is-muted': !aiLlmView?.effective?.base_url }"
+                            >
+                              {{ aiLlmView?.effective?.base_url || '—' }}
+                            </dd>
+                          </div>
+                        </dl>
+                        <div class="delivery-hub-actions">
+                          <PermAction code="ai.quota:manage">
+                            <template #default="{ disabled, reason }">
+                              <a-tooltip v-if="disabled" :content="reason || '无权限编辑'">
+                                <span class="disabled-btn-wrap">
+                                  <a-button type="outline" :disabled="true">编辑</a-button>
+                                </span>
+                              </a-tooltip>
+                              <a-button
+                                v-else
+                                :type="aiLlmOverride ? 'outline' : 'primary'"
+                                @click="goAiLlmEdit"
+                              >
+                                {{ aiLlmOverride ? '编辑出口' : '配置出口' }}
+                              </a-button>
+                            </template>
+                          </PermAction>
+                        </div>
+                      </article>
+
+                      <article class="delivery-hub-card">
+                        <div class="delivery-hub-card-top">
+                          <div class="delivery-hub-icon" aria-hidden="true">
+                            <icon-apps />
+                          </div>
+                          <a-tag
+                            size="small"
+                            :color="aiKnowledgeCount > 0 ? 'green' : 'orangered'"
+                          >
+                            {{ aiKnowledgeCount > 0 ? `${aiKnowledgeCount} 条` : '待配置' }}
+                          </a-tag>
+                        </div>
+                        <h3 class="delivery-hub-title">Runbook / 知识</h3>
+                        <p class="delivery-hub-desc">
+                          按 surface/tags 注入 Pack；失败解释可引用 citations.kind=runbook。
+                        </p>
+                        <dl class="delivery-hub-facts">
+                          <div class="delivery-hub-fact">
+                            <dt>条目</dt>
+                            <dd>{{ aiKnowledgeCount }}</dd>
+                          </div>
+                          <div class="delivery-hub-fact">
+                            <dt>启用中</dt>
+                            <dd>{{ aiKnowledgeEnabledCount }}</dd>
+                          </div>
+                        </dl>
+                        <div class="delivery-hub-actions">
+                          <a-button type="outline" @click="goAiKnowledgeList">管理条目</a-button>
+                          <PermAction code="ai.knowledge:manage">
+                            <template #default="{ disabled, reason }">
+                              <a-tooltip v-if="disabled" :content="reason || '无权限'">
+                                <span class="disabled-btn-wrap">
+                                  <a-button type="primary" :disabled="true">新建</a-button>
+                                </span>
+                              </a-tooltip>
+                              <a-button v-else type="primary" @click="goAiKnowledgeCreate">
+                                新建
+                              </a-button>
+                            </template>
+                          </PermAction>
+                        </div>
+                      </article>
+                    </div>
+                  </a-spin>
+                </div>
+              </a-tab-pane>
+
               <a-tab-pane key="events" title="操作记录">
                 <div class="detail-tab-panel">
                   <OperationLogPanel
@@ -1020,7 +1219,7 @@ const { goBack } = useFootprintBack({ name: 'ProjectList' })
 const loading = ref(false)
 const detail = ref(null)
 const visibleLabels = computed(() => visibleNamespaceLabels(detail.value?.labels))
-const { activeTab } = useTabAnchor(['basic', 'members', 'credentials', 'delivery', 'events'], {
+const { activeTab } = useTabAnchor(['basic', 'members', 'credentials', 'delivery', 'ai', 'events'], {
   legacyTabMap: { service_accounts: 'credentials', deploy: 'delivery' },
 })
 
@@ -1031,6 +1230,13 @@ const releasePolicy = ref(null)
 const buildPolicy = ref(null)
 const buildTemplateNameMap = ref(new Map())
 const promoteTemplateNameMap = ref(new Map())
+
+const aiLoading = ref(false)
+const aiLoaded = ref(false)
+const aiLoadWarning = ref('')
+const aiQuotaView = ref(null)
+const aiLlmView = ref(null)
+const aiKnowledgeItems = ref([])
 
 const buildAgentChips = computed(() => {
   const labels = buildPolicy.value?.default_agent_labels
@@ -1161,6 +1367,71 @@ const goReleasePolicyEdit = () => {
 const goBuildPolicyEdit = () => {
   router.push({ name: 'ProjectBuildPolicyEdit', params: { id: route.params.id } })
 }
+const goAiQuotaEdit = () => {
+  router.push({ name: 'ProjectAiQuotaEdit', params: { id: route.params.id } })
+}
+const goAiLlmEdit = () => {
+  router.push({ name: 'ProjectAiLlmEdit', params: { id: route.params.id } })
+}
+const goAiKnowledgeList = () => {
+  router.push({ name: 'ProjectAiKnowledgeList', params: { id: route.params.id } })
+}
+const goAiKnowledgeCreate = () => {
+  router.push({ name: 'ProjectAiKnowledgeCreate', params: { id: route.params.id } })
+}
+
+const aiQuotaOverride = computed(() => aiQuotaView.value?.source === 'override')
+const aiLlmOverride = computed(() => aiLlmView.value?.source === 'override')
+const aiLlmEnabledLabel = computed(() =>
+  aiLlmView.value?.effective?.enabled ? '已启用' : '未启用',
+)
+const aiQuotaSourceLabel = computed(() => (aiQuotaOverride.value ? '空间覆盖' : '平台默认'))
+const aiLlmSourceLabel = computed(() => (aiLlmOverride.value ? '空间覆盖' : '平台默认'))
+const aiKnowledgeCount = computed(() => (aiKnowledgeItems.value || []).length)
+const aiKnowledgeEnabledCount = computed(
+  () => (aiKnowledgeItems.value || []).filter((e) => e && e.enabled !== false).length,
+)
+const aiQuotaFact = (key) => {
+  const v = aiQuotaView.value?.effective?.[key]
+  if (v == null || Number(v) === 0) return '不限'
+  return String(v)
+}
+
+const loadAiSettings = async () => {
+  const code = detail.value?.code
+  if (!code) return
+  aiLoading.value = true
+  aiLoadWarning.value = ''
+  const warnings = []
+  try {
+    try {
+      aiQuotaView.value = await API.ai.GetSpaceQuota(code)
+    } catch {
+      aiQuotaView.value = null
+      warnings.push('配额')
+    }
+    try {
+      aiLlmView.value = await API.ai.GetSpaceLLM(code)
+    } catch {
+      aiLlmView.value = null
+      warnings.push('LLM 出口')
+    }
+    try {
+      const resp = await API.ai.ListKnowledge({ namespace: code })
+      aiKnowledgeItems.value = resp?.items || []
+    } catch {
+      aiKnowledgeItems.value = []
+      warnings.push('Runbook')
+    }
+    aiLoaded.value = true
+    if (warnings.length) {
+      aiLoadWarning.value = `${warnings.join('、')}加载失败（权限不足或网络异常）`
+    }
+  } finally {
+    aiLoading.value = false
+  }
+}
+
 const deliveryPrimaryCta = computed(() => {
   if (!releasePolicyConfigured.value) {
     return { label: '配置发版策略', run: goReleasePolicyEdit }
@@ -1541,6 +1812,7 @@ const handleTabChange = (key) => {
   }
   if (key === 'credentials' && !saLoaded.value) loadServiceAccounts()
   if (key === 'delivery' && !deliveryLoaded.value) loadDeliveryPolicies()
+  if (key === 'ai' && !aiLoaded.value) loadAiSettings()
 }
 
 watch(activeTab, (key) => {
@@ -1551,6 +1823,7 @@ watch(activeTab, (key) => {
   }
   if (key === 'credentials' && !saLoaded.value) loadServiceAccounts()
   if (key === 'delivery' && !deliveryLoaded.value) loadDeliveryPolicies()
+  if (key === 'ai' && !aiLoaded.value) loadAiSettings()
 })
 
 const resetMemberForm = () => {
@@ -1864,6 +2137,9 @@ onMounted(async () => {
   grid-template-columns: 1fr 1fr;
   gap: 16px;
 }
+.ai-hub-grid {
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+}
 
 .delivery-hub-card {
   display: flex;
@@ -2014,6 +2290,10 @@ onMounted(async () => {
 .delivery-hub-actions {
   margin-top: auto;
   padding-top: 4px;
+}
+.ai-url-dd {
+  word-break: break-all;
+  font-size: 12px;
 }
 
 .basic-delivery-preview {

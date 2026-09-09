@@ -50,6 +50,13 @@
             >
               从检查点重跑
             </a-button>
+            <a-button
+              v-if="isFailedRun && failedTasks.length"
+              @click="askAssistant()"
+            >
+              <template #icon><icon-bulb /></template>
+              问助手
+            </a-button>
             <a-tooltip v-if="!canCancelPipeline" :content="cancelPipelineBlockReason">
               <span>
                 <a-button v-if="isCancelableRun" disabled status="danger">
@@ -144,6 +151,7 @@
                     v-if="isFailedRun && failedTasks.length"
                     :tasks="failedTasks"
                     @focus="focusFailedStep"
+                    @ask="askAssistant"
                   />
 
                   <section class="run-workbench">
@@ -556,14 +564,16 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Message, Modal } from '@arco-design/web-vue'
-import { IconFullscreen, IconLeft, IconPlayArrow, IconRefresh } from '@arco-design/web-vue/es/icon'
+import { IconBulb, IconFullscreen, IconLeft, IconPlayArrow, IconRefresh } from '@arco-design/web-vue/es/icon'
 import API from '@/api'
 import DetailTabMetricChip from '@/components/shared/DetailTabMetricChip.vue'
 import DetailTabOverviewShell from '@/components/shared/DetailTabOverviewShell.vue'
 import DetailTabStatusPanel from '@/components/shared/DetailTabStatusPanel.vue'
+import { useAssistant } from '@/composables/useAssistant'
 import { useFootprintBack } from '@/composables/useFootprintBack'
 import { usePipelineRunStream } from '@/composables/usePipelineRunStream'
 import { useTabAnchor } from '@/composables/useTabAnchor'
+import token from '@/stores/token'
 import PipelineRunDagView from './pipeline/PipelineRunDagView.vue'
 import PipelineFailedStepsPanel from './pipeline/PipelineFailedStepsPanel.vue'
 import PipelineRunProgressStrip from './pipeline/PipelineRunProgressStrip.vue'
@@ -610,6 +620,26 @@ const route = useRoute()
 const router = useRouter()
 const runId = computed(() => String(route.params.id || ''))
 const { goBack } = useFootprintBack({ name: 'PipelineTaskList' })
+const assistant = useAssistant()
+
+const askAssistant = (task) => {
+  const step = task || failedTasks.value[0]
+  if (!step?.id) {
+    Message.warning('未找到失败步骤')
+    return
+  }
+  assistant.open({
+    namespace: token.value?.namespace_name || 'default',
+    surface: 'pipeline_task_failed',
+    resource_kind: 'pipeline_task',
+    resource_id: step.id,
+    hints: {
+      failed_step_id: step.id,
+      pipeline_task_id: detail.value?.id || '',
+    },
+    preset_prompt: '解释这次失败，并给出可执行的下一步',
+  })
+}
 
 const loading = ref(false)
 const syncing = ref(false)
@@ -1220,6 +1250,32 @@ watch(
       selectedDagTaskId.value = id
       suppressStepQuerySync.value = false
     }
+  },
+)
+
+/** P3：助手深链 ?action=rerun → 打开步骤重跑确认（仍人在环）。 */
+watch(
+  () => [detail.value?.id, route.query.action, route.query.step],
+  () => {
+    if (String(route.query.action || '') !== 'rerun') return
+    if (!detail.value?.id) return
+    const stepId = String(route.query.step || selectedDagTaskId.value || '').trim()
+    const tasks = detail.value.tasks || []
+    const record =
+      (stepId && tasks.find((t) => t.id === stepId)) ||
+      findFailedTasks(tasks)[0] ||
+      null
+    const q = { ...route.query }
+    delete q.action
+    router.replace({ query: q })
+    if (!record) {
+      Message.warning('未找到可重跑的失败步骤')
+      return
+    }
+    if (stepId && record.id === stepId) {
+      selectedDagTaskId.value = stepId
+    }
+    handleRerunStep(record)
   },
 )
 
