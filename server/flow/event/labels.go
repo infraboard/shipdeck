@@ -28,6 +28,10 @@ const (
 	LabelServiceInstanceID = "service_instance_id"
 	LabelTokenID           = "token_id"
 	LabelOperator          = "operator"
+	LabelActorKind         = "actor_kind"       // user | service_account
+	LabelCredentialKind    = "credential_kind"  // session | pat | api_key
+	LabelCredentialID      = "credential_id"    // token/credential id，不存明文
+	LabelVia               = "via"              // mcp | web | …（调用通道）
 )
 
 // ResourceKind 资源类型（EventSpec.ResourceKind）。

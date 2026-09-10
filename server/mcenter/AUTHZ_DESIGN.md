@@ -1,7 +1,7 @@
 # mcenter 权限系统重构设计
 
 > 产品契约与实施说明。现状入口见各子模块 README（`role/`、`policy/`、`token/`、`namespace/`、`endpoint/`）。  
-> AI 工具 / 页内助手身份边界见 [AI_INTEGRATION_DESIGN.md](../../docs/AI_INTEGRATION_DESIGN.md)（页内用用户会话；外部用空间 `ai_reader` API Key；告警/ChatOps 只读握手同文）。
+> AI 工具 / 页内助手身份边界见 [AI_INTEGRATION_DESIGN.md](../../docs/AI_INTEGRATION_DESIGN.md)。外部 Agent **仅**空间 SA + API Key（默认 `ai_reader`，可授权扩写）。**不做个人 PAT→Agent**。见 [AI_AGENT_AUTHZ_DESIGN.md](../ai/AI_AGENT_AUTHZ_DESIGN.md)。
 
 ## 1. 目标与原则
 
@@ -364,7 +364,7 @@ Validate Token（会话 / PAT / API Key）          ← 统一中间件
 | guest | 个人面最小 + 可申请 |
 | platform_ops | 环境、设施、资源目录等平台运维 |
 | **member** | 空间基础成员（加入默认）：本空间只读浏览 |
-| **`ai_reader`** | 外部 AI/MCP/告警入站只读子集；内置角色 + 权限包见 [AI_INTEGRATION_DESIGN §3](../../docs/AI_INTEGRATION_DESIGN.md)；开通步骤 [AI_READER_SETUP.md](../ai/AI_READER_SETUP.md) |
+| **`ai_reader`** | 外部 AI/MCP/告警入站 **默认只读**子集；内置角色 + 权限包见 [AI_INTEGRATION_DESIGN §3](../../docs/AI_INTEGRATION_DESIGN.md)；开通 [AI_READER_SETUP.md](../ai/AI_READER_SETUP.md)；**授权扩写**见 [AI_AGENT_AUTHZ_DESIGN.md](../ai/AI_AGENT_AUTHZ_DESIGN.md) |
 | **ns_admin** | **空间管理员**：成员/审批/服务账号治理委托（可多人）；**不能**转让 Owner、删空间 |
 | biz_dev | 应用/流水线/Job 开发与调试 |
 | biz_ops | 本空间发布与日常运维（兼容含成员治理；专职委托用 ns_admin） |
@@ -651,6 +651,11 @@ Policy.namespace = * | <code>         → 在哪个边界打开该角色
 | 4. SA 绑全局角色 | **禁止** | Create 校验仅 `scope=namespace`；成员选项亦只下发空间角色 |
 | 5. ui_actions 落库 | **一期不做** | 代码目录 `UIActionCatalog` + `/authz/me.ui_actions`；菜单绑 `ui.*` |
 | 6. 凭证 scopes | **api 校验** | `authz.ValidateScopesSubset`；token/impl 不再做平台 RBAC |
+
+### 执行审批（设计中）
+
+高危 API 的 **事中审批**（pending → 人批 → 执行）见 [API_EXECUTION_APPROVAL.md](./API_EXECUTION_APPROVAL.md)：与角色申请（access_request）分域；通道可扩 Web / 飞书。
+
 
 ---
 

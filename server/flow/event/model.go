@@ -90,6 +90,21 @@ func (s *EventSpec) SetOperator(operator string) *EventSpec {
 	return s.SetLabel(LabelOperator, operator).SetMeta(LabelOperator, operator)
 }
 
+// SetActorLabels 写入调用主体与凭证摘要（不落明文）。
+func (s *EventSpec) SetActorLabels(actorKind, credentialKind, credentialID string) *EventSpec {
+	if actorKind != "" {
+		s.SetLabel(LabelActorKind, actorKind)
+	}
+	if credentialKind != "" {
+		s.SetLabel(LabelCredentialKind, credentialKind)
+	}
+	if credentialID != "" {
+		s.SetLabel(LabelCredentialID, credentialID)
+		s.SetLabel(LabelTokenID, credentialID)
+	}
+	return s
+}
+
 func (s *EventSpec) SetType(t string) *EventSpec {
 	s.Type = t
 	return s

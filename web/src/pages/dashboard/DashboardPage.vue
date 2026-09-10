@@ -27,7 +27,7 @@
     >
       {{ pendingReviewBanner.desc }}
       <template #action>
-        <a-button type="text" @click="goAccessInbox">去处理</a-button>
+        <a-button type="text" @click="goPendingInbox">去处理</a-button>
       </template>
     </a-alert>
 
@@ -124,10 +124,12 @@ import app from '@/stores/app'
 import ProductModelCanvas from '@/components/ProductModelCanvas.vue'
 import { useAuthzStore } from '@/stores/authz'
 import { usePendingAccessRequests } from '@/composables/usePendingAccessRequests'
+import { usePendingExecutionApprovals } from '@/composables/usePendingExecutionApprovals'
 
 const router = useRouter()
 const authzStore = useAuthzStore()
 const { count: pendingAccessCount } = usePendingAccessRequests()
+const { count: pendingExecutionCount } = usePendingExecutionApprovals()
 const loading = ref(false)
 const namespaces = ref([])
 const agentTotal = ref(0)
@@ -143,10 +145,18 @@ const displayName = computed(() => {
 const currentNamespace = computed(() => token.value?.namespace_name || 'default')
 
 const pendingReviewBanner = computed(() => {
+  if (authzStore.canReviewExecution() && pendingExecutionCount.value > 0) {
+    return {
+      title: `当前空间有 ${pendingExecutionCount.value} 笔高危 API 执行待审批`,
+      desc: '批准后调用方须带 ticket 重放；可在项目「AI / 助手」→ 执行审批处理。',
+      kind: 'execution',
+    }
+  }
   if (!authzStore.canReviewAccess() || pendingAccessCount.value <= 0) return null
   return {
     title: `当前空间有 ${pendingAccessCount.value} 笔待审批权限申请`,
     desc: '可在项目详情「项目成员」中处理，或点顶栏铃铛。',
+    kind: 'access',
   }
 })
 
@@ -157,6 +167,23 @@ const goAccessInbox = async () => {
   } catch {
     router.push({ name: 'ProjectList' })
   }
+}
+
+const goExecutionInbox = async () => {
+  try {
+    const { goCurrentNamespaceExecutionApprovals } = await import('@/utils/namespaceNav')
+    await goCurrentNamespaceExecutionApprovals(router)
+  } catch {
+    router.push({ name: 'ProjectList' })
+  }
+}
+
+const goPendingInbox = async () => {
+  if (pendingReviewBanner.value?.kind === 'execution') {
+    await goExecutionInbox()
+    return
+  }
+  await goAccessInbox()
 }
 
 const goMyRequests = () => {
@@ -255,7 +282,18 @@ const shortcuts = computed(() => {
       color: '#d97706',
       bg: 'rgba(217, 119, 6, 0.12)',
     })
-  }  items.push(
+  }
+  if (authzStore.canReviewExecution() && pendingExecutionCount.value > 0) {
+    items.push({
+      title: '执行审批',
+      desc: `${pendingExecutionCount.value} 笔 · 高危 API`,
+      route: 'ProjectExecutionReview',
+      icon: IconSafe,
+      color: '#dc2626',
+      bg: 'rgba(220, 38, 38, 0.12)',
+    })
+  }
+  items.push(
     {
       title: 'Agent',
       desc: '查看执行节点与状态',
@@ -313,6 +351,10 @@ const goShortcut = (item) => {
   }
   if (item.route === 'ProjectMembersReview') {
     goAccessInbox()
+    return
+  }
+  if (item.route === 'ProjectExecutionReview') {
+    goExecutionInbox()
     return
   }
   if (item.routeParams) {

@@ -17,6 +17,16 @@ const (
 	ROLE_BIZ_TEST = "biz_test" // 业务测试
 	// ROLE_AI_READER 外部 AI/MCP/告警入站专用只读子集（非人类日常角色）
 	ROLE_AI_READER = "ai_reader"
+	// ROLE_AI_KNOWLEDGE_WRITER L1：只读 + 运维知识写（P4b）
+	ROLE_AI_KNOWLEDGE_WRITER = "ai_knowledge_writer"
+	// ROLE_AI_DEV_DEFINER L2：研发定义写，不含 run / Secret（P4b）
+	ROLE_AI_DEV_DEFINER = "ai_dev_definer"
+	// ROLE_AI_DEV_RUNNER L2r：L2 + pipeline/job run（仍无 Secret）（P4b）
+	ROLE_AI_DEV_RUNNER = "ai_dev_runner"
+	// ROLE_AI_TESTER Lt：测试向只读 + 可触发跑批核验；无 Secret / 无发布写
+	ROLE_AI_TESTER = "ai_tester"
+	// ROLE_AI_OPS L3：运维写子集（发布/部署/流量/实例）；无 Secret / 无自管 SA / 无 chat
+	ROLE_AI_OPS = "ai_ops"
 
 	// 全局角色（SCOPE_GLOBAL）
 	// platform_ops = Platform Ops（平台运维）：负责环境、公共设施与资源目录等平台侧运维
@@ -98,7 +108,37 @@ func BuiltinRoles() []BuiltinRoleSpec {
 		{
 			Name:        ROLE_AI_READER,
 			DisplayName: "AI 只读",
-			Description: "外部 AI/MCP/自动化专用：空间交付只读子集；禁止 Secret 与一切写；勿绑给人类日常账号",
+			Description: "L0 推荐。MCP / Cursor 拉流水线、发布、门禁等只读语境；模型在客户端。勿绑给人类日常账号。",
+			Scope:       SCOPE_NAMESPACE,
+		},
+		{
+			Name:        ROLE_AI_KNOWLEDGE_WRITER,
+			DisplayName: "AI 知识写手",
+			Description: "L1。在只读基础上可写运维知识；无 Secret、无跑批（内置包含 ai_reader 能力）。",
+			Scope:       SCOPE_NAMESPACE,
+		},
+		{
+			Name:        ROLE_AI_DEV_DEFINER,
+			DisplayName: "AI 研发定义",
+			Description: "L2。应用 / 流水线 / Job 定义写；不含跑批与 Secret。",
+			Scope:       SCOPE_NAMESPACE,
+		},
+		{
+			Name:        ROLE_AI_DEV_RUNNER,
+			DisplayName: "AI 研发可跑",
+			Description: "L2r。定义写 + 触发跑批；仍无 Secret。高危写 API 仍可能走执行审批。",
+			Scope:       SCOPE_NAMESPACE,
+		},
+		{
+			Name:        ROLE_AI_TESTER,
+			DisplayName: "AI 测试助手",
+			Description: "Lt。测试向：流水线/任务/制品只读 + 可触发跑批核验；无 Secret、无发布/流量写、无 chat。",
+			Scope:       SCOPE_NAMESPACE,
+		},
+		{
+			Name:        ROLE_AI_OPS,
+			DisplayName: "AI 运维助手",
+			Description: "L3 高危。发布/部署/实例/网关/流量写子集；无 Secret、无自管 SA、无成员治理、无 chat。项目方自担。",
 			Scope:       SCOPE_NAMESPACE,
 		},
 	}
@@ -108,14 +148,16 @@ func BuiltinRoles() []BuiltinRoleSpec {
 func IsBuiltinRoleName(name string) bool {
 	switch name {
 	case ROLE_ADMIN, ROLE_USER, ROLE_GUEST, ROLE_PLATFORM_OPS,
-		ROLE_MEMBER, ROLE_NS_ADMIN, ROLE_BIZ_DEV, ROLE_BIZ_OPS, ROLE_BIZ_TEST, ROLE_AI_READER:
+		ROLE_MEMBER, ROLE_NS_ADMIN, ROLE_BIZ_DEV, ROLE_BIZ_OPS, ROLE_BIZ_TEST,
+		ROLE_AI_READER, ROLE_AI_KNOWLEDGE_WRITER, ROLE_AI_DEV_DEFINER, ROLE_AI_DEV_RUNNER,
+		ROLE_AI_TESTER, ROLE_AI_OPS:
 		return true
 	default:
 		return false
 	}
 }
 
-// NamespaceRoleSortKey 空间角色展示序：成员 → 管理员 → 开发/运维/测试 → 其它。
+// NamespaceRoleSortKey 空间角色展示序：成员 → 管理员 → 开发/运维/测试 → AI → 其它。
 func NamespaceRoleSortKey(name string) int {
 	switch name {
 	case ROLE_MEMBER:
@@ -130,6 +172,16 @@ func NamespaceRoleSortKey(name string) int {
 		return 50
 	case ROLE_AI_READER:
 		return 60
+	case ROLE_AI_KNOWLEDGE_WRITER:
+		return 61
+	case ROLE_AI_DEV_DEFINER:
+		return 62
+	case ROLE_AI_DEV_RUNNER:
+		return 63
+	case ROLE_AI_TESTER:
+		return 64
+	case ROLE_AI_OPS:
+		return 65
 	default:
 		return 100
 	}

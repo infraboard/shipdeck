@@ -44,6 +44,53 @@ func TestBuiltinRolePermissions_Scheme1ScopeSplit(t *testing.T) {
 	assertPackScope(role.ROLE_BIZ_OPS, permission.SCOPE_NAMESPACE)
 	assertPackScope(role.ROLE_BIZ_TEST, permission.SCOPE_NAMESPACE)
 	assertPackScope(role.ROLE_AI_READER, permission.SCOPE_NAMESPACE)
+	assertPackScope(role.ROLE_AI_KNOWLEDGE_WRITER, permission.SCOPE_NAMESPACE)
+	assertPackScope(role.ROLE_AI_DEV_DEFINER, permission.SCOPE_NAMESPACE)
+	assertPackScope(role.ROLE_AI_DEV_RUNNER, permission.SCOPE_NAMESPACE)
+	assertPackScope(role.ROLE_AI_TESTER, permission.SCOPE_NAMESPACE)
+	assertPackScope(role.ROLE_AI_OPS, permission.SCOPE_NAMESPACE)
+
+	packHas := func(roleName, code string) bool {
+		for _, c := range packs[roleName] {
+			if c == code {
+				return true
+			}
+		}
+		return false
+	}
+	if !packHas(role.ROLE_AI_KNOWLEDGE_WRITER, permission.PermAiKnowledgeManage) {
+		t.Fatal("ai_knowledge_writer must include knowledge manage")
+	}
+	if packHas(role.ROLE_AI_DEV_DEFINER, permission.PermFlowPipelineRun) {
+		t.Fatal("ai_dev_definer must not include pipeline run")
+	}
+	if !packHas(role.ROLE_AI_DEV_RUNNER, permission.PermFlowPipelineRun) {
+		t.Fatal("ai_dev_runner must include pipeline run")
+	}
+	if !packHas(role.ROLE_AI_TESTER, permission.PermFlowPipelineRun) {
+		t.Fatal("ai_tester must include pipeline run")
+	}
+	if packHas(role.ROLE_AI_TESTER, permission.PermMdeployReleaseWrite) ||
+		packHas(role.ROLE_AI_TESTER, permission.PermAiAssistantChat) {
+		t.Fatal("ai_tester must not include release write / chat")
+	}
+	if !packHas(role.ROLE_AI_OPS, permission.PermMdeployReleaseWrite) ||
+		!packHas(role.ROLE_AI_OPS, permission.PermMdeployTrafficWrite) {
+		t.Fatal("ai_ops must include release/traffic write")
+	}
+	if packHas(role.ROLE_AI_OPS, permission.PermFlowSecretRead) ||
+		packHas(role.ROLE_AI_OPS, permission.PermMcenterServiceAccountManage) ||
+		packHas(role.ROLE_AI_OPS, permission.PermAiAssistantChat) {
+		t.Fatal("ai_ops must not include secret / SA manage / chat")
+	}
+	for _, rn := range []string{
+		role.ROLE_AI_KNOWLEDGE_WRITER, role.ROLE_AI_DEV_DEFINER, role.ROLE_AI_DEV_RUNNER,
+		role.ROLE_AI_TESTER, role.ROLE_AI_OPS,
+	} {
+		if packHas(rn, permission.PermFlowSecretRead) || packHas(rn, permission.PermFlowSecretManage) {
+			t.Fatalf("%s must not include secret", rn)
+		}
+	}
 
 	guestUI := authz.BuildUIActions(packs[role.ROLE_GUEST])
 	userUI := authz.BuildUIActions(packs[role.ROLE_USER])

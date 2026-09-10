@@ -263,6 +263,16 @@ var MCENTER_API = {
   DeleteFavorite: (id) => {
     return client.delete(`/api/devops-server/v1/favorites/${id}`)
   },
+
+  /** 高危 API 执行审批（通用） */
+  ExecutionApprovalList: (params) =>
+    client.get('/api/devops-server/v1/execution_approval', { params }),
+  ExecutionApprovalDetail: (id) =>
+    client.get(`/api/devops-server/v1/execution_approval/${id}`),
+  ApproveExecutionApproval: (id, data) =>
+    client.post(`/api/devops-server/v1/execution_approval/${id}/approve`, data || {}),
+  RejectExecutionApproval: (id, data) =>
+    client.post(`/api/devops-server/v1/execution_approval/${id}/reject`, data || {}),
 }
 
 export default MCENTER_API

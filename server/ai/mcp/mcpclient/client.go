@@ -20,7 +20,7 @@ type Config struct {
 	HTTP      *http.Client
 }
 
-// Client 只读 HTTP 客户端（模型在 IDE，不调 /assistant/chat）。
+// Client HTTP 客户端（模型在 IDE；写面经 call_openapi 或直调，不调 /assistant/chat）。
 type Client struct {
 	cfg    Config
 	base   string // .../api/devops-server/v1
@@ -187,6 +187,13 @@ func (c *Client) CorrelateChanges(ctx context.Context, body map[string]any) (jso
 	return c.postRaw(ctx, "/assistant/correlate-changes", body)
 }
 
+func (c *Client) SearchOpenAPI(ctx context.Context, body map[string]any) (json.RawMessage, error) {
+	if body == nil {
+		body = map[string]any{}
+	}
+	return c.postRaw(ctx, "/assistant/openapi-search", body)
+}
+
 func (c *Client) GetReportExcerpt(ctx context.Context, body map[string]any) (json.RawMessage, error) {
 	if body == nil {
 		body = map[string]any{}
@@ -205,6 +212,66 @@ func (c *Client) ChatOps(ctx context.Context, body map[string]any) (json.RawMess
 		return nil, err
 	}
 	return c.postRaw(ctx, "/assistant/chatops", body)
+}
+
+// CallOpenAPI 代理调控制面 OpenAPI（仍走同一 Bearer Key + 鉴权；Header X-ShipDeck-Via: mcp）。
+func (c *Client) CallOpenAPI(ctx context.Context, method, path string, query map[string]string, body any) (json.RawMessage, int, error) {
+	method = strings.ToUpper(strings.TrimSpace(method))
+	path = strings.TrimSpace(path)
+	if method == "" {
+		return nil, 0, fmt.Errorf("method is required")
+	}
+	if path == "" || !strings.HasPrefix(path, "/") {
+		return nil, 0, fmt.Errorf("path must start with /")
+	}
+	if strings.Contains(path, "..") {
+		return nil, 0, fmt.Errorf("path must not contain ..")
+	}
+	lower := strings.ToLower(path)
+	if strings.Contains(lower, "/assistant/chat") {
+		return nil, 0, fmt.Errorf("禁止经 MCP 调用 /assistant/chat（模型在 IDE）")
+	}
+	if strings.Contains(lower, "/secret") {
+		return nil, 0, fmt.Errorf("禁止经 MCP 调用 Secret 相关路径")
+	}
+
+	u := c.base + path
+	if len(query) > 0 {
+		q := url.Values{}
+		for k, v := range query {
+			k = strings.TrimSpace(k)
+			v = strings.TrimSpace(v)
+			if k == "" || v == "" {
+				continue
+			}
+			if strings.EqualFold(k, "namespace") && v != c.cfg.Namespace {
+				return nil, 0, fmt.Errorf("namespace %q != SHIPDECK_NAMESPACE %q（设计 M2）", v, c.cfg.Namespace)
+			}
+			q.Set(k, v)
+		}
+		if enc := q.Encode(); enc != "" {
+			u += "?" + enc
+		}
+	}
+
+	var reader io.Reader
+	if body != nil && method != http.MethodGet && method != http.MethodHead {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return nil, 0, err
+		}
+		reader = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u, reader)
+	if err != nil {
+		return nil, 0, err
+	}
+	if reader != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	req.Header.Set("X-ShipDeck-Via", "mcp")
+	raw, status, err := c.doStatus(req)
+	return raw, status, err
 }
 
 func (c *Client) injectNamespace(body map[string]any) error {
@@ -252,25 +319,30 @@ func (c *Client) postRaw(ctx context.Context, path string, body any) (json.RawMe
 }
 
 func (c *Client) do(req *http.Request) (json.RawMessage, error) {
+	raw, _, err := c.doStatus(req)
+	return raw, err
+}
+
+func (c *Client) doStatus(req *http.Request) (json.RawMessage, int, error) {
 	req.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
-		return nil, err
+		return nil, resp.StatusCode, err
 	}
 	if resp.StatusCode >= 300 {
 		msg := strings.TrimSpace(string(raw))
 		if msg == "" {
 			msg = resp.Status
 		}
-		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, truncate(msg, 800))
+		return nil, resp.StatusCode, fmt.Errorf("HTTP %d: %s", resp.StatusCode, truncate(msg, 800))
 	}
-	return json.RawMessage(raw), nil
+	return json.RawMessage(raw), resp.StatusCode, nil
 }
 
 func truncate(s string, n int) string {

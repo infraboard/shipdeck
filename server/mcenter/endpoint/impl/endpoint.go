@@ -61,7 +61,7 @@ func (i *EndpointServiceImpl) RegistryEndpoint(ctx context.Context, in *endpoint
 				"service", "version", "resource", "action", "access_mode", "action_label",
 				"function_name", "path", "method", "description",
 				"required_auth", "required_code", "required_perm", "perm", "open_to_api_key",
-				"required_role", "required_audit", "required_namespace", "extras",
+				"required_role", "required_audit", "required_approval", "required_namespace", "extras",
 				"updated_at",
 			}),
 		}).Create(ins).Error

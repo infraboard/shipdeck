@@ -134,9 +134,10 @@ import { resolveMenuIcon } from '@/utils/menuIcons'
 import { useAuthzStore } from '@/stores/authz'
 import { resolveMenusForSystem } from '@/utils/perm'
 import { usePendingAccessRequests } from '@/composables/usePendingAccessRequests'
+import { usePendingExecutionApprovals } from '@/composables/usePendingExecutionApprovals'
 import { provideAssistant } from '@/composables/useAssistant'
 import AssistantDrawer from '@/components/AssistantDrawer.vue'
-import { goCurrentNamespaceMembers } from '@/utils/namespaceNav'
+import { goCurrentNamespaceMembers, goCurrentNamespaceExecutionApprovals } from '@/utils/namespaceNav'
 
 provideAssistant()
 
@@ -144,6 +145,7 @@ const router = useRouter()
 const route = useRoute()
 const authzStore = useAuthzStore()
 const { refresh: refreshPendingAccess } = usePendingAccessRequests()
+const { refresh: refreshPendingExecution } = usePendingExecutionApprovals()
 
 const refreshAuthz = async () => {
     try {
@@ -156,8 +158,11 @@ const refreshAuthz = async () => {
 /** 审批人切回页面时刷新待审角标，避免多管理员协作时角标过期 */
 useEventListener(document, 'visibilitychange', () => {
     if (document.visibilityState !== 'visible') return
-    if (!authzStore.loaded || !authzStore.canReviewAccess()) return
-    refreshPendingAccess()
+    if (!authzStore.loaded) return
+    const tasks = []
+    if (authzStore.canReviewAccess()) tasks.push(refreshPendingAccess())
+    if (authzStore.canReviewExecution()) tasks.push(refreshPendingExecution())
+    if (tasks.length) Promise.all(tasks)
 })
 
 const isSidebarCollapsed = ref(false);
@@ -359,6 +364,12 @@ const handleUserOption = (option) => {
         case 'space-review':
             goCurrentNamespaceMembers(router).catch(() => {
                 Message.error('打开空间成员失败')
+                router.push({ name: 'ProjectList' })
+            })
+            break
+        case 'execution-review':
+            goCurrentNamespaceExecutionApprovals(router).catch(() => {
+                Message.error('打开执行审批失败')
                 router.push({ name: 'ProjectList' })
             })
             break

@@ -82,6 +82,17 @@ func (h *AssistantRestfulApiHandler) Init() error {
 		Writes(assistant.ReportExcerptResponse{}).
 		Returns(200, "OK", assistant.ReportExcerptResponse{}))
 
+	ws.Route(ws.POST("/openapi-search").To(h.SearchOpenAPI).
+		Doc("检索 HTTP API 文档（OpenAPI 精简摘要）").
+		Notes("不返回整份 openapi.json；每条含 open_to_api_key / perm。MCP 建议 open_to_api_key_only=true。须 ai.assistant:read；OpenAPI。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermAiAssistantRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Reads(assistant.OpenAPISearchRequest{}).
+		Writes(assistant.OpenAPISearchResponse{}).
+		Returns(200, "OK", assistant.OpenAPISearchResponse{}))
+
 	ws.Route(ws.POST("/chatops").To(h.ChatOps).
 		Doc("ChatOps 通道适配（只读摘要 + 深链）").
 		Notes("Bot / webhook 用 ai_reader Key；解析 text 或结构化指纹后走 correlate；不调 /assistant/chat。").

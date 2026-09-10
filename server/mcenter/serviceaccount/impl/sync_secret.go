@@ -344,6 +344,7 @@ func (i *ServiceAccountServiceImpl) recordAPIKeyEvent(
 		SetResourceName(tk.CredentialName()).
 		SetMessage(message).
 		SetOperator(operator).
+		SetActorLabels("service_account", "api_key", fmt.Sprintf("%d", tk.Id)).
 		SetLabel(event.LabelTokenID, fmt.Sprintf("%d", tk.Id))
 	if id := resolveNamespaceID(ctx, ns); id != "" {
 		spec.SetLabel(event.LabelNamespaceID, id)
@@ -368,8 +369,21 @@ func (i *ServiceAccountServiceImpl) recordSAEvent(
 		return
 	}
 	op := ""
+	actorKind := "user"
+	credKind := "session"
+	credID := ""
 	if tk := token.GetTokenFromCtx(ctx); tk != nil {
 		op = tk.UserName
+		credID = fmt.Sprintf("%d", tk.Id)
+		if tk.IsPAT() {
+			credKind = "pat"
+		} else if tk.IsAPICredential() {
+			credKind = "api_key"
+			actorKind = "service_account"
+		}
+		if strings.HasPrefix(op, "sa.") {
+			actorKind = "service_account"
+		}
 	}
 	name := strings.TrimSpace(view.DisplayName)
 	if name == "" {
@@ -382,6 +396,7 @@ func (i *ServiceAccountServiceImpl) recordSAEvent(
 		SetResourceName(name).
 		SetMessage(fmt.Sprintf("%s %s", message, name)).
 		SetOperator(op).
+		SetActorLabels(actorKind, credKind, credID).
 		SetLabel("service_account_id", fmt.Sprintf("%d", view.Id))
 	if id := resolveNamespaceID(ctx, ns); id != "" {
 		spec.SetLabel(event.LabelNamespaceID, id)

@@ -308,6 +308,12 @@ const DEFAULT_APP = {
           perm: 'ui.settings:sysconfig',
         },
         {
+          key: 'PlatformAiProvider',
+          icon: 'IconRobot',
+          title: '模型接入',
+          perm: 'ui.settings:sysconfig',
+        },
+        {
           key: 'SystemEventList',
           icon: 'IconStamp',
           title: '系统事件',

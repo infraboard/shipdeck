@@ -20,4 +20,6 @@ const (
 	META_PERM_KEY = "perm"
 	// META_OPEN_TO_API_KEY 是否对 API Key 开放
 	META_OPEN_TO_API_KEY = "open_to_api_key"
+	// META_REQUIRED_APPROVAL_KEY 调用须执行审批（pending → 人批 → 执行）
+	META_REQUIRED_APPROVAL_KEY = "required_approval"
 )

@@ -22,6 +22,8 @@ export const useAuthzStore = defineStore('authz', () => {
   const loaded = ref(false)
   /** 当前空间待审批权限申请数（审批人可见） */
   const pendingAccessCount = ref(0)
+  /** 当前空间待执行审批数（可管 SA 者可见） */
+  const pendingExecutionCount = ref(0)
 
   const permSet = computed(() => new Set(permissions.value || []))
 
@@ -47,6 +49,35 @@ export const useAuthzStore = defineStore('authz', () => {
   function canCreateAccessRequest() {
     if (canCreateAccessFlag.value || isAdmin.value) return true
     return hasPerm('mcenter.access_request:create')
+  }
+
+  function canReviewExecution() {
+    if (isAdmin.value || isNamespaceOwner.value) return true
+    return hasPerm('mcenter.service_account:manage')
+  }
+
+  async function refreshPendingExecution() {
+    if (!loaded.value || !canReviewExecution()) {
+      pendingExecutionCount.value = 0
+      return 0
+    }
+    const ns = tokenStore.value?.namespace_name
+    if (!ns) {
+      pendingExecutionCount.value = 0
+      return 0
+    }
+    try {
+      const data = await API.mcenter.ExecutionApprovalList({
+        status: 'pending',
+        namespace: ns,
+        page_number: 1,
+        page_size: 1,
+      })
+      pendingExecutionCount.value = Number(data?.total || 0)
+    } catch {
+      pendingExecutionCount.value = 0
+    }
+    return pendingExecutionCount.value
   }
 
   async function refreshPendingAccess() {
@@ -90,7 +121,7 @@ export const useAuthzStore = defineStore('authz', () => {
     canReviewAccessFlag.value = !!data?.can_review_access
     canCreateAccessFlag.value = !!data?.can_create_access_request
     loaded.value = true
-    await refreshPendingAccess()
+    await Promise.all([refreshPendingAccess(), refreshPendingExecution()])
     return data
   }
 
@@ -107,6 +138,7 @@ export const useAuthzStore = defineStore('authz', () => {
     canCreateAccessFlag.value = false
     loaded.value = false
     pendingAccessCount.value = 0
+    pendingExecutionCount.value = 0
   }
 
   return {
@@ -120,11 +152,14 @@ export const useAuthzStore = defineStore('authz', () => {
     isNamespaceOwner,
     loaded,
     pendingAccessCount,
+    pendingExecutionCount,
     hasPerm,
     hasAnyPerm,
     canReviewAccess,
     canCreateAccessRequest,
+    canReviewExecution,
     refreshPendingAccess,
+    refreshPendingExecution,
     load,
     reset,
   }

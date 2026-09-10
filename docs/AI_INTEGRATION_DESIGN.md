@@ -1,18 +1,20 @@
 # ShipDeck × AI 集成设计
 
 > **状态**：**工程主线已闭合**（2026-09-09）— P0～P3 + MCP + Runbook + 告警握手 + ChatOps ingress + 空间配额/LLM CRUD + 前端「AI / 助手」Tab。  
-> **明确不做 / 另场**：确认态写 API；Bot 长连接托管（官方 SDK 出站）；现场 A5-3 签收。变更须修订决策表 §11。
+> **设计增强（P4）**：**评审结论已冻结** — 见 [`AI_AGENT_AUTHZ_DESIGN.md`](../server/ai/AI_AGENT_AUTHZ_DESIGN.md)；待 P4a 起落地。  
+> **状态栏「明确不做」修订**：无审计写仍禁止；**有审计的高危写改由项目授权 + 醒目提醒**，平台不代决策。Bot 长连接托管；现场 A5-3；P5 用户委托。Secret / 自管 Key / chat 对 API Key 仍硬禁。
 > 归属：跨域 — **`server/ai`**（assistant / provider / mcp / …）+ `mcenter` + `flow` + `mdeploy` + `web`。  
-> 相关：[AUTHZ_DESIGN.md](../server/mcenter/AUTHZ_DESIGN.md)、[artifact DESIGN](../server/flow/artifact/DESIGN.md)、[mdeploy DESIGN](../server/mdeploy/DESIGN.md)、[OBJECT_STORAGE_DESIGN.md](../server/cmdb/facility/OBJECT_STORAGE_DESIGN.md)。
+> 相关：[AUTHZ_DESIGN.md](../server/mcenter/AUTHZ_DESIGN.md)、[artifact DESIGN](../server/flow/artifact/DESIGN.md)、[mdeploy DESIGN](../server/mdeploy/DESIGN.md)、[OBJECT_STORAGE_DESIGN.md](../server/cmdb/facility/OBJECT_STORAGE_DESIGN.md)、[AI_AGENT_AUTHZ_DESIGN.md](../server/ai/AI_AGENT_AUTHZ_DESIGN.md)。
 
 ## 一句话
 
-**ShipDeck 不做第二套 AIOps 观测平台**；做 **变更与质量语境源**。  
+**ShipDeck 不做第二套 AIOps 观测产品**（不自建 TSDB/自主 RCA 运行时）；做 **变更与质量语境源** + **可授权的外部 Agent 能力出口**。  
+客户用 Agent 编排这些能力形成 AIOps 式闭环——**允许**；风险由项目方在授权时看到醒目提醒后自行决定。详见 [AI_AGENT_AUTHZ_DESIGN.md](../server/ai/AI_AGENT_AUTHZ_DESIGN.md) §0 / §5。  
 两条一等消费路径并列：  
 1. **页内助手**（运维现场：失败页 / 发布页）→ **当前用户会话**；  
-2. **IDE / MCP**（研发与平台工程的重度 AI 工作区，如 Cursor）→ 空间 **`ai_reader` SA + API Key**；**模型在客户端**。  
+2. **IDE / MCP / OpenAPI**（Cursor 等）→ 空间 **SA + API Key**；**模型在客户端**；**默认 `ai_reader` 只读**，项目方可授权扩写（见 P4）。  
 大模型（仅页内路径）：**OpenAI 兼容出口 + 可选网关（如 LiteLLM）+ Secret 持钥 + 规则降级**；P0 可无上游模型。  
-共享 **Context Pack**（含 **SCM 字段**、可选 **空间 Runbook**）；页内靠 Context Ref，IDE 靠 MCP；P2 与外部 AIOps 做 **告警→变更握手**，可选 **ChatOps 只读入口**。
+共享 **Context Pack**（含 **SCM 字段**、可选 **空间 Runbook**）；页内靠 Context Ref，IDE 靠 MCP / 直调 OpenAPI；P2 与外部 AIOps 做 **告警→变更握手**，可选 **ChatOps 只读入口**。
 
 ---
 
@@ -25,10 +27,10 @@
 | Observe | Metrics / Logs / Traces | Facility 登记入口；网关可拉 Prom；**不自建 TSDB/APM** |
 | Detect | 异常 / 告警收敛 | 外接；本平台不抢 |
 | Diagnose | RCA、变更关联 | **我方护城河**：Session / Deploy / Traffic / Evidence / Event |
-| Act | 自动回滚、扩缩 | **人在环**（发布会话）；AI 只建议，写操作另议 |
+| Act | 自动回滚、扩缩 | **能力可开放给已授权 Agent**；页内仍人在环建议；平台授权时高危提醒、不代决策 |
 | Learn | 知识库 / 复盘 | 空间 Runbook（§9.3）+ 证据报告摘录（§9.4）+ 审计 |
 
-行业趋势：LLM 擅长解释与建议；严肃生产里的流量切换仍靠确定性策略 + HITL。与 [mdeploy DESIGN](../server/mdeploy/DESIGN.md)「发布人在环」一致。
+行业趋势：LLM 擅长解释与建议。页内路径仍以人在环深链为主；外部 Agent 是否可做流量/发布写，**由项目方授权决定**（高危提醒 + 审计），平台不替项目一刀切禁止。与 [mdeploy DESIGN](../server/mdeploy/DESIGN.md)「发布人在环」在**页内**一致；**机器身份直调**见 P4。
 
 ### 1.2 明确不管什么
 
@@ -36,8 +38,9 @@
 |----|------|
 | 变更 / 质量 / 身份语境给 AI 消费 | 全栈观测、异常检测引擎 |
 | 页内助手 UX + 外部 Tool/MCP 契约 + **告警握手** | 把 CI「Agent」改造成 LLM Agent 运行时；分钟级自主翻遥测 RCA |
-| 只读上下文包、失败解释、发布风险问答、**告警→变更握手** | 默认「AI 自动切流量 / 无审计写操作」 |
-| 空间级机器只读身份（`ai_reader`） | 浏览器持有空间 API Key 调大模型 |
+| 只读上下文包、失败解释、发布风险问答、**告警→变更握手** | 默认「AI **无审计**写操作」；自建 TSDB/APM |
+| 空间级机器身份（**默认** `ai_reader`；**项目可授权扩权**） | 浏览器持有空间 API Key 调大模型；Secret 对 AI Key 开放 |
+| Agent 经 OpenAPI 的可审计写（P4）；危险能力 **授权提醒** | 平台替项目方禁止一切高危写（家长决策） |
 
 ### 1.3 命名澄清
 
@@ -53,14 +56,15 @@
 
 ```text
 ┌──────────────────────────────┐     ┌─────────────────────────────────────┐
-│ 人在 Web 页内助手              │     │ Cursor / Claude / n8n / 自建 MCP     │
+│ 人在 Web 页内助手              │     │ Cursor / Claude / n8n / 自建 Agent   │
 │ Token = 当前用户会话           │     │ Token = 空间 SA 的 API Key            │
-│ 权限 ≤ 该用户在当前空间的有效权 │     │ 权限 = ai_reader 角色（只读子集）     │
-│ Key 不进浏览器、不进 Prompt    │     │ Key 仅存客户端密钥库；可吊销/缩 scope │
+│ 权限 ≤ 该用户在当前空间的有效权 │     │ 默认 = ai_reader（只读）              │
+│ Key 不进浏览器、不进 Prompt    │     │ 可授权 = SA 角色 ∩ Key scopes         │
+│                              │     │       ∩ OpenAPI 门禁（P4）            │
 └──────────────┬───────────────┘     └──────────────────┬──────────────────┘
                │                                        │
                ▼                                        ▼
-        ShipDeck Control Plane（同一套 Permission + open_to_api_key 门禁）
+        ShipDeck Control Plane（同一套 Permission + open_to_api_key 门禁 + 操作审计）
 ```
 
 | # | 规则 |
@@ -69,6 +73,8 @@
 | I2 | **外部工具必须用空间 SA + API Key**；钉死 `primary_namespace`，禁止跨空间 |
 | I3 | API Key **永不旁路** `RequiredPerm`（与 [AUTHZ_DESIGN](../server/mcenter/AUTHZ_DESIGN.md) 一致） |
 | I4 | 助手服务端（BFF / 控制面模块）若需调上游 LLM，只转发 **已脱敏的 Context Pack**，不转发原始 Bearer |
+| I5 | **默认只读、授权可写**（P4）：扩权只改 SA 角色 / Key scopes；产品用「用途档位」包装；见 [AI_AGENT_AUTHZ_DESIGN.md](../server/ai/AI_AGENT_AUTHZ_DESIGN.md) |
+| I6 | **写必可审计**：API Key 触发的写类 OpenAPI 须 `RequiredAudit`；操作记录可筛服务账号 / Key |
 
 ---
 
@@ -108,6 +114,18 @@
 2. 绑定 `ai_reader`（或等价 Policy）。  
 3. 创建 API Key，`scopes[]` ⊆ SA 有效权限（可再缩小）。  
 4. 文档提示：用于 Cursor MCP / 自动化只读，**不要**贴进前端。
+
+### 3.4 扩权（P4，设计见专文）
+
+`ai_reader` **永远是默认与推荐起步**，不是能力天花板。
+
+| 档位 | 含义 | 详见 |
+|------|------|------|
+| L0 AI 只读 | 本节省矩阵 | 已落地 |
+| L1～L3 / Lt / 自定义 | 知识写、研发写、测试核验、运维写子集… | [AI_AGENT_AUTHZ_DESIGN.md](../server/ai/AI_AGENT_AUTHZ_DESIGN.md) §4 |
+
+硬禁不变：Secret、自管 SA/Key、`/assistant/chat`、鉴权旁路。  
+「完整 API」= 对 Key 开放的 **OpenAPI 表面** ∩ scopes，不是全部人机会话路由。
 
 ---
 
@@ -400,7 +418,7 @@ server/ai/                 # 域（registry.go 挂载）
 
 行业共性：**应用与模型解耦**、**密钥不进浏览器**、**网关管治理**、**可降级**。
 
-**方案 F 为何升格**：许多用户（尤其平台 / 研发）的日常 AI 主场是 IDE，而不是 Web 对话框——多仓库上下文、改代码、查设计、排障与「当前会话」同屏。ShipDeck 在此路径的职责是 **可信只读语境**（`ai_reader` + Pack/MCP），不是再卖一套 IDE 模型。页内助手服务「打开失败页 / 发布页当场问」；F 服务「人已经在 Cursor 里干活」。两者共享 Pack 契约，身份分治不变（§2）。
+**方案 F 为何升格**：许多用户（尤其平台 / 研发）的日常 AI 主场是 IDE，而不是 Web 对话框——多仓库上下文、改代码、查设计、排障与「当前会话」同屏。ShipDeck 在此路径的职责是 **可信控制面**（默认 `ai_reader` 只读语境；P4 起可授权写 OpenAPI），不是再卖一套 IDE 模型。页内助手服务「打开失败页 / 发布页当场问」；F 服务「人已经在 Cursor 里干活」。两者共享 Pack 契约，身份分治不变（§2）；扩权与审计见 [AI_AGENT_AUTHZ_DESIGN.md](../server/ai/AI_AGENT_AUTHZ_DESIGN.md)。
 
 ### 7.2 本平台冻结架构
 
@@ -428,14 +446,14 @@ server/ai/                 # 域（registry.go 挂载）
 
 ### 7.3 配置契约（平台默认，空间可覆盖）
 
-语义冻结；落点可为环境变量、`sysconfig` 或空间设置（实施选定）：
+语义冻结；落点：**启动配置**（env / toml）⊕ **平台 Provider 目录（多出口 + 默认）** ⊕ **空间三档选用**：
 
 ```yaml
 assistant:
   llm:
     enabled: false                 # P0 默认 false → 纯规则
     # OpenAI 兼容 Chat Completions
-    base_url: "https://litellm.internal/v1"   # 或 https://api.openai.com/v1 / 百炼兼容端点
+    base_url: "https://litellm.internal/v1"   # 或 https://api.openai.com/v1 / DeepSeek / 百炼兼容端点
     api_key_secret_id: ""          # Secret Id；明文禁止入库配置
     model: "gpt-4o-mini"           # 或 qwen-plus / deepseek-chat 等
     timeout_sec: 60
@@ -451,7 +469,7 @@ assistant:
 | `api_key_secret_id` | 解析为 Bearer；轮换走 Secret 生命周期 |
 | `fallback` | 推荐 `rules`，保证失败页助手始终有响应 |
 
-空间覆盖平台：若空间配置了 `enabled` + `base_url`（见 [`PROVIDER.md`](../server/ai/provider/PROVIDER.md) `GET/PUT/DELETE /ai_provider/llm`；前端空间详情 **AI / 助手** Tab），则该空间页内助手走空间出口（Key 仍为平台/空间 Secret，**不是**用户浏览器 Key）。
+**合并顺序**：启动配置（灾备）→ 平台默认 Provider → 空间 `platform_default` | `provider_ref` | `custom`。平台在系统设置登记多条出口并指定默认；空间可选用目录项或自定义。见 [`PROVIDER.md`](../server/ai/provider/PROVIDER.md)。仍不做多厂商 SDK（§7.5）。
 
 ### 7.4 分期怎么接
 
@@ -517,7 +535,8 @@ assistant:
 | 场景 | 更合适的路径 |
 |------|----------------|
 | 发布大厅 / 流水线失败页当场解释 | 页内助手（用户会话） |
-| 在 Cursor 里对照代码改 Job / 查证据 / 写设计 | **MCP + `ai_reader` Key**（模型自备） |
+| 在 Cursor 里对照代码改 Job / 查证据 / 写设计 | **MCP + 默认 `ai_reader` Key**（模型自备） |
+| 在 Cursor 里录入知识 / 创建应用 / 调 OpenAPI 写 | **同 F + 授权扩权（P4）**；直调 OpenAPI 为主 |
 | n8n / 值班 Bot 拉变更摘要 | 同 F：API Key + Pack/Tool |
 | 想「让平台代付模型费」 | 仅页内 `/assistant/chat`；**不对** API Key 开放（L5） |
 | 告警/工单问「刚发了什么」 | `correlate-changes` / `alert_change` Pack（§9.1） |
@@ -535,9 +554,11 @@ assistant:
 | `search_events` | P1 | event 查询 | 审计 |
 | `correlate_changes` | **P2** | §9.1 | 告警指纹 → 疑似变更 |
 | `get_report_excerpt` | **P2** | evidence report | 截断全文；`POST /assistant/report-excerpt` |
+| `search_openapi` | **P2** | HTTP API 文档 | 精简检索；`POST /assistant/openapi-search`；MCP 默认 `open_to_api_key_only` |
 | `get_space_runbooks` | P1.5/P2 | §9.3 | 空间知识条目列表或按 tag 拉取 |
 
-全部要求 AI Key + `ai_reader` 权限（告警入站另见 §9.1.3）；写 Tool **不进 P0～P2**。
+P0～P2 默认要求 AI Key + `ai_reader` 读权限。  
+**写能力不进 P0～P2 Tool 表**；P4 起以 **直调 OpenAPI**（+ 可选 `call_openapi`）为主，不为每个写 API 堆 MCP Tool。详见 [AI_AGENT_AUTHZ_DESIGN.md](../server/ai/AI_AGENT_AUTHZ_DESIGN.md) §7。
 
 ### 8.2 MCP Server
 
@@ -673,7 +694,9 @@ assistant:
 | **P1 取舍** | 资源紧时：**Pack + `ai_reader` + MCP 优先于页内接 LLM**（页内继续规则仍可卖） | F 路径可用即算 P1 主路径达成 |
 | **P1.5** | 空间 Runbook 挂载 + Pack 注入（§9.3） | 至少 1 个空间配置条目并在失败解释中被引用 |
 | **P2** | `artifact_quality`；**告警握手硬交付**（§9.1）；ChatOps 一通道；`get_report_excerpt`；全局助手；空间级模型覆盖 | **真实工单能挂上 session/digest 深链** |
-| **P3** | 建议写操作深链 + 可选确认态 API | 仍无人在环外的自动切流量 |
+| **P3** | 建议写操作深链 + 可选确认态 API（**页内**人在环） | 页内不代执行无确认写；外部 Agent 写能力见 **P4** |
+| **P4** | **Agent 授权可写**：用途档位 UX、API Key 写审计、直调 OpenAPI；可选 `ai_operator` 小包 | 管理员可从 L0 升档；一次 Agent 写操作可完整回溯；见 [AI_AGENT_AUTHZ_DESIGN.md](../server/ai/AI_AGENT_AUTHZ_DESIGN.md) |
+| **P5**（另场） | 用户委托（Agent 代真人行事） | 单独 RFC |
 
 ---
 
@@ -683,12 +706,12 @@ assistant:
 |---|------|------|
 | 1 | 产品定位 | **变更 / 质量语境源**；不做全栈 AIOps |
 | 2 | 页内身份 | **当前用户会话**；禁止浏览器持空间 API Key |
-| 3 | 外部工具身份 | **空间 SA + API Key** + `ai_reader` 只读子集 |
+| 3 | 外部工具身份 | **空间 SA + API Key**；**默认** `ai_reader` 只读；**P4 可授权扩权**（角色 ∩ scopes ∩ OpenAPI） |
 | 4 | 助手数量 | **一个**助手 + 页面 Context Ref |
 | 5 | P0 首场景 | **流水线失败解释** |
 | 6 | P1 场景 | **发布会话风险问答** |
-| 7 | Secret | AI 身份 **零** Secret 读；Pack 脱敏 |
-| 8 | 写操作 | P0/P1 只建议 + UI 深链；不代执行流量 |
+| 7 | Secret | AI 身份 **零** Secret 读；Pack 脱敏；**扩权后仍禁** |
+| 8 | 写操作 | 页内 P3 深链确认；外部可授写 + 授权提醒；**高危 API 走通用执行审批**（`required_approval`，与是否 AI 无关；后期可接飞书；**不做**授权时动态开关审批）；Secret 等仍硬禁 |
 | 9 | 大模型协议 | **仅 OpenAI 兼容** chat/completions；一套客户端 |
 | 10 | Catalog | 助手 / MCP 枚举走后端 catalog |
 | 11 | CI Agent | 继续只做 Runner；不与 LLM Agent 混名混用 |
@@ -699,17 +722,22 @@ assistant:
 | 16 | 失败策略 | 默认 **fallback=rules** |
 | 17 | chat 与 API Key | `/assistant/chat` **不对** API Key 开放 |
 | 18 | 多厂商 SDK | **禁止**在业务内并联官方 SDK |
-| 19 | 方案 F（IDE/MCP） | **与页内助手并列的一等路径**；P1 MCP 不可砍；模型在客户端 |
+| 19 | 方案 F（IDE/MCP） | **与页内助手并列的一等路径**；P1 MCP 不可砍；模型在客户端；**P4 起可授权写** |
+| 19b | Agent 扩权 | 档位 + 授权提醒；执行侧消费 **通用 API 审批**（非 AI 专用） |
+| 19c | 用户委托 | **P5 另场**；本期不做「Agent 权限=某真人」 |
+| 19d | Agent 入口 | **仅项目（空间）机器身份**；**不做个人 Agent**（PAT 不接 Cursor 产品路径） |
+| 19e | 个人 PAT | 保留脚本/API；文案导向项目服务账号；无 Agent 专用闸门字段 |
 | 20 | SCM 块 | Pack **有则必带** `repository`/`git_sha`/`git_ref`（P0 源=制品）；无则显式 `scm_missing`；非制品回退为 P1 |
 | 21 | 告警握手 | **P2 硬交付**；`alert_change` + `correlate-changes`；不拉外部遥测 |
-| 22 | ChatOps | P2 通道适配器；Bot = `ai_reader`；只读 + 深链；webhook + 飞书/Slack/Teams ingress（无 SDK） |
+| 22 | ChatOps | P2 通道适配器；**默认** Bot SA = `ai_reader` 只读 + 深链；若需写能力走 P4 升档（同项目机器身份），非第三套助手 |
 | 23 | Runbook | 空间级登记注入 Pack；P1.5；不做独立 Wiki |
 | 24 | 报告全文 | 默认不进 Pack；P2 `get_report_excerpt` |
 | 25 | P1 取舍 | 资源紧：**MCP/Pack 优先于页内 LLM** |
 | 26 | 聊天响应 | 必含 `engine` + `citations`；`suggested_actions` 仅深链 |
 | 27 | 页内 Tool 循环 | P0/P1 **预组装 Pack**；P2+ 可选受控只读 Tool |
 | 28 | 用量治理 | 网关为主；平台默认 + 空间配额 CRUD + memory/redis 计数；超限 fallback 规则 + `quota_hint` |
-| 28b | 空间 LLM 出口 | 平台默认 + `/ai_provider/llm` 覆盖 enabled/base_url/model/secret；页内按 namespace 合并 |
+| 28b | 空间大模型选用 | 三档 mode：平台默认 / provider_ref / custom；页内按 namespace 解析 |
+| 28c | 平台模型接入 | `/platform/providers` 多条接入 + 默认；系统设置「模型接入」；免重启 |
 | 30 | Bot 长连接托管 | **不做**；`/chatops/ingress` + `channel_reply` 即可；验签/出站由 Bot 侧 |
 | 29 | 模块归属 | 域 **`server/ai`** + 领域子包（`assistant`/`provider`/`mcp`/`knowledge`/`correlate`）；同 flow/mcenter |
 | 30 | 控制面路径 | P0 HTTP `/api/devops-server/v1/assistant/...`（`APP_NAME=assistant`） |
@@ -746,7 +774,8 @@ assistant:
 - [x] （可选）空间 rpm / 日限额 → 平台默认 + `memory`/`redis` + `quota_hint`（见 [`PROVIDER.md`](../server/ai/provider/PROVIDER.md)）  
 - [x] （可选）多副本配额 Redis（`quota_backend=redis`）  
 - [x] （可选）空间级配额 CRUD（`GET/PUT/DELETE /ai_provider/quota`；`ai.quota:manage`）  
-- [x] （可选）空间级模型覆盖（`GET/PUT/DELETE /ai_provider/llm`；§7.3）  
+- [x] （可选）空间级模型覆盖（`GET/PUT/DELETE /ai_provider/llm`；§7.3；三档 mode）  
+- [x] （可选）平台 Provider 目录（`/ai_provider/platform/providers` + 默认 + 系统设置列表/表单）  
 - [x] （可选）前端空间设置：详情 Tab「AI / 助手」+ `/project/:id/ai/{quota,llm}/edit` + Runbook 列表/编辑  
 - [x] 发布会话 surface 助手 → [`server/ai/assistant/RELEASE_SESSION.md`](../server/ai/assistant/RELEASE_SESSION.md)  
 - [x] **P1-release_session 阶段闭合**（deploy_control 窗口细读可选后续）  
@@ -776,7 +805,9 @@ assistant:
 - [x] ChatOps 一通道（HTTP webhook）→ [`server/ai/assistant/CHATOPS.md`](../server/ai/assistant/CHATOPS.md)  
 - [x] **P2-ChatOps 阶段闭合**（飞书/Slack ingress 见下；A5 现场签收）  
 - [x] （可选）飞书/Slack/Teams 原生信封 ingress（`/chatops/ingress` + `channel_reply`；无官方 SDK / 不做长连接托管）  
-- [x] `get_report_excerpt` + 现有 report 鉴权 → [`server/ai/assistant/REPORT_EXCERPT.md`](../server/ai/assistant/REPORT_EXCERPT.md)  
+- [x] `get_report_excerpt` + 现有 report 鉴权 → [`server/ai/assistant/REPORT_EXCERPT.md`](../server/ai/assistant/REPORT_EXCERPT.md)
+- [x] `search_openapi` + OpenAPI 精简检索 → [`server/ai/assistant/OPENAPI_SEARCH.md`](../server/ai/assistant/OPENAPI_SEARCH.md)
+- [x] `catalog.credential` + `search_openapi.granted` + `permission_guide`（AI 自知边界与扩权指引）  
 - [x] `artifact_quality` surface（Pack + 规则 + 制品页 CTA；全局助手入口仍开放）  
 - [x] **P2-report + artifact_quality 阶段闭合**  
 - [x] 全局助手入口 → [`server/ai/assistant/GENERIC.md`](../server/ai/assistant/GENERIC.md)  
@@ -794,14 +825,34 @@ assistant:
 
 ### 工程闭合（前端 / 运维面）
 
-- [x] 空间详情 Tab「AI / 助手」：配额、LLM 出口、Runbook  
+- [x] 空间详情 Tab「AI / 助手」：配额、大模型、Runbook、**IDE / Cursor 接入引导**（身份仍在项目凭证）  
 - [x] **AI 集成工程主线闭合**：边界外项见状态栏「明确不做」  
+
+### P4（设计已冻结 — 按阶段闸落地）
+
+> 治理：阶段内多切片 → **阶段末对齐设计 Review** → 小差异自修 / 大差异停实施并重开评审。见 [AI_AGENT_AUTHZ_DESIGN.md](../server/ai/AI_AGENT_AUTHZ_DESIGN.md) §9.1。
+
+- [x] 设计评审结论：[AI_AGENT_AUTHZ_DESIGN.md](../server/ai/AI_AGENT_AUTHZ_DESIGN.md)（含 L2/L2r、高危 TTL、Permission.agent_risk、§9.1 阶段闸）  
+- [x] **P4a**：用途档位 UX + Diff/打字确认 + 机器人列表 + 升档改角色  
+- [x] **A0**：`required_approval` 字段 + 流量写样板 Metadata + Diff「需审批」  
+- [x] P4a-risk-catalog：`agent_risk` + 高危 Key 强制 TTL  
+- [x] P4a-audit：事件 actor/credential 标签（SA/Key）；**阶段末**：`RequiredAudit` 中间件落 `api.audit` + `via`  
+- [x] P4b：L1/L2/L2r/Lt/L3 curated 内置角色（`ai_knowledge_writer` / `ai_dev_*` / `ai_tester` / `ai_ops`）  
+- [x] **P4c**：知识写对 API Key 开放 + 审计；MCP/L1 文档；IDE 卡档位；`call_openapi`（via=mcp）  
+- [x] **P4d / A1**：pending + Web 审批页 + `X-Execution-Approval` 重放（ticket 脱敏 / 原子消费 / Query 匹配）  
+- [x] A2：站内审批待办（铃铛 / 工作台 / AI Tab）  
+- [x] A3：飞书通道 stub+回调闭环（LIVE 为增强）  
+- [x] 阶段末强化：AI SA 硬禁服务端 Enforce；`x-required-approval` 进 search_openapi；见 [AI_AGENT_AUTHZ_DESIGN §13](../server/ai/AI_AGENT_AUTHZ_DESIGN.md)  
+
+> **P4 主线闭合。** P5（用户委托）另场 RFC，不在本期。
 
 ---
 
 ## 13. 参考
 
 - [AUTHZ_DESIGN.md](../server/mcenter/AUTHZ_DESIGN.md) — Permission、SA、API Key scopes  
+- [API_EXECUTION_APPROVAL.md](../server/mcenter/API_EXECUTION_APPROVAL.md) — **通用**高危 API 执行审批（Web / 后期飞书）  
+- [AI_AGENT_AUTHZ_DESIGN.md](../server/ai/AI_AGENT_AUTHZ_DESIGN.md) — **P4 Agent 默认只读 / 授权可写 / 消费执行审批**  
 - [API_KEY_MLE_DESIGN.md](../server/mcenter/API_KEY_MLE_DESIGN.md) — Key 安全（外部工具侧）  
 - [artifact DESIGN](../server/flow/artifact/DESIGN.md) — 证据与门禁、`git_sha`/`git_ref`  
 - [OBJECT_STORAGE_DESIGN.md](../server/cmdb/facility/OBJECT_STORAGE_DESIGN.md) — 报告全文 `raw_ref`（§9.4 excerpt）  
@@ -813,9 +864,9 @@ assistant:
 
 ## 14. 结论
 
-两条一等路径：页内助手跟 **用户会话 + 当前页**；IDE/MCP（方案 F）跟 **空间 `ai_reader` Key**，模型在客户端。  
+两条一等路径：页内助手跟 **用户会话 + 当前页**；IDE/MCP（方案 F）跟 **空间 SA + API Key**（**默认 `ai_reader`**，**P4 可授权扩至 OpenAPI 写**），模型在客户端。  
 Context Pack 是共用底座：**SCM 有则必带**，Runbook 可挂载，报告全文按需摘录。  
 对外部 AIOps：**P2 硬交付告警→变更握手**（不抢遥测 RCA）；ChatOps 只做通道适配。  
 大模型侧（仅页内）：**OpenAI 兼容出口 + 可选网关 + Secret 持钥 + 规则降级**；响应必带 citations；用量靠网关 + 可选空间限额。  
-P1 资源紧时 **MCP 优先于页内 LLM**。控制面域 **`server/ai`**（领域子包），与 CI Agent 分治。  
+P1 资源紧时 **MCP 优先于页内 LLM**；P4 起 **授权可写 + 审计回溯** 提升 Agent 结合力。控制面域 **`server/ai`**（领域子包），与 CI Agent 分治。  
 与 ShipDeck「构建 / 发布 / 身份分治」一致，且不把产品拖成观测或模型中台竞赛。

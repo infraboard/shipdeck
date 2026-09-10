@@ -26,6 +26,8 @@ type Permission struct {
 	DisplayName string `json:"display_name" gorm:"column:display_name;type:varchar(200)" description:"展示名称"`
 	Description string `json:"description" gorm:"column:description;type:text" description:"描述"`
 	Sensitive   bool   `json:"sensitive" gorm:"column:sensitive;type:tinyint(1);default:0"`
+	// AgentRisk 授权提醒级 low|medium|high
+	AgentRisk string `json:"agent_risk" gorm:"column:agent_risk;type:varchar(16);index" optional:"true" description:"Agent 授权风险级"`
 	Enabled     bool   `json:"enabled" gorm:"column:enabled;type:tinyint(1);default:1" description:"是否启用"`
 }
 

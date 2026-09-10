@@ -17,6 +17,8 @@ import (
 
 func (i *AssistantServiceImpl) GetCatalog(ctx context.Context) *assistant.AICatalog {
 	c := assistant.DefaultAICatalog()
+	c.PermissionGuide = assistant.DefaultPermissionGuide()
+	c.Credential = assistant.BuildCatalogCredential(ctx)
 	if tk := token.GetTokenFromCtx(ctx); tk != nil {
 		c.BoundNamespace = tk.CurrentNamespace()
 	}
@@ -148,6 +150,10 @@ func (i *AssistantServiceImpl) GetReportExcerpt(ctx context.Context, in *assista
 		Int("chars", chars).
 		Msg("assistant.report_excerpt")
 	return out, nil
+}
+
+func (i *AssistantServiceImpl) SearchOpenAPI(ctx context.Context, in *assistant.OpenAPISearchRequest) (*assistant.OpenAPISearchResponse, error) {
+	return assistant.SearchOpenAPI(ctx, in)
 }
 
 func (i *AssistantServiceImpl) ChatOps(ctx context.Context, in *assistant.ChatOpsRequest) (*assistant.ChatOpsResponse, error) {

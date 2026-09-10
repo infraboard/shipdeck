@@ -16,8 +16,24 @@ type AICatalog struct {
 	Limits         *AICatalogLimits `json:"limits" description:"Pack / 日志配额"`
 	LLMEnabled     bool             `json:"llm_enabled" description:"上游 LLM 是否启用（provider.enabled）"`
 	ChatOpenToAPIKey bool           `json:"chat_open_to_api_key" description:"/chat 是否对 API Key 开放（恒 false）"`
+	OpenAPI          *AICatalogOpenAPI        `json:"openapi,omitempty" description:"HTTP API 文档检索入口"`
+	Credential       *AICatalogCredential     `json:"credential,omitempty" description:"当前凭证能力快照"`
+	PermissionGuide  *AICatalogPermissionGuide `json:"permission_guide,omitempty" description:"扩权指引（AI 转述管理员）"`
+	// AgentPurposes 项目 AI 机器人用途档位（P4a）；前端禁止私自维护 L0～Lx。
+	AgentPurposes []*AgentPurpose `json:"agent_purposes,omitempty" description:"项目 AI 用途档位"`
+	// AgentHardBanPerms 项目 AI SA 硬禁能力码（Secret / 自管 SA / chat 等）。
+	AgentHardBanPerms []string `json:"agent_hard_ban_perms,omitempty" description:"AI SA 硬禁能力码"`
 	// BoundNamespace 当前凭证绑定空间（Token.CurrentNamespace）；MCP 用于 M2 校验。
 	BoundNamespace string `json:"bound_namespace,omitempty" description:"当前鉴权主体绑定的空间"`
+}
+
+// AICatalogOpenAPI 文档全量 vs 可调用子集 vs 检索 Tool。
+type AICatalogOpenAPI struct {
+	SearchPath              string `json:"search_path" description:"POST 精简检索"`
+	SpecPath                string `json:"spec_path" description:"GET 全量 OpenAPI"`
+	SpecOpenToAPIKeyPath    string `json:"spec_open_to_api_key_path" description:"GET 仅 x-open-to-api-key 子集"`
+	ToolName                string `json:"tool_name" description:"MCP Tool 名"`
+	MCPDefaultKeyOnly       bool   `json:"mcp_default_open_to_api_key_only" description:"MCP 默认只查 Key 可调用接口"`
 }
 
 // AICatalogLimits Pack 配额说明。
@@ -55,7 +71,7 @@ func DefaultAICatalog() *AICatalog {
 		},
 		Engines: []*CatalogOption{
 			catalog.Opt("rules", "规则引擎", catalog.Desc("P0 默认；fail_code / 门禁模板")),
-			catalog.Opt("llm", "大模型", catalog.Desc("P1+ OpenAI 兼容出口"), catalog.Disabled(true)),
+			catalog.Opt("llm", "大模型", catalog.Desc("P1+ OpenAI 兼容接入"), catalog.Disabled(true)),
 		},
 		CitationKinds: []*CatalogOption{
 			catalog.Opt("pipeline_task", "流水线任务"),
@@ -71,6 +87,15 @@ func DefaultAICatalog() *AICatalog {
 		},
 		LLMEnabled:       false,
 		ChatOpenToAPIKey: false,
+		OpenAPI: &AICatalogOpenAPI{
+			SearchPath:           "/api/devops-server/v1/assistant/openapi-search",
+			SpecPath:             "/api/devops-server/v1/apidoc/openapi.json",
+			SpecOpenToAPIKeyPath: "/api/devops-server/v1/apidoc/openapi.json?open_to_api_key=true",
+			ToolName:             "search_openapi",
+			MCPDefaultKeyOnly:    true,
+		},
+		AgentPurposes:     DefaultAgentPurposes(),
+		AgentHardBanPerms: AgentHardBanPermCodes(),
 	}
 	if p := provider.TryService(); p != nil {
 		if p.Enabled() {

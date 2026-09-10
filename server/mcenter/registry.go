@@ -16,6 +16,9 @@ import (
 	_ "github.com/infraboard/shipdeck/server/mcenter/accessrequest/api"
 	_ "github.com/infraboard/shipdeck/server/mcenter/accessrequest/impl"
 
+	_ "github.com/infraboard/shipdeck/server/mcenter/executionapproval/api"
+	_ "github.com/infraboard/shipdeck/server/mcenter/executionapproval/impl"
+
 	_ "github.com/infraboard/shipdeck/server/mcenter/serviceaccount/impl"
 
 	_ "github.com/infraboard/shipdeck/server/mcenter/namespace/api"

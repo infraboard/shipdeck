@@ -91,6 +91,11 @@ func (i *PermissionServiceImpl) ensurePermission(db *gorm.DB, spec permission.Sp
 			ins.Sensitive = spec.Sensitive
 			need = true
 		}
+		risk := permission.ResolveAgentRisk(spec)
+		if ins.AgentRisk != risk {
+			ins.AgentRisk = risk
+			need = true
+		}
 		if !ins.Enabled {
 			ins.Enabled = true
 			need = true
@@ -100,7 +105,7 @@ func (i *PermissionServiceImpl) ensurePermission(db *gorm.DB, spec permission.Sp
 		}
 		return db.Model(ins).Select(
 			"domain", "resource", "action", "access_mode", "scope",
-			"display_name", "description", "sensitive", "enabled",
+			"display_name", "description", "sensitive", "agent_risk", "enabled",
 		).Updates(ins).Error
 	}
 	if err != gorm.ErrRecordNotFound {
@@ -117,6 +122,7 @@ func (i *PermissionServiceImpl) ensurePermission(db *gorm.DB, spec permission.Sp
 	ins.DisplayName = spec.DisplayName
 	ins.Description = spec.Description
 	ins.Sensitive = spec.Sensitive
+	ins.AgentRisk = permission.ResolveAgentRisk(spec)
 	return db.Create(ins).Error
 }
 

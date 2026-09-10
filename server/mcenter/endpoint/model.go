@@ -105,6 +105,8 @@ type RouteEntry struct {
 	RequiredRole []string `json:"required_role" bson:"required_role" gorm:"column:required_role;serializer:json" optional:"true" description:"ACL模式下, 允许的通过的身份标识符, 比如角色, 用户类型之类"`
 	// 是否开启操作审计, 开启后这次操作将被记录
 	RequiredAudit bool `json:"required_audit" bson:"required_audit" gorm:"column:required_audit;type:tinyint(1)" optional:"true" description:"是否开启操作审计, 开启后这次操作将被记录"`
+	// RequiredApproval 须执行审批后才落地（通用机制，非 AI 专用）
+	RequiredApproval bool `json:"required_approval" bson:"required_approval" gorm:"column:required_approval;type:tinyint(1)" optional:"true" description:"须执行审批后才落地"`
 	// 名称空间不能为空
 	RequiredNamespace bool `json:"required_namespace" bson:"required_namespace" gorm:"column:required_namespace;type:tinyint(1)" optional:"true" description:"名称空间不能为空"`
 	// 扩展信息
@@ -128,6 +130,7 @@ func (e *RouteEntry) LoadMeta(meta map[string]any) {
 	e.OpenToAPIKey = GetRouteMeta[bool](meta, META_OPEN_TO_API_KEY)
 	e.RequiredRole = GetRouteMeta[[]string](meta, META_REQUIRED_ROLE_KEY)
 	e.RequiredAudit = GetRouteMeta[bool](meta, META_REQUIRED_AUDIT_KEY)
+	e.RequiredApproval = GetRouteMeta[bool](meta, META_REQUIRED_APPROVAL_KEY)
 	e.RequiredNamespace = GetRouteMeta[bool](meta, META_REQUIRED_NAMESPACE_KEY)
 	if e.Perm != "" {
 		e.RequiredPerm = true

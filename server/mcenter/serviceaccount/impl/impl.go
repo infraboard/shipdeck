@@ -11,6 +11,7 @@ import (
 	"github.com/infraboard/shipdeck/server/flow/event"
 	"github.com/infraboard/shipdeck/server/flow/secret"
 	"github.com/infraboard/shipdeck/server/mcenter/policy"
+	"github.com/infraboard/shipdeck/server/mcenter/permission"
 	"github.com/infraboard/shipdeck/server/mcenter/role"
 	"github.com/infraboard/shipdeck/server/mcenter/serviceaccount"
 	"github.com/infraboard/shipdeck/server/mcenter/token"
@@ -72,6 +73,9 @@ func (i *ServiceAccountServiceImpl) Create(ctx context.Context, in *serviceaccou
 		if !r.IsNamespaceScope() {
 			return nil, exception.NewBadRequest("Service Account 仅允许绑定空间角色，禁止绑定全局角色 %s", r.Name)
 		}
+	}
+	if err := assertAgentHardBanRoles(ctx, roleSet.Items); err != nil {
+		return nil, err
 	}
 
 	uname := buildSAUserName(ns, name)
@@ -192,12 +196,107 @@ func (i *ServiceAccountServiceImpl) Update(ctx context.Context, in *serviceaccou
 	if err := datasource.DBFromCtx(ctx).Save(u).Error; err != nil {
 		return nil, err
 	}
+
+	if in.RoleIds != nil {
+		if err := i.replaceSARoles(ctx, u.Id, ns, *in.RoleIds); err != nil {
+			return nil, err
+		}
+	}
+
 	view, err := i.toView(ctx, u, ns)
 	if err != nil {
 		return nil, err
 	}
 	i.recordSAEvent(ctx, ns, view, event.TypeServiceAccountUpdated, "更新服务账号")
 	return view, nil
+}
+
+// replaceSARoles 将 SA 在本空间的角色绑定整体替换为目标集合。
+func (i *ServiceAccountServiceImpl) replaceSARoles(ctx context.Context, userId uint64, ns string, roleIds []uint64) error {
+	if len(roleIds) == 0 {
+		return exception.NewBadRequest("至少绑定一个角色")
+	}
+	seen := map[uint64]struct{}{}
+	uniq := make([]uint64, 0, len(roleIds))
+	for _, id := range roleIds {
+		if id == 0 {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		uniq = append(uniq, id)
+	}
+	if len(uniq) == 0 {
+		return exception.NewBadRequest("至少绑定一个角色")
+	}
+
+	roleReq := role.NewQueryRoleRequest().AddRoleId(uniq...)
+	roleReq.PageSize = uint64(len(uniq))
+	roleSet, err := role.GetService().QueryRole(ctx, roleReq)
+	if err != nil {
+		return err
+	}
+	if len(roleSet.Items) != len(uniq) {
+		return exception.NewBadRequest("存在无效角色")
+	}
+	for _, r := range roleSet.Items {
+		if !r.IsNamespaceScope() {
+			return exception.NewBadRequest("Service Account 仅允许绑定空间角色，禁止绑定全局角色 %s", r.Name)
+		}
+	}
+	if err := assertAgentHardBanRoles(ctx, roleSet.Items); err != nil {
+		return err
+	}
+
+	pq := policy.NewQueryPolicyRequest()
+	pq.PageSize = 500
+	pq.Namespace = ns
+	pq.AddUserId(userId)
+	pset, err := i.policySvc.QueryPolicy(ctx, pq)
+	if err != nil {
+		return err
+	}
+	have := map[uint64]*policy.Policy{}
+	for _, p := range pset.Items {
+		if p == nil {
+			continue
+		}
+		p.EnsureRoleIds()
+		have[p.RoleId] = p
+	}
+	want := map[uint64]struct{}{}
+	for _, rid := range uniq {
+		want[rid] = struct{}{}
+	}
+
+	for _, rid := range uniq {
+		if _, ok := have[rid]; ok {
+			continue
+		}
+		preq := policy.NewCreatePolicyRequest()
+		preq.UserId = userId
+		preq.Namespace = ns
+		preq.RoleIds = []uint64{rid}
+		preq.Enabled = true
+		preq.GrantType = policy.GrantPermanent
+		preq.Source = policy.SourceSystem
+		if _, err := i.policySvc.CreatePolicy(ctx, preq); err != nil {
+			return err
+		}
+	}
+	for rid, p := range have {
+		if _, ok := want[rid]; ok {
+			continue
+		}
+		dreq := policy.NewDeletePolicyRequest()
+		dreq.SetId(p.Id)
+		if _, err := i.policySvc.DeletePolicy(ctx, dreq); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (i *ServiceAccountServiceImpl) Delete(ctx context.Context, in *serviceaccount.DeleteRequest) (*serviceaccount.View, error) {
@@ -258,6 +357,11 @@ func (i *ServiceAccountServiceImpl) CreateAPIKey(ctx context.Context, in *servic
 		return nil, exception.NewBadRequest("同步为运维密钥须勾选风险确认（sync_ops_ack）")
 	}
 
+	ttl := in.ExpireTTLSecond
+	if err := i.enforceHighRiskKeyTTL(ctx, u, strings.TrimSpace(in.Namespace), &ttl); err != nil {
+		return nil, err
+	}
+
 	creq := token.NewCreateCredentialRequest()
 	creq.UserId = in.OperatorId
 	creq.SubjectUserId = u.Id
@@ -266,7 +370,7 @@ func (i *ServiceAccountServiceImpl) CreateAPIKey(ctx context.Context, in *servic
 	creq.Name = name
 	creq.Scopes = in.Scopes
 	creq.Namespace = u.PrimaryNamespace
-	creq.ExpireTTLSecond = in.ExpireTTLSecond
+	creq.ExpireTTLSecond = ttl
 
 	tk, err := i.tokenSvc.CreateCredential(ctx, creq)
 	if err != nil {
@@ -538,6 +642,42 @@ func (i *ServiceAccountServiceImpl) toView(ctx context.Context, u *user.User, ns
 		seen[p.RoleId] = struct{}{}
 		roleIds = append(roleIds, p.RoleId)
 	}
+
+	roles := []serviceaccount.RoleRef{}
+	if len(roleIds) > 0 {
+		roleReq := role.NewQueryRoleRequest().AddRoleId(roleIds...)
+		roleReq.PageSize = uint64(len(roleIds))
+		roleSet, err := role.GetService().QueryRole(ctx, roleReq)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range roleSet.Items {
+			if r == nil {
+				continue
+			}
+			roles = append(roles, serviceaccount.RoleRef{
+				Id:          r.Id,
+				Name:        r.Name,
+				DisplayName: r.DisplayName,
+			})
+		}
+	}
+
+	var apiKeyCount int64
+	active := true
+	kq := token.NewQueryCredentialRequest(u.Id)
+	kq.Active = &active
+	kq.PageSize = 1
+	kq.PageNumber = 1
+	kq.Kind = token.CREDENTIAL_KIND_API_TOKEN
+	kset, err := i.tokenSvc.QueryCredential(ctx, kq)
+	if err != nil {
+		return nil, err
+	}
+	if kset != nil {
+		apiKeyCount = kset.Total
+	}
+
 	return &serviceaccount.View{
 		Id:               u.Id,
 		UserName:         u.UserName,
@@ -546,11 +686,78 @@ func (i *ServiceAccountServiceImpl) toView(ctx context.Context, u *user.User, ns
 		PrimaryNamespace: u.PrimaryNamespace,
 		Enabled:          !u.Locked,
 		RoleIds:          roleIds,
+		Roles:            roles,
+		ApiKeyCount:      apiKeyCount,
 		CreatedAt:        u.CreatedAt.Format(time.RFC3339),
 	}, nil
 }
 
+const (
+	highRiskKeyDefaultTTLSec = int64(90 * 24 * 3600)
+	highRiskKeyMaxTTLSec     = int64(180 * 24 * 3600)
+)
+
+// enforceHighRiskKeyTTL：SA 有效能力含任一 agent_risk=high 时，新 Key 必须过期（默认 90d，上限 180d）。
+func (i *ServiceAccountServiceImpl) enforceHighRiskKeyTTL(ctx context.Context, u *user.User, ns string, ttl *int64) error {
+	if ttl == nil || u == nil {
+		return nil
+	}
+	view, err := i.toView(ctx, u, ns)
+	if err != nil {
+		return err
+	}
+	if len(view.RoleIds) == 0 {
+		return nil
+	}
+	codes, err := permission.GetService().ListPermissionsByRoleIDs(ctx, view.RoleIds)
+	if err != nil {
+		return err
+	}
+	if len(codes) == 0 {
+		return nil
+	}
+	for _, c := range codes {
+		if c == "*" {
+			if *ttl <= 0 {
+				*ttl = highRiskKeyDefaultTTLSec
+			}
+			if *ttl > highRiskKeyMaxTTLSec {
+				return exception.NewBadRequest("含高危能力的 API Key 过期时间上限为 180 天")
+			}
+			return nil
+		}
+	}
+	q := permission.NewQueryPermissionRequest()
+	q.PageSize = uint64(len(codes))
+	if q.PageSize < 50 {
+		q.PageSize = 50
+	}
+	q.AddCode(codes...)
+	set, err := permission.GetService().QueryPermission(ctx, q)
+	if err != nil {
+		return err
+	}
+	high := false
+	for _, p := range set.Items {
+		if p != nil && p.AgentRisk == "high" {
+			high = true
+			break
+		}
+	}
+	if !high {
+		return nil
+	}
+	if *ttl <= 0 {
+		*ttl = highRiskKeyDefaultTTLSec
+	}
+	if *ttl > highRiskKeyMaxTTLSec {
+		return exception.NewBadRequest("含高危能力的 API Key 过期时间上限为 180 天")
+	}
+	return nil
+}
+
 func (i *ServiceAccountServiceImpl) revokeAllKeys(ctx context.Context, userId uint64) error {
+
 	active := true
 	q := token.NewQueryCredentialRequest(userId)
 	q.Active = &active

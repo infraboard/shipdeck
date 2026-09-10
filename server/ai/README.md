@@ -30,7 +30,7 @@ assistant                    ──►  knowledge（可空）
 | 能力 | 路由 |
 |------|------|
 | LLM 配额 | `/project/:id/ai/quota/edit` |
-| LLM 出口 | `/project/:id/ai/llm/edit` |
+| LLM | `/project/:id/ai/llm/edit` |
 | Runbook | `/project/:id/ai/knowledge` |
 
 页内对话：顶栏「助手」+ 各业务详情 CTA → `AssistantDrawer`。

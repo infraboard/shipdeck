@@ -22,6 +22,7 @@ type Service interface {
 	Chat(ctx context.Context, req *ChatRequest) (*ChatResponse, error)
 	CorrelateChanges(ctx context.Context, in *correlate.Request) (*ContextPack, error)
 	GetReportExcerpt(ctx context.Context, in *ReportExcerptRequest) (*ReportExcerptResponse, error)
+	SearchOpenAPI(ctx context.Context, in *OpenAPISearchRequest) (*OpenAPISearchResponse, error)
 	ChatOps(ctx context.Context, in *ChatOpsRequest) (*ChatOpsResponse, error)
 	ChatOpsIngress(ctx context.Context, in *ChatOpsIngressRequest) (*ChatOpsIngressResponse, error)
 }

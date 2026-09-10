@@ -57,6 +57,8 @@ func (h *TrafficRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployTrafficWrite)).
+		Metadata(middleware.RequiredApproval(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Reads(traffic.SwitchTrafficRequest{}).
 		Writes(traffic.TrafficOp{}).
 		Returns(200, "OK", traffic.TrafficOp{}))
@@ -67,6 +69,8 @@ func (h *TrafficRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployTrafficWrite)).
+		Metadata(middleware.RequiredApproval(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Reads(traffic.PromoteWeightRequest{}).
 		Writes(traffic.TrafficOp{}).
 		Returns(200, "OK", traffic.TrafficOp{}))
@@ -77,6 +81,8 @@ func (h *TrafficRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployTrafficWrite)).
+		Metadata(middleware.RequiredApproval(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Reads(traffic.ApplyWhitelistRequest{}).
 		Writes(traffic.TrafficOp{}).
 		Returns(200, "OK", traffic.TrafficOp{}))

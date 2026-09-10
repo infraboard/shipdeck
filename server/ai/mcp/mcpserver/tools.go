@@ -10,7 +10,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// RegisterTools 注册 §8.1 P1 最小 Tool 集（写 Tool 不进）。
+// RegisterTools 注册 MCP Tool（只读集 + search/call_openapi）。
 func RegisterTools(server *mcp.Server, client *mcpclient.Client) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "get_context_pack",
@@ -122,6 +122,52 @@ func RegisterTools(server *mcp.Server, client *mcpclient.Client) {
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
+		Name:        "search_openapi",
+		Description: "检索平台 HTTP API 文档（精简摘要；默认仅 x-open-to-api-key 可调用子集）",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in SearchOpenAPIInput) (*mcp.CallToolResult, any, error) {
+		body := map[string]any{}
+		if in.Query != "" {
+			body["query"] = in.Query
+		}
+		if in.Tag != "" {
+			body["tag"] = in.Tag
+		}
+		if in.Path != "" {
+			body["path"] = in.Path
+		}
+		if in.Method != "" {
+			body["method"] = in.Method
+		}
+		if in.Limit > 0 {
+			body["limit"] = in.Limit
+		}
+		if in.OpenToAPIKeyOnly {
+			body["open_to_api_key_only"] = true
+		} else if in.Query == "" && in.Tag == "" && in.Path == "" {
+			body["open_to_api_key_only"] = true
+		}
+		raw, err := client.SearchOpenAPI(ctx, body)
+		return textResult(raw, err)
+	})
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name: "call_openapi",
+		Description: "代理调用平台 HTTP OpenAPI（同一 API Key 鉴权；Header X-ShipDeck-Via=mcp）。" +
+			"先 search_openapi 确认 granted；禁止 /assistant/chat 与 Secret 路径。高危 API 仍可能 202 pending。",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in CallOpenAPIInput) (*mcp.CallToolResult, any, error) {
+		raw, status, err := client.CallOpenAPI(ctx, in.Method, in.Path, in.Query, in.Body)
+		if err != nil {
+			return textResult(nil, err)
+		}
+		wrapped, _ := json.Marshal(map[string]any{
+			"status": status,
+			"via":    "mcp",
+			"body":   json.RawMessage(raw),
+		})
+		return textResult(wrapped, nil)
+	})
+
+	mcp.AddTool(server, &mcp.Tool{
 		Name:        "get_report_excerpt",
 		Description: "证据报告摘录（截断+脱敏；走现有 report 鉴权，不进主 Pack）",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in GetReportExcerptInput) (*mcp.CallToolResult, any, error) {
@@ -208,6 +254,22 @@ type CorrelateChangesInput struct {
 	WindowEnd         string `json:"window_end,omitempty" jsonschema:"RFC3339；缺省=现在，默认回看 2h"`
 	ExternalAlertID   string `json:"external_alert_id,omitempty"`
 	ExternalTicketURL string `json:"external_ticket_url,omitempty"`
+}
+
+type SearchOpenAPIInput struct {
+	Query            string `json:"query,omitempty" jsonschema:"关键词：path/summary/tag/perm 等"`
+	Tag              string `json:"tag,omitempty" jsonschema:"OpenAPI tag 过滤"`
+	Path             string `json:"path,omitempty" jsonschema:"与 method 同传时返回单条详情（含参数）"`
+	Method           string `json:"method,omitempty" jsonschema:"GET|POST|PUT|PATCH|DELETE"`
+	OpenToAPIKeyOnly bool   `json:"open_to_api_key_only,omitempty" jsonschema:"true=仅 Key 可调用接口；未传且无 query/tag/path 时默认 true"`
+	Limit            int    `json:"limit,omitempty" jsonschema:"默认 20，上限 50"`
+}
+
+type CallOpenAPIInput struct {
+	Method string            `json:"method" jsonschema:"HTTP 方法，如 GET|POST|PUT|PATCH|DELETE"`
+	Path   string            `json:"path" jsonschema:"相对 /api/devops-server/v1 的路径，如 /knowledge"`
+	Query  map[string]string `json:"query,omitempty" jsonschema:"query string"`
+	Body   any               `json:"body,omitempty" jsonschema:"JSON body（写方法）"`
 }
 
 type GetReportExcerptInput struct {

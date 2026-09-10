@@ -102,6 +102,7 @@ func MenuCatalog() []*MenuSystem {
 				{Key: "DeployControl", Title: "发布管控", Icon: "IconSafe", Perm: "ui.settings:deploy_control"},
 				{Key: "StorageRetention", Title: "数据保留", Icon: "IconStorage", Perm: "ui.settings:sysconfig"},
 				{Key: "ArtifactQualityProfiles", Title: "质量门禁", Icon: "IconSafe", Perm: "ui.settings:sysconfig"},
+				{Key: "PlatformAiProvider", Title: "模型接入", Icon: "IconRobot", Perm: "ui.settings:sysconfig"},
 				{Key: "SystemEventList", Title: "系统事件", Icon: "IconStamp", Perm: "ui.settings:event"},
 			},
 		},

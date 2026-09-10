@@ -1,4 +1,4 @@
-# LLM Provider（页内大模型出口）
+# LLM Provider（页内模型接入）
 
 设计：[AI_INTEGRATION_DESIGN.md](../../../docs/AI_INTEGRATION_DESIGN.md) §7
 
@@ -72,19 +72,60 @@ curl -sS -X PUT "$BASE/api/devops-server/v1/ai_provider/quota" \
   -d '{"namespace":"'"$NS"'","space_rpm":10}'
 ```
 
-## 空间 LLM 出口（设计 §7.3）
+## 名词速查（配置页同步提示）
 
-- **空间覆盖**：`GET/PUT/DELETE /api/devops-server/v1/ai_provider/llm`
-  - 可覆盖：`enabled` / `base_url` / `model` / `api_key_secret_id` / `fallback`；`null`=继承平台。
-  - `enabled=true` 时生效 `base_url` 不得为空（空间或平台）。
-  - 读：`ai.assistant:read`；写：`ai.quota:manage`；表 `ai_provider_space_llms`。
-  - 页内 `/assistant/chat` 按 Pack `namespace` 合并后调用 `Complete`（Key 仍走 Secret，非浏览器 Key）。
+| 词 | 含义 |
+|----|------|
+| 模型接入 | 一条可复用的大模型连接（名称 + 地址 + 模型 + Secret 引用） |
+| OpenAI 兼容 | 只认一种协议：Chat Completions；DeepSeek / 通义兼容 / LiteLLM 均可 |
+| Base URL | 上游 HTTP 根地址（可无 `/v1`）；不是网页控制台 URL |
+| Model | 上游模型名字符串，须与厂商文档一致；常见厂商由 catalog `vendor_presets` 下发推荐列表 |
+| Secret Id | 密钥管理中的 Id；值才是 API Key，表单不明文 |
+| fallback | `rules` 回落规则回答（推荐）/ `error` 直接报错 |
+
+## 平台模型接入目录（多条 + 默认）
+
+- **协议不变**：仍为 OpenAI 兼容 `chat/completions`；目录项是命名配置，不是多厂商 SDK。
+- **CRUD**：`GET/POST /platform/providers`，`GET/PUT/DELETE /platform/providers/{id}`，`POST /platform/providers/{id}/default`
+  - 字段：`name` / `enabled` / `base_url` / `model` / `api_key_secret_id` / `fallback` / `is_default`
+  - 表：`ai_provider_llms`；约 15s 缓存；首条自动默认；删默认则转交最新一条。
+- **生效**：`PlatformLLMConfig()` = **默认 Provider**（绝对配置）；无目录则回退 **启动配置**（toml/env）。
+- **总览**：`GET /platform/llm`（bootstrap + providers + effective）；旧 `PUT/DELETE /platform/llm` 仍兼容写入/删除默认项。
+- **枚举**：`GET /ai_provider/catalog` → `space_llm_modes` + `vendor_presets`（厂商地址、推荐模型、官方文档；前端禁止本地 OPTIONS）。
+- **前端**：系统设置 → **模型接入**（列表 `/settings/ai-provider` + 新建/编辑页）。
 
 ```bash
+# 登记 DeepSeek 并设默认
+curl -sS -X POST "$BASE/api/devops-server/v1/ai_provider/platform/providers" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"DeepSeek","enabled":true,"is_default":true,"base_url":"https://api.deepseek.com","model":"deepseek-v4-flash","api_key_secret_id":"sec_xxx"}'
+```
+
+旧单例表 `ai_provider_platform_llms` 在目录为空时会自动迁移为一条「控制台默认」Provider。
+
+## 空间大模型选用（设计 §7.3）
+
+- **三档 mode**：`platform_default` | `provider_ref` | `custom`
+  - `platform_default`：跟随平台默认（DELETE 或 PUT mode）
+  - `provider_ref`：必填 `provider_id`（平台目录）
+  - `custom`：字段级覆盖（`enabled`/`base_url`/…，null=继承平台生效值）
+- API：`GET/PUT/DELETE /api/devops-server/v1/ai_provider/llm`
+- 读：`ai.assistant:read`；写：`ai.quota:manage`；表 `ai_provider_space_llms`。
+- GET 视图附带 `providers` 选项列表，便于空间下拉。
+
+```bash
+# 选用平台某一接入
 curl -sS -X PUT "$BASE/api/devops-server/v1/ai_provider/llm" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"namespace":"'"$NS"'","enabled":true,"base_url":"https://litellm.space/v1","model":"qwen-plus"}'
+  -d '{"namespace":"'"$NS"'","mode":"provider_ref","provider_id":"prv_xxx"}'
+
+# 空间自定义
+curl -sS -X PUT "$BASE/api/devops-server/v1/ai_provider/llm" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"namespace":"'"$NS"'","mode":"custom","enabled":true,"base_url":"https://litellm.space/v1","model":"qwen-plus"}'
 ```
 
 前端：空间详情 → Tab「AI / 助手」→ `/project/:id/ai/quota/edit` · `/project/:id/ai/llm/edit`（写权限 `ai.quota:manage`）。

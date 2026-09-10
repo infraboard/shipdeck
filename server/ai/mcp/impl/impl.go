@@ -36,5 +36,9 @@ func (i *MCPServiceImpl) ToolSpecs(ctx context.Context) ([]mcp.ToolSpec, error) 
 		{Name: "resolve_facility", Description: "按环境+kind 解析 facility（monitor/log）"},
 		{Name: "search_events", Description: "审计事件查询"},
 		{Name: "correlate_changes", Description: "告警→变更关联（alert_change Pack）"},
+		{Name: "get_report_excerpt", Description: "证据报告摘录（截断+脱敏）"},
+		{Name: "chatops_ask", Description: "ChatOps 值班问答 + 深链"},
+		{Name: "search_openapi", Description: "检索 HTTP API 文档（OpenAPI 精简摘要）"},
+		{Name: "call_openapi", Description: "代理调用 OpenAPI（via=mcp；同一 Key 鉴权）"},
 	}, nil
 }

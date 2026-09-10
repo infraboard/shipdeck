@@ -20,19 +20,6 @@ type spaceLLMCacheEntry struct {
 	exp time.Time
 }
 
-func (i *ProviderServiceImpl) PlatformLLMConfig() provider.LLMConfig {
-	if i == nil {
-		return provider.LLMConfig{Fallback: provider.FallbackRules}
-	}
-	return provider.LLMConfig{
-		Enabled:        i.EnableLLM,
-		BaseURL:        strings.TrimSpace(i.BaseURL),
-		APIKeySecretID: strings.TrimSpace(i.APIKeySecretID),
-		Model:          strings.TrimSpace(i.Model),
-		Fallback:       i.FallbackMode(),
-	}
-}
-
 func (i *ProviderServiceImpl) loadSpaceLLM(ctx context.Context, namespace string) (*provider.SpaceLLM, error) {
 	namespace = strings.TrimSpace(namespace)
 	if namespace == "" || namespace == "_" {
@@ -72,13 +59,33 @@ func (i *ProviderServiceImpl) invalidateSpaceLLMCache(namespace string) {
 	i.spaceLLMCache.Delete(strings.TrimSpace(namespace))
 }
 
+func (i *ProviderServiceImpl) resolveSpaceLLMConfig(ctx context.Context, plat provider.LLMConfig, ov *provider.SpaceLLM) (provider.LLMConfig, string) {
+	if ov == nil {
+		return plat, provider.SpaceLLMModePlatformDefault
+	}
+	mode := ov.ResolvedMode()
+	switch mode {
+	case provider.SpaceLLMModeProviderRef:
+		p, err := i.findProviderByID(ctx, ov.ProviderID)
+		if err != nil || p == nil {
+			return plat, provider.SpaceLLMModePlatformDefault
+		}
+		return p.ToLLMConfig(), provider.SpaceLLMModeProviderRef
+	case provider.SpaceLLMModeCustom:
+		return provider.MergeLLMConfig(plat, ov), provider.SpaceLLMModeCustom
+	default:
+		return plat, provider.SpaceLLMModePlatformDefault
+	}
+}
+
 func (i *ProviderServiceImpl) LLMConfigFor(ctx context.Context, namespace string) provider.LLMConfig {
 	plat := i.PlatformLLMConfig()
 	ov, err := i.loadSpaceLLM(ctx, namespace)
 	if err != nil || ov == nil {
 		return plat
 	}
-	return provider.MergeLLMConfig(plat, ov)
+	cfg, _ := i.resolveSpaceLLMConfig(ctx, plat, ov)
+	return cfg
 }
 
 func (i *ProviderServiceImpl) EnabledFor(ctx context.Context, namespace string) bool {
@@ -93,6 +100,21 @@ func (i *ProviderServiceImpl) FallbackModeFor(ctx context.Context, namespace str
 	return provider.FallbackRules
 }
 
+func (i *ProviderServiceImpl) providerOptions(ctx context.Context) []provider.LLMProviderOption {
+	items, err := i.listProvidersCached(ctx)
+	if err != nil {
+		return nil
+	}
+	out := make([]provider.LLMProviderOption, 0, len(items))
+	for _, p := range items {
+		if p == nil {
+			continue
+		}
+		out = append(out, p.AsOption())
+	}
+	return out
+}
+
 func (i *ProviderServiceImpl) GetSpaceLLM(ctx context.Context, namespace string) (*provider.SpaceLLMView, error) {
 	namespace = strings.TrimSpace(namespace)
 	if namespace == "" {
@@ -103,15 +125,24 @@ func (i *ProviderServiceImpl) GetSpaceLLM(ctx context.Context, namespace string)
 	if err != nil {
 		return nil, exception.NewInternalServerError("load space llm: %s", err.Error())
 	}
+	eff, mode := i.resolveSpaceLLMConfig(ctx, plat, ov)
 	view := &provider.SpaceLLMView{
 		Namespace: namespace,
+		Mode:      mode,
 		Platform:  plat,
-		Effective: provider.MergeLLMConfig(plat, ov),
-		Source:    "platform",
+		Effective: eff,
+		Source:    mode,
+		Providers: i.providerOptions(ctx),
+	}
+	if mode == provider.SpaceLLMModePlatformDefault {
+		view.Source = "platform"
 	}
 	if ov != nil && ov.HasAnyOverride() {
 		view.Override = ov
-		view.Source = "override"
+		view.ProviderID = strings.TrimSpace(ov.ProviderID)
+		if mode == provider.SpaceLLMModeCustom {
+			view.Source = "custom"
+		}
 	}
 	return view, nil
 }
@@ -124,23 +155,47 @@ func (i *ProviderServiceImpl) PutSpaceLLM(ctx context.Context, in *provider.PutS
 	if in.Namespace == "" {
 		return nil, exception.NewBadRequest("namespace is required")
 	}
+	if in.Mode == "" {
+		return nil, exception.NewBadRequest("mode must be platform_default|provider_ref|custom")
+	}
 	if in.Fallback != nil {
 		f := *in.Fallback
 		if f != "" && f != provider.FallbackRules && f != provider.FallbackError {
 			return nil, exception.NewBadRequest("fallback must be rules|error")
 		}
 	}
-	row := provider.NewSpaceLLMFromPut(in)
-	// 设计：空间启用时须有 base_url（覆盖或平台）
-	eff := provider.MergeLLMConfig(i.PlatformLLMConfig(), row)
-	if eff.Enabled && strings.TrimSpace(eff.BaseURL) == "" {
-		return nil, exception.NewBadRequest("enabled 时须配置 base_url（空间覆盖或平台默认）")
-	}
-	if !row.HasAnyOverride() {
+	if in.Mode == provider.SpaceLLMModePlatformDefault {
 		if err := i.DeleteSpaceLLM(ctx, in.Namespace); err != nil {
 			return nil, err
 		}
 		return i.GetSpaceLLM(ctx, in.Namespace)
+	}
+	if in.Mode == provider.SpaceLLMModeProviderRef {
+		if in.ProviderID == "" {
+			return nil, exception.NewBadRequest("provider_id is required when mode=provider_ref")
+		}
+		p, err := i.findProviderByID(ctx, in.ProviderID)
+		if err != nil {
+			return nil, exception.NewInternalServerError("load provider: %s", err.Error())
+		}
+		if p == nil {
+			return nil, exception.NewBadRequest("provider_id not found")
+		}
+		if !p.Enabled {
+			return nil, exception.NewBadRequest("所选 Provider 已禁用")
+		}
+		if p.Enabled && strings.TrimSpace(p.BaseURL) == "" {
+			return nil, exception.NewBadRequest("所选 Provider 缺少 base_url")
+		}
+	}
+	row := provider.NewSpaceLLMFromPut(in)
+	plat := i.PlatformLLMConfig()
+	eff, _ := i.resolveSpaceLLMConfig(ctx, plat, row)
+	if in.Mode == provider.SpaceLLMModeCustom {
+		eff = provider.MergeLLMConfig(plat, row)
+	}
+	if eff.Enabled && strings.TrimSpace(eff.BaseURL) == "" {
+		return nil, exception.NewBadRequest("enabled 时须配置 base_url（空间自定义或平台默认）")
 	}
 	db := datasource.DB()
 	if db == nil {
@@ -149,7 +204,7 @@ func (i *ProviderServiceImpl) PutSpaceLLM(ctx context.Context, in *provider.PutS
 	err := db.WithContext(ctx).Clauses(clause.OnConflict{
 		Columns: []clause.Column{{Name: "namespace"}},
 		DoUpdates: clause.AssignmentColumns([]string{
-			"enabled", "base_url", "api_key_secret_id", "model", "fallback", "update_at", "update_by",
+			"mode", "provider_id", "enabled", "base_url", "api_key_secret_id", "model", "fallback", "update_at", "update_by",
 		}),
 	}).Create(row).Error
 	if err != nil {

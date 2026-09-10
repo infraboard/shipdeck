@@ -62,6 +62,16 @@ type ProviderServiceImpl struct {
 	quota           llmQuota
 	spaceQuotaCache *sync.Map
 	spaceLLMCache   *sync.Map
+
+	providerCatalogCacheMu *sync.Mutex
+	providerCatalogCache   *providerCatalogCacheEntry
+	platformLLMCacheMu     *sync.Mutex
+	platformEffCache       *platformEffCacheEntry
+}
+
+type platformEffCacheEntry struct {
+	cfg provider.LLMConfig
+	exp time.Time
 }
 
 func (i *ProviderServiceImpl) Name() string { return provider.APP_NAME }
@@ -84,8 +94,15 @@ func (i *ProviderServiceImpl) Init() error {
 	i.QuotaBackend = normalizeQuotaBackend(i.QuotaBackend)
 	i.spaceQuotaCache = &sync.Map{}
 	i.spaceLLMCache = &sync.Map{}
+	i.providerCatalogCacheMu = &sync.Mutex{}
+	i.platformLLMCacheMu = &sync.Mutex{}
 	if datasource.Get() != nil && datasource.Get().AutoMigrate {
-		if err := datasource.DB().AutoMigrate(&provider.SpaceQuota{}, &provider.SpaceLLM{}); err != nil {
+		if err := datasource.DB().AutoMigrate(
+			&provider.SpaceQuota{},
+			&provider.SpaceLLM{},
+			&provider.PlatformLLM{},
+			&provider.LLMProvider{},
+		); err != nil {
 			i.log.Error().Msgf("auto migrate ai_provider space tables: %s", err)
 			return err
 		}

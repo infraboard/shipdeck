@@ -88,6 +88,20 @@ func (h *AssistantRestfulApiHandler) GetReportExcerpt(r *restful.Request, w *res
 	response.Success(w, out)
 }
 
+func (h *AssistantRestfulApiHandler) SearchOpenAPI(r *restful.Request, w *restful.Response) {
+	req := &assistant.OpenAPISearchRequest{}
+	if err := r.ReadEntity(req); err != nil {
+		response.Failed(w, err)
+		return
+	}
+	out, err := h.svc.SearchOpenAPI(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
+}
+
 func (h *AssistantRestfulApiHandler) ChatOps(r *restful.Request, w *restful.Response) {
 	req := &assistant.ChatOpsRequest{}
 	if err := r.ReadEntity(req); err != nil {

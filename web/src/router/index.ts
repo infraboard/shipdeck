@@ -119,7 +119,7 @@ const router = createRouter({
           name: 'ProjectAiLlmEdit',
           component: () => import('@/pages/project/ProjectAiLlmFormPage.vue'),
           meta: {
-            title: 'LLM 出口',
+            title: '大模型',
             parentTitle: '项目管理',
             activeMenu: 'ProjectList',
           },
@@ -184,6 +184,26 @@ const router = createRouter({
           component: () => import('@/pages/project/ServiceAccountFormPage.vue'),
           meta: {
             title: '新建服务账号',
+            parentTitle: '项目管理',
+            activeMenu: 'ProjectList',
+          },
+        },
+        {
+          path: ':id/service-accounts/:saId/edit',
+          name: 'ServiceAccountEdit',
+          component: () => import('@/pages/project/ServiceAccountFormPage.vue'),
+          meta: {
+            title: '调整服务账号',
+            parentTitle: '项目管理',
+            activeMenu: 'ProjectList',
+          },
+        },
+        {
+          path: ':id/execution-approvals',
+          name: 'ProjectExecutionApprovals',
+          component: () => import('@/pages/project/ProjectExecutionApprovalPage.vue'),
+          meta: {
+            title: '执行审批',
             parentTitle: '项目管理',
             activeMenu: 'ProjectList',
           },
@@ -374,6 +394,33 @@ const router = createRouter({
           meta: {
             title: '质量门禁',
             parentTitle: '系统设置',
+          },
+        },
+        {
+          path: 'ai-provider',
+          name: 'PlatformAiProvider',
+          component: () => import('@/pages/settings/PlatformAiProviderPage.vue'),
+          meta: {
+            title: '模型接入',
+            parentTitle: '系统设置',
+          },
+        },
+        {
+          path: 'ai-provider/create',
+          name: 'PlatformAiProviderCreate',
+          component: () => import('@/pages/settings/PlatformAiProviderFormPage.vue'),
+          meta: {
+            title: '新建接入',
+            parentTitle: '模型接入',
+          },
+        },
+        {
+          path: 'ai-provider/:id/edit',
+          name: 'PlatformAiProviderEdit',
+          component: () => import('@/pages/settings/PlatformAiProviderFormPage.vue'),
+          meta: {
+            title: '编辑接入',
+            parentTitle: '模型接入',
           },
         },
         {

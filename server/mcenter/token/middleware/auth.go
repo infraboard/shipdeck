@@ -64,6 +64,16 @@ func OpenAPI(v bool) (string, bool) {
 	return endpoint.META_OPEN_TO_API_KEY, v
 }
 
+// RequiredAudit 声明接口须记操作审计。
+func RequiredAudit(v bool) (string, bool) {
+	return endpoint.META_REQUIRED_AUDIT_KEY, v
+}
+
+// RequiredApproval 声明接口须执行审批后才落地（通用；空间不可关）。
+func RequiredApproval(v bool) (string, bool) {
+	return endpoint.META_REQUIRED_APPROVAL_KEY, v
+}
+
 type Checker struct {
 	ioc.ObjectImpl
 	log *zerolog.Logger
@@ -135,7 +145,19 @@ func (c *Checker) Check(r *restful.Request, w *restful.Response, next *restful.F
 		}
 	}
 
+	if route.RequiredApproval {
+		if handled := c.InterceptRequiredApproval(r, w, route); handled {
+			if route.RequiredAudit {
+				RecordRequiredAudit(r, w, route)
+			}
+			return
+		}
+	}
+
 	next.ProcessFilter(r, w)
+	if route.RequiredAudit {
+		RecordRequiredAudit(r, w, route)
+	}
 	if track != nil {
 		observeAPIKeyRequest(r, w, track, route)
 	}

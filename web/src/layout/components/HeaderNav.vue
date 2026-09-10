@@ -72,57 +72,89 @@
         </a-dropdown>
 
         <a-dropdown
-          v-if="showAccessBell"
+          v-if="showReviewBell"
           trigger="click"
           position="br"
           :popup-visible="bellOpen"
           @popup-visible-change="onBellVisible"
         >
-          <a-badge :count="pendingAccessCount" :max-count="99" :dot="false">
-            <button type="button" class="header-icon-btn" aria-label="待审批权限申请">
+          <a-badge :count="bellBadgeCount" :max-count="99" :dot="false">
+            <button type="button" class="header-icon-btn" aria-label="待处理审批">
               <icon-notification />
             </button>
           </a-badge>
           <template #content>
             <div class="bell-panel" @click.stop>
               <div class="bell-panel-head">
-                <span>待审批权限申请</span>
-                <a-tag v-if="pendingAccessCount > 0" size="small" color="orangered">
-                  {{ pendingAccessCount }}
+                <span>待处理审批</span>
+                <a-tag v-if="bellBadgeCount > 0" size="small" color="orangered">
+                  {{ bellBadgeCount }}
                 </a-tag>
               </div>
               <a-spin :loading="bellLoading" class="bell-spin">
-                <div v-if="bellItems.length" class="bell-list">
-                  <div
-                    v-for="item in bellItems"
-                    :key="item.id"
-                    class="bell-item"
-                  >
-                    <button type="button" class="bell-item-body" @click="goAccessInbox">
-                      <div class="bell-item-main">
-                        <span class="bell-item-who">
-                          {{ item.applicant_nick_name || item.applicant_name || '申请人' }}
-                        </span>
-                        <span class="bell-item-role">
-                          申请「{{ item.target_role_display_name || item.target_role_name || '角色' }}」
-                        </span>
+                <template v-if="canReview()">
+                  <div class="bell-section-title">权限申请</div>
+                  <div v-if="bellItems.length" class="bell-list">
+                    <div
+                      v-for="item in bellItems"
+                      :key="'ar-' + item.id"
+                      class="bell-item"
+                    >
+                      <button type="button" class="bell-item-body" @click="goAccessInbox">
+                        <div class="bell-item-main">
+                          <span class="bell-item-who">
+                            {{ item.applicant_nick_name || item.applicant_name || '申请人' }}
+                          </span>
+                          <span class="bell-item-role">
+                            申请「{{ item.target_role_display_name || item.target_role_name || '角色' }}」
+                          </span>
+                        </div>
+                        <div v-if="item.reason" class="bell-item-reason">{{ item.reason }}</div>
+                      </button>
+                      <div class="bell-item-actions">
+                        <a-button type="text" status="success" @click="openBellReview(item, 'approve')">
+                          同意
+                        </a-button>
+                        <a-button type="text" status="danger" @click="openBellReview(item, 'reject')">
+                          拒绝
+                        </a-button>
                       </div>
-                      <div v-if="item.reason" class="bell-item-reason">{{ item.reason }}</div>
-                    </button>
-                    <div class="bell-item-actions">
-                      <a-button type="text" status="success" @click="openBellReview(item, 'approve')">
-                        同意
-                      </a-button>
-                      <a-button type="text" status="danger" @click="openBellReview(item, 'reject')">
-                        拒绝
-                      </a-button>
                     </div>
                   </div>
-                </div>
-                <a-empty v-else description="暂无待审申请" />
+                  <a-empty v-else description="暂无待审权限申请" />
+                </template>
+                <template v-if="canReviewExecution()">
+                  <div class="bell-section-title">高危 API 执行</div>
+                  <div v-if="bellExecItems.length" class="bell-list">
+                    <div
+                      v-for="item in bellExecItems"
+                      :key="'ex-' + item.id"
+                      class="bell-item"
+                    >
+                      <button type="button" class="bell-item-body" @click="goExecutionInbox">
+                        <div class="bell-item-main">
+                          <span class="bell-item-who">{{ item.actor_name || '调用方' }}</span>
+                          <span class="bell-item-role">{{ item.method }} {{ item.path }}</span>
+                        </div>
+                        <div class="bell-item-reason">
+                          {{ item.credential_kind }} · {{ item.actor_kind }}
+                        </div>
+                      </button>
+                      <div class="bell-item-actions">
+                        <a-button type="text" @click="goExecutionInbox">去处理</a-button>
+                      </div>
+                    </div>
+                  </div>
+                  <a-empty v-else description="暂无待审执行单" />
+                </template>
               </a-spin>
               <div class="bell-panel-foot">
-                <a-button type="text" long @click="goAccessInbox">查看全部</a-button>
+                <a-button v-if="canReview()" type="text" long @click="goAccessInbox">
+                  权限申请全部
+                </a-button>
+                <a-button v-if="canReviewExecution()" type="text" long @click="goExecutionInbox">
+                  执行审批全部
+                </a-button>
               </div>
             </div>
           </template>
@@ -230,14 +262,20 @@ import { useRouter } from 'vue-router'
 import { useAuthzStore } from '@/stores/authz'
 import { isSystemVisibleInAuthz } from '@/utils/perm'
 import { usePendingAccessRequests } from '@/composables/usePendingAccessRequests'
+import { usePendingExecutionApprovals } from '@/composables/usePendingExecutionApprovals'
 import AccessReviewModal from '@/components/AccessReviewModal.vue'
-import { goCurrentNamespaceMembers } from '@/utils/namespaceNav'
+import { goCurrentNamespaceMembers, goCurrentNamespaceExecutionApprovals } from '@/utils/namespaceNav'
 import { useAssistant } from '@/composables/useAssistant'
 
 const router = useRouter()
 const assistant = useAssistant()
 const authzStore = useAuthzStore()
 const { count: pendingAccessCount, canReview, refresh } = usePendingAccessRequests()
+const {
+  count: pendingExecutionCount,
+  refresh: refreshPendingExecution,
+  canReview: canReviewExecution,
+} = usePendingExecutionApprovals()
 const emit = defineEmits(['system-change', 'user-option-click'])
 
 /** 与服务账号 API Key 详情页同源默认路径，全局入口避免再钻进 Key 详情 */
@@ -265,10 +303,16 @@ const openGlobalAssistant = () => {
   })
 }
 
-const showAccessBell = computed(() => authzStore.loaded && canReview())
+const showReviewBell = computed(
+  () => authzStore.loaded && (canReview() || canReviewExecution()),
+)
+const bellBadgeCount = computed(
+  () => Number(pendingAccessCount.value || 0) + Number(pendingExecutionCount.value || 0),
+)
 const bellOpen = ref(false)
 const bellLoading = ref(false)
 const bellItems = ref([])
+const bellExecItems = ref([])
 const reviewVisible = ref(false)
 const reviewAction = ref('approve')
 const reviewRecord = ref(null)
@@ -288,17 +332,42 @@ const currentNamespace = computed(() => token.value?.namespace_name || 'default'
 const loadBellItems = async () => {
   try {
     bellLoading.value = true
-    await refresh()
     const ns = token.value?.namespace_name
-    const data = await API.mcenter.AccessRequestList({
-      status: 'pending',
-      namespace: ns,
-      page_number: 1,
-      page_size: 5,
-    })
-    bellItems.value = data?.items || []
+    const tasks = []
+    if (canReview()) {
+      tasks.push(
+        refresh().then(async () => {
+          const data = await API.mcenter.AccessRequestList({
+            status: 'pending',
+            namespace: ns,
+            page_number: 1,
+            page_size: 5,
+          })
+          bellItems.value = data?.items || []
+        }),
+      )
+    } else {
+      bellItems.value = []
+    }
+    if (canReviewExecution()) {
+      tasks.push(
+        refreshPendingExecution().then(async () => {
+          const data = await API.mcenter.ExecutionApprovalList({
+            status: 'pending',
+            namespace: ns,
+            page_number: 1,
+            page_size: 5,
+          })
+          bellExecItems.value = data?.items || []
+        }),
+      )
+    } else {
+      bellExecItems.value = []
+    }
+    await Promise.all(tasks)
   } catch {
     bellItems.value = []
+    bellExecItems.value = []
   } finally {
     bellLoading.value = false
   }
@@ -320,6 +389,16 @@ const goAccessInbox = async () => {
     await goCurrentNamespaceMembers(router)
   } catch {
     Message.error('打开空间成员失败')
+  }
+}
+
+const goExecutionInbox = async () => {
+  bellOpen.value = false
+  accountOpen.value = false
+  try {
+    await goCurrentNamespaceExecutionApprovals(router)
+  } catch {
+    Message.error('打开执行审批失败')
   }
 }
 
@@ -386,6 +465,15 @@ const accountNavItems = computed(() => {
       icon: IconUserGroup,
       badge: pendingAccessCount.value,
       handler: () => emit('user-option-click', 'space-review'),
+    })
+  }
+  if (authzStore.canReviewExecution() && pendingExecutionCount.value > 0) {
+    items.push({
+      key: 'execution-review',
+      label: '执行审批',
+      icon: IconSafe,
+      badge: pendingExecutionCount.value,
+      handler: () => emit('user-option-click', 'execution-review'),
     })
   }
   return items
@@ -729,6 +817,13 @@ const handleMenuClick = (menuItem) => {
 .bell-spin {
   display: block;
   min-height: 80px;
+}
+
+.bell-section-title {
+  padding: 8px 14px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-3);
 }
 
 .bell-list {

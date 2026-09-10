@@ -55,10 +55,13 @@ func DefaultPermissionCatalog() *PermissionCatalog {
 		BuiltinRoles: make([]*CatalogOption, 0),
 	}
 	for _, s := range BuiltinPermissions() {
+		risk := ResolveAgentRisk(s)
 		out.Permissions = append(out.Permissions, catalog.Opt(s.Code, s.DisplayName,
 			catalog.Desc(s.Description),
 			catalog.Group(s.Domain),
 			catalog.Hint(s.Action),
+			catalog.Detail(risk),
+			catalog.Color(risk),
 		))
 		if s.ApplyRole == "" {
 			continue

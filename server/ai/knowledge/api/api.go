@@ -43,20 +43,24 @@ func (h *KnowledgeRestfulApiHandler) Init() error {
 
 	ws.Route(ws.POST("").To(h.Upsert).
 		Doc("创建或更新知识条目").
-		Notes("body 含 namespace/title；inline_markdown 与 uri 至少一项。需 ai.knowledge:manage。").
+		Notes("body 含 namespace/title；inline_markdown 与 uri 至少一项。需 ai.knowledge:manage。对 API Key 开放（L1+）。").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermAiKnowledgeManage)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Reads(knowledge.UpsertEntryRequest{}).
 		Writes(knowledge.Entry{}).
 		Returns(200, "OK", knowledge.Entry{}))
 
 	ws.Route(ws.DELETE("/{id}").To(h.Delete).
 		Doc("删除知识条目").
-		Notes("路径 id + query namespace。需 ai.knowledge:manage。").
+		Notes("路径 id + query namespace。需 ai.knowledge:manage。对 API Key 开放（L1+）。").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermAiKnowledgeManage)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Param(restful.PathParameter("id", "条目 Id")).
 		Param(restful.QueryParameter("namespace", "空间编码").DataType("string").Required(true)).
 		Returns(200, "OK", map[string]string{}))

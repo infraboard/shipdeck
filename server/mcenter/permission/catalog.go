@@ -1,6 +1,10 @@
 package permission
 
-import "github.com/infraboard/shipdeck/server/mcenter/role"
+import (
+	"strings"
+
+	"github.com/infraboard/shipdeck/server/mcenter/role"
+)
 
 // Spec 能力点定义（启动 Ensure）。
 type Spec struct {
@@ -13,6 +17,8 @@ type Spec struct {
 	DisplayName string
 	Description string
 	Sensitive   bool
+	// AgentRisk 授权提醒级：low|medium|high（空=按 access_mode/sensitive 推断）
+	AgentRisk string
 	// ApplyRole 缺权引导时推荐申请的角色 name（空=不引导预填）
 	ApplyRole string
 	// ApplyReason 申请单理由预填（空则用「需要」+ DisplayName）
@@ -35,6 +41,33 @@ func withApply(s Spec, applyRole, reason string) Spec {
 func withDesc(s Spec, desc string) Spec {
 	s.Description = desc
 	return s
+}
+
+func withAgentRisk(s Spec, risk string) Spec {
+	s.AgentRisk = risk
+	return s
+}
+
+// ResolveAgentRisk 返回有效风险级（显式优先，否则推断）。
+func ResolveAgentRisk(s Spec) string {
+	if s.AgentRisk != "" {
+		return s.AgentRisk
+	}
+	if s.Sensitive || s.Code == PermAll {
+		return "high"
+	}
+	switch {
+	case strings.Contains(s.Code, "traffic"),
+		strings.Contains(s.Code, "gateway"),
+		s.Code == PermMdeployReleaseWrite,
+		s.Code == PermMdeployInstanceOpsExecute,
+		strings.Contains(s.Code, "secret"):
+		return "high"
+	case s.AccessMode == ACCESS_WRITE || s.Action == "manage" || s.Action == "run" || s.Action == "execute" || s.Action == "write":
+		return "medium"
+	default:
+		return "low"
+	}
 }
 
 // BuiltinPermissions 平台能力目录。
@@ -239,6 +272,65 @@ func BuiltinRolePermissions() map[string][]string {
 			PermFlowTemplateRead, PermFlowEventRead,
 			PermMdeployReleaseRead, PermMdeployDeployRead, PermMdeployDiscoveryRead,
 			PermAiAssistantRead,
+		},
+
+		// P4b：L1 知识写手
+		role.ROLE_AI_KNOWLEDGE_WRITER: {
+			PermFlowPipelineRead, PermFlowTaskRead, PermFlowTaskLogRead,
+			PermFlowJobRead, PermFlowApplicationRead, PermFlowArtifactRead,
+			PermFlowTemplateRead, PermFlowEventRead,
+			PermMdeployReleaseRead, PermMdeployDeployRead, PermMdeployDiscoveryRead,
+			PermAiAssistantRead, PermAiKnowledgeManage,
+		},
+
+		// P4b：L2 研发定义（无 run / 无 Secret）
+		role.ROLE_AI_DEV_DEFINER: {
+			PermFlowPipelineRead, PermFlowPipelineManage,
+			PermFlowJobRead, PermFlowJobManage, PermFlowTaskRead, PermFlowTaskLogRead,
+			PermFlowTemplateRead, PermFlowTemplateFork, PermFlowTemplateManage,
+			PermFlowApplicationRead, PermFlowApplicationManage,
+			PermFlowArtifactRead, PermFlowArtifactManage,
+			PermFlowBlueprintRead, PermFlowBlueprintManage,
+			PermFlowCrontabRead, PermFlowCrontabManage,
+			PermFlowTriggerRead, PermFlowTriggerManage, PermFlowEventRead,
+			PermMdeployDeployRead, PermMdeployReleaseRead, PermMdeployInstanceOpsRead,
+			PermAiAssistantRead, PermAiKnowledgeManage,
+		},
+
+		// P4b：L2r 定义 + 跑批（仍无 Secret）
+		role.ROLE_AI_DEV_RUNNER: {
+			PermFlowPipelineRead, PermFlowPipelineRun, PermFlowPipelineManage,
+			PermFlowJobRead, PermFlowJobManage, PermFlowTaskRead, PermFlowTaskLogRead,
+			PermFlowTemplateRead, PermFlowTemplateFork, PermFlowTemplateManage,
+			PermFlowApplicationRead, PermFlowApplicationManage,
+			PermFlowArtifactRead, PermFlowArtifactManage,
+			PermFlowBlueprintRead, PermFlowBlueprintManage,
+			PermFlowCrontabRead, PermFlowCrontabManage,
+			PermFlowTriggerRead, PermFlowTriggerManage, PermFlowEventRead,
+			PermMdeployDeployRead, PermMdeployReleaseRead, PermMdeployInstanceOpsRead,
+			PermAiAssistantRead, PermAiKnowledgeManage,
+		},
+
+		// Lt：测试助手（对标 biz_test 去硬禁：无 chat / Secret；可跑批核验，无发布写）
+		role.ROLE_AI_TESTER: {
+			PermFlowPipelineRead, PermFlowPipelineRun, PermFlowTaskRead, PermFlowTaskLogRead,
+			PermFlowJobRead, PermFlowTemplateRead, PermFlowApplicationRead,
+			PermFlowArtifactRead, PermFlowBlueprintRead, PermFlowEventRead,
+			PermMdeployReleaseRead, PermMdeployDeployRead, PermMdeployDiscoveryRead, PermMdeployInstanceOpsRead,
+			PermAiAssistantRead,
+		},
+
+		// L3：运维助手（对标 biz_ops 去硬禁：无 Secret / SA / 成员治理 / chat；含发布与流量写）
+		role.ROLE_AI_OPS: {
+			PermFlowPipelineRead, PermFlowPipelineRun, PermFlowTaskRead, PermFlowTaskLogRead,
+			PermFlowTemplateRead, PermFlowApplicationRead,
+			PermFlowArtifactRead, PermFlowBlueprintRead, PermFlowEventRead,
+			PermMdeployReleaseRead, PermMdeployReleaseWrite,
+			PermMdeployDeployRead, PermMdeployDeployWrite,
+			PermMdeployInstanceOpsRead, PermMdeployInstanceOpsExecute,
+			PermMdeployGatewayRead, PermMdeployGatewayManage,
+			PermMdeployTrafficRead, PermMdeployTrafficWrite, PermMdeployDiscoveryRead,
+			PermAiAssistantRead, PermAiKnowledgeManage,
 		},
 	}
 }

@@ -72,9 +72,19 @@ type Service interface {
 	FallbackMode() string
 	// FallbackModeFor 合并空间覆盖后的 fallback。
 	FallbackModeFor(ctx context.Context, namespace string) string
-	// PlatformLLMConfig 平台默认出口（不含 Secret 明文）。
+	// PlatformLLMConfig 平台生效出口 = 默认 Provider 或启动配置（不含 Secret 明文）。
 	PlatformLLMConfig() LLMConfig
-	// LLMConfigFor 合并空间覆盖后的生效出口配置。
+	GetCatalog(ctx context.Context) (*Catalog, error)
+	GetPlatformLLM(ctx context.Context) (*PlatformLLMView, error)
+	PutPlatformLLM(ctx context.Context, in *PutPlatformLLMRequest) (*PlatformLLMView, error)
+	DeletePlatformLLM(ctx context.Context) error
+	ListLLMProviders(ctx context.Context) ([]*LLMProvider, error)
+	GetLLMProvider(ctx context.Context, id string) (*LLMProvider, error)
+	CreateLLMProvider(ctx context.Context, in *CreateLLMProviderRequest) (*LLMProvider, error)
+	UpdateLLMProvider(ctx context.Context, in *UpdateLLMProviderRequest) (*LLMProvider, error)
+	DeleteLLMProvider(ctx context.Context, id string) error
+	SetDefaultLLMProvider(ctx context.Context, id string) (*LLMProvider, error)
+	// LLMConfigFor 合并空间选用后的生效出口配置。
 	LLMConfigFor(ctx context.Context, namespace string) LLMConfig
 	GetSpaceLLM(ctx context.Context, namespace string) (*SpaceLLMView, error)
 	PutSpaceLLM(ctx context.Context, in *PutSpaceLLMRequest) (*SpaceLLMView, error)

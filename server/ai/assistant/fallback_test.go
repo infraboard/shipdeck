@@ -29,6 +29,33 @@ func (s *stubProvider) FallbackModeFor(ctx context.Context, namespace string) st
 func (s *stubProvider) PlatformLLMConfig() provider.LLMConfig {
 	return provider.LLMConfig{Enabled: s.enabled, Fallback: s.fallback}
 }
+func (s *stubProvider) GetCatalog(ctx context.Context) (*provider.Catalog, error) {
+	return provider.BuildCatalog(), nil
+}
+func (s *stubProvider) GetPlatformLLM(ctx context.Context) (*provider.PlatformLLMView, error) {
+	cfg := s.PlatformLLMConfig()
+	return &provider.PlatformLLMView{Bootstrap: cfg, Effective: cfg, Source: "bootstrap"}, nil
+}
+func (s *stubProvider) PutPlatformLLM(ctx context.Context, in *provider.PutPlatformLLMRequest) (*provider.PlatformLLMView, error) {
+	return s.GetPlatformLLM(ctx)
+}
+func (s *stubProvider) DeletePlatformLLM(ctx context.Context) error { return nil }
+func (s *stubProvider) ListLLMProviders(ctx context.Context) ([]*provider.LLMProvider, error) {
+	return nil, nil
+}
+func (s *stubProvider) GetLLMProvider(ctx context.Context, id string) (*provider.LLMProvider, error) {
+	return nil, nil
+}
+func (s *stubProvider) CreateLLMProvider(ctx context.Context, in *provider.CreateLLMProviderRequest) (*provider.LLMProvider, error) {
+	return nil, nil
+}
+func (s *stubProvider) UpdateLLMProvider(ctx context.Context, in *provider.UpdateLLMProviderRequest) (*provider.LLMProvider, error) {
+	return nil, nil
+}
+func (s *stubProvider) DeleteLLMProvider(ctx context.Context, id string) error { return nil }
+func (s *stubProvider) SetDefaultLLMProvider(ctx context.Context, id string) (*provider.LLMProvider, error) {
+	return nil, nil
+}
 func (s *stubProvider) LLMConfigFor(ctx context.Context, namespace string) provider.LLMConfig {
 	return s.PlatformLLMConfig()
 }

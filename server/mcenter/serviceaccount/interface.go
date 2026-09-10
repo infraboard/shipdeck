@@ -52,6 +52,8 @@ type UpdateRequest struct {
 	DisplayName string `json:"display_name" description:"展示名称"`
 	Description string `json:"description" description:"描述"`
 	Enabled     *bool  `json:"enabled" description:"是否启用"` // maps to !Locked
+	// RoleIds 非 nil 时整体替换本空间绑定角色（至少 1 个）；nil 表示不改角色。
+	RoleIds *[]uint64 `json:"role_ids,omitempty" description:"替换绑定的角色 Id 列表；省略则不改"`
 }
 
 type DeleteRequest struct {
@@ -74,14 +76,23 @@ func NewQueryRequest() *QueryRequest {
 }
 
 type View struct {
-	Id               uint64   `json:"id" description:"资源 Id"`
-	UserName         string   `json:"user_name" description:"user name"`
-	DisplayName      string   `json:"display_name" description:"展示名称"`
-	Description      string   `json:"description" description:"描述"`
-	PrimaryNamespace string   `json:"primary_namespace" description:"primary namespace"`
-	Enabled          bool     `json:"enabled" description:"是否启用"`
-	RoleIds          []uint64 `json:"role_ids" description:"role Id 列表"`
-	CreatedAt        string   `json:"created_at,omitempty" description:"created at"`
+	Id               uint64    `json:"id" description:"资源 Id"`
+	UserName         string    `json:"user_name" description:"user name"`
+	DisplayName      string    `json:"display_name" description:"展示名称"`
+	Description      string    `json:"description" description:"描述"`
+	PrimaryNamespace string    `json:"primary_namespace" description:"primary namespace"`
+	Enabled          bool      `json:"enabled" description:"是否启用"`
+	RoleIds          []uint64  `json:"role_ids" description:"role Id 列表"`
+	Roles            []RoleRef `json:"roles,omitempty" description:"已绑定角色摘要（id/name/display_name）"`
+	ApiKeyCount      int64     `json:"api_key_count" description:"有效 API Key 数量（含未吊销）"`
+	CreatedAt        string    `json:"created_at,omitempty" description:"created at"`
+}
+
+// RoleRef SA 列表/详情用角色摘要，避免前端再靠名称启发式猜用途。
+type RoleRef struct {
+	Id          uint64 `json:"id" description:"角色 Id"`
+	Name        string `json:"name" description:"角色标识"`
+	DisplayName string `json:"display_name,omitempty" description:"展示名称"`
 }
 
 type CreateAPIKeyRequest struct {
