@@ -66,6 +66,9 @@ func collect(workspace, reportPath string) (unitMetrics, string, error) {
 		m, err := parseUnitReport(f)
 		return m, "auto-discovered "+p, err
 	}
+	if err := ensureNpmInstall(ws); err != nil {
+		return unitMetrics{}, "", fmt.Errorf("npm install: %w", err)
+	}
 	out := filepath.Join(os.TempDir(), "node_jest.json")
 	script := envOr("test_script", "test")
 	fmt.Printf("[node_unit_test] npm run %s -- --json --outputFile=%s\n", script, out)

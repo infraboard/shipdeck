@@ -1,8 +1,10 @@
 package main
 
 import (
+	"archive/tar"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -220,18 +222,138 @@ func (c *config) runLocalPush() (string, error) {
 }
 
 func (c *config) runOCIPush() (string, error) {
-	if _, err := os.Stat(c.OCIPath); err != nil {
-		return "", fmt.Errorf("oci_path: %w", err)
+	path, cleanup, err := prepareOCIPath(c.OCIPath)
+	if err != nil {
+		return "", err
+	}
+	if cleanup != nil {
+		defer cleanup()
 	}
 	args := []string{"push"}
 	if c.Insecure {
 		args = append(args, "--insecure")
 	}
-	args = append(args, c.OCIPath, c.TargetImage)
+	// BuildKit type=oci 产出的 layout 含 index.json；多镜像时需 --index。
+	if needsCraneIndex(path) {
+		args = append(args, "--index")
+	}
+	args = append(args, path, c.TargetImage)
 	if err := run("crane", args...); err != nil {
 		return "", err
 	}
 	return craneDigestRef(c.TargetImage, c.Insecure), nil
+}
+
+// prepareOCIPath 将 BuildKit OCI layout（目录或 tar）规范化为 crane 可 push 的目录。
+// crane：目录=OCI layout；文件=docker save tar（需 manifest.json）。
+func prepareOCIPath(ociPath string) (path string, cleanup func(), err error) {
+	st, err := os.Stat(ociPath)
+	if err != nil {
+		return "", nil, fmt.Errorf("oci_path: %w", err)
+	}
+	if st.IsDir() {
+		if _, err := os.Stat(filepath.Join(ociPath, "oci-layout")); err != nil {
+			return "", nil, fmt.Errorf("oci_path dir missing oci-layout: %s", ociPath)
+		}
+		return ociPath, nil, nil
+	}
+	// 文件：可能是 OCI layout tar（含 index.json）或 docker save tar（含 manifest.json）
+	f, err := os.Open(ociPath)
+	if err != nil {
+		return "", nil, err
+	}
+	defer f.Close()
+	tr := tar.NewReader(f)
+	hasOCI, hasDocker := false, false
+	for {
+		hdr, e := tr.Next()
+		if e == io.EOF {
+			break
+		}
+		if e != nil {
+			return "", nil, fmt.Errorf("read oci tar: %w", e)
+		}
+		name := strings.TrimPrefix(hdr.Name, "./")
+		switch name {
+		case "oci-layout", "index.json":
+			hasOCI = true
+		case "manifest.json":
+			hasDocker = true
+		}
+	}
+	if hasDocker && !hasOCI {
+		// docker save tar：crane 可直接 push 文件
+		return ociPath, nil, nil
+	}
+	if !hasOCI {
+		return "", nil, fmt.Errorf("oci_path is neither OCI layout tar nor docker save tar: %s", ociPath)
+	}
+	tmp, err := os.MkdirTemp("", "oci-layout-*")
+	if err != nil {
+		return "", nil, err
+	}
+	cleanup = func() { _ = os.RemoveAll(tmp) }
+	if err := extractTarFile(ociPath, tmp); err != nil {
+		cleanup()
+		return "", nil, err
+	}
+	return tmp, cleanup, nil
+}
+
+func extractTarFile(tarPath, dest string) error {
+	f, err := os.Open(tarPath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	tr := tar.NewReader(f)
+	for {
+		hdr, e := tr.Next()
+		if e == io.EOF {
+			return nil
+		}
+		if e != nil {
+			return e
+		}
+		name := filepath.Clean(strings.TrimPrefix(hdr.Name, "./"))
+		if name == "." || strings.HasPrefix(name, "..") {
+			continue
+		}
+		target := filepath.Join(dest, name)
+		switch hdr.Typeflag {
+		case tar.TypeDir:
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				return err
+			}
+		case tar.TypeReg, tar.TypeRegA:
+			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+				return err
+			}
+			out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, os.FileMode(hdr.Mode))
+			if err != nil {
+				return err
+			}
+			if _, err := io.Copy(out, tr); err != nil {
+				out.Close()
+				return err
+			}
+			out.Close()
+		}
+	}
+}
+
+func needsCraneIndex(ociDir string) bool {
+	b, err := os.ReadFile(filepath.Join(ociDir, "index.json"))
+	if err != nil {
+		return false
+	}
+	var idx struct {
+		Manifests []json.RawMessage `json:"manifests"`
+	}
+	if err := json.Unmarshal(b, &idx); err != nil {
+		return false
+	}
+	return len(idx.Manifests) > 1
 }
 
 func run(bin string, args ...string) error {
@@ -257,13 +379,18 @@ func craneDigestRef(image string, insecure bool) string {
 }
 
 func ociContentDigest(path string, insecure bool) string {
-	// OCI layout dir
-	if st, err := os.Stat(path); err == nil && st.IsDir() {
-		if d := craneDigestRef("oci:"+path, insecure); d != "" {
-			return d
-		}
+	layout, cleanup, err := prepareOCIPath(path)
+	if err != nil {
+		return ""
 	}
-	// tarball / single-file layout
+	if cleanup != nil {
+		defer cleanup()
+	}
+	// crane digest on OCI layout directory via oci: prefix is unreliable on older crane;
+	// push path already normalizes to a directory — read index digest from layout if needed.
+	if d := craneDigestRef("oci:"+layout, insecure); d != "" {
+		return d
+	}
 	args := []string{"digest", "--tarball", path}
 	if insecure {
 		args = append(args, "--insecure")

@@ -63,6 +63,9 @@ func collect(workspace, reportPath string) (cqMetrics, string, error) {
 		m, err := parseESLintJSON(f)
 		return m, "auto-discovered "+p, err
 	}
+	if err := ensureNpmInstall(ws); err != nil {
+		return cqMetrics{}, "", fmt.Errorf("npm install: %w", err)
+	}
 	out := filepath.Join(os.TempDir(), "eslint.json")
 	fmt.Printf("[node_code_quality] npx eslint -f json -o %s .\n", out)
 	cmd := exec.Command("npx", "--yes", "eslint", "-f", "json", "-o", out, ".")

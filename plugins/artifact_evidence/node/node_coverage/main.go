@@ -93,6 +93,9 @@ func collect(workspace, reportPath string) (covMetrics, string, error) {
 		attachIstanbulHits(&m, ws, p)
 		return m, "auto-discovered "+p, nil
 	}
+	if err := ensureNpmInstall(ws); err != nil {
+		return covMetrics{}, "", fmt.Errorf("npm install: %w", err)
+	}
 	script := envOr("coverage_script", "test")
 	fmt.Printf("[node_coverage] npm run %s -- --coverage --coverageReporters=json-summary --coverageReporters=json\n", script)
 	cmd := exec.Command("npm", "run", script, "--", "--coverage", "--coverageReporters=json-summary", "--coverageReporters=json")

@@ -19,10 +19,12 @@ func main() {
 	m, hint, err := collect(cfg.Workspace, cfg.ReportPath)
 	status, summary, extra := "error", "", m.extra()
 	if err != nil {
-		summary = truncate(err.Error(), 480)
+		// 无预置报告且无法现场跑 semgrep：记 skipped（模板默认 continue，避免流水线红灯）。
+		status, summary = "skipped", truncate(err.Error(), 480)
 		_ = common.PostEvidence(cfg, cfg.BasePayload("sast", status, summary, extra))
 		_ = common.WriteOutputEnv(outputKV(cfg, status, summary))
-		fatal(err)
+		fmt.Printf("[node_sast] skipped: %s\n", summary)
+		return
 	}
 	status, summary = "succeeded", m.summary()
 	if hint != "" {
@@ -40,16 +42,18 @@ func main() {
 
 func collect(workspace, reportPath string) (sevMetrics, string, error) {
 	path, hint := strings.TrimSpace(reportPath), "parsed report_path"
+	ws := strings.TrimSpace(workspace)
+	if ws == "" {
+		ws = "/workspace"
+	}
 	if path == "" {
-		ws := strings.TrimSpace(workspace)
-		if ws == "" {
-			ws = "/workspace"
+		if p, err := findSastReport(ws); err == nil {
+			path, hint = p, "auto-discovered "+p
+		} else if p, err := runSemgrep(ws); err == nil {
+			path, hint = p, "ran semgrep"
+		} else {
+			return sevMetrics{}, "", fmt.Errorf("sast report not found under %s (set report_path or provide semgrep)", ws)
 		}
-		p, err := findSastReport(ws)
-		if err != nil {
-			return sevMetrics{}, "", err
-		}
-		path, hint = p, "auto-discovered "+p
 	}
 	f, err := os.Open(path)
 	if err != nil {

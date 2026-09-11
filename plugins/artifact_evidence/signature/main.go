@@ -82,11 +82,29 @@ func toolVersion(bin string, args ...string) string {
 	if err != nil {
 		return ""
 	}
-	line := strings.TrimSpace(string(out))
-	if i := strings.IndexByte(line, '\n'); i >= 0 {
-		line = line[:i]
+	text := string(out)
+	// cosign version 会先打印 ASCII banner；优先取 GitVersion 行。
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "GitVersion:") {
+			return strings.TrimSpace(strings.TrimPrefix(line, "GitVersion:"))
+		}
 	}
-	return line
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		// 跳过 banner / 空装饰行
+		if strings.ContainsAny(line, "_/\\|") && !strings.Contains(line, ".") {
+			continue
+		}
+		if strings.HasPrefix(line, "cosign:") {
+			continue
+		}
+		return line
+	}
+	return ""
 }
 
 func truncate(s string, n int) string {

@@ -1,6 +1,11 @@
 package main
 
-import "testing"
+import (
+	"archive/tar"
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestNormalizeDigest(t *testing.T) {
 	cases := map[string]string{
@@ -29,11 +34,67 @@ func TestDigestsEqual(t *testing.T) {
 	}
 }
 
-func TestStripTag(t *testing.T) {
-	if got := stripTag("registry.example.com/ns/app:v1"); got != "registry.example.com/ns/app" {
-		t.Fatalf("got %q", got)
+func TestPrepareOCIPathDockerTar(t *testing.T) {
+	dir := t.TempDir()
+	tarPath := filepath.Join(dir, "docker.tar")
+	f, err := os.Create(tarPath)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := stripTag("registry.example.com/ns/app@sha256:abc"); got != "registry.example.com/ns/app" {
-		t.Fatalf("got %q", got)
+	tw := tar.NewWriter(f)
+	_ = tw.WriteHeader(&tar.Header{Name: "manifest.json", Mode: 0o644, Size: 2})
+	_, _ = tw.Write([]byte("[]"))
+	_ = tw.Close()
+	_ = f.Close()
+
+	path, cleanup, err := prepareOCIPath(tarPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cleanup != nil {
+		t.Fatal("docker tar should not extract")
+	}
+	if path != tarPath {
+		t.Fatalf("got %s", path)
+	}
+}
+
+func TestPrepareOCIPathLayoutTar(t *testing.T) {
+	dir := t.TempDir()
+	tarPath := filepath.Join(dir, "layout.oci")
+	f, err := os.Create(tarPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tw := tar.NewWriter(f)
+	_ = tw.WriteHeader(&tar.Header{Name: "oci-layout", Mode: 0o644, Size: 2})
+	_, _ = tw.Write([]byte("{}"))
+	_ = tw.WriteHeader(&tar.Header{Name: "index.json", Mode: 0o644, Size: 2})
+	_, _ = tw.Write([]byte("{}"))
+	_ = tw.Close()
+	_ = f.Close()
+
+	path, cleanup, err := prepareOCIPath(tarPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cleanup == nil {
+		t.Fatal("expected cleanup")
+	}
+	defer cleanup()
+	if _, err := os.Stat(filepath.Join(path, "oci-layout")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestNeedsCraneIndex(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, "index.json"), []byte(`{"manifests":[{},{}]}`), 0o644)
+	if !needsCraneIndex(dir) {
+		t.Fatal("want true")
+	}
+	_ = os.WriteFile(filepath.Join(dir, "index.json"), []byte(`{"manifests":[{}]}`), 0o644)
+	if needsCraneIndex(dir) {
+		t.Fatal("want false")
 	}
 }

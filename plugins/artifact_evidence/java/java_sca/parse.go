@@ -123,10 +123,17 @@ func findSCAReport(workspace string) (string, error) {
 
 func runTrivyFS(workspace string) (string, error) {
 	out := filepath.Join(os.TempDir(), "java_sca_trivy.json")
-	cmd := exec.Command("trivy", "fs", "--quiet", "--format", "json", "-o", out, workspace)
+	// --offline-scan：避免在线解析 Maven POM（Central 429 / 无网时直接 FATAL）。
+	// --exit-code 0：漏洞数不作为进程失败（由证据 metrics 表达）。
+	cmd := exec.Command("trivy", "fs", "--quiet", "--offline-scan", "--exit-code", "0",
+		"--format", "json", "-o", out, workspace)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
+		if st, e := os.Stat(out); e == nil && st.Size() > 0 {
+			fmt.Printf("[java_sca] trivy exited %v but wrote report; continue parse\n", err)
+			return out, nil
+		}
 		return "", fmt.Errorf("trivy fs: %w", err)
 	}
 	return out, nil

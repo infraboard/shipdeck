@@ -19,6 +19,8 @@ func parseNpmAuditJSON(r io.Reader) (scaMetrics, error) {
 	if err != nil {
 		return scaMetrics{}, err
 	}
+	// npm audit --json：v1 的 metadata.dependencies 是 int；
+	// auditReportVersion=2 起变为对象（含 total / prod / …）。
 	var report struct {
 		Metadata struct {
 			Vulnerabilities struct {
@@ -28,8 +30,8 @@ func parseNpmAuditJSON(r io.Reader) (scaMetrics, error) {
 				High     int `json:"high"`
 				Critical int `json:"critical"`
 			} `json:"vulnerabilities"`
-			Dependencies int `json:"dependencies"`
-			TotalDeps    int `json:"totalDependencies"`
+			Dependencies json.RawMessage `json:"dependencies"`
+			TotalDeps    int             `json:"totalDependencies"`
 		} `json:"metadata"`
 		Vulnerabilities map[string]any `json:"vulnerabilities"`
 	}
@@ -42,7 +44,7 @@ func parseNpmAuditJSON(r io.Reader) (scaMetrics, error) {
 		Medium:   report.Metadata.Vulnerabilities.Moderate,
 		Low:      report.Metadata.Vulnerabilities.Low + report.Metadata.Vulnerabilities.Info,
 	}
-	m.ComponentCount = report.Metadata.Dependencies
+	m.ComponentCount = parseNpmDependencyCount(report.Metadata.Dependencies)
 	if m.ComponentCount == 0 {
 		m.ComponentCount = report.Metadata.TotalDeps
 	}
@@ -50,6 +52,30 @@ func parseNpmAuditJSON(r io.Reader) (scaMetrics, error) {
 		m.ComponentCount = len(report.Vulnerabilities)
 	}
 	return m, nil
+}
+
+// parseNpmDependencyCount 兼容 npm audit metadata.dependencies 的 int / object 两种形态。
+func parseNpmDependencyCount(raw json.RawMessage) int {
+	raw = json.RawMessage(strings.TrimSpace(string(raw)))
+	if len(raw) == 0 || string(raw) == "null" {
+		return 0
+	}
+	var asInt int
+	if err := json.Unmarshal(raw, &asInt); err == nil {
+		return asInt
+	}
+	var asObj struct {
+		Total int `json:"total"`
+		Prod  int `json:"prod"`
+		Dev   int `json:"dev"`
+	}
+	if err := json.Unmarshal(raw, &asObj); err != nil {
+		return 0
+	}
+	if asObj.Total > 0 {
+		return asObj.Total
+	}
+	return asObj.Prod + asObj.Dev
 }
 
 func findNpmAuditReport(workspace string) (string, error) {
@@ -65,6 +91,9 @@ func findNpmAuditReport(workspace string) (string, error) {
 }
 
 func runNpmAudit(workspace string) (string, error) {
+	if err := ensureNpmInstall(workspace); err != nil {
+		return "", fmt.Errorf("npm install: %w", err)
+	}
 	out := filepath.Join(os.TempDir(), "npm-audit.json")
 	cmd := exec.Command("npm", "audit", "--json")
 	cmd.Dir = workspace

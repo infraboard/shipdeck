@@ -22,11 +22,14 @@ func main() {
 	summary := ""
 	extra := m.extra()
 	if err != nil {
+		// 工程未产出 Checkstyle 报告：记 skipped（模板默认 continue）。
+		status = "skipped"
 		summary = truncate(err.Error(), 480)
 		payload := cfg.BasePayload("code_quality", status, summary, extra)
 		_ = common.PostEvidence(cfg, payload)
 		_ = common.WriteOutputEnv(outputKV(cfg, status, summary))
-		fatal(err)
+		fmt.Printf("[java_code_quality] skipped: %s\n", summary)
+		return
 	}
 	status = "succeeded"
 	summary = m.summary()

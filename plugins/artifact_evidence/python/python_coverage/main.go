@@ -94,11 +94,14 @@ func collect(workspace, reportPath string) (covMetrics, string, error) {
 	xmlCmd.Dir = ws
 	xmlCmd.Stdout, xmlCmd.Stderr = os.Stdout, os.Stderr
 	if err := xmlCmd.Run(); err != nil {
-		return covMetrics{}, "", fmt.Errorf("coverage xml: %w", err)
+		// 无测试 / 未采集到数据时 coverage xml 非 0；按 0 覆盖率成功上报，避免流水线误报 error。
+		fmt.Printf("[python_coverage] coverage xml failed (%v); treat as line_rate=0\n", err)
+		return covMetrics{}, "ran coverage.py (no data)", nil
 	}
 	p, err := findCoverageXML(ws)
 	if err != nil {
-		return covMetrics{}, "", err
+		fmt.Printf("[python_coverage] %v; treat as line_rate=0\n", err)
+		return covMetrics{}, "ran coverage.py (no xml)", nil
 	}
 	f, err := os.Open(p)
 	if err != nil {

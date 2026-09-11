@@ -14,8 +14,9 @@ clone
 ```
 
 - `workspace_affinity=pipeline`：clone→证据→build→push 同 Agent SharedDir  
-- `java_unit` 失败 **阻断**；其它源码证据 `continue`  
-- `java_sast` / `java_code_quality` 依赖工程已产出 SpotBugs / Checkstyle 报告（或显式 `report_path`）；否则步骤会失败但默认 `continue`
+- `java_unit` 失败 **阻断**；其它源码证据 `continue`
+- `java_sast` / `java_code_quality`：优先读 SpotBugs / Checkstyle 报告；缺报告时 `status=skipped`（模板默认 `continue`）
+- `java_unit_test` / `java_coverage` 镜像含 **JDK**（可 `mvn test`）；勿再用仅 JRE 的旧镜像
 
 ## 导入前准备
 

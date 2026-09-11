@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -95,6 +96,21 @@ func findSastReport(workspace string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("sast report not found under %s (set report_path)", workspace)
+}
+
+// runSemgrep 尝试用 npx/@semgrep 生成 JSON；失败返回空路径（调用方按 skipped 处理）。
+func runSemgrep(workspace string) (string, error) {
+	_ = ensureNpmInstall(workspace) // best-effort；semgrep 经 npx 也可跑
+	out := filepath.Join(os.TempDir(), "semgrep.json")
+	fmt.Printf("[node_sast] npx --yes semgrep --config=auto --json -o %s .\n", out)
+	cmd := exec.Command("npx", "--yes", "semgrep", "--config=auto", "--json", "-o", out, ".")
+	cmd.Dir = workspace
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	_ = cmd.Run()
+	if st, err := os.Stat(out); err != nil || st.Size() == 0 {
+		return "", fmt.Errorf("semgrep report not produced")
+	}
+	return out, nil
 }
 
 func (m sevMetrics) summary() string {

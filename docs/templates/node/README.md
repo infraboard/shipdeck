@@ -14,7 +14,8 @@ clone
 ```
 
 - `node_unit` 失败阻断；其它源码证据 `continue`
-- `node_sast` 依赖工程已产出 Semgrep/ESLint 报告（或显式 `report_path`）
+- `node_sast`：优先读报告；否则尝试 `npx semgrep`；仍无报告则 `status=skipped`（不挡流水线）
+- Node 证据 Job 会在缺 `node_modules` 时自动 `npm ci` / `npm install`
 
 ## 导入前准备
 
