@@ -64,8 +64,9 @@ const (
 	ResourceKindApplicationRelease = "application_release"
 	ResourceKindAPIKey           = "api_key"
 	ResourceKindServiceAccount   = "service_account"
-	ResourceKindSpaceBuildPolicy = "space_build_policy"
+	ResourceKindSpaceBuildPolicy   = "space_build_policy"
 	ResourceKindSpaceReleasePolicy = "space_release_policy"
+	ResourceKindSpaceQualityPolicy = "space_quality_policy"
 	ResourceKindAssistant        = "assistant"
 )
 
@@ -108,6 +109,7 @@ const (
 	TypeAPIKeyCreated        = "api_key.created"
 	TypeAPIKeyRotated         = "api_key.rotated"
 	TypeAPIKeyRevoked         = "api_key.revoked"
+	TypeAPIKeyScopesUpdated   = "api_key.scopes_updated"
 	TypeAPIKeyEncryptionUpdated = "api_key.encryption_updated"
 
 	TypeAgentCreated = "agent.created"
@@ -127,6 +129,15 @@ const (
 	TypeTriggerRecordFailed     = "trigger_record.failed"
 	TypeTriggerRecordUnmatched  = "trigger_record.unmatched"
 	TypeTriggerRecordRetried    = "trigger_record.retried"
+
+	TypePipelineAdmissionEnqueue     = "pipeline_admission.enqueue"
+	TypePipelineAdmissionAcquire     = "pipeline_admission.acquire"
+	TypePipelineAdmissionWaitTimeout = "pipeline_admission.wait_timeout"
+	TypePipelineAdmissionCoalesced   = "pipeline_admission.coalesced"
+	TypePipelineAdmissionReplaced    = "pipeline_admission.replaced"
+	TypePipelineAdmissionQueueFull   = "pipeline_admission.queue_full"
+	TypePipelineAdmissionEmptyDAG       = "pipeline_admission.empty_dag"
+	TypePipelineAdmissionReplaceDegraded = "pipeline_admission.replace_degraded"
 
 	TypeCronScheduleCreated   = "cron_schedule.created"
 	TypeCronScheduleUpdated   = "cron_schedule.updated"
@@ -219,8 +230,9 @@ const (
 	TypeServiceAccountUpdated = "service_account.updated"
 	TypeServiceAccountDeleted = "service_account.deleted"
 
-	TypeSpaceBuildPolicyUpdated   = "space_build_policy.updated"
-	TypeSpaceReleasePolicyUpdated = "space_release_policy.updated"
+	TypeSpaceBuildPolicyUpdated    = "space_build_policy.updated"
+	TypeSpaceReleasePolicyUpdated  = "space_release_policy.updated"
+	TypeSpaceQualityPolicyUpdated  = "space_quality_policy.updated"
 
 	TypeAssistantChat             = "assistant.chat"
 	TypeAssistantContextPack      = "assistant.context_pack"

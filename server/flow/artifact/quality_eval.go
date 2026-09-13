@@ -134,6 +134,7 @@ type ArtifactQualityEval struct {
 	Criticality   string              `json:"criticality" description:"评估所用档位"`
 	ProfileId     string              `json:"profile_id,omitempty" description:"质量档位配置 Id"`
 	ProfileName   string              `json:"profile_name,omitempty" description:"质量档位名称"`
+	ProfileSource string              `json:"profile_source,omitempty" description:"阈值来源：system|space"`
 	EnvironmentId string              `json:"environment_id,omitempty" description:"评估环境 Id"`
 	GateEnabled   bool                `json:"gate_enabled" description:"环境是否启用门禁"`
 	OnFail        QUALITY_ON_FAIL     `json:"on_fail" description:"失败策略：block|warn"`

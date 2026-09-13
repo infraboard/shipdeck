@@ -163,6 +163,7 @@ import {
   eventSummary,
   eventTypeLabel,
   formatEventTime,
+  resolveEventOperatorLabels,
 } from '@/utils/operationLog'
 
 const router = useRouter()
@@ -193,6 +194,7 @@ const DEFAULT_SPACE_KIND_OPTIONS = [
   { value: 'service_account', label: '服务账号' },
   { value: 'space_build_policy', label: '构建策略' },
   { value: 'space_release_policy', label: '发版策略' },
+  { value: 'space_quality_policy', label: '质量门禁' },
 ]
 
 const props = defineProps({
@@ -330,6 +332,7 @@ const loadData = async () => {
     const resp = await API.flow.EventList(buildParams())
     items.value = resp?.items || []
     pagination.total = Number(resp?.total || 0)
+    await resolveEventOperatorLabels(items.value)
   } catch {
     items.value = []
     pagination.total = 0

@@ -111,6 +111,20 @@ func (i *ArtifactServiceImpl) EvaluateQuality(ctx context.Context, in *artifact.
 	if err != nil {
 		return nil, err
 	}
+	profileSource := "system"
+	nsForSpace := art.Namespace
+	if nsForSpace == "" {
+		nsForSpace = in.Namespace
+	}
+	if spacePol, serr := i.loadSpaceQualityPolicy(ctx, nsForSpace); serr != nil {
+		return nil, serr
+	} else if spacePol != nil {
+		resolved := artifact.ResolveSpaceQualityProfile(profile, spacePol)
+		if spacePol.Mode == artifact.SPACE_QUALITY_MODE_CUSTOM && resolved != profile {
+			profileSource = "space"
+		}
+		profile = resolved
+	}
 
 	bundle, err := i.ListArtifactEvidence(ctx, &artifact.ListArtifactEvidenceRequest{
 		ArtifactId: art.Id,
@@ -130,6 +144,7 @@ func (i *ArtifactServiceImpl) EvaluateQuality(ctx context.Context, in *artifact.
 		Criticality:   criticality,
 		ProfileId:     profile.Id,
 		ProfileName:   profile.Name,
+		ProfileSource: profileSource,
 		EnvironmentId: envID,
 		GateEnabled:   envSettings.GateEnabled,
 		OnFail:        envSettings.OnFail,

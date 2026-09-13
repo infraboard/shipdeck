@@ -1,21 +1,26 @@
-# 空间交付配置（构建策略 · 发版策略）
+# 空间交付配置（构建策略 · 发版策略 · 质量门禁）
 
-> **状态：已落地（2026-08-30）**  
-> 权威入口：空间详情 → **交付配置** Tab。
+> **状态：已落地（含质量门禁空间层，2026-09-13）**  
+> 权威入口：空间详情 → **交付配置** Tab（`?tab=delivery`）。  
+> IA 规约：`.cursor/skills/space-delivery-ia`、`.cursor/rules/holistic-product-design.mdc`。
 
 ## 一句话
 
-空间级 CI/CD **策略**用两张独立表、两套 API；UI 合成一个「交付配置」入口。  
-**不是** `deploy_config`（单元应用配置），也**不是** AppService 上的 language/Dockerfile。
+空间级 CI/CD **策略**分域建模、分 API；UI **合成一个**「交付配置」Hub（多卡摘要 → 各自独立编辑页）。  
+**不是** `deploy_config`，也**不是** AppService 上的 language/Dockerfile。  
+**不要**为策略子项再拆顶层 Tab（禁止 `build` / `release` / `quality` 空壳 Tab）。
 
 ## 边界
 
 | 概念 | 归属 | 管什么 |
 |------|------|--------|
 | **空间构建策略** `SpaceBuildPolicy` | `flow/space_build_policy` | 默认构建模板、Agent 标签、制品约定、超时 |
-| **空间发版策略** `SpaceReleasePolicy` | `mdeploy/space_release_policy` | 晋升模板、change_ref、SoD、auto_batch、准入 Provider、通知 Webhook、**默认路径档 / 类型序** |
+| **空间发版策略** `SpaceReleasePolicy` | `mdeploy/space_release_policy` | 晋升模板、change_ref、SoD、auto_batch、审批 Provider、通知 Webhook、**默认路径档 / 类型序** |
+| **空间质量门禁**（可选） | `flow/artifact` 空间 overlay | 默认**沿用**系统四档；空间可 **加严**覆盖；不在此改环境 warn/block |
 | **DeployConfig** | `mdeploy/deploy_config` | 部署单元 / 公共配置块与发布 |
 | **服务构建配置** | `flow/application` AppService 列 | language、build_command、dockerfile_* |
+| **平台质量基线** | 系统设置 · 质量门禁 | 四档 × 六项数字；全站默认 |
+| **环境门禁模式** | 环境 · 质量门禁 | 仅 `gate_enabled` / `on_fail` |
 
 ## 为什么两套而不是一张大表
 
@@ -31,8 +36,10 @@
 | PUT | `/api/devops-server/v1/space_build_policy` | upsert；需 `mcenter.namespace:manage` |
 | GET | `/api/devops-server/v1/space_release_policy?namespace=` | 同上；secret 脱敏 |
 | PUT | `/api/devops-server/v1/space_release_policy` | upsert；`approval_webhook_secret` 省略则保留旧值 |
+| GET | `/api/devops-server/v1/artifact/space-quality-policy?namespace=` | 无记录 `mode=inherit`；含 `system_baseline` / `effective` |
+| PUT | `/api/devops-server/v1/artifact/space-quality-policy` | `inherit`\|`custom`；custom 默认禁止比系统更松 |
 
-表名：`mflow_space_build_policies` · `mdeploy_space_release_policies`（`namespace` 唯一）。
+表名：`mflow_space_build_policies` · `mdeploy_space_release_policies` · `mflow_space_quality_policies`（`namespace` 唯一）。
 
 ## 迁移（发版）
 
@@ -51,6 +58,7 @@
 | 空间基础信息 / 成员 | `system` + `resource_kind=namespace` | ✅ |
 | Secret / API Key / 服务账号 | 业务空间 code | ✅（历史 Secret 事件亦可） |
 | 构建 / 发版策略 Upsert | 业务空间 code | ✅（新写入起） |
+| 质量门禁策略 Upsert | 业务空间 code | ✅ |
 
 查询参数：`GET /pipeline_events?space_code=&namespace_id=&resource_kind=`。
 
@@ -60,30 +68,45 @@
 
 | 位置 | 做什么 | 不做什么 |
 |------|--------|----------|
-| 空间详情 `?tab=delivery` | 双策略摘要 + 完整度 + 编辑入口 | 不在基础信息里塞策略字段 |
-| 基础信息 Tab / 编辑页 | 名称、负责人、标签等 | 保存时 **strip** `apprelease.*` extras，避免复活 |
+| 空间详情 `?tab=delivery` | **Hub**：策略摘要卡 + 完整度 + 跳转独立编辑页 | 不在 Tab 内联大表单；不拆多个策略 Tab |
+| 基础信息 Tab / 编辑页 | 名称、负责人、标签等；可放交付芯片跳转 | 保存时 **strip** `apprelease.*` extras，避免复活 |
 | `/project/:id/build-policy/edit` | 空间 CI 默认 | 不替代 AppService language/Dockerfile |
-| `/project/:id/release-policy/edit` | 路径建议、晋升、准入、通知 | 不替代 `deploy_config` |
+| `/project/:id/release-policy/edit` | 路径建议、晋升、审批、通知 | 不替代 `deploy_config`；不塞质量阈值 |
+| `/project/:id/quality-policy/edit` | 空间质量：沿用系统 / 加严 overlay | 不配环境 on_fail；不替代系统基线主入口 |
+| 系统设置 · 质量门禁 | 平台四档基线 | 不为单个空间改全站 |
+| 环境 · 质量门禁 | `gate_enabled` / `on_fail` | 不配六项数字 |
 | 新建服务页 | 若空间已配构建策略，Alert 提示 | 不覆盖服务字段 |
 
-### 交互规约（本轮落地）
+### 是否拆成两个交付 Tab？— **否（拍板）**
 
-1. **引导**：交付 Tab 顶栏 Alert；基础信息有「前往交付配置」；策略表单顶栏 `form-guide` + 分区 `section-lead`。  
-2. **指标**：构建 / 发版 / 准入通道 + **完整度 StatusPanel**（双策略 / 单侧待配）。  
-3. **分路加载**：`Promise.allSettled`；一侧失败 Alert 警告，另一侧仍可看。  
-4. **摘要字段**：路径档、标准类型序、模板**名称**（非裸 ID）、Agent、制品、SoD、通知。  
-5. **CTA**：未配显示「去配置」，已配「编辑」；无权限按钮 Tooltip 说明原因。  
-6. **禁用主按钮**：`submitBlockReason` 可见文案 + Tooltip（与全局 disabled-button-reason 一致）。  
-7. **命名**：对外称「交付配置 / 构建策略 / 发版策略」，避免「部署配置」。
+| 方案 | 结论 | 原因 |
+|------|------|------|
+| A. 保持一个 `delivery`，Hub 多卡 | **采纳** | 用户任务是「配本空间交付策略」；构建/发版/质量同属策略，拆 Tab 变空壳 |
+| B. 拆 `ci` + `cd` 两个顶层 Tab | **否决** | 每 Tab 往往只剩一张卡 + 跳转，密度不够；项目顶层 Tab 已够多 |
+| C. 再加 `?tab=quality` | **否决** | 补丁式入口；质量是交付准入的一环，应进 Hub 第三卡 |
+| D. 把四档阈值塞进交付 Tab 内联编辑 | **否决** | 违反 `independent-form-page` / `detail-tab-overview`；内容过重 |
+
+### 交互规约
+
+1. **引导**：基础信息有「前往交付配置」；策略表单分区 `section-lead`。  
+2. **指标**：构建 / 发版 /（质量模式或准入）+ **完整度 StatusPanel**。  
+3. **分路加载**：`Promise.allSettled`；一侧失败 Alert，另一侧仍可看。  
+4. **摘要字段**：路径档、模板**名称**（非裸 ID）、Agent、制品、SoD、通知；质量卡展示「沿用系统 / 已加严 N 项」。  
+5. **CTA**：未配「去配置」，已配「编辑」；无权限 Tooltip（`disabled-button-reason`）。  
+6. **命名**：对外「交付配置 / 构建策略 / 发版策略 / 质量门禁」；避免「部署配置」。  
+7. **复杂编辑**：一律独立页 + Hero + `useFootprintBack` 回 `?tab=delivery`。
 
 ### 路由
 
 - 空间详情：`ProjectDetail` + `?tab=delivery`（旧 `deploy` query 映射到 delivery）  
-- 编辑：`ProjectBuildPolicyEdit` · `ProjectReleasePolicyEdit`（足迹返回落回 delivery）
+- 编辑：`ProjectBuildPolicyEdit` · `ProjectReleasePolicyEdit` · `ProjectQualityPolicyEdit`  
+- 足迹返回一律落回 `delivery`
 
 ## 非目标
 
 - 通知中台 / OA SDK  
 - 把 AppService 构建字段上收空间  
 - 合并进 `deploy_config`  
-- 继续用 extras 扩发版字段
+- 继续用 extras 扩发版字段  
+- 为策略子项增加项目顶层 Tab  
+- 空间质量默认允许比系统基线更松（须平台授权豁免才可，默认禁止）

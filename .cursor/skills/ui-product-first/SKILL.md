@@ -14,6 +14,8 @@ description: >-
 
 | Skill | 管什么 |
 |-------|--------|
+| `holistic-ia` | **先 IA 后实现**；禁止补丁式塞入口/拆空壳 Tab |
+| `space-delivery-ia` | 空间交付 Hub（构建/发版/质量）；不拆 delivery Tab |
 | `brand-theme` | 浅色壳、`#722ED1`、禁止紫晕/渐变/glow |
 | `ui-square` | 直角、中号按钮、隐藏滚动条 |
 | `list-page-hero` | 列表 Hero + 工具栏 + 表内空态 |
@@ -25,6 +27,8 @@ description: >-
 | `tab-anchor` | `?tab=` |
 | `backend-catalog` | 枚举只走后端 catalog |
 | `agent-env-field` | Agent 环境表单项 |
+
+规则：`.cursor/rules/holistic-product-design.mdc`（alwaysApply）。
 
 Token / 组件：`web/src/styles/{theme,ui,page}.css`、Arco Vue。不要发明第二套。
 

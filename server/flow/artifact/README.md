@@ -23,14 +23,16 @@
 | POST | `/quality-eval/batch` | 批量评估（列表/选版徽章，最多 50） |
 | GET/PUT | `/quality-profiles` `/quality-profiles/{criticality}` | 按 criticality 的质量档位 |
 | GET/PUT | `/quality-env-settings?environment_id=` | 环境 gate_enabled / on_fail |
+| GET/PUT | `/space-quality-policy?namespace=` | 空间质量：inherit 沿用系统 / custom 加严 |
 
-表：`mflow_app_artifacts`、`mflow_artifact_retention_policies`、九类证据表（含 sbom/signature/misc）、`mflow_artifact_quality_profiles`、`mflow_artifact_quality_env_settings`。
+表：`mflow_app_artifacts`、`mflow_artifact_retention_policies`、九类证据表（含 sbom/signature/misc）、`mflow_artifact_quality_profiles`、`mflow_artifact_quality_env_settings`、`mflow_space_quality_policies`。
 
 ## 产品入口
 
 - 研发 → **应用制品** → 详情 `?tab=evidence`（证据卡片 + 门禁结论）  
 - 环境详情 → Tab「部署制品」→「质量门禁」/「清理策略」独立页  
-- **系统设置 → 质量门禁**（四档 × 证据阈值；默认模板仅要求六项核心，sbom/signature/misc 可按需勾选必检）  
+- **系统设置 → 质量门禁**（平台四档基线）  
+- **项目 → 交付配置** → 质量门禁卡 → `/project/:id/quality-policy/edit`（沿用 / 加严）  
 - 服务表单：`criticality`（见 `flow/application`）  
 - **CreateServiceDeploy**：有 `artifact_id` 时评估门禁；`on_fail=block` 且未通过 → BadRequest 拒绝  
 - 删除制品 / 保留策略物理删除时清理关联证据；`POST /artifact/gc` 额外扫尾 **孤儿证据**（无制品引用的 digest / artifact_id）
@@ -38,6 +40,7 @@
 - 上报 / 登记：`RequiredAPI(ROLE_USER)`；handler **强制** token 当前 `namespace`；有 `artifact_id` 时校验归属并回填 digest
 - 档位 `enabled=false` 或环境 `gate_enabled=false` / `on_fail=off` → 评估结果为 `off`（不阻断）
 - 聚合 `Latest`：每 kind **优先最新 succeeded**（不依赖「最近 20 条任意状态」窗口）
+- 评估解析：系统 Profile →（可选）空间 custom 覆盖 → 环境 on_fail
 ## 上报凭证（空间服务账号）
 
 1. 在 mcenter 建低权限用户（建议命名 `artifact-reporter`），开启 API Token  

@@ -6,6 +6,11 @@ import { reactive } from 'vue'
 import API from '@/api'
 import { createCatalogLoader, replaceArray } from '@/utils/catalogLoader'
 
+/** @type {Record<string, string>} uid → 用户名 */
+const OPERATOR_UID_LABELS = reactive({})
+/** @type {Set<string>} */
+const OPERATOR_UID_PENDING = new Set()
+
 /** @type {Record<string, string>} */
 export const TYPE_LABELS = reactive({})
 
@@ -51,7 +56,54 @@ export function eventOperator(record) {
   const fromLabel = record.label?.operator
   const fromMeta = record.meta?.operator
   const fromSource = record.source
-  return fromLabel || fromMeta || fromSource || '-'
+  const named =
+    record.label?.operator_name ||
+    record.meta?.operator_name ||
+    record.label?.username ||
+    record.meta?.username
+  if (named && String(named).trim()) return String(named).trim()
+
+  const raw = String(fromLabel || fromMeta || fromSource || '').trim()
+  if (!raw) return '-'
+
+  const uidMatch = /^uid:(\d+)$/i.exec(raw)
+  if (uidMatch) {
+    const id = uidMatch[1]
+    if (OPERATOR_UID_LABELS[id]) return OPERATOR_UID_LABELS[id]
+    return `用户 ${id}`
+  }
+  return raw
+}
+
+/** 批量把历史 uid:N 解析成用户名（写入缓存，驱动界面刷新） */
+export async function resolveEventOperatorLabels(records) {
+  const ids = []
+  for (const record of records || []) {
+    const raw = String(
+      record?.label?.operator || record?.meta?.operator || record?.source || '',
+    ).trim()
+    const m = /^uid:(\d+)$/i.exec(raw)
+    if (!m) continue
+    const id = m[1]
+    if (OPERATOR_UID_LABELS[id] || OPERATOR_UID_PENDING.has(id)) continue
+    ids.push(id)
+  }
+  if (!ids.length) return
+
+  await Promise.all(
+    ids.map(async (id) => {
+      OPERATOR_UID_PENDING.add(id)
+      try {
+        const u = await API.mcenter.UserDetail(id)
+        const name = String(u?.user_name || u?.username || '').trim()
+        OPERATOR_UID_LABELS[id] = name || `用户 ${id}`
+      } catch {
+        OPERATOR_UID_LABELS[id] = `用户 ${id}`
+      } finally {
+        OPERATOR_UID_PENDING.delete(id)
+      }
+    }),
+  )
 }
 
 export function formatEventTime(time) {
@@ -129,7 +181,9 @@ export function eventResourceRoute(record) {
     return { name: 'ProjectDetail', params: { id: labels.namespace_id }, query: { tab: 'events' } }
   }
   if (
-    (kind === 'space_build_policy' || kind === 'space_release_policy') &&
+    (kind === 'space_build_policy' ||
+      kind === 'space_release_policy' ||
+      kind === 'space_quality_policy') &&
     labels.namespace_id
   ) {
     return { name: 'ProjectDetail', params: { id: labels.namespace_id }, query: { tab: 'delivery' } }
@@ -138,7 +192,8 @@ export function eventResourceRoute(record) {
     return {
       name: 'ProjectDetail',
       params: { id: labels.namespace_id },
-      query: { tab: 'credentials' },
+      query: { tab: 'ai' },
+      hash: '#ai-ide',
     }
   }
   if (kind === 'api_key' && labels.token_id) {

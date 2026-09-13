@@ -249,6 +249,9 @@ const FLOW_API = {
   PipelineTaskCatalog: () => {
     return client.get('/api/devops-server/v1/pipeline_task/catalog')
   },
+  PipelineAdmissionStats: (params) => {
+    return client.get('/api/devops-server/v1/pipeline_task/admission_stats', { params })
+  },
   PipelineTaskList: (params) => {
     return client.get('/api/devops-server/v1/pipeline_task', { params })
   },
@@ -374,6 +377,10 @@ const FLOW_API = {
     client.get('/api/devops-server/v1/artifact/quality-env-settings', { params }),
   ArtifactQualityEnvSettingsUpdate: (data) =>
     client.put('/api/devops-server/v1/artifact/quality-env-settings', data),
+  SpaceQualityPolicyDescribe: (params) =>
+    client.get('/api/devops-server/v1/artifact/space-quality-policy', { params }),
+  SpaceQualityPolicyUpsert: (data) =>
+    client.put('/api/devops-server/v1/artifact/space-quality-policy', data || {}),
 
   // 空间构建策略
   SpaceBuildPolicyDescribe: (params) =>

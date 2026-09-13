@@ -409,6 +409,32 @@ func (h *ArtifactRestfulApiHandler) UpdateQualityEnvSettings(r *restful.Request,
 	response.Success(w, out)
 }
 
+func (h *ArtifactRestfulApiHandler) DescribeSpaceQualityPolicy(r *restful.Request, w *restful.Response) {
+	out, err := h.svc.DescribeSpaceQualityPolicy(r.Request.Context(), r.QueryParameter("namespace"))
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
+}
+
+func (h *ArtifactRestfulApiHandler) UpsertSpaceQualityPolicy(r *restful.Request, w *restful.Response) {
+	req := &artifact.UpsertSpaceQualityPolicyRequest{}
+	if err := r.ReadEntity(req); err != nil {
+		response.Failed(w, err)
+		return
+	}
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		req.UpdateBy = tk.UserName
+	}
+	out, err := h.svc.UpsertSpaceQualityPolicy(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
+}
+
 func (h *ArtifactRestfulApiHandler) EvaluateQuality(r *restful.Request, w *restful.Response) {
 	req := &artifact.EvaluateQualityRequest{}
 	_ = r.ReadEntity(req)

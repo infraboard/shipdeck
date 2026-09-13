@@ -50,6 +50,9 @@ type Service interface {
 	UpdateQualityEnvSettings(ctx context.Context, in *UpdateQualityEnvSettingsRequest) (*ArtifactQualityEnvSettings, error)
 	EvaluateQuality(ctx context.Context, in *EvaluateQualityRequest) (*ArtifactQualityEval, error)
 	BatchEvaluateQuality(ctx context.Context, in *BatchEvaluateQualityRequest) (*BatchEvaluateQualityResponse, error)
+
+	DescribeSpaceQualityPolicy(ctx context.Context, namespace string) (*SpaceQualityPolicy, error)
+	UpsertSpaceQualityPolicy(ctx context.Context, in *UpsertSpaceQualityPolicyRequest) (*SpaceQualityPolicy, error)
 }
 
 type CreateArtifactRequest struct {

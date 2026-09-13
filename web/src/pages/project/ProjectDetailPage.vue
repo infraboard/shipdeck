@@ -175,6 +175,9 @@
                         <span class="delivery-chip" :class="{ 'is-on': releasePolicyConfigured }">
                           发版 {{ releasePolicyConfigured ? '已配' : '待配' }}
                         </span>
+                        <span class="delivery-chip" :class="{ 'is-on': true }">
+                          质量 {{ qualityPolicyCustom ? '加严' : '沿用系统' }}
+                        </span>
                       </div>
                     </section>
                   </div>
@@ -591,7 +594,7 @@
                 <div class="detail-tab-panel">
                   <DetailTabOverviewShell
                     title="交付配置"
-                    subtitle="空间级 CI / CD 策略入口。构建管流水线默认；发版管路径建议、准入与通知。服务 language、Dockerfile 仍在应用服务页。"
+                    subtitle="空间级 CI / CD / 质量策略入口。构建管流水线默认；发版管路径与审批；质量默认沿用系统，可空间加严。服务 language、Dockerfile 仍在应用服务页。"
                   >
                     <template #actions>
                       <a-space wrap>
@@ -629,7 +632,7 @@
                       <DetailTabMetricChip label="发版策略" :value="releasePolicySummary">
                         <template #icon><icon-apps /></template>
                       </DetailTabMetricChip>
-                      <DetailTabMetricChip label="准入通道" :value="releaseProviderLabel">
+                      <DetailTabMetricChip label="质量门禁" :value="qualityPolicySummary">
                         <template #icon><icon-safe /></template>
                       </DetailTabMetricChip>
                       <DetailTabStatusPanel label="完整度">
@@ -807,6 +810,72 @@
                             </PermAction>
                           </div>
                         </article>
+
+                        <article class="delivery-hub-card is-quality">
+                          <div class="delivery-hub-card-top">
+                            <div class="delivery-hub-icon is-quality" aria-hidden="true">
+                              <icon-safe />
+                            </div>
+                            <a-tag
+                              size="small"
+                              :color="qualityPolicyCustom ? 'orangered' : 'green'"
+                            >
+                              {{ qualityPolicyCustom ? '空间加严' : '沿用系统' }}
+                            </a-tag>
+                          </div>
+                          <h3 class="delivery-hub-title">质量门禁</h3>
+                          <p class="delivery-hub-desc">
+                            证据阈值默认跟系统四档。空间可 clone 后仅加严；环境 warn/block 仍在环境页。
+                          </p>
+                          <dl class="delivery-hub-facts">
+                            <div class="delivery-hub-fact">
+                              <dt>模式</dt>
+                              <dd>{{ qualityPolicySummary }}</dd>
+                            </div>
+                            <div class="delivery-hub-fact">
+                              <dt>覆盖档位</dt>
+                              <dd :class="{ 'is-muted': !qualityOverrideCount }">
+                                {{
+                                  qualityPolicyCustom
+                                    ? `${qualityOverrideCount} 档`
+                                    : '无（沿用系统）'
+                                }}
+                              </dd>
+                            </div>
+                          </dl>
+                          <div class="delivery-chip-row">
+                            <span
+                              class="delivery-chip"
+                              :class="{ 'is-on': !qualityPolicyCustom }"
+                            >
+                              系统基线
+                            </span>
+                            <span
+                              class="delivery-chip"
+                              :class="{ 'is-on': qualityPolicyCustom }"
+                            >
+                              空间加严
+                            </span>
+                          </div>
+                          <div class="delivery-hub-actions">
+                            <PermAction code="mcenter.namespace:manage">
+                              <template #default="{ disabled, reason }">
+                                <a-tooltip v-if="disabled" :content="reason || '无权限编辑'">
+                                  <span class="disabled-btn-wrap">
+                                    <a-button type="outline" :disabled="true">编辑</a-button>
+                                  </span>
+                                </a-tooltip>
+                                <a-button
+                                  v-else
+                                  :type="qualityPolicyCustom ? 'outline' : 'primary'"
+                                  @click="goQualityPolicyEdit"
+                                >
+                                  {{ qualityPolicyCustom ? '编辑质量门禁' : '配置质量门禁' }}
+                                </a-button>
+                              </template>
+                            </PermAction>
+                          </div>
+                        </article>
                       </div>
                     </section>
                   </a-spin>
@@ -817,7 +886,7 @@
                 <div class="detail-tab-panel ai-tab">
                   <DetailTabOverviewShell
                     title="AI / 助手"
-                    subtitle="两条互不抢额度的路径：页内助手用你的登录身份与平台模型；Cursor 用项目机器人 + 本机模型。运维知识两边共用。"
+                    subtitle="两条互不抢额度的路径：页内助手用你的登录身份与平台模型；项目智能体用空间 Key + 本机 Agent（Cursor / Copilot / Codex 等）。运维知识两边共用。"
                   >
                     <template #actions>
                       <a-button :loading="aiLoading" @click="loadAiSettings">
@@ -835,10 +904,10 @@
                         @click="scrollToAiSection('ai-web')"
                       />
                       <DetailTabMetricChip
-                        label="IDE 机器人"
+                        label="项目智能体"
                         :value="aiIdeMetricLabel"
                         clickable
-                        aria-label="查看 IDE 机器人"
+                        aria-label="查看项目智能体"
                         @click="scrollToAiSection('ai-ide')"
                       />
                       <DetailTabMetricChip
@@ -847,6 +916,13 @@
                         clickable
                         aria-label="查看运维知识"
                         @click="scrollToAiSection('ai-knowledge')"
+                      />
+                      <DetailTabMetricChip
+                        label="AI 规范"
+                        :value="aiResourceOverlayCount"
+                        clickable
+                        aria-label="查看空间 AI 资源"
+                        @click="scrollToAiSection('ai-resources')"
                       />
                       <DetailTabStatusPanel
                         label="建议下一步"
@@ -927,7 +1003,7 @@
                     <section id="ai-path" class="detail-block ai-path-section">
                       <h3 class="detail-block-title">先选场景</h3>
                       <p class="ai-section-lead">
-                        人在 Web 看失败页 / 发布页 → 走<strong>页内助手</strong>。人已在 Cursor 改代码 → 走<strong>IDE 接入</strong>。可两条都开，配置互不影响。
+                        人在 Web 看失败页 / 发布页 → 走<strong>页内助手</strong>。人已在 Cursor / Copilot / Codex 等 Agent 里干活 → 走<strong>项目智能体</strong>。可两条都开，配置互不影响。
                       </p>
                       <div class="ai-path-grid">
                         <article class="ai-path-card">
@@ -973,23 +1049,23 @@
                           <div class="ai-path-card-head">
                             <span class="ai-path-index">2</span>
                             <div>
-                              <div class="ai-path-card-title">IDE / Cursor</div>
+                              <div class="ai-path-card-title">项目智能体</div>
                               <a-tag size="small" :color="aiIdeReady ? 'green' : 'orangered'">
                                 {{ aiIdeStatusLabel }}
                               </a-tag>
                             </div>
                           </div>
                           <p class="ai-path-card-desc">
-                            模型在 Cursor。平台给项目机器人（默认 L0 只读，可升档）。Key 只放本机，不占页内额度。
+                            模型在 Cursor / Copilot / Codex 等本机客户端；平台只提供机器身份与工具面。Key 放本机，不占页内额度。
                           </p>
                           <ol class="ai-path-steps">
-                            <li>开通 AI 机器人并签发 API Key</li>
-                            <li>复制 MCP 配置到 Cursor，填入 Key</li>
-                            <li>研发 / 测试 / 运维：勾选对应 AI 角色（勿整包 biz_*）</li>
+                            <li>开通只读智能体</li>
+                            <li>进入智能体签发 Key</li>
+                            <li>按工作台里的客户端引导接入</li>
                           </ol>
                           <div class="ai-path-card-actions">
                             <a-button type="outline" @click="scrollToAiSection('ai-ide')">
-                              查看机器人
+                              查看智能体
                             </a-button>
                             <PermAction code="mcenter.service_account:manage">
                               <template #default="{ disabled, reason }">
@@ -1015,7 +1091,7 @@
                         <div>
                           <h3 class="detail-block-title">页内助手</h3>
                           <p class="ai-section-lead">
-                            只服务 Web 里的「助手」对话。改这里<strong>不影响</strong> Cursor。
+                            只服务 Web 里的「助手」对话。改这里<strong>不影响</strong>项目智能体（Cursor / Copilot / Codex 等）。
                           </p>
                         </div>
                       </div>
@@ -1079,7 +1155,7 @@
                               </a-tag>
                             </div>
                             <p class="ai-config-hint">
-                              限制页内助手频率与并发；超限退回规则回答。与 IDE 无关。
+                              限制页内助手频率与并发；超限退回规则回答。与项目智能体无关。
                             </p>
                             <dl class="ai-config-facts">
                               <div>
@@ -1120,9 +1196,9 @@
                     <section id="ai-ide" class="detail-block ai-config-section">
                       <div class="ai-section-head">
                         <div>
-                          <h3 class="detail-block-title">IDE / Cursor 机器人</h3>
+                          <h3 class="detail-block-title">项目智能体</h3>
                           <p class="ai-section-lead">
-                            一类用途一个服务账号（权限天花板）；同权主备发多把 Key。默认 L0 只读；知识 / 研发 / 测试 / 运维请勾选对应 AI 角色。高危 API 走通用执行审批（与是否 AI 无关）。
+                            给 Cursor / Copilot / Codex 等本机客户端用的机器身份。先开只读，需要时再升档；点进智能体后签发 Key 并看接入引导。
                           </p>
                         </div>
                         <a-space wrap>
@@ -1136,7 +1212,11 @@
                           </a-button>
                           <template v-if="aiIdeReady">
                             <a-button type="outline" @click="goAiAgentOpsLog">操作记录</a-button>
-                            <a-button type="outline" :loading="saLoading" @click="loadServiceAccounts">
+                            <a-button
+                              type="outline"
+                              :loading="saLoading || aiAgentOpsLoading"
+                              @click="refreshAiIdeSection"
+                            >
                               <template #icon><icon-refresh /></template>
                               刷新
                             </a-button>
@@ -1160,15 +1240,43 @@
                       </div>
 
                       <div v-if="!aiIdeReady" class="ai-ide-empty-hint">
-                        <strong>还没有机器人。</strong>
-                        <span>先开一个 L0 只读账号并签发 API Key，再把下方 MCP 配置贴到 Cursor。</span>
+                        <strong>还没有智能体。</strong>
+                        <span>开通后进入该智能体：签发 Key → 按客户端引导接到本机。</span>
                       </div>
                       <div v-else class="ai-ide-summary">
+                        <span>{{ aiAgentAccounts.length }} 个智能体</span>
+                        <span class="ai-ide-sep">·</span>
                         <span>档位 {{ aiIdeTierSummary }}</span>
                         <span class="ai-ide-sep">·</span>
                         <span>Key {{ aiReaderKeyCount }}</span>
                         <span class="ai-ide-sep">·</span>
                         <span>{{ aiIdeNextStep }}</span>
+                      </div>
+
+                      <div class="ai-config-row ai-ide-policy-row">
+                        <div class="ai-config-main">
+                          <div class="ai-config-title-row">
+                            <span class="ai-config-title">允许的智能体档位</span>
+                            <a-tag size="small" :color="aiAgentPolicy?.unrestricted ? 'gray' : 'green'">
+                              {{ aiAgentPolicy?.unrestricted ? '不限制' : '已限制' }}
+                            </a-tag>
+                          </div>
+                          <p class="ai-config-hint">{{ aiAgentPolicyLabel }}</p>
+                        </div>
+                        <div class="ai-config-actions">
+                          <PermAction code="mcenter.service_account:manage">
+                            <template #default="{ disabled, reason }">
+                              <a-tooltip v-if="disabled" :content="reason || '无权限'">
+                                <span class="disabled-btn-wrap">
+                                  <a-button type="outline" :disabled="true">编辑策略</a-button>
+                                </span>
+                              </a-tooltip>
+                              <a-button v-else type="outline" @click="goAiAgentPolicyEdit">
+                                编辑策略
+                              </a-button>
+                            </template>
+                          </PermAction>
+                        </div>
                       </div>
 
                       <a-spin :loading="saLoading" class="table-spin">
@@ -1190,7 +1298,16 @@
                                 >
                                   {{ record.display_name || record.user_name }}
                                 </a>
-                                <span class="muted-text">{{ record.user_name }}</span>
+                                <div class="ai-bot-meta">
+                                  <a-tag
+                                    v-if="record.agent_client"
+                                    size="small"
+                                    color="purple"
+                                  >
+                                    {{ agentClientLabel(record.agent_client) }}
+                                  </a-tag>
+                                  <span class="muted-text">{{ record.user_name }}</span>
+                                </div>
                               </div>
                             </template>
                             <template #purpose="{ record }">
@@ -1201,19 +1318,8 @@
                                 <span>{{ aiBotPurpose(record).label }}</span>
                               </a-space>
                             </template>
-                            <template #roles="{ record }">
-                              <span v-if="aiBotRoleNames(record).length" class="ai-bot-roles">
-                                {{ aiBotRoleNames(record).join('、') }}
-                              </span>
-                              <span v-else class="is-muted">—</span>
-                            </template>
                             <template #keys="{ record }">
                               <span class="tabular-nums">{{ Number(record.api_key_count) || 0 }}</span>
-                            </template>
-                            <template #risk="{ record }">
-                              <span :class="{ 'is-muted': aiBotPurpose(record).tier === 'L0' }">
-                                {{ aiBotRiskSummary(record) }}
-                              </span>
                             </template>
                             <template #enabled="{ record }">
                               <a-badge
@@ -1225,7 +1331,7 @@
                               <div class="actions-cell">
                                 <a-button type="text" size="small" @click="goAPIKeys(record)">
                                   <template #icon><icon-safe /></template>
-                                  API Key
+                                  进入
                                 </a-button>
                                 <a-button
                                   v-if="canManageSA"
@@ -1233,7 +1339,7 @@
                                   size="small"
                                   @click="goEditAiBot(record)"
                                 >
-                                  <template #icon><icon-settings /></template>
+                                  <template #icon><icon-edit /></template>
                                   调整能力
                                 </a-button>
                                 <a-dropdown
@@ -1269,19 +1375,19 @@
                               </div>
                             </template>
                             <template #empty>
-                              <a-empty description="还没有项目 AI 机器人">
+                              <a-empty description="还没有项目智能体">
                                 <PermAction code="mcenter.service_account:manage">
                                   <template #default="{ disabled, reason }">
                                     <a-tooltip v-if="disabled" :content="reason || '无权限'">
                                       <span class="disabled-btn-wrap">
                                         <a-button type="primary" :disabled="true">
-                                          创建第一个 AI 只读机器人
+                                          创建第一个只读智能体
                                         </a-button>
                                       </span>
                                     </a-tooltip>
                                     <a-button v-else type="primary" @click="goCreateAiBot">
                                       <template #icon><icon-plus /></template>
-                                      创建第一个 AI 只读机器人
+                                      创建第一个只读智能体
                                     </a-button>
                                   </template>
                                 </PermAction>
@@ -1291,24 +1397,128 @@
                         </div>
                       </a-spin>
 
-                      <a-collapse
-                        :default-active-key="aiIdeReady ? [] : ['mcp']"
-                        :bordered="false"
-                        class="ai-mcp-collapse"
-                      >
-                        <a-collapse-item key="mcp" header="Cursor MCP 配置（复制到本机）">
-                          <div class="ai-mcp-box">
-                            <div class="ai-mcp-box-head">
-                              <span>将 Key 填入后写入 Cursor MCP；勿提交仓库、勿贴进 Web</span>
-                              <a-button size="mini" type="text" @click="copyAiMcpSnippet">
-                                <template #icon><icon-copy /></template>
-                                复制
+                      <div v-if="aiIdeReady" class="ai-agent-recent">
+                        <div class="ai-agent-recent-head">
+                          <span class="ai-agent-recent-title">最近服务账号操作</span>
+                          <a-button type="text" size="mini" @click="goAiAgentOpsLog">
+                            查看全部
+                          </a-button>
+                        </div>
+                        <a-spin :loading="aiAgentOpsLoading">
+                          <ul v-if="aiAgentRecentOps.length" class="ai-agent-recent-list">
+                            <li v-for="ev in aiAgentRecentOps" :key="ev.id || ev.time">
+                              <a
+                                v-if="canOpenAiAgentEvent(ev)"
+                                class="primary-link"
+                                href="javascript:;"
+                                @click.prevent="openAiAgentEvent(ev)"
+                              >
+                                {{ formatAiAgentEventLine(ev) }}
+                              </a>
+                              <span v-else>{{ formatAiAgentEventLine(ev) }}</span>
+                            </li>
+                          </ul>
+                          <p v-else class="ai-agent-recent-empty">
+                            暂无记录。智能体签发 Key、MCP 写操作等会出现在这里。
+                          </p>
+                        </a-spin>
+                      </div>
+                    </section>
+
+                    <section id="ai-resources" class="detail-block ai-config-section">
+                      <div class="ai-section-head">
+                        <div>
+                          <h3 class="detail-block-title">空间共享资源</h3>
+                          <p class="ai-section-lead">
+                            角色基线默认继承；本项目按作业角色写覆盖。接上 MCP 后可说「我是研发，安装研发套装」。
+                          </p>
+                        </div>
+                        <a-space wrap>
+                          <a-button type="outline" @click="planExportRef?.openPlan()">
+                            预览安装计划
+                          </a-button>
+                          <a-button type="outline" @click="planExportRef?.openExport()">
+                            导出片段
+                          </a-button>
+                          <a-button type="outline" @click="goAiResourceList">管理</a-button>
+                          <PermAction code="ai.resource:manage">
+                            <template #default="{ disabled, reason }">
+                              <a-tooltip v-if="disabled" :content="reason || '无权限'">
+                                <span class="disabled-btn-wrap">
+                                  <a-button type="primary" :disabled="true">覆盖</a-button>
+                                </span>
+                              </a-tooltip>
+                              <a-button v-else type="primary" @click="goAiResourceCreate">
+                                覆盖
                               </a-button>
-                            </div>
-                            <pre class="ai-mcp-pre">{{ aiMcpSnippet }}</pre>
+                            </template>
+                          </PermAction>
+                        </a-space>
+                      </div>
+                      <div class="ai-knowledge-strip">
+                        <div class="ai-knowledge-stats">
+                          <div class="ai-knowledge-stat">
+                            <span class="ai-knowledge-num">{{ aiResourceBaselineCount }}</span>
+                            <span class="ai-knowledge-label">继承</span>
                           </div>
-                        </a-collapse-item>
-                      </a-collapse>
+                          <div class="ai-knowledge-stat">
+                            <span class="ai-knowledge-num">{{ aiResourceOverlayCount }}</span>
+                            <span class="ai-knowledge-label">本项目</span>
+                          </div>
+                        </div>
+                        <div class="ai-knowledge-body">
+                          <p class="ai-knowledge-tip">
+                            {{
+                              aiResourceOverlayCount > 0
+                                ? '已有项目覆盖，检索时同名条目以本空间为准。'
+                                : '尚未覆盖：空空间也会搜到研发/测试/运维角色基线。'
+                            }}
+                          </p>
+                          <div v-if="aiSpaceUsagePrompts.length" class="ai-nl-phrases">
+                            <span class="ai-nl-phrases-label">接上 MCP 后可说</span>
+                            <a-button
+                              v-for="p in aiSpaceUsagePrompts"
+                              :key="p"
+                              size="small"
+                              type="outline"
+                              @click="copyAiSpacePhrase(p)"
+                            >
+                              {{ p }}
+                            </a-button>
+                          </div>
+                          <ul v-if="aiResourcePreview.length" class="ai-knowledge-list">
+                            <li
+                              v-for="item in aiResourcePreview"
+                              :key="item.id"
+                              class="ai-knowledge-item"
+                            >
+                              <a
+                                class="primary-link"
+                                href="javascript:;"
+                                @click.prevent="goAiResourceOpen(item)"
+                              >
+                                {{ item.title }}
+                              </a>
+                              <a-tag v-if="item.kind === 'knowledge'" size="small">运维知识</a-tag>
+                              <a-tag v-else-if="item.overridden" size="small" color="purple">覆盖</a-tag>
+                              <a-tag
+                                v-if="item.consume && item.consume !== 'live'"
+                                size="small"
+                                color="arcoblue"
+                              >
+                                {{ aiConsumeLabel(item.consume) }}
+                              </a-tag>
+                              <a-tag v-if="item.enabled === false" size="small" color="orangered">
+                                已停用
+                              </a-tag>
+                              <a-tag v-if="item.grant_hint" size="small" color="orangered">
+                                {{ aiGrantHintLabel(item.grant_hint) }}
+                              </a-tag>
+                              <span class="ai-knowledge-surface">{{ item.audience }}</span>
+                            </li>
+                          </ul>
+                        </div>
+                      </div>
                     </section>
 
                     <section id="ai-knowledge" class="detail-block ai-config-section">
@@ -1316,7 +1526,7 @@
                         <div>
                           <h3 class="detail-block-title">运维知识（共用）</h3>
                           <p class="ai-section-lead">
-                            页内助手与 IDE 拉语境时都会带上。先写 1～2 条高频处置即可，不挡起步。
+                            页内助手与项目智能体拉语境时都会带上。先写 1～2 条高频处置即可，不挡起步。
                           </p>
                         </div>
                         <a-space wrap>
@@ -1349,9 +1559,9 @@
                         <div class="ai-knowledge-body">
                           <p class="ai-knowledge-tip">
                             {{
-                              aiKnowledgeCount > 0
-                                ? '已有知识可被页内与 IDE 引用。'
-                                : '尚无条目：可在发版 / 构建失败等高频场景各写一条。'
+                            aiKnowledgeCount > 0
+                              ? '已有知识可被页内与项目智能体引用。'
+                              : '尚无条目：可在发版 / 构建失败等高频场景各写一条。'
                             }}
                           </p>
                           <ul v-if="aiKnowledgePreview.length" class="ai-knowledge-list">
@@ -1397,7 +1607,7 @@
                     show-overview-header
                     kind-filterable
                     overview-title="操作记录"
-                    overview-subtitle="空间治理审计：基础信息与成员、项目凭证、构建/发版策略。展开行可查看配置差异。"
+                    overview-subtitle="空间治理审计：基础信息与成员、项目凭证、构建/发版/质量策略。展开行可查看配置差异。"
                   />
                 </div>
               </a-tab-pane>
@@ -1560,6 +1770,8 @@
       :action="reviewAction"
       @done="onReviewDone"
     />
+
+    <SpaceAiPlanExportDrawers ref="planExportRef" :namespace-code="detail?.code || ''" />
   </div>
 </template>
 
@@ -1567,12 +1779,13 @@
 import { ref, computed, onMounted, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Message, Modal } from '@arco-design/web-vue'
-import { IconLeft, IconEdit, IconPlus, IconSafe, IconMoreVertical, IconDelete, IconPoweroff, IconCode, IconApps, IconRefresh, IconRobot, IconCopy, IconBook } from '@arco-design/web-vue/es/icon'
+import { IconLeft, IconEdit, IconPlus, IconSafe, IconMoreVertical, IconDelete, IconPoweroff, IconCode, IconApps, IconRefresh, IconRobot, IconBook } from '@arco-design/web-vue/es/icon'
 import API from '@/api'
 import OperationLogPanel from '@/components/OperationLogPanel.vue'
 import PermAction from '@/components/PermAction.vue'
 import AccessReviewModal from '@/components/AccessReviewModal.vue'
 import ModalSubmitFooter from '@/components/ModalSubmitFooter.vue'
+import SpaceAiPlanExportDrawers from '@/components/SpaceAiPlanExportDrawers.vue'
 import DetailTabOverviewShell from '@/components/shared/DetailTabOverviewShell.vue'
 import DetailTabMetricChip from '@/components/shared/DetailTabMetricChip.vue'
 import DetailTabStatusPanel from '@/components/shared/DetailTabStatusPanel.vue'
@@ -1585,6 +1798,18 @@ import { namespaceSystemTag, visibleNamespaceLabels } from '@/utils/namespace'
 import { usePendingAccessRequests } from '@/composables/usePendingAccessRequests'
 import { usePendingExecutionApprovals } from '@/composables/usePendingExecutionApprovals'
 import { useAuthzStore } from '@/stores/authz'
+import { agentHighestPurpose, agentRoleMeta, agentClientLabel, ensureAiCatalog, AI_AGENT_PURPOSE_OPTIONS, AI_SPACE_USAGE_PROMPTS, AI_CONSUME_OPTIONS, AI_GRANT_HINT_OPTIONS } from '@/utils/aiCatalog'
+import { isAiAgentAccount } from '@/utils/agentClientGuides'
+import {
+  canOpenEventResource,
+  ensureEventCatalog,
+  eventOperator,
+  eventResourceRoute,
+  eventSummary,
+  eventTypeLabel,
+  formatEventTime,
+  resolveEventOperatorLabels,
+} from '@/utils/operationLog'
 
 import {
   applicationReleaseApprovalProviderLabel,
@@ -1597,6 +1822,7 @@ const router = useRouter()
 const { goBack } = useFootprintBack({ name: 'ProjectList' })
 const loading = ref(false)
 const detail = ref(null)
+const planExportRef = ref(null)
 const visibleLabels = computed(() => visibleNamespaceLabels(detail.value?.labels))
 const { activeTab } = useTabAnchor(['basic', 'members', 'credentials', 'delivery', 'ai', 'events'], {
   legacyTabMap: { service_accounts: 'credentials', deploy: 'delivery' },
@@ -1607,6 +1833,7 @@ const deliveryLoaded = ref(false)
 const deliveryLoadWarning = ref('')
 const releasePolicy = ref(null)
 const buildPolicy = ref(null)
+const qualityPolicy = ref(null)
 const buildTemplateNameMap = ref(new Map())
 const promoteTemplateNameMap = ref(new Map())
 
@@ -1614,8 +1841,12 @@ const aiLoading = ref(false)
 const aiLoaded = ref(false)
 const aiLoadWarning = ref('')
 const aiQuotaView = ref(null)
+const aiAgentPolicy = ref(null)
 const aiLlmView = ref(null)
 const aiKnowledgeItems = ref([])
+const aiResourceItems = ref([])
+const aiAgentRecentOps = ref([])
+const aiAgentOpsLoading = ref(false)
 
 const buildAgentChips = computed(() => {
   const labels = buildPolicy.value?.default_agent_labels
@@ -1647,6 +1878,15 @@ const releasePolicyConfigured = computed(
 )
 const buildPolicySummary = computed(() => (buildPolicyConfigured.value ? '已配置' : '未配置'))
 const releasePolicySummary = computed(() => (releasePolicyConfigured.value ? '已配置' : '未配置'))
+const qualityPolicyCustom = computed(() => qualityPolicy.value?.mode === 'custom')
+const qualityOverrideCount = computed(() => Number(qualityPolicy.value?.override_count || 0))
+const qualityPolicySummary = computed(() => {
+  if (qualityPolicyCustom.value) {
+    const n = qualityOverrideCount.value
+    return n > 0 ? `加严 ${n} 档` : '空间加严'
+  }
+  return '沿用系统'
+})
 const releaseProviderLabel = computed(() =>
   applicationReleaseApprovalProviderLabel(releasePolicy.value?.approval_provider || 'builtin'),
 )
@@ -1690,10 +1930,11 @@ const releasePromoteTemplateLabel = computed(() => {
 const deliveryCompleteness = computed(() => {
   const b = buildPolicyConfigured.value
   const r = releasePolicyConfigured.value
-  if (b && r) return { label: '双策略已配', color: 'green', hint: '' }
+  const qHint = qualityPolicyCustom.value ? ' · 质量已加严' : ''
+  if (b && r) return { label: '策略已配', color: 'green', hint: qHint.replace(/^ · /, '') }
   if (!b && !r) return { label: '待完善', color: 'orangered', hint: '可先配发版路径与晋升' }
-  if (!b) return { label: '构建待配', color: 'orangered', hint: '发版已可用' }
-  return { label: '发版待配', color: 'orangered', hint: '构建已可用' }
+  if (!b) return { label: '构建待配', color: 'orangered', hint: `发版已可用${qHint}` }
+  return { label: '发版待配', color: 'orangered', hint: `构建已可用${qHint}` }
 })
 
 const loadDeliveryPolicies = async () => {
@@ -1706,6 +1947,7 @@ const loadDeliveryPolicies = async () => {
     const results = await Promise.allSettled([
       API.mdeploy.SpaceReleasePolicyDescribe({ namespace: ns }),
       API.flow.SpaceBuildPolicyDescribe({ namespace: ns }),
+      API.flow.SpaceQualityPolicyDescribe({ namespace: ns }),
       API.flow.PipelineTemplateList({ page_number: 1, page_size: 200 }),
     ])
     const warnings = []
@@ -1721,9 +1963,15 @@ const loadDeliveryPolicies = async () => {
       buildPolicy.value = null
       warnings.push('构建策略加载失败')
     }
-    const nameMap = new Map()
     if (results[2].status === 'fulfilled') {
-      for (const tpl of results[2].value?.items || []) {
+      qualityPolicy.value = results[2].value || null
+    } else {
+      qualityPolicy.value = null
+      warnings.push('质量门禁加载失败')
+    }
+    const nameMap = new Map()
+    if (results[3].status === 'fulfilled') {
+      for (const tpl of results[3].value?.items || []) {
         if (tpl?.id) nameMap.set(tpl.id, tpl.name || tpl.id)
       }
     }
@@ -1746,14 +1994,43 @@ const goReleasePolicyEdit = () => {
 const goBuildPolicyEdit = () => {
   router.push({ name: 'ProjectBuildPolicyEdit', params: { id: route.params.id } })
 }
+const goQualityPolicyEdit = () => {
+  router.push({ name: 'ProjectQualityPolicyEdit', params: { id: route.params.id } })
+}
 const goAiQuotaEdit = () => {
   router.push({ name: 'ProjectAiQuotaEdit', params: { id: route.params.id } })
+}
+const goAiAgentPolicyEdit = () => {
+  router.push({ name: 'ProjectAiAgentPolicyEdit', params: { id: route.params.id } })
 }
 const goAiLlmEdit = () => {
   router.push({ name: 'ProjectAiLlmEdit', params: { id: route.params.id } })
 }
 const goAiKnowledgeList = () => {
   router.push({ name: 'ProjectAiKnowledgeList', params: { id: route.params.id } })
+}
+const goAiResourceList = () => {
+  router.push({ name: 'ProjectAiResourceList', params: { id: route.params.id } })
+}
+const goAiResourceCreate = () => {
+  router.push({ name: 'ProjectAiResourceCreate', params: { id: route.params.id } })
+}
+const goAiResourceOpen = (item) => {
+  if (item?.kind === 'knowledge') {
+    goAiKnowledgeEdit(item)
+    return
+  }
+  if (item?.overridden || item?.owner_scope === 'namespace') {
+    router.push({
+      name: 'ProjectAiResourceEdit',
+      params: { id: route.params.id, rid: item.overlay_id || item.id },
+    })
+    return
+  }
+  router.push({
+    name: 'ProjectAiResourceView',
+    params: { id: route.params.id, rid: item.baseline_id || item.id },
+  })
 }
 const goAiKnowledgeCreate = () => {
   router.push({ name: 'ProjectAiKnowledgeCreate', params: { id: route.params.id } })
@@ -1766,29 +2043,8 @@ const goAiKnowledgeEdit = (record) => {
   })
 }
 
-/** 项目 AI 机器人：ai_* 用途角色或命名启发式 */
-const isAiReaderAccount = (record) => {
-  if (!record) return false
-  const roles = record.roles || []
-  const aiRole = new Set([
-    'ai_reader',
-    'ai_knowledge_writer',
-    'ai_dev_definer',
-    'ai_dev_runner',
-    'ai_tester',
-    'ai_ops',
-  ])
-  if (roles.some((r) => aiRole.has(r?.name || r))) return true
-  const blob = `${record.user_name || ''} ${record.display_name || ''} ${record.description || ''} ${record.name || ''}`.toLowerCase()
-  return (
-    blob.includes('ai-reader') ||
-    blob.includes('ai_reader') ||
-    blob.includes('cursor-ai') ||
-    blob.includes('ide agent') ||
-    blob.includes('ai-knowledge') ||
-    blob.includes('ai-dev')
-  )
-}
+/** 项目智能体：ai_* 用途角色或命名启发式 */
+const isAiReaderAccount = (record) => isAiAgentAccount(record)
 
 const aiAgentAccounts = computed(() =>
   (serviceAccounts.value || []).filter((s) => isAiReaderAccount(s)),
@@ -1801,6 +2057,7 @@ const aiReaderKeyCount = computed(() =>
 )
 
 const TIER_RANK = { L0: 0, L1: 1, L2: 2, L2r: 3, Lt: 4, L3: 5, Lx: 6 }
+
 
 const aiIdeHighestTier = computed(() => {
   let best = null
@@ -1825,10 +2082,18 @@ const aiIdeTierSummary = computed(() => {
 })
 
 const aiIdeReady = computed(() => aiReaderAccounts.value.length > 0)
+const aiAgentPolicyLabel = computed(() => {
+  const pol = aiAgentPolicy.value
+  if (!pol || pol.unrestricted) return '不限制，可开通 L0～L3 / 自定义。L0 研发仍能安装研发套装。'
+  const labels = (AI_AGENT_PURPOSE_OPTIONS || [])
+    .filter((p) => (pol.allowed_purposes || []).includes(p.value))
+    .map((p) => p.label || p.value)
+  return labels.length ? `允许：${labels.join(' · ')}` : '已限制'
+})
 const aiIdeStatusLabel = computed(() => {
   if (!aiIdeReady.value) return '待开通'
   const h = aiIdeHighestTier.value
-  if (h?.tier === 'L0') return '已有只读机器人'
+  if (h?.tier === 'L0') return '已有只读智能体'
   if (h?.tier) return `最高 ${h.tier}`
   return '已开通'
 })
@@ -1838,23 +2103,21 @@ const aiIdeMetricLabel = computed(() =>
     : '未开通',
 )
 const aiIdeNextStep = computed(() => {
-  if (!aiIdeReady.value) return '创建 L0/L1 机器人'
-  if (aiReaderKeyCount.value <= 0) return '签发 API Key → 本机 MCP'
-  const h = aiIdeHighestTier.value
-  if (h?.tier === 'L0') return '可升 L1 写知识，或继续只读 MCP'
-  return '本机 MCP / 直调 OpenAPI'
+  if (!aiIdeReady.value) return '点右上角开通'
+  if (aiReaderKeyCount.value <= 0) return '进入智能体签发 Key'
+  return '进入智能体看接入引导'
 })
 const aiIdePrimaryLabel = computed(() =>
-  aiIdeReady.value ? '管理 API Key' : '开通 AI 机器人',
+  aiIdeReady.value ? '进入智能体' : '开通智能体',
 )
 const aiBotCreateLabel = computed(() =>
-  aiAgentAccounts.value.length ? '再开一类机器人' : '开通 AI 只读机器人',
+  aiAgentAccounts.value.length ? '再开一类智能体' : '开通只读智能体',
 )
 
 const aiTabNextLabel = computed(() => {
   if (!aiLlmEnabled.value && !aiIdeReady.value) return '任选一条路径起步'
   if (!aiLlmEnabled.value) return '可配页内大模型'
-  if (!aiIdeReady.value) return '可开 IDE 机器人'
+  if (!aiIdeReady.value) return '可开项目智能体'
   if (aiKnowledgeCount.value === 0) return '可选补知识'
   return '两路可用'
 })
@@ -1882,53 +2145,31 @@ const honorAiHash = () => {
 }
 
 const aiBotColumns = [
-  { title: '名称', slotName: 'name', width: 220 },
-  { title: '用途档位', slotName: 'purpose', width: 160 },
-  { title: '角色', slotName: 'roles', width: 160, ellipsis: true, tooltip: true },
+  { title: '名称', slotName: 'name', width: 260 },
+  { title: '档位', slotName: 'purpose', width: 180 },
   { title: 'API Key', slotName: 'keys', width: 88, align: 'right' },
-  { title: '风险摘要', slotName: 'risk', width: 140 },
   { title: '状态', slotName: 'enabled', width: 88, align: 'center' },
-  { title: '操作', slotName: 'actions', width: 220, align: 'center' },
+  { title: '操作', slotName: 'actions', width: 200, align: 'center' },
 ]
-
-const aiBotRoleNames = (record) => {
-  const roles = record?.roles || []
-  return roles
-    .map((r) => r?.display_name || r?.name || (typeof r === 'string' ? r : ''))
-    .filter(Boolean)
-}
 
 const aiBotPurpose = (record) => {
   const names = (record?.roles || [])
     .map((r) => r?.name || (typeof r === 'string' ? r : ''))
     .filter(Boolean)
-  if (names.includes('ai_ops')) return { tier: 'L3', label: 'AI 运维助手' }
-  if (names.includes('ai_tester')) return { tier: 'Lt', label: 'AI 测试助手' }
-  if (names.includes('ai_dev_runner')) return { tier: 'L2r', label: 'AI 研发可跑' }
-  if (names.includes('ai_dev_definer')) return { tier: 'L2', label: 'AI 研发定义' }
-  if (names.includes('ai_knowledge_writer')) return { tier: 'L1', label: 'AI 知识写手' }
-  if (names.length === 1 && names[0] === 'ai_reader') {
-    return { tier: 'L0', label: 'AI 只读' }
-  }
-  if (names.includes('ai_reader') && names.length > 1) {
+  if (!names.length) return { tier: '—', label: '待归类' }
+  if (names.length === 1) {
+    const meta = agentRoleMeta(names[0])
+    if (meta.tier) return { tier: meta.tier, label: meta.label || names[0] }
     return { tier: 'Lx', label: '自定义' }
   }
-  if (names.includes('ai_reader')) {
-    return { tier: 'L0', label: 'AI 只读' }
+  const highest = agentHighestPurpose(names)
+  if (highest?.tier) {
+    return {
+      tier: highest.tier,
+      label: `${highest.label || highest.tier}（组合）`,
+    }
   }
-  return { tier: '—', label: '待归类' }
-}
-
-const aiBotRiskSummary = (record) => {
-  const p = aiBotPurpose(record)
-  if (p.tier === 'L0') return '低（只读）'
-  if (p.tier === 'L1') return '中（知识写）'
-  if (p.tier === 'L2') return '中（定义写）'
-  if (p.tier === 'L2r') return '中（含 run）'
-  if (p.tier === 'Lt') return '中（测试跑批）'
-  if (p.tier === 'L3') return '高（运维写）'
-  if (p.tier === 'Lx') return '视勾选能力'
-  return '—'
+  return { tier: 'Lx', label: '自定义' }
 }
 
 const goCreateAiBot = () => {
@@ -1968,10 +2209,10 @@ const aiOnboarding = computed(() => {
     return {
       type: 'info',
       title: '还没接上任何路径。',
-      desc: '页内助手先启用大模型；Cursor 先开通 AI 机器人（默认 L0 只读）。下方「先选场景」有说明。',
+      desc: '页内助手先启用大模型；项目智能体先开通（默认 L0 只读）。下方「先选场景」有说明。',
       actions: [
         { label: '配置大模型', run: goAiLlmEdit },
-        { label: '开通 AI 机器人', run: goAiIdePrimary },
+        { label: '开通智能体', run: goAiIdePrimary },
       ],
     }
   }
@@ -1986,50 +2227,21 @@ const aiOnboarding = computed(() => {
   if (!ideOk) {
     return {
       type: 'info',
-      title: '要用 Cursor？',
-      desc: '开通 AI 机器人并签发 API Key，再把下方 MCP 配置贴到本机。',
-      actions: [{ label: '开通 AI 机器人', run: goAiIdePrimary }],
+      title: '要用 Cursor / Copilot / Codex？',
+      desc: '开通项目智能体，进入后签发 API Key，再按该页引导接到本机客户端。',
+      actions: [{ label: '开通智能体', run: goAiIdePrimary }],
     }
   }
   if (aiLoaded.value && aiKnowledgeCount.value === 0) {
     return {
       type: 'info',
       title: '可选：补运维知识',
-      desc: '写几条本空间常见故障处置，页内与 IDE 回答会更贴团队习惯。',
+      desc: '写几条本空间常见故障处置，页内与智能体回答会更贴团队习惯。',
       actions: [{ label: '新建知识', run: goAiKnowledgeCreate }],
     }
   }
   return null
 })
-
-const aiMcpSnippet = computed(() => {
-  const ns = detail.value?.code || '<空间 code>'
-  const base =
-    typeof window !== 'undefined' && window.location?.origin
-      ? window.location.origin
-      : 'https://your-shipdeck.example.com'
-  return `{
-  "mcpServers": {
-    "shipdeck": {
-      "command": "shipdeck-mcp",
-      "env": {
-        "SHIPDECK_BASE_URL": "${base}",
-        "SHIPDECK_API_KEY": "<API_KEY>",
-        "SHIPDECK_NAMESPACE": "${ns}"
-      }
-    }
-  }
-}`
-})
-
-const copyAiMcpSnippet = async () => {
-  try {
-    await navigator.clipboard.writeText(aiMcpSnippet.value)
-    Message.success('已复制 MCP 配置，请替换 <API_KEY> 后写入 Cursor')
-  } catch {
-    Message.error('复制失败，请手动选中下方文本')
-  }
-}
 
 const goCredentialsTab = () => {
   activeTab.value = 'credentials'
@@ -2037,7 +2249,57 @@ const goCredentialsTab = () => {
 
 const goAiAgentOpsLog = () => {
   app.value.current_system = 'DevelopSystem'
-  router.push({ name: 'OperationLogList' })
+  router.push({
+    name: 'OperationLogList',
+    query: {
+      actor_kind: 'service_account',
+      ...(detail.value?.code ? { space_code: detail.value.code } : {}),
+    },
+  })
+}
+
+const loadAiAgentRecentOps = async () => {
+  const code = detail.value?.code
+  if (!code) {
+    aiAgentRecentOps.value = []
+    return
+  }
+  aiAgentOpsLoading.value = true
+  try {
+    await ensureEventCatalog().catch(() => {})
+    const resp = await API.flow.EventList({
+      page_number: 1,
+      page_size: 5,
+      order_by: 'DESC',
+      actor_kind: 'service_account',
+      space_code: code,
+    })
+    aiAgentRecentOps.value = resp?.items || []
+    await resolveEventOperatorLabels(aiAgentRecentOps.value)
+  } catch {
+    aiAgentRecentOps.value = []
+  } finally {
+    aiAgentOpsLoading.value = false
+  }
+}
+
+const formatAiAgentEventLine = (ev) => {
+  const when = formatEventTime(ev?.time || ev?.created_at)
+  const who = eventOperator(ev)
+  const action = eventTypeLabel(ev?.type)
+  const name = ev?.resource_name || eventSummary(ev)
+  return `${when} · ${who} · ${action} · ${name}`
+}
+
+const canOpenAiAgentEvent = (ev) => canOpenEventResource(ev)
+
+const openAiAgentEvent = (ev) => {
+  const loc = eventResourceRoute(ev)
+  if (loc) router.push(loc)
+}
+
+const refreshAiIdeSection = async () => {
+  await Promise.all([loadServiceAccounts(), loadAiAgentRecentOps()])
 }
 
 const goAiIdePrimary = () => {
@@ -2050,7 +2312,7 @@ const goAiIdePrimary = () => {
   router.push({
     name: 'ServiceAccountCreate',
     params: { id: detail.value.id },
-    query: { purpose: 'ai_reader' },
+    query: { purpose: 'ai_agent' },
   })
 }
 
@@ -2081,6 +2343,32 @@ const aiKnowledgePreview = computed(() =>
     enabled: e.enabled !== false,
   })),
 )
+const aiResourceBaselineCount = computed(
+  () =>
+    (aiResourceItems.value || []).filter(
+      (e) => e && e.owner_scope === 'role' && !e.overridden,
+    ).length,
+)
+const aiResourceOverlayCount = computed(
+  () =>
+    (aiResourceItems.value || []).filter(
+      (e) => e && e.kind !== 'knowledge' && (e.overridden || e.owner_scope === 'namespace'),
+    ).length,
+)
+const aiResourcePreview = computed(() => (aiResourceItems.value || []).slice(0, 4))
+const aiSpaceUsagePrompts = computed(() => (AI_SPACE_USAGE_PROMPTS || []).filter(Boolean))
+const aiConsumeLabel = (v) =>
+  (AI_CONSUME_OPTIONS || []).find((o) => o.value === v)?.label || v || ''
+const aiGrantHintLabel = (v) =>
+  (AI_GRANT_HINT_OPTIONS || []).find((o) => o.value === v)?.label || v || ''
+const copyAiSpacePhrase = async (text) => {
+  try {
+    await navigator.clipboard.writeText(String(text || ''))
+    Message.success('已复制，粘贴到已接入 MCP 的 Agent 对话即可')
+  } catch {
+    Message.error('复制失败')
+  }
+}
 const aiQuotaFact = (key) => {
   const v = aiQuotaView.value?.effective?.[key]
   if (v == null || Number(v) === 0) return '不限'
@@ -2095,10 +2383,21 @@ const loadAiSettings = async () => {
   const warnings = []
   try {
     try {
+      await ensureAiCatalog()
+    } catch {
+      /* catalog optional for metrics; tier labels degrade */
+    }
+    try {
       aiQuotaView.value = await API.ai.GetSpaceQuota(code)
     } catch {
       aiQuotaView.value = null
       warnings.push('配额')
+    }
+    try {
+      aiAgentPolicy.value = await API.ai.GetAgentPolicy(code)
+    } catch {
+      aiAgentPolicy.value = null
+      warnings.push('智能体档位')
     }
     try {
       aiLlmView.value = await API.ai.GetSpaceLLM(code)
@@ -2113,8 +2412,16 @@ const loadAiSettings = async () => {
       aiKnowledgeItems.value = []
       warnings.push('Runbook')
     }
+    try {
+      const resp = await API.ai.ListAIResources({ namespace: code })
+      aiResourceItems.value = resp?.items || []
+    } catch {
+      aiResourceItems.value = []
+      warnings.push('AI 规范')
+    }
     // IDE 卡依赖服务账号列表（与「项目凭证」同源）
     await loadServiceAccounts()
+    await loadAiAgentRecentOps()
     await refreshPendingExecution()
     aiLoaded.value = true
     if (warnings.length) {
@@ -2725,6 +3032,7 @@ const goAPIKeys = (record) => {
       id: detail.value.id,
       saId: record.id,
     },
+    query: isAiAgentAccount(record) ? { purpose: 'ai_agent' } : {},
   })
 }
 
@@ -2889,7 +3197,7 @@ onMounted(async () => {
 
 .delivery-hub-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
 }
 .ai-tab .detail-block + .detail-block {
@@ -3125,6 +3433,50 @@ onMounted(async () => {
   color: var(--color-text-4);
 }
 
+.ai-agent-recent {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--color-border-2);
+}
+
+.ai-agent-recent-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.ai-agent-recent-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-2);
+}
+
+.ai-agent-recent-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ai-agent-recent-list li {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--color-text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-agent-recent-empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--color-text-3);
+}
+
 .ai-bot-roles {
   font-size: 12px;
   color: var(--color-text-2);
@@ -3150,52 +3502,6 @@ onMounted(async () => {
 .ai-onboarding-text strong {
   color: var(--color-text-1);
   font-weight: 600;
-}
-
-.ai-mcp-collapse {
-  margin-top: 12px;
-}
-
-.ai-mcp-collapse :deep(.arco-collapse-item-header) {
-  padding-left: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--color-text-2);
-}
-
-.ai-mcp-collapse :deep(.arco-collapse-item-content) {
-  padding-left: 0;
-  padding-right: 0;
-}
-
-.ai-mcp-box {
-  padding: 10px 12px;
-  border: 1px solid var(--color-border-2);
-  background: var(--color-fill-1);
-}
-
-.ai-mcp-box-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 6px;
-  font-size: 12px;
-  color: var(--color-text-3);
-}
-
-.ai-mcp-pre {
-  margin: 0;
-  padding: 8px 10px;
-  max-height: 160px;
-  overflow: auto;
-  font-size: 11px;
-  line-height: 1.45;
-  color: var(--color-text-2);
-  background: var(--color-bg-1);
-  border: 1px solid var(--color-border-1);
-  white-space: pre-wrap;
-  word-break: break-all;
 }
 
 .ai-knowledge-strip {
@@ -3243,6 +3549,19 @@ onMounted(async () => {
   margin: 0;
   font-size: 12px;
   line-height: 1.5;
+  color: var(--color-text-3);
+}
+
+.ai-nl-phrases {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 0;
+}
+
+.ai-nl-phrases-label {
+  font-size: 12px;
   color: var(--color-text-3);
 }
 
@@ -3302,6 +3621,10 @@ onMounted(async () => {
   );
 }
 
+.delivery-hub-card.is-quality {
+  border-color: rgba(var(--success-6), 0.28);
+}
+
 .delivery-hub-card-top {
   display: flex;
   align-items: center;
@@ -3325,6 +3648,12 @@ onMounted(async () => {
   color: rgb(var(--primary-6));
   border-color: rgba(var(--primary-6), 0.35);
   background: rgba(var(--primary-6), 0.06);
+}
+
+.delivery-hub-icon.is-quality {
+  color: rgb(var(--success-6));
+  border-color: rgba(var(--success-6), 0.35);
+  background: rgba(var(--success-6), 0.06);
 }
 
 .delivery-hub-title {
@@ -3464,7 +3793,7 @@ onMounted(async () => {
   line-height: 1.5;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1100px) {
   .delivery-hub-grid {
     grid-template-columns: 1fr;
   }
@@ -3690,6 +4019,14 @@ onMounted(async () => {
   gap: 2px;
   min-width: 0;
   text-align: left;
+}
+
+.ai-bot-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
 .member-user-main {

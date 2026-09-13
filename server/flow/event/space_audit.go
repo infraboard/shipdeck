@@ -11,6 +11,7 @@ func SpaceAuditBizResourceKinds() []string {
 		ResourceKindServiceAccount,
 		ResourceKindSpaceBuildPolicy,
 		ResourceKindSpaceReleasePolicy,
+		ResourceKindSpaceQualityPolicy,
 	}
 }
 

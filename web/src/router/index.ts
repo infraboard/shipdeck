@@ -16,6 +16,13 @@ const router = createRouter({
           path: 'product',
           name: 'ProductPage',
           component: () => import('@/pages/frontend/ProductPage.vue'),
+          meta: { title: '产品' },
+        },
+        {
+          path: 'docs',
+          name: 'DocsPage',
+          component: () => import('@/pages/frontend/DocsPage.vue'),
+          meta: { title: '文档' },
         },
       ],
     },
@@ -23,6 +30,7 @@ const router = createRouter({
       path: '/login',
       name: 'LoginPage',
       component: () => import('@/pages/login/LoginPage.vue'),
+      meta: { title: '登录' },
     },
     {
       path: '/session-expired',
@@ -115,11 +123,61 @@ const router = createRouter({
           },
         },
         {
+          path: ':id/ai/agent-policy/edit',
+          name: 'ProjectAiAgentPolicyEdit',
+          component: () => import('@/pages/project/ProjectAiAgentPolicyFormPage.vue'),
+          meta: {
+            title: '智能体档位',
+            parentTitle: '项目管理',
+            activeMenu: 'ProjectList',
+          },
+        },
+        {
           path: ':id/ai/llm/edit',
           name: 'ProjectAiLlmEdit',
           component: () => import('@/pages/project/ProjectAiLlmFormPage.vue'),
           meta: {
             title: '大模型',
+            parentTitle: '项目管理',
+            activeMenu: 'ProjectList',
+          },
+        },
+        {
+          path: ':id/ai/resources',
+          name: 'ProjectAiResourceList',
+          component: () => import('@/pages/project/ProjectAiResourceListPage.vue'),
+          meta: {
+            title: '空间 AI 资源',
+            parentTitle: '项目管理',
+            activeMenu: 'ProjectList',
+          },
+        },
+        {
+          path: ':id/ai/resources/create',
+          name: 'ProjectAiResourceCreate',
+          component: () => import('@/pages/project/ProjectAiResourceFormPage.vue'),
+          meta: {
+            title: '覆盖项目规范',
+            parentTitle: '项目管理',
+            activeMenu: 'ProjectList',
+          },
+        },
+        {
+          path: ':id/ai/resources/:rid/view',
+          name: 'ProjectAiResourceView',
+          component: () => import('@/pages/project/ProjectAiResourceViewPage.vue'),
+          meta: {
+            title: '查看 AI 资源',
+            parentTitle: '项目管理',
+            activeMenu: 'ProjectList',
+          },
+        },
+        {
+          path: ':id/ai/resources/:rid/edit',
+          name: 'ProjectAiResourceEdit',
+          component: () => import('@/pages/project/ProjectAiResourceFormPage.vue'),
+          meta: {
+            title: '编辑项目规范',
             parentTitle: '项目管理',
             activeMenu: 'ProjectList',
           },
@@ -160,6 +218,16 @@ const router = createRouter({
           component: () => import('@/pages/project/ProjectBuildPolicyFormPage.vue'),
           meta: {
             title: '构建策略',
+            parentTitle: '项目管理',
+            activeMenu: 'ProjectList',
+          },
+        },
+        {
+          path: ':id/quality-policy/edit',
+          name: 'ProjectQualityPolicyEdit',
+          component: () => import('@/pages/project/ProjectQualityPolicyFormPage.vue'),
+          meta: {
+            title: '质量门禁',
             parentTitle: '项目管理',
             activeMenu: 'ProjectList',
           },
@@ -214,6 +282,16 @@ const router = createRouter({
           component: () => import('@/pages/project/ServiceAccountApiKeyFormPage.vue'),
           meta: {
             title: '创建 API Key',
+            parentTitle: '项目管理',
+            activeMenu: 'ProjectList',
+          },
+        },
+        {
+          path: ':id/service-accounts/:saId/api-keys/:keyId/edit',
+          name: 'ServiceAccountApiKeyEdit',
+          component: () => import('@/pages/project/ServiceAccountApiKeyFormPage.vue'),
+          meta: {
+            title: '调整 API Key 能力',
             parentTitle: '项目管理',
             activeMenu: 'ProjectList',
           },
@@ -421,6 +499,35 @@ const router = createRouter({
           meta: {
             title: '编辑接入',
             parentTitle: '模型接入',
+          },
+        },
+        {
+          path: 'ai-baselines',
+          name: 'PlatformAiBaseline',
+          component: () => import('@/pages/settings/PlatformAiBaselineListPage.vue'),
+          meta: {
+            title: '作业规范',
+            parentTitle: '系统设置',
+          },
+        },
+        {
+          path: 'ai-baselines/create',
+          name: 'PlatformAiBaselineCreate',
+          component: () => import('@/pages/settings/PlatformAiBaselineFormPage.vue'),
+          meta: {
+            title: '新建技能',
+            parentTitle: '作业规范',
+            activeMenu: 'PlatformAiBaseline',
+          },
+        },
+        {
+          path: 'ai-baselines/:id/edit',
+          name: 'PlatformAiBaselineEdit',
+          component: () => import('@/pages/settings/PlatformAiBaselineFormPage.vue'),
+          meta: {
+            title: '编辑作业规范',
+            parentTitle: '作业规范',
+            activeMenu: 'PlatformAiBaseline',
           },
         },
         {
@@ -1761,5 +1868,9 @@ const router = createRouter({
 
 // 导航守卫
 router.beforeEach(beforeEach)
+router.afterEach((to) => {
+  const page = typeof to.meta.title === 'string' ? to.meta.title : ''
+  document.title = page ? `${page} · 研发交付平台` : '研发交付平台'
+})
 
 export default router

@@ -41,6 +41,7 @@ func (i *ArtifactServiceImpl) Init() error {
 			&artifact.MiscEvidence{},
 			&artifact.ArtifactQualityProfile{},
 			&artifact.ArtifactQualityEnvSettings{},
+			&artifact.SpaceQualityPolicy{},
 		); err != nil {
 			i.log.Error().Msgf("auto migrate error, %s", err)
 			return err

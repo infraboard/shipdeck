@@ -180,6 +180,28 @@ func (h *ArtifactRestfulApiHandler) Init() error {
 		Writes(artifact.ArtifactQualityEnvSettings{}).
 		Returns(200, "OK", artifact.ArtifactQualityEnvSettings{}))
 
+	ws.Route(ws.GET("/space-quality-policy").To(h.DescribeSpaceQualityPolicy).
+		Doc("查询空间质量门禁策略").
+		Notes("按 namespace 查询；无记录返回 mode=inherit。响应含 system_baseline 与 effective 供 UI 对照。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.QueryParameter("namespace", "空间编码").DataType("string").Required(true)).
+		Writes(artifact.SpaceQualityPolicy{}).
+		Returns(200, "OK", artifact.SpaceQualityPolicy{}))
+
+	ws.Route(ws.PUT("/space-quality-policy").To(h.UpsertSpaceQualityPolicy).
+		Doc("创建或更新空间质量门禁策略").
+		Notes("mode=inherit 沿用系统四档；mode=custom 须提供 profiles，默认不允许比系统更松。需空间管理权限。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMcenterNamespaceManage)).
+		Metadata(middleware.OpenAPI(true)).
+		Reads(artifact.UpsertSpaceQualityPolicyRequest{}).
+		Writes(artifact.SpaceQualityPolicy{}).
+		Returns(200, "OK", artifact.SpaceQualityPolicy{}))
+
 	ws.Route(ws.POST("/quality-eval/batch").To(h.BatchEvaluateQuality).
 		Doc("批量评估制品质量门禁（列表/选版徽章）").
 		Notes("一次传入多个 artifact_ids，按环境门禁档位批量返回轻量结论（result/blocked），用于列表徽章或选版。").

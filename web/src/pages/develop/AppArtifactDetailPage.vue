@@ -67,6 +67,7 @@
             <span class="gate-strip-profile">
               {{ criticalityLabel(evalResult.criticality) || evalResult.criticality || '-' }}
               · {{ evalResult.profile_name || '默认策略' }}
+              · {{ profileSourceLabel(evalResult.profile_source) }}
               · on_fail={{ qualityOnFailLabel(evalResult.on_fail) || evalResult.on_fail }}
             </span>
           </div>
@@ -261,6 +262,7 @@
                           <span class="kpi-sub">
                             {{ criticalityLabel(evalResult.criticality) || evalResult.criticality || '-' }}
                             · {{ evalResult.profile_name || '默认门禁' }}
+                            · {{ profileSourceLabel(evalResult.profile_source) }}
                           </span>
                         </div>
                         <div class="evidence-kpi tone-pass">
@@ -281,21 +283,31 @@
                       </div>
 
                       <div
-                        v-if="evalResult?.reasons?.length"
+                        v-if="failedGateReasons.length"
                         class="reason-chips"
                         :class="`tone-${evalResult.result}`"
                       >
-                        <span
-                          v-for="(r, idx) in evalResult.reasons"
+                        <a-tooltip
+                          v-for="(r, idx) in failedGateReasons"
                           :key="idx"
-                          class="reason-chip"
+                          :content="gateReasonTooltip(r)"
                         >
-                          <strong>{{ evidenceKindLabel(r.kind) }}</strong>
-                          {{ r.message }}
-                          <span v-if="r.actual" class="muted">
-                            {{ r.actual }} / {{ r.expected }}
+                          <span class="reason-chip">
+                            <strong>{{ evidenceKindLabel(r.kind) }}</strong>
+                            <span
+                              v-for="(pair, pi) in gateComparePairs(r)"
+                              :key="pi"
+                              class="gate-pair"
+                            >
+                              <template v-if="pair.actual || pair.expected">
+                                <span class="gate-actual">{{ pair.actual || '—' }}</span>
+                                <span class="gate-arrow" aria-hidden="true">→</span>
+                                <span class="gate-expect">{{ pair.expected || '—' }}</span>
+                              </template>
+                              <span v-else class="gate-expect">{{ pair.label }}</span>
+                            </span>
                           </span>
-                        </span>
+                        </a-tooltip>
                       </div>
 
                       <section v-if="coverageEvidence" class="coverage-diff-callout">
@@ -309,7 +321,7 @@
                           <div>
                             <div class="coverage-diff-callout-title">增量覆盖率（Patch Coverage）</div>
                             <p class="coverage-diff-callout-desc">
-                              相对基线改动行：绿 = 已测到，红 = 未测到（与 IDE / MR 标注同一认知）
+                              相对基线改动行：文件清单优先，点开再看源码色条（未覆盖文件置顶）
                             </p>
                             <div class="coverage-diff-callout-metrics">
                               <span v-if="coverageLinePct != null">全量行覆盖 {{ coverageLinePct }}%</span>
@@ -322,7 +334,7 @@
                             :content="
                               coverageEvidence.has_report
                                 ? '按文件查看绿/红行对照'
-                                : '暂无增量报告：流水线需配置 base_ref 并重新上报'
+                                : '暂无增量报告：需配置 base_ref，并注入 environment_id（环境需登记 object_storage）后重新上报'
                             "
                           >
                             <span class="coverage-diff-cta-wrap">
@@ -399,6 +411,114 @@
                               >
                                 查看增量覆盖
                               </a-button>
+                              <a-tooltip
+                                v-else-if="kind === 'image_scan'"
+                                :content="
+                                  latestByKind[kind].has_report
+                                    ? '按包看升级建议与 CVE 明细'
+                                    : '暂无明细报告：需 image_scan 注入 environment_id 并重新扫描'
+                                "
+                              >
+                                <a-button
+                                  type="text"
+                                  size="mini"
+                                  class="report-link"
+                                  :disabled="!latestByKind[kind].has_report"
+                                  @click="openImageScanFrom(latestByKind[kind])"
+                                >
+                                  查看漏洞明细
+                                </a-button>
+                              </a-tooltip>
+                              <a-tooltip
+                                v-else-if="kind === 'sast'"
+                                :content="
+                                  latestByKind[kind].has_report
+                                    ? '按规则看修复建议与 file:line 明细'
+                                    : '暂无明细报告：需 go_sast 注入 environment_id 并重新扫描'
+                                "
+                              >
+                                <a-button
+                                  type="text"
+                                  size="mini"
+                                  class="report-link"
+                                  :disabled="!latestByKind[kind].has_report"
+                                  @click="openSastFrom(latestByKind[kind])"
+                                >
+                                  查看 SAST 明细
+                                </a-button>
+                              </a-tooltip>
+                              <a-tooltip
+                                v-else-if="kind === 'sca'"
+                                :content="
+                                  latestByKind[kind].has_report
+                                    ? '按模块看升级建议与 OSV 明细'
+                                    : '暂无明细报告：需 go_sca 注入 environment_id 并重新扫描'
+                                "
+                              >
+                                <a-button
+                                  type="text"
+                                  size="mini"
+                                  class="report-link"
+                                  :disabled="!latestByKind[kind].has_report"
+                                  @click="openScaFrom(latestByKind[kind])"
+                                >
+                                  查看 SCA 明细
+                                </a-button>
+                              </a-tooltip>
+                              <a-tooltip
+                                v-else-if="kind === 'unit_test'"
+                                :content="
+                                  latestByKind[kind].has_report
+                                    ? '查看失败用例与本地复现/修复提示'
+                                    : '暂无明细：需 go_unit_test 注入 environment_id 后重新上报'
+                                "
+                              >
+                                <a-button
+                                  type="text"
+                                  size="mini"
+                                  class="report-link"
+                                  :disabled="!latestByKind[kind].has_report"
+                                  @click="openUnitTestFrom(latestByKind[kind])"
+                                >
+                                  查看单测明细
+                                </a-button>
+                              </a-tooltip>
+                              <a-tooltip
+                                v-else-if="kind === 'code_quality'"
+                                :content="
+                                  latestByKind[kind].has_report
+                                    ? '按 linter 看异味与 file:line 修复建议'
+                                    : '暂无明细：需 go_code_quality 注入 environment_id 后重新上报'
+                                "
+                              >
+                                <a-button
+                                  type="text"
+                                  size="mini"
+                                  class="report-link"
+                                  :disabled="!latestByKind[kind].has_report"
+                                  @click="openCodeQualityFrom(latestByKind[kind])"
+                                >
+                                  查看质量明细
+                                </a-button>
+                              </a-tooltip>
+                              <a-tooltip
+                                v-else-if="kind === 'sbom'"
+                                :content="
+                                  latestByKind[kind].has_report
+                                    ? '浏览组件清单，配合 SCA/镜像扫描核对版本'
+                                    : '暂无明细：需 sbom 注入 environment_id 后重新上报'
+                                "
+                              >
+                                <a-button
+                                  type="text"
+                                  size="mini"
+                                  class="report-link"
+                                  :disabled="!latestByKind[kind].has_report"
+                                  @click="openSbomFrom(latestByKind[kind])"
+                                >
+                                  查看 SBOM
+                                </a-button>
+                              </a-tooltip>
                               <a-button
                                 v-else-if="latestByKind[kind].has_report"
                                 type="text"
@@ -413,15 +533,37 @@
                           </div>
                           <div class="col-gate">
                             <template v-if="kindResultMap[kind]">
-                              <span
-                                class="gate-pill"
-                                :class="kindResultMap[kind].passed ? 'is-pass' : 'is-fail'"
+                              <a-tooltip
+                                :content="
+                                  kindResultMap[kind].passed
+                                    ? '已满足门禁阈值'
+                                    : gateReasonTooltip(kindResultMap[kind])
+                                "
                               >
-                                {{ kindResultMap[kind].passed ? '通过' : '未过' }}
-                              </span>
-                              <span v-if="!kindResultMap[kind].passed" class="gate-msg">
-                                {{ kindResultMap[kind].message }}
-                              </span>
+                                <span
+                                  class="gate-pill"
+                                  :class="kindResultMap[kind].passed ? 'is-pass' : 'is-fail'"
+                                >
+                                  {{ kindResultMap[kind].passed ? '通过' : '未过' }}
+                                </span>
+                              </a-tooltip>
+                              <div
+                                v-if="!kindResultMap[kind].passed"
+                                class="gate-compare"
+                              >
+                                <div
+                                  v-for="(pair, pi) in gateComparePairs(kindResultMap[kind])"
+                                  :key="pi"
+                                  class="gate-pair"
+                                >
+                                  <template v-if="pair.actual || pair.expected">
+                                    <span class="gate-actual">{{ pair.actual || '—' }}</span>
+                                    <span class="gate-arrow" aria-hidden="true">→</span>
+                                    <span class="gate-expect">{{ pair.expected || '—' }}</span>
+                                  </template>
+                                  <span v-else class="gate-expect">{{ pair.label }}</span>
+                                </div>
+                              </div>
                             </template>
                             <span v-else class="muted">-</span>
                           </div>
@@ -448,7 +590,45 @@
     <CoverageDiffDrawer
       v-model:visible="coverageDiffVisible"
       :evidence-id="coverageDiffEvidenceId"
+      :repo-url="repoCtx.repoUrl"
+      :git-sha="repoCtx.gitSha"
+      :git-ref="repoCtx.gitRef"
+      :repo-branch="repoCtx.repoBranch"
+      :service-path="repoCtx.servicePath"
     />
+    <ImageScanDrawer
+      v-model:visible="imageScanVisible"
+      :evidence-id="imageScanEvidenceId"
+    />
+    <SastFindingsDrawer
+      v-model:visible="sastVisible"
+      :evidence-id="sastEvidenceId"
+      :repo-url="repoCtx.repoUrl"
+      :git-sha="repoCtx.gitSha"
+      :git-ref="repoCtx.gitRef"
+      :repo-branch="repoCtx.repoBranch"
+      :service-path="repoCtx.servicePath"
+    />
+    <ScaFindingsDrawer
+      v-model:visible="scaVisible"
+      :evidence-id="scaEvidenceId"
+      :repo-url="repoCtx.repoUrl"
+      :git-sha="repoCtx.gitSha"
+      :git-ref="repoCtx.gitRef"
+      :repo-branch="repoCtx.repoBranch"
+      :service-path="repoCtx.servicePath"
+    />
+    <UnitTestDrawer v-model:visible="unitTestVisible" :evidence-id="unitTestEvidenceId" />
+    <CodeQualityDrawer
+      v-model:visible="codeQualityVisible"
+      :evidence-id="codeQualityEvidenceId"
+      :repo-url="repoCtx.repoUrl"
+      :git-sha="repoCtx.gitSha"
+      :git-ref="repoCtx.gitRef"
+      :repo-branch="repoCtx.repoBranch"
+      :service-path="repoCtx.servicePath"
+    />
+    <SbomDrawer v-model:visible="sbomVisible" :evidence-id="sbomEvidenceId" />
   </div>
 </template>
 
@@ -459,6 +639,12 @@ import { Message } from '@arco-design/web-vue'
 import { IconBulb, IconCopy, IconLeft, IconRefresh, IconStorage } from '@arco-design/web-vue/es/icon'
 import API from '@/api'
 import CoverageDiffDrawer from '@/components/CoverageDiffDrawer.vue'
+import ImageScanDrawer from '@/components/ImageScanDrawer.vue'
+import SastFindingsDrawer from '@/components/SastFindingsDrawer.vue'
+import ScaFindingsDrawer from '@/components/ScaFindingsDrawer.vue'
+import UnitTestDrawer from '@/components/UnitTestDrawer.vue'
+import CodeQualityDrawer from '@/components/CodeQualityDrawer.vue'
+import SbomDrawer from '@/components/SbomDrawer.vue'
 import { useAssistant } from '@/composables/useAssistant'
 import { useFootprintBack } from '@/composables/useFootprintBack'
 import { useTabAnchor } from '@/composables/useTabAnchor'
@@ -477,6 +663,13 @@ import {
   shortDigest,
 } from '@/utils/artifact'
 import { criticalityLabel, ensureApplicationCatalog } from '@/utils/application'
+
+const profileSourceLabel = (src) => {
+  const v = String(src || '').toLowerCase()
+  if (v === 'space') return '空间加严'
+  if (v === 'system') return '系统基线'
+  return '系统基线'
+}
 
 const CopyCode = defineComponent({
   name: 'CopyCode',
@@ -547,7 +740,63 @@ const detail = ref(null)
 const evidenceBundle = ref(null)
 const evalResult = ref(null)
 const coverageDiffVisible = ref(false)
+const unitTestVisible = ref(false)
+const unitTestEvidenceId = ref('')
+const codeQualityVisible = ref(false)
+const codeQualityEvidenceId = ref('')
+const sbomVisible = ref(false)
+const sbomEvidenceId = ref('')
 const coverageDiffEvidenceId = ref('')
+const imageScanVisible = ref(false)
+const imageScanEvidenceId = ref('')
+const sastVisible = ref(false)
+const sastEvidenceId = ref('')
+const scaVisible = ref(false)
+const scaEvidenceId = ref('')
+/** 应用仓库上下文：供报告抽屉「在仓库打开」深链 */
+const repoCtx = ref({
+  repoUrl: '',
+  repoBranch: '',
+  gitSha: '',
+  gitRef: '',
+  servicePath: '',
+})
+
+async function loadRepoCtx() {
+  const art = detail.value
+  if (!art) {
+    repoCtx.value = { repoUrl: '', repoBranch: '', gitSha: '', gitRef: '', servicePath: '' }
+    return
+  }
+  const next = {
+    repoUrl: '',
+    repoBranch: '',
+    gitSha: art.git_sha || '',
+    gitRef: art.git_ref || '',
+    servicePath: '',
+  }
+  const appId = art.application_id
+  if (appId) {
+    try {
+      const app = await API.flow.ApplicationDetail(appId)
+      next.repoUrl = app?.repo_url || ''
+      next.repoBranch = app?.repo_branch || ''
+    } catch {
+      /* 无仓库权限时抽屉仍可看报告，只是不能跳转 */
+    }
+    if (art.service_id) {
+      try {
+        const svc = await API.flow.AppServiceDetail(appId, art.service_id)
+        next.servicePath = String(svc?.path || '')
+      .replace(/^\/+|\/+$/g, '')
+      .replace(/^\.\//, '')
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+  repoCtx.value = next
+}
 
 const evidenceKindOrder = computed(() => {
   const fromCat = ARTIFACT_EVIDENCE_KIND_OPTIONS.map((o) => o.value).filter(Boolean)
@@ -596,6 +845,59 @@ const kindResultMap = computed(() => {
   }
   return map
 })
+
+const failedGateReasons = computed(() =>
+  (evalResult.value?.reasons || []).filter((r) => r && r.passed === false),
+)
+
+function gateComparePairs(r) {
+  if (!r || r.passed) return []
+  const actuals = String(r.actual || '')
+    .split(/[，,]/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+  const expecteds = String(r.expected || '')
+    .split(/[，,]/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+  const n = Math.max(actuals.length, expecteds.length)
+  if (n === 0) {
+    return [{ label: shortGateMessage(r.message) || '未达标' }]
+  }
+  const pairs = []
+  for (let i = 0; i < n; i += 1) {
+    pairs.push({
+      actual: actuals[i] || '',
+      expected: expecteds[i] || '',
+    })
+  }
+  return pairs
+}
+
+function shortGateMessage(msg) {
+  if (!msg) return ''
+  // 兼容旧版「标题（当前…）」长句：只取标题
+  const cut = String(msg).split('（')[0].trim()
+  return cut || String(msg)
+}
+
+function gateReasonTooltip(r) {
+  if (!r) return ''
+  const titles = String(r.message || '')
+    .split('；')
+    .map((s) => shortGateMessage(s))
+    .filter(Boolean)
+  const pairs = gateComparePairs(r)
+  const lines = pairs.map((p) => {
+    if (p.actual || p.expected) {
+      return `${p.actual || '—'} → ${p.expected || '—'}`
+    }
+    return p.label || ''
+  }).filter(Boolean)
+  const head = titles.join('；')
+  if (head && lines.length) return `${head}\n${lines.join('\n')}`
+  return head || lines.join('\n') || '未通过门禁'
+}
 
 const artifactTitle = computed(() => {
   const d = detail.value
@@ -696,6 +998,66 @@ function openCoverageDiffFrom(ev) {
   coverageDiffVisible.value = true
 }
 
+function openImageScanFrom(ev) {
+  if (!ev?.id) return
+  if (!ev.has_report) {
+    Message.warning('暂无漏洞明细：请为 image_scan 注入 environment_id 后重新扫描')
+    return
+  }
+  imageScanEvidenceId.value = ev.id
+  imageScanVisible.value = true
+}
+
+function openSastFrom(ev) {
+  if (!ev?.id) return
+  if (!ev.has_report) {
+    Message.warning('暂无 SAST 明细：请为 go_sast 注入 environment_id 后重新扫描')
+    return
+  }
+  sastEvidenceId.value = ev.id
+  sastVisible.value = true
+}
+
+function openScaFrom(ev) {
+  if (!ev?.id) return
+  if (!ev.has_report) {
+    Message.warning('暂无 SCA 明细：请为 go_sca 注入 environment_id 后重新扫描')
+    return
+  }
+  scaEvidenceId.value = ev.id
+  scaVisible.value = true
+}
+
+function openUnitTestFrom(ev) {
+  if (!ev?.id) return
+  if (!ev.has_report) {
+    Message.warning('暂无单测明细：请为 go_unit_test 注入 environment_id 后重新上报')
+    return
+  }
+  unitTestEvidenceId.value = ev.id
+  unitTestVisible.value = true
+}
+
+function openCodeQualityFrom(ev) {
+  if (!ev?.id) return
+  if (!ev.has_report) {
+    Message.warning('暂无质量明细：请为 go_code_quality 注入 environment_id 后重新上报')
+    return
+  }
+  codeQualityEvidenceId.value = ev.id
+  codeQualityVisible.value = true
+}
+
+function openSbomFrom(ev) {
+  if (!ev?.id) return
+  if (!ev.has_report) {
+    Message.warning('暂无 SBOM 明细：请为 sbom 注入 environment_id 后重新上报')
+    return
+  }
+  sbomEvidenceId.value = ev.id
+  sbomVisible.value = true
+}
+
 function openEvidenceReport(ev) {
   if (!ev?.id) return
   if (ev.report_uri && String(ev.report_uri).startsWith('/api/')) {
@@ -712,6 +1074,7 @@ async function loadDetail() {
   try {
     await Promise.all([ensureArtifactCatalog(), ensureApplicationCatalog()])
     detail.value = await API.flow.ArtifactDetail(id)
+    await loadRepoCtx()
   } catch (e) {
     detail.value = null
     Message.error(e?.message || '加载制品失败')
@@ -768,19 +1131,25 @@ watch(activeTab, (tab) => {
   if (tab === 'evidence') loadEvidence()
 })
 
-onMounted(async () => {
+async function bootstrap() {
   await loadDetail()
-  if (activeTab.value === 'evidence') {
-    await loadEvidence()
-  } else {
-    try {
-      const id = String(route.params.id || '')
-      if (id) evalResult.value = await API.flow.ArtifactQualityEval(id)
-    } catch {
-      /* ignore */
-    }
-  }
-})
+  // 门禁条的「通过/缺失/未过」依赖 evidenceBundle.latest；
+  // 不能只在 evidence Tab 才加载，否则首屏基础信息会显示「缺失 9」。
+  await loadEvidence()
+}
+
+onMounted(bootstrap)
+
+watch(
+  () => String(route.params.id || ''),
+  async (id, prev) => {
+    if (!id || id === prev) return
+    evidenceBundle.value = null
+    evalResult.value = null
+    detail.value = null
+    await bootstrap()
+  },
+)
 </script>
 
 <style scoped>
@@ -1017,10 +1386,25 @@ onMounted(async () => {
   color: var(--color-text-2);
   background: #fff;
   border: 1px solid var(--color-border-2);
+  cursor: default;
 }
 
 .reason-chip strong {
   color: var(--color-text-1);
+}
+
+.reason-chip .gate-pair {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 0 6px;
+  border-left: 1px solid var(--color-border-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.reason-chip .gate-pair:first-of-type {
+  border-left: none;
+  padding-left: 0;
 }
 
 .evidence-matrix {
@@ -1135,6 +1519,7 @@ onMounted(async () => {
   font-size: 12px;
   font-weight: 600;
   border: 1px solid transparent;
+  cursor: default;
 }
 
 .gate-pill.is-pass {
@@ -1149,11 +1534,35 @@ onMounted(async () => {
   border-color: rgba(var(--red-6), 0.25);
 }
 
-.gate-msg {
+.gate-compare {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 2px;
+}
+
+.gate-pair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
   font-size: 12px;
-  line-height: 1.45;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.gate-actual {
   color: rgb(var(--red-6));
-  word-break: break-word;
+  font-weight: 600;
+}
+
+.gate-arrow {
+  color: var(--color-text-4);
+  font-weight: 400;
+}
+
+.gate-expect {
+  color: var(--color-text-3);
 }
 
 .col-time {
@@ -1241,19 +1650,6 @@ onMounted(async () => {
 }
 .coverage-diff-cta-wrap {
   display: inline-block;
-}
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 4px;
-}
-
-.metric-chip {
-  font-size: 12px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  color: var(--color-text-2);
-  background: var(--color-fill-2);
-  padding: 2px 8px;
 }
 
 .muted {

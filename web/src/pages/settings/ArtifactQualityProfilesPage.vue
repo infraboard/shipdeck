@@ -7,7 +7,7 @@
           <a-tag color="arcoblue" size="medium">系统</a-tag>
         </div>
         <p class="detail-hero-desc">
-          按服务业务关键级（criticality）配置证据阈值；同等级服务共用本档，服务表单只选等级不改数字
+          平台四档证据阈值基线；同等级服务共用。空间可在「项目 → 交付配置 → 质量门禁」沿用本基线或仅加严覆盖；环境页只配 warn/block。
         </p>
       </div>
       <div class="detail-hero-actions">
