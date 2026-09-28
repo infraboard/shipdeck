@@ -36,7 +36,22 @@ func main() {
 		fmt.Printf("[java_unit_test] %s\n", hint)
 	}
 	payload := cfg.BasePayload("unit_test", status, summary, extra)
-	common.AttachReport(cfg, &payload, cfg.ReportPath, common.PathFromCollectHint(hint))
+	productPath := ""
+	if p, err := common.WriteUnitProductReport(common.UnitProductReport{
+		Tool:       cfg.Tool,
+		RepoURL:    cfg.RepoURL,
+		GitSHA:     cfg.GitSHA,
+		GitRef:     cfg.GitRef,
+		Total:      m.Total,
+		Passed:     m.Passed,
+		Failed:     m.Failed,
+		Skipped:    m.Skipped,
+		PassRate:   m.PassRate,
+		DurationMs: m.DurationMs,
+	}); err == nil {
+		productPath = p
+	}
+	common.AttachReport(cfg, &payload, productPath, cfg.ReportPath, common.PathFromCollectHint(hint))
 	if err := common.PostEvidence(cfg, payload); err != nil {
 		fatal(err)
 	}

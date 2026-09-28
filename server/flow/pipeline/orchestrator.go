@@ -286,7 +286,12 @@ func (o *Orchestrator) finalizeFromDAG(ctx context.Context, p *PipelineTask, d *
 		p.MarkedCanceled("%s", "pipeline canceled")
 	case STATUS_PENDDING:
 		if len(p.Tasks) == 0 {
-			p.MarkedSuccess()
+			// 有准入锁的空 DAG 绝不能假成功（崩溃半成品 / 错误 Advance）
+			if strings.TrimSpace(p.AdmissionKey) != "" {
+				p.MarkedFailed("%s: 获锁后无步骤可执行", CodeAdmissionEmptyDAG)
+			} else {
+				p.MarkedSuccess()
+			}
 		} else {
 			p.MarkedFailed("no runnable tasks")
 		}

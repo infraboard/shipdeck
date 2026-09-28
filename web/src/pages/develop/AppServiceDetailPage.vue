@@ -42,6 +42,10 @@
                 </a>
                 下的可部署服务单元
               </template>
+              <span class="hero-cd-sep">·</span>
+              <a class="app-inline-link" href="javascript:;" @click.prevent="goReleaseHub">
+                {{ cdChipText }}
+              </a>
             </p>
           </div>
           <div class="detail-hero-actions">
@@ -90,6 +94,71 @@
               <a-tab-pane key="basic" title="基础信息">
                 <div class="detail-tab-panel">
                   <div class="detail-blocks">
+                    <section class="detail-block">
+                      <div class="env-units-head">
+                        <h3 class="detail-block-title">各环境部署</h3>
+                        <a
+                          class="app-inline-link"
+                          href="javascript:;"
+                          @click.prevent="goUnitList()"
+                        >
+                          在服务部署中查看全部
+                        </a>
+                      </div>
+                      <p class="env-units-hint">
+                        发版看上方「发布就绪」；这里看这个服务在各环境是否还活着。
+                      </p>
+                      <a-spin :loading="unitsLoading" class="env-units-spin">
+                        <a-empty
+                          v-if="!envGroups.length && !unitsLoading"
+                          description="还没有部署单元"
+                        >
+                          <a-button type="primary" @click="goUnitList()">
+                            去服务部署
+                          </a-button>
+                        </a-empty>
+                        <div v-else-if="envGroups.length" class="env-unit-groups">
+                          <div
+                            v-for="group in envGroups"
+                            :key="group.environment_id || group.env_name"
+                            class="env-unit-row"
+                          >
+                            <a
+                              class="env-unit-env"
+                              href="javascript:;"
+                              @click.prevent="goUnitList(group.environment_id)"
+                            >
+                              {{ group.env_name || '环境' }}
+                            </a>
+                            <div class="env-unit-chips">
+                              <a
+                                v-for="u in group.units"
+                                :key="u.id"
+                                class="env-unit-chip"
+                                href="javascript:;"
+                                @click.prevent="goUnit(u)"
+                              >
+                                <a-tag size="small" :color="deployUnitHealthColor(u.health)">
+                                  {{ deployUnitHealthLabel(u.health) }}
+                                </a-tag>
+                                <span class="env-unit-name">{{ u.name }}</span>
+                                <a-tag
+                                  v-if="u.traffic_binding || u.lane_id"
+                                  size="small"
+                                  :color="u.traffic_binding?.is_active ? 'green' : 'gray'"
+                                >
+                                  {{ u.traffic_binding?.is_active ? '承接' : '未承接' }}
+                                </a-tag>
+                              </a>
+                            </div>
+                          </div>
+                          <p v-if="unitTotal > unitItems.length" class="env-units-more">
+                            共 {{ unitTotal }} 个单元，其余在服务部署列表查看。
+                          </p>
+                        </div>
+                      </a-spin>
+                    </section>
+
                     <section class="detail-block">
                       <h3 class="detail-block-title">服务信息</h3>
                       <div class="detail-fields">
@@ -274,6 +343,7 @@ import API from '@/api'
 import OperationLogPanel from '@/components/OperationLogPanel.vue'
 import PermAction from '@/components/PermAction.vue'
 import { useFootprintBack } from '@/composables/useFootprintBack'
+import { useTabAnchor } from '@/composables/useTabAnchor'
 import { languageLabel, techStackLabel } from '@/utils/serviceLanguage'
 import {
   criticalityLabel,
@@ -281,6 +351,13 @@ import {
   criticalityDesc,
   ensureApplicationCatalog,
 } from '@/utils/application'
+import { applicationReleaseOpenBlockers } from '@/utils/applicationRelease'
+import {
+  deployUnitHealthColor,
+  deployUnitHealthLabel,
+  ensureDeployUnitCatalog,
+  groupDeployUnitsByEnvironment,
+} from '@/utils/deployUnit'
 
 const route = useRoute()
 const router = useRouter()
@@ -297,9 +374,29 @@ const { goBack } = useFootprintBack({
 const loading = ref(false)
 const detail = ref(null)
 const app = ref(null)
-const activeTab = ref('basic')
+const { activeTab } = useTabAnchor(['basic', 'events'])
+const cdChip = ref({ ready: 0, missing: 0, lane: 0, other: 0, total: 0 })
+const unitsLoading = ref(false)
+const unitItems = ref([])
+const unitTotal = ref(0)
+
+const envGroups = computed(() => groupDeployUnitsByEnvironment(unitItems.value))
+
+const serviceListLabel = computed(
+  () => detail.value?.display_name || detail.value?.name || '',
+)
 
 const appLabel = computed(() => app.value?.display_name || app.value?.name || appId.value)
+
+const cdChipText = computed(() => {
+  const s = cdChip.value
+  if (!s.total) return '查看发布就绪'
+  const parts = [`${s.ready} 个环境已就绪`]
+  if (s.missing) parts.push(`${s.missing} 缺单元`)
+  if (s.lane) parts.push(`${s.lane} 缺槽`)
+  if (s.other) parts.push(`${s.other} 未就绪`)
+  return parts.join(' / ')
+})
 
 const formatTime = (time) => {
   if (!time) return '-'
@@ -329,6 +426,72 @@ const goAppDetail = () => {
   })
 }
 
+const goReleaseHub = () => {
+  router.push({
+    name: 'AppDetail',
+    params: { id: appId.value },
+    query: { tab: 'release', service: serviceId.value },
+  })
+}
+
+const goUnit = (record) => {
+  if (!record?.id) return
+  router.push({ name: 'DeployUnitDetail', params: { id: record.id } })
+}
+
+const goUnitList = (environmentId) => {
+  const query = { service_id: serviceId.value }
+  const label = serviceListLabel.value
+  if (label) query.service = label
+  if (environmentId) query.environment_id = environmentId
+  router.push({ name: 'DeployManage', query })
+}
+
+const loadUnits = async () => {
+  if (!serviceId.value) return
+  unitsLoading.value = true
+  try {
+    await ensureDeployUnitCatalog()
+    const resp = await API.mdeploy.DeployUnitList({
+      service_id: serviceId.value,
+      page_size: 50,
+      page_number: 1,
+    })
+    unitItems.value = resp?.items || []
+    unitTotal.value = resp?.total || 0
+  } catch {
+    unitItems.value = []
+    unitTotal.value = 0
+  } finally {
+    unitsLoading.value = false
+  }
+}
+
+const loadCdChip = async () => {
+  if (!appId.value || !serviceId.value) return
+  try {
+    const readyResp = await API.mdeploy.ApplicationReleaseCDReadiness({
+      application_id: appId.value,
+      service_id: serviceId.value,
+    })
+    const items = readyResp?.items || []
+    let ready = 0
+    let missing = 0
+    let lane = 0
+    let other = 0
+    for (const row of items) {
+      const codes = applicationReleaseOpenBlockers(row).map((b) => b.code)
+      if (!codes.length) ready += 1
+      else if (codes.includes('missing_unit')) missing += 1
+      else if (codes.includes('lane_incomplete')) lane += 1
+      else other += 1
+    }
+    cdChip.value = { ready, missing, lane, other, total: items.length }
+  } catch {
+    cdChip.value = { ready: 0, missing: 0, lane: 0, other: 0, total: 0 }
+  }
+}
+
 const loadDetail = async () => {
   try {
     loading.value = true
@@ -339,16 +502,18 @@ const loadDetail = async () => {
     ])
     detail.value = svc
     app.value = application
+    await Promise.all([loadCdChip(), loadUnits()])
   } catch {
     detail.value = null
     app.value = null
+    unitItems.value = []
+    unitTotal.value = 0
   } finally {
     loading.value = false
   }
 }
 
 onMounted(() => {
-  if (route.query.tab === 'events') activeTab.value = 'events'
   loadDetail()
 })
 </script>
@@ -380,6 +545,11 @@ onMounted(() => {
   color: rgb(var(--link-5));
 }
 
+.hero-cd-sep {
+  margin: 0 8px;
+  color: var(--color-text-3);
+}
+
 .is-muted {
   color: var(--color-text-3);
 }
@@ -388,6 +558,93 @@ onMounted(() => {
   margin-top: 6px;
   font-size: 12px;
   line-height: 18px;
+  color: var(--color-text-3);
+}
+
+.env-units-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.env-units-head .detail-block-title {
+  margin: 0;
+}
+
+.env-units-hint {
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--color-text-3);
+}
+
+.env-units-spin {
+  display: block;
+  min-height: 48px;
+}
+
+.env-unit-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.env-unit-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.env-unit-env {
+  flex: 0 0 96px;
+  padding-top: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-1);
+  text-decoration: none;
+}
+
+.env-unit-env:hover {
+  color: rgb(var(--link-6));
+}
+
+.env-unit-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.env-unit-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--color-border-2);
+  background: var(--color-fill-1);
+  color: inherit;
+  text-decoration: none;
+}
+
+.env-unit-chip:hover {
+  border-color: rgb(var(--primary-6));
+}
+
+.env-unit-name {
+  max-width: 220px;
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--color-text-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.env-units-more {
+  margin: 4px 0 0;
+  font-size: 12px;
   color: var(--color-text-3);
 }
 

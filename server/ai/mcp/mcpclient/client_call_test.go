@@ -19,3 +19,15 @@ func TestCallOpenAPIRejectsChatAndSecret(t *testing.T) {
 		t.Fatal("expected leading slash required")
 	}
 }
+
+func TestFilterCallOpenAPIHeaders(t *testing.T) {
+	got := FilterCallOpenAPIHeaders(map[string]string{
+		"x-execution-approval": "12:ticket",
+		"Authorization":        "Bearer stolen",
+		"Cookie":               "x",
+		"X-ShipDeck-Via":       "forged",
+	})
+	if len(got) != 1 || got["X-Execution-Approval"] != "12:ticket" {
+		t.Fatalf("got %#v", got)
+	}
+}

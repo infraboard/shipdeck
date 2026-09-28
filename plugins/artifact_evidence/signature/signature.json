@@ -17,8 +17,8 @@
       "value_type": "text",
       "required": true,
       "is_hidden": false,
-      "example": "registry.cn-hangzhou.aliyuncs.com/infraboard/plugin_signature:latest",
-      "value": "registry.cn-hangzhou.aliyuncs.com/infraboard/plugin_signature:latest",
+      "example": "registry.cn-hangzhou.aliyuncs.com/godev/plugin_signature:latest",
+      "value": "registry.cn-hangzhou.aliyuncs.com/godev/plugin_signature:latest",
       "value_desc": "阿里云 ACR 插件镜像"
     },
     {

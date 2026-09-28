@@ -166,6 +166,7 @@ type SessionActionSpec struct {
 	ArtifactId       string                        `json:"artifact_id,omitempty" description:"制品 Id"`
 	ArtifactRef      string                        `json:"artifact_ref,omitempty" description:"制品引用"`
 	ArtifactTag      string                        `json:"artifact_tag,omitempty" description:"制品标签"`
+	ConfigReleaseNo  *uint64                       `json:"config_release_no,omitempty" description:"配置发布号"`
 	Strategy         servicedeploy.DEPLOY_STRATEGY `json:"strategy,omitempty"`
 	StrategySpec     servicedeploy.StrategySpec    `json:"strategy_spec,omitempty"`
 	DeploySource     string                        `json:"deploy_source,omitempty"`

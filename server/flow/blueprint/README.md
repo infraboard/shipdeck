@@ -113,6 +113,8 @@ Trigger / Crontab 仍是「单模板自动跑」；与蓝图正交，**不经蓝
 
 不调用蓝图。若未来「Webhook 触发某蓝图计划」，应显式 `RunBlueprintPipeline`，而非绕过门禁直接 `RunPipeline`。
 
+`RunBlueprintPipeline` 为单 plan：`admission_state=waiting` → HTTP **202**；`ADMISSION_QUEUE_FULL`（429）仅失败**该 plan**，调用方须自行继续其它 plan（见 [`../pipeline/ADMISSION_DESIGN.md`](../pipeline/ADMISSION_DESIGN.md) §7.5）。
+
 ---
 
 ## 4. 状态机（清晰分层）

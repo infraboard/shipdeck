@@ -39,6 +39,20 @@ Agent 执行 → UpdateTaskStatus（终态）
 
 详见 **[WORKSPACE_AFFINITY_DESIGN.md](./WORKSPACE_AFFINITY_DESIGN.md)**（设计定稿，待实现）。
 
+## 流水线准入闸（模板锁 / 资源组）
+
+同空间下按模板 / 并发组 / 模板+应用互斥；支持 `forbid | queue | allow | replace`、有界准入等待与指纹合并。
+
+详见 **[ADMISSION_DESIGN.md](./ADMISSION_DESIGN.md)**（**A0–A9 已封口**）。实现见 `impl/concurrency.go`、`admission.go`。
+
+要点：
+
+- HTTP：waiting → **202**；busy/coalesced → **409**；queue_full → **429**
+- 非 manual 的 `replace` 运行时降级为 `queue`
+- 获锁落 DAG 用 `materializing`，禁止 Reconcile 空推进假成功
+- 观测：`GET /pipeline_task/admission_stats`；文案区分「等待资源组」与「等执行节点」
+- 触发侧：webhook/cron/蓝图派发成功且 waiting 时 Message 记「等待资源组」，**不当失败重试**
+
 ## 状态映射
 
 | task.STATUS | dag.NodeStatus |

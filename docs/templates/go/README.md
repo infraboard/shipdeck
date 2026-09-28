@@ -28,6 +28,7 @@ clone
    - `devops_api_token`：`value`=API Token，`metadata.server_url`=平台根地址  
    - `registry`（可选）：镜像仓库用户名/密码，供 `image_push`
 3. Agent 环境：模板步骤默认 `env_name=dev`，导入后请改成实际环境。
+4. **铺路契约**（增量覆盖 + 报告上传）：见 [EVIDENCE_REPORT_E2E.md](../EVIDENCE_REPORT_E2E.md)（`clone.depth=0`、证据 Job 带 `environment_id`、`dry_run` 默认 false）。
 
 ## 导入方式
 

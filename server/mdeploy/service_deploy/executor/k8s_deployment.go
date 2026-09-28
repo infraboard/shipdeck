@@ -36,11 +36,14 @@ func (K8sDeploymentExecutor) Execute(ctx context.Context, ec *ExecContext) (*Res
 	if ec == nil || ec.Unit == nil || ec.Deploy == nil {
 		return nil, fmt.Errorf("context required")
 	}
-	if ec.Deploy.CreateServiceDeploySpec.IsConfigOnlyDeploy() {
-		return nil, fmt.Errorf("config-only deploy is not supported by k8s native executor; use pipeline or set execution_mode=pipeline")
+	digest := ""
+	if ec.Deploy != nil && ec.Deploy.EffectiveIntent() == servicedeploy.DEPLOY_INTENT_ROLLBACK {
+		digest = ec.Deploy.SnapshotDigest()
 	}
-
-	image := buildImage(ec.Deploy.ArtifactRef, ec.Deploy.ArtifactTag)
+	image := PinnedImage(ec.Deploy.ArtifactRef, ec.Deploy.ArtifactTag, digest)
+	if image == "" && ec.Unit != nil {
+		image = PinnedImage(ec.Unit.WorkloadSpec.ArtifactRef, ec.Unit.WorkloadSpec.ArtifactTag, "")
+	}
 	if image == "" {
 		return nil, fmt.Errorf("artifact image is required")
 	}

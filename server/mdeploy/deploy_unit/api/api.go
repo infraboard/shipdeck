@@ -2,6 +2,7 @@ package api
 
 import (
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
+	servicedeploy "github.com/infraboard/shipdeck/server/mdeploy/service_deploy"
 	"github.com/infraboard/shipdeck/server/mcenter/permission"
 	"github.com/infraboard/shipdeck/server/mcenter/token/middleware"
 
@@ -58,6 +59,7 @@ func (h *DeployUnitRestfulApiHandler) Init() error {
 		Param(restful.QueryParameter("capacity_class", "容量大类").DataType("string")).
 		Param(restful.QueryParameter("release_shape", "发布形态").DataType("string")).
 		Param(restful.QueryParameter("slot_role", "槽位角色").DataType("string")).
+		Param(restful.QueryParameter("unhealthy", "仅不健康（降级/失败/未知，或运行中就绪不足）").DataType("boolean")).
 		Writes(DeployUnitSet{}).
 		Returns(200, "OK", DeployUnitSet{}))
 
@@ -104,6 +106,33 @@ func (h *DeployUnitRestfulApiHandler) Init() error {
 		Reads(deployunit.SaveWorkloadConfigRequest{}).
 		Writes(deployunit.WorkloadConfigResponse{}).
 		Returns(200, "OK", deployunit.WorkloadConfigResponse{}))
+
+	ws.Route(ws.GET("/{id}/rollback_plan").To(h.DescribeRollbackPlan).
+		Doc("回滚到某版：对照计划").
+		Notes("只读。选版对照与阻断原因。需 deploy:read。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployDeployRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("id", "部署单元 Id")).
+		Param(restful.QueryParameter("to_service_deploy_id", "目标成功记录 Id").DataType("string")).
+		Param(restful.QueryParameter("focus", "previous=预选上一有 Diff 的成功版").DataType("string")).
+		Writes(servicedeploy.RollbackPlan{}).
+		Returns(200, "OK", servicedeploy.RollbackPlan{}))
+
+	ws.Route(ws.POST("/{id}/rollback").To(h.RollbackDeployUnit).
+		Doc("回滚到某版").
+		Notes("把本单元制品+配置快照回到某次成功记录。须 mdeploy.deploy:rollback、执行审批；只过变更窗口。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployDeployRollback)).
+		Metadata(middleware.RequiredApproval(true)).
+		Metadata(middleware.RequiredAudit(true)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("id", "部署单元 Id")).
+		Reads(servicedeploy.RollbackDeployUnitRequest{}).
+		Writes(servicedeploy.ServiceDeploy{}).
+		Returns(200, "OK", servicedeploy.ServiceDeploy{}))
 
 	ws.Route(ws.GET("/{id}").To(h.DescribeDeployUnit).
 		Doc("部署单元详情").

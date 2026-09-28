@@ -35,9 +35,7 @@ func (i *ReleaseProgramServiceImpl) ReconcileProgramStatus(ctx context.Context, 
 	case releaseprogram.PROGRAM_STATUS_CANCELLED:
 		return i.finalizeProgramStatus(ctx, program, releaseprogram.PROGRAM_STATUS_CANCELLED, false)
 	case releaseprogram.PROGRAM_STATUS_COMPLETED:
-		entryConfigured := strings.TrimSpace(program.EntryServiceId) != ""
-		entrySynced := releaseprogram.EntryGatewaySynced(program, detail.Members)
-		if reason := releaseprogram.ComputeCompleteBlockReason(detail.Members, false, entryConfigured, entrySynced); reason != "" {
+		if reason := releaseprogram.ComputeCompleteBlockReason(detail.Members, false); reason != "" {
 			return nil
 		}
 		return i.finalizeProgramStatus(ctx, program, releaseprogram.PROGRAM_STATUS_COMPLETED, true)
@@ -98,12 +96,7 @@ func (i *ReleaseProgramServiceImpl) validateMembersForProgramComplete(
 	members []releaseprogram.ProgramMemberProgress,
 	force bool,
 ) error {
-	if reason := releaseprogram.ComputeCompleteBlockReason(
-		members,
-		force,
-		strings.TrimSpace(program.EntryServiceId) != "",
-		releaseprogram.EntryGatewaySynced(program, members),
-	); reason != "" {
+	if reason := releaseprogram.ComputeCompleteBlockReason(members, force); reason != "" {
 		return exception.NewBadRequest("%s", reason)
 	}
 	rsSvc := releasesession.GetService()

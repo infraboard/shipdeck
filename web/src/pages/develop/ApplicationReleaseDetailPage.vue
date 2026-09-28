@@ -84,7 +84,7 @@
 
         <a-alert
           v-if="nextStepGuide"
-          type="info"
+          :type="nextStepGuide.alertType || 'info'"
           class="release-next-banner"
           show-icon
         >
@@ -101,9 +101,12 @@
             <p v-if="nextStepGuide.hint" class="release-next-banner-hint">
               {{ nextStepGuide.hint }}
             </p>
-            <div v-if="nextStepGuide.cta" class="release-next-banner-actions">
+            <div
+              v-if="nextStepGuide.cta || nextStepGuide.secondaryCta"
+              class="release-next-banner-actions"
+            >
               <PermAction
-                v-if="nextStepGuide.cta.needsWrite"
+                v-if="nextStepGuide.cta?.needsWrite"
                 code="mdeploy.release:write"
                 :block-reason="nextStepGuide.cta.blockReason || ''"
               >
@@ -118,16 +121,32 @@
                   </a-button>
                 </template>
               </PermAction>
+              <a-tooltip
+                v-else-if="nextStepGuide.cta?.blockReason"
+                :content="nextStepGuide.cta.blockReason"
+              >
+                <span class="disabled-btn-wrap">
+                  <a-button type="primary" disabled>
+                    {{ nextStepGuide.cta.label }}
+                  </a-button>
+                </span>
+              </a-tooltip>
               <a-button
-                v-else
+                v-else-if="nextStepGuide.cta"
                 type="primary"
-                :disabled="!!nextStepGuide.cta.blockReason"
                 @click="runNextStepCta"
               >
                 {{ nextStepGuide.cta.label }}
               </a-button>
+              <a-button
+                v-if="nextStepGuide.secondaryCta"
+                type="outline"
+                @click="runNextStepSecondary"
+              >
+                {{ nextStepGuide.secondaryCta.label }}
+              </a-button>
               <span
-                v-if="nextStepGuide.cta.blockReason"
+                v-if="nextStepGuide.cta?.blockReason"
                 class="release-next-banner-block"
               >
                 {{ nextStepGuide.cta.blockReason }}
@@ -146,7 +165,20 @@
                     涉及应用
                     <HelpTip :text="FIELD_TIPS.application" />
                   </div>
-                  <div class="detail-field-value">{{ appLabel }}</div>
+                  <div class="detail-field-value">
+                    <router-link
+                      v-if="primaryApplicationId"
+                      class="primary-link"
+                      :to="{
+                        name: 'AppDetail',
+                        params: { id: primaryApplicationId },
+                        query: { tab: 'release' },
+                      }"
+                    >
+                      {{ appLabel }}
+                    </router-link>
+                    <span v-else>{{ appLabel }}</span>
+                  </div>
                 </div>
                 <div class="detail-field">
                   <div class="detail-field-label">
@@ -244,7 +276,7 @@
                 </div>
                 <p class="detail-block-sub">
                   按环境顺序发布：上方点选环境（「焦点」= 当前正在发），下方服务行完成
-                  绑定制品 → 采基线 → 开执行；验证后点「通过并推进」。
+                  绑定制品 → 去发布；验证后点「通过并推进」。
                 </p>
               </div>
 
@@ -279,8 +311,8 @@
                     >
                       {{ applicationReleaseStageStatusLabel(s.status) }}
                     </a-tag>
-                    <span class="stage-path-progress">
-                      {{ stageProgress(s).bound }}/{{ stageProgress(s).total }}
+                    <span class="stage-path-progress" :title="stageProgressTitle(s)">
+                      {{ stageProgress(s).completed }}/{{ stageProgress(s).total }}
                     </span>
                   </button>
                   <span v-if="idx < stages.length - 1" class="stage-path-arrow" aria-hidden="true">→</span>
@@ -375,8 +407,7 @@
                           {{ stageInactiveReason(record) }}
                         </p>
                         <p v-else class="stage-card-scope">
-                          在下方服务行：绑定制品（选版本）→ 采基线（记现状）→ 开执行（去发布）；
-                          验证后点「通过并推进」
+                          {{ stageCardScopeText }}
                         </p>
                       </div>
                     </div>
@@ -507,17 +538,33 @@
                     </div>
                     <div class="stage-metric">
                       <div class="stage-metric-label">
-                        执行
+                        发布
                         <HelpTip :text="FIELD_TIPS.execution" />
                       </div>
                       <div class="stage-metric-value">
                         <span
                           class="stage-metric-count"
-                          :class="{ 'is-ok': stageProgress(record).executing > 0 }"
+                          :class="{
+                            'is-ok':
+                              stageProgress(record).completed === stageProgress(record).total &&
+                              stageProgress(record).total > 0,
+                          }"
                         >
-                          {{ stageProgress(record).executing }}/{{ stageProgress(record).total }}
+                          {{ stageProgress(record).completed }}/{{ stageProgress(record).total }}
                         </span>
-                        <span class="muted">有会话</span>
+                        <span class="muted">已办结</span>
+                        <span
+                          v-if="stageProgress(record).rolled_back"
+                          class="muted"
+                        >
+                          · {{ stageProgress(record).rolled_back }} 已回滚
+                        </span>
+                        <span
+                          v-if="stageProgress(record).opened !== stageProgress(record).completed"
+                          class="muted"
+                        >
+                          · {{ stageProgress(record).opened }} 已开会话
+                        </span>
                         <router-link
                           v-if="record.execution_ref?.release_program_id"
                           class="primary-link"
@@ -547,7 +594,7 @@
                       <div class="stage-services-titles">
                         <span class="stage-services-title">成员服务进度</span>
                         <span class="stage-services-hint muted">
-                          按行：绑定/换制品（选版本）→ 采基线（记现状）→ 开执行（去发布）
+                          看每个服务怎么发、发到哪了；制品/基线/门禁齐了还不等于已发完
                         </span>
                       </div>
                     </div>
@@ -560,8 +607,12 @@
                           <tr>
                             <th>服务</th>
                             <th>
-                              环节
-                              <HelpTip :text="FIELD_TIPS.pipeline" />
+                              发布类型
+                              <HelpTip :text="FIELD_TIPS.memberSessionType" />
+                            </th>
+                            <th>
+                              发布状态
+                              <HelpTip :text="FIELD_TIPS.execution" />
                             </th>
                             <th>
                               制品
@@ -570,10 +621,6 @@
                             <th>
                               基线
                               <HelpTip :text="FIELD_TIPS.baseline" />
-                            </th>
-                            <th>
-                              执行
-                              <HelpTip :text="FIELD_TIPS.execution" />
                             </th>
                             <th>
                               门禁
@@ -595,24 +642,68 @@
                               </div>
                               <div class="svc-next muted">{{ row.next_hint }}</div>
                             </td>
-                            <td class="col-pipeline">
-                              <div class="svc-pipeline" aria-label="发布环节">
-                                <span
-                                  v-for="(step, si) in row.pipeline"
-                                  :key="step.key"
-                                  class="svc-pipe-step"
-                                  :class="[`is-${step.state}`, { 'is-current': step.current }]"
-                                  :title="step.label"
+                            <td class="col-release-type">
+                              <template v-if="row.session_type">
+                                <a-tag size="small" color="arcoblue">
+                                  {{ releaseSessionTypeLabel(row.session_type) }}
+                                </a-tag>
+                                <div v-if="row.program_id" class="svc-sub">
+                                  <a-tag size="small">全链路</a-tag>
+                                </div>
+                              </template>
+                              <span v-else class="is-muted">未开</span>
+                            </td>
+                            <td class="col-release-status">
+                              <template v-if="isMemberRolledBack(row)">
+                                <a-tag
+                                  size="small"
+                                  :color="applicationReleaseMemberRemediationStatusColor(row.remediation_status)"
                                 >
-                                  <span class="svc-pipe-dot" />
-                                  <span class="svc-pipe-label">{{ step.short }}</span>
-                                  <span
-                                    v-if="si < row.pipeline.length - 1"
-                                    class="svc-pipe-line"
-                                    aria-hidden="true"
-                                  />
-                                </span>
-                              </div>
+                                  {{ applicationReleaseMemberRemediationStatusLabel(row.remediation_status) }}
+                                </a-tag>
+                                <div v-if="row.progress_hint" class="muted svc-sub">
+                                  {{ row.progress_hint }}
+                                </div>
+                                <div v-if="row.rollback_deploy_id" class="svc-sub">
+                                  <router-link
+                                    class="primary-link"
+                                    :to="serviceDeployDetailRoute(row.rollback_deploy_id)"
+                                  >
+                                    回滚部署 {{ shortId(row.rollback_deploy_id) }}
+                                  </router-link>
+                                </div>
+                              </template>
+                              <template v-else-if="row.session_status">
+                                <a-tag
+                                  size="small"
+                                  :color="releaseSessionStatusColor(row.session_status)"
+                                >
+                                  {{ releaseSessionStatusLabel(row.session_status) }}
+                                </a-tag>
+                                <div v-if="row.progress_hint" class="muted svc-sub">
+                                  {{ row.progress_hint }}
+                                </div>
+                                <div v-if="row.session_id" class="svc-sub">
+                                  <router-link
+                                    class="primary-link"
+                                    :to="releaseSessionDetailRoute(row.session_id)"
+                                  >
+                                    会话 {{ shortId(row.session_id) }}
+                                  </router-link>
+                                </div>
+                              </template>
+                              <template v-else-if="row.session_id">
+                                <a-tag size="small" color="gold">已开会话</a-tag>
+                                <div class="svc-sub">
+                                  <router-link
+                                    class="primary-link"
+                                    :to="releaseSessionDetailRoute(row.session_id)"
+                                  >
+                                    会话 {{ shortId(row.session_id) }}
+                                  </router-link>
+                                </div>
+                              </template>
+                              <span v-else class="is-muted">未开</span>
                             </td>
                             <td>
                               <template v-if="row.artifact_id">
@@ -633,20 +724,6 @@
                                 </div>
                               </template>
                               <span v-else class="is-muted">未采集</span>
-                            </td>
-                            <td>
-                              <template v-if="row.session_id">
-                                <router-link
-                                  class="primary-link"
-                                  :to="releaseSessionDetailRoute(row.session_id)"
-                                >
-                                  会话 {{ shortId(row.session_id) }}
-                                </router-link>
-                              </template>
-                              <template v-else-if="row.in_program">
-                                <span class="muted">全链路中</span>
-                              </template>
-                              <span v-else class="is-muted">未开</span>
                             </td>
                             <td>
                               <a-tag
@@ -864,9 +941,12 @@
               </div>
             </section>
 
-            <section v-if="remediation" class="detail-block page-panel">
+            <section
+              v-if="remediation"
+              class="detail-block page-panel release-remediation-block"
+            >
               <div class="block-head">
-                <h3 class="detail-block-title">补救回滚</h3>
+                <h3 class="detail-block-title">回上一版</h3>
                 <a-tag size="small" color="purple">
                   {{ applicationReleaseRemediationModeLabel(remediation.mode) }}
                 </a-tag>
@@ -902,7 +982,11 @@
                       {{ serviceLabel(record.service_id) }}
                     </template>
                   </a-table-column>
-                  <a-table-column title="状态" data-index="status" :width="100" />
+                  <a-table-column title="状态" :width="110">
+                    <template #cell="{ record }">
+                      {{ applicationReleaseMemberRemediationStatusLabel(record.status) }}
+                    </template>
+                  </a-table-column>
                   <a-table-column title="会话" :width="120">
                     <template #cell="{ record }">
                       <router-link
@@ -915,18 +999,28 @@
                       <span v-else class="is-muted">-</span>
                     </template>
                   </a-table-column>
-                  <a-table-column title="操作" :width="100" align="center">
+                  <a-table-column title="相对基线" :width="120">
                     <template #cell="{ record }">
-                      <PermAction code="mdeploy.release:write">
+                      <span v-if="record.version_diff === true">有 Diff</span>
+                      <span v-else-if="record.version_diff === false">无 Diff</span>
+                      <span v-else class="is-muted">-</span>
+                    </template>
+                  </a-table-column>
+                  <a-table-column title="操作" :width="140" align="center">
+                    <template #cell="{ record }">
+                      <PermAction
+                        code="mdeploy.deploy:rollback"
+                        :block-reason="remMemberBlockReason(record)"
+                      >
                         <template #default="{ disabled }">
                           <a-button
                             type="text"
                             size="small"
-                            :disabled="disabled || record.status === 'done'"
+                            :disabled="disabled"
                             :loading="acting"
                             @click="doRollbackMember(record)"
                           >
-                            回滚
+                            {{ remMemberActionLabel(record) }}
                           </a-button>
                         </template>
                       </PermAction>
@@ -1025,7 +1119,7 @@
 
     <a-modal
       v-model:visible="remediationModal.visible"
-      title="发起补救回滚"
+      title="回到发之前"
       :footer="false"
       unmount-on-close
       :width="480"
@@ -1045,7 +1139,7 @@
         </a-radio>
       </a-radio-group>
       <ModalSubmitFooter
-        ok-text="创建补救单"
+        ok-text="开始回上一版"
         :loading="acting"
         :block-reason="remediationSubmitBlockReason"
         @cancel="remediationModal.visible = false"
@@ -1146,13 +1240,11 @@
 
     <a-modal
       v-model:visible="execModal.visible"
-      title="开执行"
+      title="去发布"
       :footer="false"
       unmount-on-close
     >
-      <p class="tracks-modal-hint">
-        把已绑定制品真正发到本环境。日常发一个服务选「单服务」；多个服务要一起灰度/蓝绿时选「全链路」。
-      </p>
+      <p class="tracks-modal-hint">{{ execConfirmSentence }}</p>
       <a-form :model="execModal" layout="vertical">
         <a-alert
           v-if="execModal.needs_force"
@@ -1160,8 +1252,11 @@
           class="exec-force-alert"
           :show-icon="true"
         >
-          本环境已有进行中的发布会话。强制重开会废弃旧会话并新建；制品绑定与基线保留。
-          建议勾选「同时取消旧会话」，避免旧会话继续占用。
+          {{
+            execModal.execution_mode === 'full_link'
+              ? '同泳道已有进行中的发布。强制重开会废弃旧执行面并新建；制品绑定与基线保留。建议勾选「同时取消旧会话」，避免旧会话继续占用。'
+              : '该服务已有进行中的发布会话。强制重开会废弃旧会话并新建；制品绑定与基线保留。建议勾选「同时取消旧会话」，避免旧会话继续占用。'
+          }}
         </a-alert>
         <a-form-item
           v-if="execModal.needs_force"
@@ -1184,57 +1279,14 @@
             同时取消旧发布会话（推荐）
           </a-checkbox>
         </a-form-item>
-        <a-form-item label="执行模式" required :tooltip="FIELD_TIPS.execMode">
-          <a-radio-group v-model="execModal.execution_mode" type="button">
-            <a-radio value="single">单服务</a-radio>
-            <a-radio value="full_link">全链路</a-radio>
-          </a-radio-group>
-        </a-form-item>
-        <a-form-item
-          v-if="execModal.execution_mode === 'single'"
-          label="服务"
-          required
-          tooltip="只发这一个成员服务到本环境。"
-        >
-          <a-select v-model="execModal.service_id" placeholder="选择服务" allow-search>
-            <a-option
-              v-for="m in detail?.members || []"
-              :key="m.service_id"
-              :value="m.service_id"
-              :label="serviceLabel(m.service_id)"
-            />
-          </a-select>
-        </a-form-item>
-        <a-form-item label="会话类型" required :tooltip="FIELD_TIPS.sessionType">
-          <a-select v-model="execModal.session_type" placeholder="选择会话类型">
-            <a-option
-              v-for="opt in sessionTypeOptions"
-              :key="opt.value"
-              :value="opt.value"
-              :label="opt.label"
-            />
-          </a-select>
-        </a-form-item>
-        <a-form-item
-          v-if="execModal.execution_mode === 'full_link'"
-          label="共用泳道 ID"
-          required
-          :tooltip="FIELD_TIPS.laneId"
-        >
-          <a-input
-            v-model="execModal.lane_id"
-            placeholder="各成员部署单元须在同一泳道"
-            allow-clear
-          />
-        </a-form-item>
+        <p v-if="execModal.lane_display" class="is-muted">{{ execModal.lane_display }}</p>
         <a-form-item
           v-if="execModal.execution_mode === 'full_link'"
           label="入口服务"
-          :tooltip="FIELD_TIPS.entryService"
         >
           <a-select
             v-model="execModal.entry_service_id"
-            placeholder="默认第一个绑定服务"
+            placeholder="默认泳道入口"
             allow-clear
             allow-search
           >
@@ -1248,7 +1300,7 @@
         </a-form-item>
       </a-form>
       <ModalSubmitFooter
-        ok-text="开执行"
+        ok-text="确认发布"
         :disabled="!!execBlockReason"
         :block-reason="execBlockReason"
         :loading="acting"
@@ -1358,7 +1410,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Message, Modal } from '@arco-design/web-vue'
 import { IconLeft, IconMoreVertical, IconQuestionCircle, IconRefresh } from '@arco-design/web-vue/es/icon'
@@ -1381,6 +1433,8 @@ import {
   applicationReleasePathProfileLabel,
   applicationReleaseRemediationModeLabel,
   applicationReleaseRemediationStatusLabel,
+  applicationReleaseMemberRemediationStatusColor,
+  applicationReleaseMemberRemediationStatusLabel,
   applicationReleaseStageStatusColor,
   applicationReleaseStageStatusLabel,
   applicationReleaseStatusColor,
@@ -1389,14 +1443,19 @@ import {
   applicationReleaseTrackStatusColor,
   applicationReleaseTrackStatusLabel,
   APPRELEASE_REASON_NO_AVAILABLE_ARTIFACT,
+  applicationReleaseOpenBlockReason,
   ensureApplicationReleaseCatalog,
   getApiExceptionPayload,
 } from '@/utils/applicationRelease'
 import {
-  RELEASE_SESSION_TYPE_OPTIONS,
   ensureReleaseSessionCatalog,
+  releaseSessionPhaseHintLabel,
+  releaseSessionStatusColor,
+  releaseSessionStatusLabel,
+  releaseSessionTypeLabel,
 } from '@/utils/releaseSession'
 import { releaseSessionDetailRoute } from '@/utils/releaseSessionRoutes'
+import { serviceDeployDetailRoute } from '@/utils/serviceDeploy'
 import { artifactSelectLabel, shortDigestHex } from '@/utils/artifact'
 
 const route = useRoute()
@@ -1404,7 +1463,7 @@ const router = useRouter()
 const authzStore = useAuthzStore()
 const { goBack } = useFootprintBack({ name: 'ApplicationReleaseList' })
 
-/** 用户可见术语说明：与按钮文案对齐，避免「选版本/记现状」与「绑定制品/采基线」两套说法。 */
+/** 用户可见术语说明：与按钮文案对齐，避免「选版本/记现状」与「绑定制品/记回滚点」两套说法。 */
 const FIELD_TIPS = {
   pathProfile:
     '标准：按空间主轴走完整环境链。热修：缩短环境站、须填事故原因；不豁免生产质量门。',
@@ -1415,12 +1474,12 @@ const FIELD_TIPS = {
   members: '本次要一起发版的服务列表。启动后不可再改成员；操作在下方「成员服务进度」按行进行。',
   remark: '可选说明；热修未填事故单号时，备注也可作为原因审计依据。',
   admission:
-    '部分环境要求审批通过后才能「开执行」。待审时可在本页点「准入通过」，或去右上角「准入待办」。',
-  artifact: '制品 = 要发布的构建版本。在服务行点「绑定制品 / 换制品」选定。',
-  baseline: '基线 = 发版前线上版本快照。点「采基线」记下现状，出问题可按基线回退。',
-  execution: '执行 = 真正把新版本推到环境的发布会话。点「开执行」进入；已开则可「看会话」。',
-  pipeline: '该服务在本环境的迷你进度：制品 → 基线 → 执行 → 门禁。',
-  gate: '质量门禁结果。被拦截时需先处理门禁，再继续开执行或推进。',
+    '部分环境要求审批通过后才能「去发布」。待审时可在本页点「准入通过」，或去右上角「准入待办」。',
+  artifact: '制品 = 要发布的构建版本。在服务行点「绑定制品 / 换制品」选定。准备齐了不等于已经发完。',
+  baseline: '基线 = 发版前线上版本快照。点「记回滚点」记下现状，出问题可按基线回退。',
+  execution: '发布状态看该服务的发布会话：未开 / 等待操作 / 已办结。只有「已办结」才算这个服务在本环境发完；按基线回滚后显示「已回滚」，不算发版成功。',
+  memberSessionType: '这个服务按哪种方式放量：直发、金丝雀、蓝绿、灰度、逐台。全链路成员会另外标「全链路」。',
+  gate: '质量门禁是制品能不能进环境，不是发布有没有办结。',
   execMode:
     '单服务：只发某一个服务。全链路：多个服务共用泳道一起发（金丝雀/灰度/蓝绿）。',
   sessionType: '发布策略类型。日常直发选 direct；需要灰度/金丝雀/蓝绿时再选对应类型。',
@@ -1428,7 +1487,7 @@ const FIELD_TIPS = {
   entryService: '全链路入口服务（流量先进来的那个）。不选则默认第一个已绑定服务。',
   promote:
     '把当前环境制品推到下一环境可用（跑晋升流水线）。不等于「通过并推进」；通过是环境验收完毕后换焦点。',
-  remediation: '按本环境基线把服务回退到发版前版本。用于验证失败或线上异常止血。',
+  remediation: '按本单发版前记下的版本，先收回流量再换制品。发版单关了也可以。',
   verify: '标记本环境部署结果已人工确认。验证后通常还需观察，再点「通过并推进」。',
   pass: '本环境验收通过，焦点进入下一环境（若有）。必选验证轨与观察窗未完成时会禁用。',
   retreat: '回到更早的环境重走。会清空目标及之后的执行面，基线保留，便于重新测再发。',
@@ -1436,15 +1495,15 @@ const FIELD_TIPS = {
 
 /** 阶段按钮旁悬停说明（与按钮文案对齐）。 */
 const STAGE_ACTION_TIPS = {
-  request_admission: '向审批人发起本环境准入申请。通过后才能开执行。',
+  request_admission: '向审批人发起本环境准入申请。通过后才能去发布。',
   admit: '批准本环境可以开始发布。创建人通常不可自批。',
   reject: '驳回准入；需重新申请或调整后再发。',
   promote: '触发制品晋升流水线，让下一环境有可用版本可选。',
-  open: '打开发布会话，把已绑定制品真正发到本环境。',
-  open_full_link: '一次打开多服务共用泳道的全链路发布（金丝雀/灰度/蓝绿）。',
+  open: '按部署单元档案去发布，不选手填会话类型。',
+  open_full_link: '与同泳道服务一起发（仅形态一致时出现）。',
   verify: '确认本环境部署与检查已完成，进入验证态。',
   pass: '本环境通过，推进到路径上的下一环境。',
-  remediation: '按基线回滚本环境已发服务。',
+  remediation: '按发版前基线收回流量再换制品。',
   retreat_pick: '焦点回到更早环境，便于出问题后重走测试再部署。',
 }
 
@@ -1452,6 +1511,7 @@ const loading = ref(false)
 const acting = ref(false)
 const detail = ref(null)
 const executions = ref([])
+const memberExecutions = ref([])
 const admissions = ref([])
 const remediation = ref(null)
 const envNameMap = ref(new Map())
@@ -1466,9 +1526,11 @@ const execModal = reactive({
   stage_key: '',
   execution_mode: 'single',
   service_id: '',
-  session_type: 'direct',
-  lane_id: '',
   entry_service_id: '',
+  rollout_label: '',
+  env_label: '',
+  service_label: '',
+  lane_display: '',
   needs_force: false,
   force: false,
   cancel_abandoned: true,
@@ -1613,7 +1675,7 @@ const memberDisplayName = (m) => {
   return `${app} / ${svc}`
 }
 
-/** 阶段级汇总：制品/基线/执行覆盖人数 */
+/** 阶段级汇总：准备齐了（绑定/基线）≠ 已发完（会话办结） */
 const stageProgress = (stage) => {
   const members = detail.value?.members || []
   const total = members.length
@@ -1625,22 +1687,52 @@ const stageProgress = (stage) => {
       .filter((m) => m?.service_id && isBaselineMemberCaptured(m))
       .map((m) => m.service_id),
   )
-  let executing = 0
+  let opened = 0
+  let completed = 0
+  let rolledBack = 0
   for (const m of members) {
+    const exec = memberExecOf(stage, m.service_id)
     const b = bindings.find((x) => x.service_id === m.service_id)
-    if (
-      sessionIdForService(b, stage) ||
-      (stage?.execution_ref?.release_program_id && boundIds.has(m.service_id))
-    ) {
-      executing += 1
-    }
+    const sid = exec?.session_id || sessionIdForService(b, stage)
+    if (sid) opened += 1
+    if (isMemberRolledBack(exec)) rolledBack += 1
+    else if (exec?.session_status === 'completed') completed += 1
   }
   return {
     total,
     bound: boundIds.size,
     baselined: baselinedIds.size,
-    executing,
+    opened,
+    completed,
+    rolled_back: rolledBack,
+    executing: opened,
   }
+}
+
+const stageProgressTitle = (stage) => {
+  const p = stageProgress(stage)
+  return `已办结 ${p.completed}/${p.total}（已开会话 ${p.opened}/${p.total}）`
+}
+
+const memberExecOf = (stage, serviceId) =>
+  (memberExecutions.value || []).find(
+    (e) => e.stage_key === stage?.stage_key && e.service_id === serviceId,
+  )
+
+const isMemberRolledBack = (execOrRow) => {
+  const st = execOrRow?.remediation_status
+  return st === 'done' || st === 'verified'
+}
+
+const memberProgressHint = (exec) => {
+  if (!exec) return ''
+  const hint = releaseSessionPhaseHintLabel(exec.phase_hint)
+  if (hint) return hint
+  if (exec.session_type === 'canary' && (exec.canary_weight === 0 || exec.canary_weight)) {
+    return `金丝雀 ${exec.canary_weight}%`
+  }
+  if (exec.active_slot_role) return `流量在 ${exec.active_slot_role}`
+  return ''
 }
 
 /** 该成员是否已单独采过基线（有 snap 记录即算已采）。 */
@@ -1697,33 +1789,25 @@ const stageServiceRows = (stage) => {
     }
 
     const bound = !!artifactId
-    const executing = !!(sessionId || (inProgram && bound))
-    const steps = [
-      { key: 'artifact', short: '制品', label: '绑定制品', done: bound },
-      { key: 'baseline', short: '基线', label: '采集基线', done: baselineOk },
-      { key: 'exec', short: '执行', label: '开执行', done: executing },
-      {
-        key: 'gate',
-        short: '门禁',
-        label: '质量门禁',
-        done: !!(gate?.passed) || stage?.status === 'passed' || stage?.status === 'verified',
-        failed: gateBlocked,
-      },
-    ]
-    let currentIdx = steps.findIndex((s) => !s.done && !s.failed)
-    if (currentIdx < 0) currentIdx = steps.length - 1
-    const pipeline = steps.map((s, i) => ({
-      ...s,
-      state: s.failed ? 'failed' : s.done ? 'done' : i === currentIdx ? 'todo' : 'pending',
-      current: i === currentIdx && !s.done && !s.failed,
-    }))
+    const exec = memberExecOf(stage, m.service_id)
+    const sessionType = exec?.session_type || ''
+    const sessionStatus = exec?.session_status || ''
+    const programId = exec?.program_id || ''
 
-    let nextHint = '本环境已齐'
+    const remStatus = exec?.remediation_status || rem?.status || ''
+    const rollbackDeployId = exec?.rollback_deploy_id || rem?.service_deploy_id || ''
+
+    let nextHint = '本服务已办结'
     if (!bound) nextHint = '本行可点「绑定制品」'
-    else if (!baselineOk) nextHint = '本行可点「采基线」'
-    else if (!executing) nextHint = '本行可点「开执行」'
+    else if (!sessionId) nextHint = '本行可点「去发布」'
     else if (gateBlocked) nextHint = '门禁阻断，需处理'
-    else if (stage?.status === 'releasing') nextHint = '执行中，可用阶段「验证」'
+    else if (isMemberRolledBack({ remediation_status: remStatus })) nextHint = '本服务已按基线回滚'
+    else if (sessionStatus === 'failed') nextHint = '发布失败，点「看会话」'
+    else if (sessionStatus === 'cancelled') nextHint = '会话已取消，需重新去发布'
+    else if (sessionStatus && sessionStatus !== 'completed') {
+      nextHint = '发布未办结，点「看会话」继续'
+    } else if (!sessionStatus && sessionId) nextHint = '发布未办结，点「看会话」继续'
+    else if (sessionStatus === 'completed') nextHint = '本服务已办结'
     else if (stage?.status === 'verified') nextHint = '已验证，可用阶段「通过并推进」'
     else if (stage?.status === 'passed') nextHint = '本环境已通过'
 
@@ -1734,7 +1818,13 @@ const stageServiceRows = (stage) => {
       display_name: memberDisplayName(m),
       artifact_id: artifactId,
       session_id: sessionId,
-      in_program: inProgram && bound,
+      session_type: sessionType,
+      session_status: sessionStatus,
+      program_id: programId,
+      remediation_status: remStatus,
+      rollback_deploy_id: rollbackDeployId,
+      progress_hint: memberProgressHint(exec),
+      in_program: !!(programId || (inProgram && bound)),
       baseline_ok: baselineOk,
       baseline_tag:
         baseline?.artifact_tag ||
@@ -1743,7 +1833,6 @@ const stageServiceRows = (stage) => {
       gate_label: gateLabel,
       gate_color: gateColor,
       gate_blocked: gateBlocked,
-      pipeline,
       next_hint: nextHint,
     }
   })
@@ -1772,19 +1861,13 @@ const serviceRowActionPlan = (stage, row) => {
       run: () => openBindArtifactModal(stage, row.service_id),
     })
   }
-  if (canBaselineServiceRow(stage, row)) {
-    actions.push({
-      key: 'baseline',
-      label: row.baseline_ok ? '刷新基线' : '采基线',
-      blockReason: serviceRowBaselineBlock(stage, row),
-      run: () => doCaptureBaseline(stage, row.service_id),
-    })
-  }
   if (canOpenServiceExecution(stage, row)) {
     actions.push({
       key: 'open',
-      label: '开执行',
-      blockReason: stageOpBlockReason(stage, 'open'),
+      label: '去发布',
+      blockReason:
+        applicationReleaseOpenBlockReason(readinessFor(row.service_id, stage.environment_id)) ||
+        stageOpBlockReason(stage, 'open'),
       run: () => openExecModal(stage, row.service_id),
     })
   } else if (row.session_id) {
@@ -1795,13 +1878,22 @@ const serviceRowActionPlan = (stage, row) => {
       run: () => router.push(releaseSessionDetailRoute(row.session_id)),
     })
   }
-  if (actions.length <= 3) {
-    return { primary: actions, more: [] }
+  const more = []
+  if (canBaselineServiceRow(stage, row)) {
+    more.push({
+      key: 'baseline',
+      label: row.baseline_ok ? '刷新基线' : '记回滚点',
+      blockReason: serviceRowBaselineBlock(stage, row),
+      run: () => doCaptureBaseline(stage, row.service_id),
+    })
   }
-  return { primary: actions.slice(0, 3), more: actions.slice(3) }
+  return { primary: actions, more }
 }
 
-const hasServiceRowOps = (stage, row) => serviceRowActionPlan(stage, row).primary.length > 0
+const hasServiceRowOps = (stage, row) => {
+  const plan = serviceRowActionPlan(stage, row)
+  return plan.primary.length > 0 || plan.more.length > 0
+}
 
 const canOpenServiceExecution = (stage, row) => {
   if (stageInactiveReason(stage)) return false
@@ -1811,31 +1903,51 @@ const canOpenServiceExecution = (stage, row) => {
   return stage.status === 'ready' || stage.status === 'pending' || stage.status === 'releasing'
 }
 
-const FULL_LINK_SESSION_TYPES = new Set(['canary', 'gray', 'blue_green'])
+const cdRows = ref([])
 
-const sessionTypeOptions = computed(() => {
-  const all = RELEASE_SESSION_TYPE_OPTIONS || []
+const readinessFor = (serviceId, envId) =>
+  (cdRows.value || []).find(
+    (r) => r.service_id === serviceId && r.environment_id === envId,
+  )
+
+const rolloutLabelOf = (types) => {
+  const t = (types || [])[0]
+  if (t === 'canary') return '金丝雀'
+  if (t === 'gray') return '灰度'
+  if (t === 'blue_green') return '蓝绿'
+  if (t === 'direct') return '直发'
+  if (t === 'sequential') return '逐台'
+  return '档案形态'
+}
+
+const execConfirmSentence = computed(() => {
+  const env = execModal.env_label || '该环境'
+  const how = execModal.rollout_label || '档案形态'
   if (execModal.execution_mode === 'full_link') {
-    return all.filter((o) => FULL_LINK_SESSION_TYPES.has(o.value))
+    return `将按 ${how} 把同泳道服务发到「${env}」`
   }
-  return all
+  const svc = execModal.service_label || '该服务'
+  return `将按 ${how} 把「${svc}」发到「${env}」`
 })
 
 const execBlockReason = computed(() => {
   if (execModal.needs_force && !execModal.force) {
-    return '本阶段已有执行面：请勾选「强制重开」，或先打回 / 办结后再开'
+    return execModal.execution_mode === 'full_link'
+      ? '同泳道已有执行面：请勾选「强制重开」，或先打回 / 办结后再发'
+      : '该服务已有执行面：请勾选「强制重开」，或先打回 / 办结后再发'
   }
-  if (execModal.execution_mode === 'single') {
-    if (!execModal.service_id) return '请选择服务'
-    return ''
+  if (execModal.execution_mode === 'single' && !execModal.service_id) {
+    return '缺少服务'
   }
-  if (!execModal.session_type || !FULL_LINK_SESSION_TYPES.has(execModal.session_type)) {
-    return '全链路需 canary / gray / blue_green'
+  if (execModal.execution_mode === 'full_link') {
+    const bound = (detail.value?.stages || []).find((s) => s.stage_key === execModal.stage_key)
+    if ((bound?.bindings || []).length < 2) return '全链路至少需要 2 个已绑定服务'
   }
-  if (!execModal.lane_id?.trim()) return '请填写共用泳道 ID'
-  const bound = (detail.value?.stages || []).find((s) => s.stage_key === execModal.stage_key)
-  if ((bound?.bindings || []).length < 2) return '全链路至少需要 2 个已绑定服务'
-  return ''
+  const row = readinessFor(
+    execModal.service_id || execModal.entry_service_id,
+    (detail.value?.stages || []).find((s) => s.stage_key === execModal.stage_key)?.environment_id,
+  )
+  return applicationReleaseOpenBlockReason(row)
 })
 
 const stageHasOpenExecution = (stage) => {
@@ -1902,6 +2014,77 @@ const promoteTaskId = (stage) =>
   stage?.execution_ref?.promote_pipeline_task_id ||
   executionOf(stage)?.promote_pipeline_task_id ||
   ''
+
+const ticketIsClosed = computed(() => {
+  const st = detail.value?.status
+  return st === 'completed' || st === 'aborted' || st === 'failed'
+})
+
+const wantsRemediationFocus = computed(
+  () => String(route.query.focus || '') === 'remediation',
+)
+
+const remIsActive = computed(() => {
+  const st = remediation.value?.status
+  return st === 'in_progress' || st === 'pending'
+})
+
+const pickRemediationStage = () => {
+  const list = stages.value || []
+  const focus = list.find((s) => s.stage_key === detail.value?.current_stage_key)
+  if (focus?.baseline?.captured_at) return focus
+  return (
+    [...list]
+      .filter(
+        (s) =>
+          s?.baseline?.captured_at &&
+          s.status !== 'pending' &&
+          s.status !== 'skipped',
+      )
+      .sort((a, b) => (b.order || 0) - (a.order || 0))[0] || null
+  )
+}
+
+const canRemediateClosedStage = (stage) => {
+  if (!ticketIsClosed.value || !stage) return false
+  if (!stage.baseline?.captured_at) return false
+  if (stage.status === 'pending' || stage.status === 'skipped') return false
+  if (stage.status === 'rolling_back') return false
+  if (remIsActive.value) return false
+  return true
+}
+
+const closedRemediationCta = () => {
+  if (remediation.value) {
+    return {
+      kind: 'focus_remediation',
+      label: remIsActive.value ? '去回上一版' : '查看回上一版记录',
+    }
+  }
+  const stage = pickRemediationStage()
+  if (!stage || !canRemediateClosedStage(stage)) return null
+  return {
+    kind: 'stage_op',
+    op: 'remediation',
+    label: '回上一版',
+    needsWrite: true,
+  }
+}
+
+const applyRemediationFocus = () => {
+  if (!wantsRemediationFocus.value) return
+  nextTick(() => {
+    const el = document.querySelector('.release-remediation-block')
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      return
+    }
+    if (ticketIsClosed.value && closedRemediationCta()?.kind === 'stage_op') {
+      return
+    }
+    Message.info('请点本环境「回上一版」发起，再按服务回滚')
+  })
+}
 
 const canActStage = (stage) => {
   if (!detail.value || detail.value.status !== 'in_progress') return false
@@ -2096,6 +2279,14 @@ const stageInactiveReason = (stage) => {
   const st = detail.value?.status
   if (st === 'draft') return '草稿阶段：请先点右上角「启动发版」'
   if (st === 'completed' || st === 'aborted' || st === 'failed') {
+    if (remediation.value && remediation.value.stage_key === stage?.stage_key) {
+      return remIsActive.value
+        ? '发版单已关。正在按基线回上一版，请到下方逐个服务点「回滚」。'
+        : '发版单已关。可查看下方回上一版记录。'
+    }
+    if (canRemediateClosedStage(stage)) {
+      return '发版单已关。要回到发之前，点「回上一版」（会先收回流量再换制品）。'
+    }
     return '发版单已结束，阶段操作已锁定'
   }
   if (st !== 'in_progress') return '当前状态不可操作阶段'
@@ -2114,6 +2305,10 @@ const stageOpBlockReason = (stage, op) => {
       if (isPathFirst) return '路径首阶段无法回退'
       return '没有可回退的前序或本阶段'
     }
+    return ''
+  }
+  if (op === 'remediation' && canRemediateClosedStage(stage)) {
+    if (!stage.baseline?.captured_at) return '本环境没有发版前基线，无法回上一版'
     return ''
   }
   const inactive = stageInactiveReason(stage)
@@ -2139,7 +2334,7 @@ const stageOpBlockReason = (stage, op) => {
     case 'open':
     case 'open_full_link':
       if (!bindings.length) return '请先在服务行绑定制品'
-      if (stage.admission === 'pending') return '准入审批通过后才能开执行'
+      if (stage.admission === 'pending') return '准入审批通过后才能去发布'
       if (stage.admission === 'failed') return '准入已驳回，请重新申请或调整'
       if (op === 'open_full_link' && (detail.value?.members || []).length < 2) {
         return '全链路至少需要 2 个成员服务'
@@ -2150,13 +2345,13 @@ const stageOpBlockReason = (stage, op) => {
       return ''
     case 'verify':
       if (stage.status !== 'releasing' && !stage.execution_ref?.release_session_id && !stage.execution_ref?.release_program_id) {
-        return '请先在服务行「开执行」后再验证'
+        return '请先在服务行「去发布」后再验证'
       }
       return ''
     case 'pass':
       return passBlockReason(stage) || ''
     case 'remediation':
-      if (!stage.baseline?.captured_at) return '请先在服务行采集基线，再开补救回滚'
+      if (!stage.baseline?.captured_at) return '请先在服务行采集基线，再回上一版'
       return ''
     default:
       return ''
@@ -2170,6 +2365,21 @@ const stageOpBlockReason = (stage, op) => {
  */
 const stageActionPlan = (stage) => {
   if (!canActStage(stage)) {
+    if (canRemediateClosedStage(stage)) {
+      return {
+        primary: [
+          {
+            op: 'remediation',
+            label: '回上一版',
+            status: 'warning',
+            type: 'primary',
+            tip: STAGE_ACTION_TIPS.remediation,
+            blockReason: stageOpBlockReason(stage, 'remediation'),
+          },
+        ],
+        more: [],
+      }
+    }
     return { primary: [], more: [] }
   }
 
@@ -2205,12 +2415,15 @@ const stageActionPlan = (stage) => {
       break
     case 'ready':
       if ((detail.value?.members || []).length >= 2) {
-        push({ op: 'open_full_link', label: '开全链路', type: 'outline' })
+        push({ op: 'open_full_link', label: '与同泳道一起发', type: 'outline' })
       }
       push({ op: 'promote', label: '晋升制品' })
       break
     case 'releasing':
       push({ op: 'verify', label: '验证', type: 'primary' })
+      if (stage.baseline?.captured_at) {
+        push({ op: 'remediation', label: '回上一版', status: 'warning' })
+      }
       if (stageHasOpenExecution(stage)) {
         push({
           op: 'open',
@@ -2219,20 +2432,17 @@ const stageActionPlan = (stage) => {
         })
       }
       push({ op: 'promote', label: '晋升制品' })
-      if (stage.baseline?.captured_at) {
-        push({ op: 'remediation', label: '补救回滚', status: 'warning' })
-      }
       break
     case 'verified':
       push({ op: 'pass', label: '通过并推进', type: 'primary' })
-      push({ op: 'promote', label: '晋升制品' })
       if (stage.baseline?.captured_at) {
-        push({ op: 'remediation', label: '补救回滚', status: 'warning' })
+        push({ op: 'remediation', label: '回上一版', status: 'warning' })
       }
+      push({ op: 'promote', label: '晋升制品' })
       break
     case 'failed':
       if (stage.baseline?.captured_at) {
-        push({ op: 'remediation', label: '补救回滚', status: 'warning', type: 'primary' })
+        push({ op: 'remediation', label: '回上一版', status: 'warning', type: 'primary' })
       }
       break
     default:
@@ -2285,7 +2495,7 @@ const runStageOp = (stage, op) => {
     case 'promote':
       return openPromoteModal(stage)
     case 'open':
-      return openExecModal(stage)
+      return openExecModal(stage, null, { force: true })
     case 'open_full_link':
       return openExecModal(stage, null, { preferFullLink: true })
     case 'verify':
@@ -2318,7 +2528,7 @@ const nextStepGuide = computed(() => {
       steps: [
         '核对成员服务与环境路径（不对可点「编辑草稿」）',
         '点右上角「启动发版」',
-        '在带「焦点」的环境里：绑定制品 → 采基线 →（如需）准入 → 开执行',
+        '在带「焦点」的环境里：绑定制品 →（如需）准入 → 去发布',
       ],
       hint: '启动前表格里的发布操作会灰掉，这是正常的',
       cta: {
@@ -2348,24 +2558,13 @@ const nextStepGuide = computed(() => {
         steps: [
           '在下方成员服务表，逐行点「绑定制品」',
           '如果没有可用版本，按页面提示去登记或晋升制品',
-          '全部选好后，再「采基线」并「开执行」',
+          '全部选好后，在服务行点「去发布」',
         ],
         hint: '选版本入口在服务行，不在环境标题旁',
         cta: { kind: 'focus_services', label: '去绑定制品' },
       }
     }
-    if (!stage.baseline?.captured_at) {
-      return {
-        title: `为「${env}」采基线（记下发版前线上版本）`,
-        desc: '发布前先保存当前线上版本。万一新版本有问题，可以按这份记录回退。',
-        steps: [
-          '在已绑定制品的服务行点「采基线」',
-          '完成后点「开执行」，开始把新版本发到该环境',
-        ],
-        hint: '',
-        cta: { kind: 'focus_services', label: '去采基线' },
-      }
-    }
+    // 基线可由去发布自动采集，不作为主路径阻塞步骤
     if (stage.admission === 'pending') {
       if (isSelfCreator.value) {
         return {
@@ -2400,29 +2599,56 @@ const nextStepGuide = computed(() => {
     if (stage.status === 'ready' || stage.status === 'pending') {
       return {
         title: `开始把服务发到「${env}」`,
-        desc: '版本与基线已就绪。点「开执行」进入发布流程；可只发某一个服务，也可一次发全部。',
+        desc: '版本已就绪。按行「去发布」；同泳道形态一致时可用「与同泳道一起发」。',
         steps: [
-          '在服务行或阶段操作里点「开执行」',
-          '在打开发布页完成部署与检查',
+          '在服务行点「去发布」确认档案后进入会话',
+          '在发布页完成部署与检查',
           '确认没问题后回到本页，点「验证」→「通过并推进」',
         ],
         hint: '',
         cta: {
           kind: 'stage_op',
           op: 'open',
-          label: '开执行',
+          label: '去发布',
           needsWrite: true,
           blockReason: stageOpBlockReason(stage, 'open'),
         },
       }
     }
+    if (stage.status === 'rolling_back') {
+      return {
+        title: `按基线回上一版「${env}」`,
+        desc: '在下方「回上一版」区逐个点「回滚」。全部完成后点「完成补救」。发版单已关也可以在这里回。',
+        steps: [
+          '每个已发服务点「回滚」（会先收回流量再换制品）',
+          '全部完成后点「完成补救」',
+          '路径走完后若单未关，关单结果选「已回滚」',
+        ],
+        hint: '打回阶段不会把线上改回发版前；按基线回滚才会。',
+        cta: { kind: 'focus_remediation', label: '去回上一版' },
+      }
+    }
     if (stage.status === 'releasing') {
+      const p = stageProgress(stage)
+      const leftover = p.total - p.completed
+      if (leftover > 0) {
+        return {
+          title: `还有 ${leftover} 个服务没发完`,
+          desc: '开了会话不等于发完。看下方「发布状态」：等待操作 / 进行中都要进会话做完。',
+          steps: [
+            '未办结的服务点「看会话」继续放量',
+            '全部变成「已办结」后再点「验证」',
+          ],
+          hint: '制品、基线、门禁变绿只说明准备齐了，不是已经发布成功。',
+          cta: { kind: 'focus_services', label: '去未办结的会话' },
+        }
+      }
       return {
         title: `确认「${env}」发布结果`,
-        desc: '发布流程已打开。请确认服务在该环境运行正常，再在本页标记验证。',
+        desc: '本环境成员都已办结。确认运行正常后，在本页标记验证。',
         steps: [
-          '到已打开的发布页（看会话）完成检查',
-          '回本页点「验证」',
+          '回看各服务会话如需核对',
+          '本页点「验证」',
           '观察一段时间后点「通过并推进」，进入下一环境（如有）',
         ],
         hint: '',
@@ -2436,6 +2662,19 @@ const nextStepGuide = computed(() => {
       }
     }
     if (stage.status === 'verified') {
+      const unopened = unopenedBindings(stage).length
+      if (unopened) {
+        return {
+          title: `还有 ${unopened} 个服务没发`,
+          desc: '这张发版单上的成员都要在本环境发完，才能通过并推进。',
+          steps: [
+            '在下方「未开」的服务行点「去发布」',
+            '会话办结后再回来点「通过并推进」',
+          ],
+          hint: '',
+          cta: { kind: 'focus_services', label: '去发布未开的服务' },
+        }
+      }
       const soak = passBlockReason(stage)
       return {
         title: `通过「${env}」，继续往后发`,
@@ -2454,12 +2693,27 @@ const nextStepGuide = computed(() => {
       }
     }
     if (stage.status === 'passed') {
+      const hasNext = (d.stages || []).some(
+        (s) =>
+          (s.order || 0) > (stage.order || 0) &&
+          s.status !== 'skipped' &&
+          s.status !== 'passed',
+      )
+      if (hasNext) {
+        return {
+          title: '本环境已发完',
+          desc: '请到带「焦点」的环境继续绑定制品并发布。',
+          steps: [],
+          hint: '',
+          cta: null,
+        }
+      }
       return {
-        title: '本环境已发完',
-        desc: '若还有下一个环境，请到带「焦点」的环境继续绑定制品并发布；全部环境完成后可点「关单」。',
-        steps: [],
+        title: '路径已走完，关单结束',
+        desc: '本单环境路径已经全部通过。点「关单」选择结果后，发版单结束。',
+        steps: ['点「关单」选择结果（成功 / 失败 / 终止 / 已回滚）'],
         hint: '',
-        cta: null,
+        cta: { kind: 'close', label: '关单', needsWrite: true },
       }
     }
     return {
@@ -2471,20 +2725,154 @@ const nextStepGuide = computed(() => {
     }
   }
   if (d.status === 'completed' || d.status === 'aborted' || d.status === 'failed') {
-    return {
-      title: '本单已结束',
-      desc: '可以回看各环境的发布记录。若要再发一版，请新建发版单。',
-      steps: [],
-      hint: '',
-      cta: { kind: 'list_create', label: '返回发版单列表' },
+    if (remIsActive.value) {
+      return {
+        alertType: 'warning',
+        title: '正在按基线回上一版',
+        desc: '发版单已关，但仍按本单基线收回流量再换制品。到下方按服务点「回滚」，全部完成后点「完成补救」。',
+        steps: ['每个已发服务点「回滚」', '全部完成后点「完成补救」'],
+        hint: '不会重开整张发版单。',
+        cta: { kind: 'focus_remediation', label: '去回上一版' },
+      }
     }
+    return closedTicketGuide(d)
   }
   return null
 })
 
-const runNextStepCta = () => {
-  const cta = nextStepGuide.value?.cta
-  if (!cta) return
+const primaryApplicationId = computed(() => {
+  const id = String(detail.value?.application_id || '').trim()
+  return id || ''
+})
+
+const stageCardScopeText = computed(() => {
+  const st = detail.value?.status
+  const outcome = detail.value?.outcome
+  if (st === 'completed' && outcome === 'rolled_back') {
+    return '本单已按基线回滚。打开部署单元确认「这次发布」是已回滚、访问地址仍通。'
+  }
+  if (st === 'completed' && (outcome === 'success' || !outcome)) {
+    return '本单已关。打开部署单元看「这次发布」和访问地址。'
+  }
+  if (st === 'completed' || st === 'aborted' || st === 'failed') {
+    return '本单已结束，可回看本环境记录。'
+  }
+  return '在下方服务行：绑定制品（选版本）→ 去发布；验证后点「通过并推进」'
+})
+
+const pickHandoverDeployUnitId = () => {
+  const d = detail.value
+  if (!d) return ''
+  const stages = d.stages || []
+  const stage =
+    stages.find((s) => s.stage_key === d.current_stage_key) ||
+    [...stages].reverse().find((s) => (s.bindings || []).length) ||
+    stages[0]
+  if (!stage) return ''
+  const envId = stage.environment_id
+  const members = d.members || []
+  const prefer = [d.entry_service_id, ...members.map((m) => m.service_id)].filter(Boolean)
+  const snaps = stage.baseline?.members || []
+  for (const sid of prefer) {
+    const snap = snaps.find((m) => m.service_id === sid && m.deploy_unit_id)
+    if (snap?.deploy_unit_id) return snap.deploy_unit_id
+  }
+  const anySnap = snaps.find((m) => m.deploy_unit_id)
+  if (anySnap?.deploy_unit_id) return anySnap.deploy_unit_id
+  for (const sid of prefer) {
+    const row = readinessFor(sid, envId)
+    const units = row?.units || []
+    const preferred =
+      units.find((u) => u.slot === 'slot_a' || u.slot === 'serving') || units[0]
+    if (preferred?.id) return preferred.id
+  }
+  return ''
+}
+
+const closedTicketGuide = (d) => {
+  const unitId = pickHandoverDeployUnitId()
+  const createCta = { kind: 'create_release', label: '新建发版单' }
+  const listCta = { kind: 'list_create', label: '返回发版单列表' }
+  const unitCta = {
+    kind: 'handover_unit',
+    unitId,
+    blockReason: unitId
+      ? ''
+      : '本单没有记下部署单元，请从成员服务进入会话后再打开单元',
+  }
+  const remCta = closedRemediationCta()
+
+  if (wantsRemediationFocus.value && remCta) {
+    return {
+      alertType: 'warning',
+      title: '回到发这一版之前',
+      desc: '按本单记下的基线收回流量再换制品。发版单已关也可以，不会重开整张单。',
+      steps: remIsActive.value
+        ? ['到下方「回上一版」区按服务点「回滚」', '全部完成后点「完成补救」']
+        : ['点「回上一版」发起', '再按服务回滚'],
+      hint: '多服务按基线回、或无 Diff 只恢复切流走本区。单单元有 Diff 也可走部署单元「回滚到某版」。',
+      cta: remCta,
+      secondaryCta: { ...unitCta, label: '去看这次发布' },
+    }
+  }
+
+  if (d.status === 'failed') {
+    return {
+      alertType: 'error',
+      title: '本单已失败',
+      desc: '可以回看各环境记录。若要再发一版，请新建发版单。',
+      steps: [],
+      hint: '',
+      cta: createCta,
+      secondaryCta: listCta,
+    }
+  }
+  if (d.status === 'aborted') {
+    return {
+      alertType: 'warning',
+      title: '本单已终止',
+      desc: '未按成功关单。若要再发一版，请新建发版单。',
+      steps: [],
+      hint: '',
+      cta: createCta,
+      secondaryCta: listCta,
+    }
+  }
+  if (d.outcome === 'rolled_back') {
+    return {
+      alertType: 'warning',
+      title: '已按基线回滚',
+      desc: '制品和入口应回到发版前。请打开部署单元确认「这次发布」是已回滚、访问地址仍通。',
+      steps: ['打开部署单元看「这次发布」是否为已回滚', '点开访问地址确认入口回到发版前'],
+      hint: '打回阶段不会改线上；这里是按基线回滚后的确认。',
+      cta: { ...unitCta, label: '去确认入口' },
+      secondaryCta: createCta,
+    }
+  }
+  if (d.outcome === 'success' || !d.outcome) {
+    return {
+      alertType: 'success',
+      title: '去确认这次发布还活着',
+      desc: '发版单已关。打开部署单元看「这次发布」和访问地址；点开 URL 才算用户侧发完。',
+      steps: ['打开部署单元看「这次发布」是否成功', '点开访问地址（没有则去加网关）'],
+      hint: '',
+      cta: { ...unitCta, label: '去看这次发布' },
+      secondaryCta: remCta || createCta,
+    }
+  }
+  return {
+    alertType: 'info',
+    title: '本单已结束',
+    desc: '可以回看各环境的发布记录。若要再发一版，请新建发版单。',
+    steps: [],
+    hint: '',
+    cta: createCta,
+    secondaryCta: listCta,
+  }
+}
+
+const runCta = (cta) => {
+  if (!cta) return undefined
   switch (cta.kind) {
     case 'start':
       return doStart()
@@ -2495,13 +2883,42 @@ const runNextStepCta = () => {
       el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
       return undefined
     }
+    case 'focus_remediation': {
+      const el = document.querySelector('.release-remediation-block')
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        return undefined
+      }
+      Message.info('请点本环境「回上一版」发起，再按服务回滚')
+      return undefined
+    }
     case 'admission_list':
       return router.push({ name: 'ApplicationReleaseApprovalList' })
     case 'list_create':
       return router.push({ name: 'ApplicationReleaseList' })
+    case 'create_release': {
+      const appId = primaryApplicationId.value
+      return router.push({
+        name: 'ApplicationReleaseCreate',
+        query: appId ? { application_id: appId } : {},
+      })
+    }
+    case 'handover_unit': {
+      const id = cta.unitId || pickHandoverDeployUnitId()
+      if (!id) {
+        Message.warning(cta.blockReason || '本单没有记下部署单元')
+        return undefined
+      }
+      return router.push({ name: 'DeployUnitDetail', params: { id } })
+    }
+    case 'close':
+      return openCloseModal()
     case 'stage_op': {
       const d = detail.value
-      const stage = (d?.stages || []).find((s) => s.stage_key === d?.current_stage_key)
+      let stage = (d?.stages || []).find((s) => s.stage_key === d?.current_stage_key)
+      if (cta.op === 'remediation') {
+        stage = pickRemediationStage() || stage
+      }
       if (!stage) return undefined
       return runStageOp(stage, cta.op)
     }
@@ -2510,9 +2927,19 @@ const runNextStepCta = () => {
   }
 }
 
+const runNextStepCta = () => runCta(nextStepGuide.value?.cta)
+const runNextStepSecondary = () => runCta(nextStepGuide.value?.secondaryCta)
+
+
+const unopenedBindings = (stage) =>
+  (stage?.bindings || []).filter((b) => !String(b?.session_id || '').trim())
 
 const passBlockReason = (stage) => {
   if (!stage) return '无效阶段'
+  const unopened = unopenedBindings(stage).length
+  if (unopened) {
+    return `还有 ${unopened} 个服务未去发布，请先在服务行点「去发布」并办结会话`
+  }
   const pendingRequired = (stage.tracks || []).filter(
     (t) =>
       t.required &&
@@ -2541,14 +2968,23 @@ const passBlockReason = (stage) => {
 
 const loadNameMaps = async (rel) => {
   try {
-    const envResp = await API.cmdb.EnvironmentList({ page_number: 1, page_size: 500 })
+    const envResp = await API.mdeploy.ApplicationReleaseVisibleEnvironments()
     const emap = new Map()
     for (const e of envResp?.items || []) {
       emap.set(e.id, e.display_name || e.name || e.id)
     }
-    envNameMap.value = emap
+    if (emap.size) envNameMap.value = emap
   } catch {
-    /* ignore */
+    try {
+      const envResp = await API.cmdb.EnvironmentList({ page_number: 1, page_size: 500 })
+      const emap = new Map()
+      for (const e of envResp?.items || []) {
+        emap.set(e.id, e.display_name || e.name || e.id)
+      }
+      envNameMap.value = emap
+    } catch {
+      /* ignore */
+    }
   }
 
   const appIds = new Set()
@@ -2590,15 +3026,20 @@ const loadNameMaps = async (rel) => {
 
 const loadRemediation = async (rel) => {
   remediation.value = null
+  const list = Array.isArray(rel?.remediations) ? rel.remediations : []
   const rid = (rel?.stages || [])
     .map((s) => s.execution_ref?.remediation_id)
     .find(Boolean)
-  if (!rid) return
-  try {
-    remediation.value = await API.mdeploy.ApplicationReleaseRemediationDetail(rid)
-  } catch {
-    /* ignore */
+  if (rid) {
+    try {
+      remediation.value = await API.mdeploy.ApplicationReleaseRemediationDetail(rid)
+      return
+    } catch {
+      /* fall through to hydrated list */
+    }
   }
+  const active = list.find((r) => r?.status === 'in_progress' || r?.status === 'pending')
+  remediation.value = active || list[0] || null
 }
 
 const applyRelease = (data) => {
@@ -2606,8 +3047,29 @@ const applyRelease = (data) => {
   if (Array.isArray(data?.executions)) {
     executions.value = data.executions
   }
+  if (Array.isArray(data?.member_executions)) {
+    memberExecutions.value = data.member_executions
+  } else {
+    memberExecutions.value = []
+  }
   if (Array.isArray(data?.admissions)) {
     admissions.value = data.admissions
+  }
+}
+
+const loadCdReadiness = async (rel) => {
+  const appId = rel?.application_id || detail.value?.application_id
+  if (!appId) {
+    cdRows.value = []
+    return
+  }
+  try {
+    const resp = await API.mdeploy.ApplicationReleaseCDReadiness({
+      application_id: appId,
+    })
+    cdRows.value = resp?.items || []
+  } catch {
+    cdRows.value = []
   }
 }
 
@@ -2618,10 +3080,12 @@ const loadDetail = async () => {
   try {
     const data = await API.mdeploy.ApplicationReleaseDetail(id)
     applyRelease(data)
-    await Promise.all([loadNameMaps(data), loadRemediation(data)])
+    await Promise.all([loadNameMaps(data), loadRemediation(data), loadCdReadiness(data)])
+    applyRemediationFocus()
   } catch (e) {
     detail.value = null
     executions.value = []
+    memberExecutions.value = []
     admissions.value = []
     Message.error(e?.message || '加载失败')
   } finally {
@@ -2958,10 +3422,30 @@ const openExecModal = (stage, serviceId, opts = {}) => {
     detail.value?.members?.[0]?.service_id ||
     ''
   execModal.service_id = prefer
-  execModal.session_type = preferFullLink ? 'canary' : 'direct'
-  execModal.lane_id = ''
   execModal.entry_service_id = prefer
-  execModal.needs_force = stageHasOpenExecution(stage)
+  const row = readinessFor(prefer, stage.environment_id)
+  const tableRow = stageServiceRows(stage).find((r) => r.service_id === prefer)
+  execModal.rollout_label = rolloutLabelOf(row?.allowed_session_types)
+  if (execModal.rollout_label === '档案形态') {
+    const shape = (row?.units || [])[0]?.shape
+    if (shape === 'single') execModal.rollout_label = '直发'
+    else if (shape === 'blue_green') execModal.rollout_label = '蓝绿'
+    else if (shape === 'gray') execModal.rollout_label = '灰度'
+    else if (shape === 'multi_slot') execModal.rollout_label = '金丝雀/灰度'
+  }
+  execModal.env_label = envLabel(stage.environment_id)
+  execModal.service_label =
+    (serviceNameMap.value.has(prefer) && serviceLabel(prefer)) ||
+    tableRow?.display_name ||
+    (row?.units || []).find((u) => u.name)?.name ||
+    serviceLabel(prefer)
+  const laneName = (row?.units || []).find((u) => u.lane)?.lane
+  execModal.lane_display = laneName ? '泳道已从部署单元推断，无需手填' : ''
+  execModal.needs_force = !!opts.force
+    ? true
+    : preferFullLink
+      ? !!stage.execution_ref?.release_program_id
+      : !!tableRow?.session_id
   execModal.force = false
   execModal.cancel_abandoned = true
   execModal.abandoned_program_id = stage?.execution_ref?.release_program_id || ''
@@ -2985,15 +3469,12 @@ const doOpenExecution = () =>
       mode === 'full_link'
         ? {
             execution_mode: 'full_link',
-            session_type: execModal.session_type,
-            lane_id: execModal.lane_id.trim(),
             entry_service_id: execModal.entry_service_id || undefined,
             force: forced ? true : undefined,
             cancel_abandoned: cancelAbandoned || undefined,
           }
         : {
             execution_mode: 'single',
-            session_type: execModal.session_type || 'direct',
             service_id: execModal.service_id,
             force: forced ? true : undefined,
             cancel_abandoned: cancelAbandoned || undefined,
@@ -3063,15 +3544,29 @@ const doAdvance = (stage) => {
   Modal.confirm({
     title: '标记阶段通过？',
     content: `将 ${envLabel(stage.environment_id)} 标记为已通过并推进到下一环境。`,
-    onOk: () =>
-      withAct(async () => {
-        detail.value = await API.mdeploy.ApplicationReleaseAdvance(
+    // onBeforeOk：等请求完成再关弹窗。不要在弹窗关闭前改 detail，否则父级重绘会把 confirm 卡在进出场动画。
+    onBeforeOk: async () => {
+      acting.value = true
+      try {
+        await API.mdeploy.ApplicationReleaseAdvance(
           detail.value.id,
           stage.stage_key,
           { mark_passed: true },
         )
         Message.success('阶段已通过')
-      }),
+        return true
+      } catch (e) {
+        Message.error(e?.message || '操作失败')
+        return false
+      } finally {
+        acting.value = false
+      }
+    },
+    onOk: () => {
+      window.setTimeout(() => {
+        loadDetail()
+      }, 50)
+    },
   })
 }
 
@@ -3162,13 +3657,41 @@ const submitRemediationModal = () => {
   })
 }
 
+const remMemberBlockReason = (record) => {
+  if (record?.status === 'done' || record?.status === 'verified') {
+    return record?.version_diff === false
+      ? '已与基线一致（切流已恢复或无需换版）'
+      : '该服务已按基线回滚'
+  }
+  if (record?.status === 'skipped') {
+    return '已与基线一致，无需操作'
+  }
+  if (!record?.baseline_service_deploy_id) {
+    return '该服务没有可回滚的基线部署，请先采集基线'
+  }
+  if (record?.version_diff === false && record?.traffic_aligned === true) {
+    return '已与基线一致'
+  }
+  return ''
+}
+
+const remMemberActionLabel = (record) => {
+  if (record?.version_diff === false && record?.traffic_aligned === true) return '已与基线一致'
+  if (record?.version_diff === false) return '只恢复切流'
+  if (record?.version_diff === true) return '回滚到基线版'
+  return '回滚'
+}
+
 const doRollbackMember = (member) =>
   withAct(async () => {
     remediation.value = await API.mdeploy.ApplicationReleaseRollbackMember(
       remediation.value.id,
       member.service_id,
     )
-    Message.success('已触发成员回滚')
+    Message.success(
+      member?.version_diff === false ? '已恢复基线切流' : '已触发成员回滚',
+    )
+    await loadDetail()
   })
 
 const doCompleteRemediation = () =>
@@ -3183,6 +3706,13 @@ const doCompleteRemediation = () =>
 watch(
   () => route.params.id,
   () => loadDetail(),
+)
+
+watch(
+  () => route.query.focus,
+  () => {
+    if (detail.value) applyRemediationFocus()
+  },
 )
 
 onMounted(async () => {
@@ -3252,6 +3782,9 @@ onMounted(async () => {
 .release-next-banner-block {
   font-size: 12px;
   color: rgb(var(--warning-6));
+}
+.disabled-btn-wrap {
+  display: inline-flex;
 }
 .detail-hero-meta {
   display: flex;
@@ -3734,8 +4267,9 @@ onMounted(async () => {
   min-width: 160px;
   max-width: 220px;
 }
-.stage-service-table .col-pipeline {
-  min-width: 200px;
+.stage-service-table .col-release-type,
+.stage-service-table .col-release-status {
+  min-width: 120px;
 }
 .stage-service-table .col-ops {
   position: sticky;
@@ -3775,65 +4309,6 @@ onMounted(async () => {
   margin-top: 4px;
   font-size: 12px;
 }
-.svc-pipeline {
-  display: flex;
-  align-items: flex-start;
-  gap: 0;
-}
-.svc-pipe-step {
-  position: relative;
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  width: 44px;
-  color: var(--color-text-4);
-}
-.svc-pipe-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 0;
-  background: var(--color-border-3);
-  border: 1px solid var(--color-border-3);
-}
-.svc-pipe-label {
-  margin-top: 4px;
-  font-size: 11px;
-  line-height: 1.2;
-  white-space: nowrap;
-}
-.svc-pipe-line {
-  position: absolute;
-  top: 3px;
-  left: calc(50% + 6px);
-  width: 32px;
-  height: 1px;
-  background: var(--color-border-3);
-}
-.svc-pipe-step.is-done {
-  color: rgb(var(--success-6));
-}
-.svc-pipe-step.is-done .svc-pipe-dot {
-  background: rgb(var(--success-6));
-  border-color: rgb(var(--success-6));
-}
-.svc-pipe-step.is-done .svc-pipe-line {
-  background: rgba(var(--success-6), 0.45);
-}
-.svc-pipe-step.is-current {
-  color: rgb(var(--primary-6));
-}
-.svc-pipe-step.is-current .svc-pipe-dot {
-  background: #fff;
-  border-color: rgb(var(--primary-6));
-  box-shadow: 0 0 0 2px rgba(var(--primary-6), 0.18);
-}
-.svc-pipe-step.is-failed {
-  color: rgb(var(--danger-6));
-}
-.svc-pipe-step.is-failed .svc-pipe-dot {
-  background: rgb(var(--danger-6));
-  border-color: rgb(var(--danger-6));
-}
 .more-block-hint {
   display: block;
   margin-top: 2px;
@@ -3860,9 +4335,6 @@ onMounted(async () => {
   }
   .stage-metrics {
     grid-template-columns: 1fr 1fr;
-  }
-  .stage-service-table .col-pipeline {
-    min-width: 180px;
   }
 }
 .exec-force-alert {

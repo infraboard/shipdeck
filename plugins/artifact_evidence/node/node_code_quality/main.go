@@ -31,7 +31,15 @@ func main() {
 		fmt.Printf("[node_code_quality] %s\n", hint)
 	}
 	payload := cfg.BasePayload("code_quality", status, summary, extra)
-	common.AttachReport(cfg, &payload, cfg.ReportPath, common.PathFromCollectHint(hint))
+	productPath := ""
+	if p, err := common.WriteCodeQualityProductReport(common.CQProductReport{
+		Tool: cfg.Tool, RepoURL: cfg.RepoURL, GitSHA: cfg.GitSHA, GitRef: cfg.GitRef,
+		Score: m.Score, Rating: m.Rating, GateStatus: m.GateStatus, SmellCount: m.SmellCount,
+		Issues: m.Issues,
+	}); err == nil {
+		productPath = p
+	}
+	common.AttachReport(cfg, &payload, productPath, cfg.ReportPath, common.PathFromCollectHint(hint))
 	if err := common.PostEvidence(cfg, payload); err != nil {
 		fatal(err)
 	}

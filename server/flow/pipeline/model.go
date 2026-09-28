@@ -66,18 +66,19 @@ func NewPipelineTask(req *RunPipelineRequest) *PipelineTask {
 }
 
 type PipelineTask struct {
-	Id                 string   `gorm:"column:id" json:"id" yaml:"id,omitempty" description:"流水线运行 Id"`
-	CreateBy           string   `gorm:"column:create_by" json:"create_by" yaml:"create_by,omitempty" description:"创建人"`
-	RunBy              string   `gorm:"column:run_by" json:"run_by" yaml:"run_by,omitempty" description:"本次运行发起人"`
-	RefArtifactId      string   `gorm:"column:ref_artifact_id" json:"ref_artifact_id" yaml:"ref_artifact_id,omitempty" description:"关联制品 Id"`
-	RefPackageId       string   `gorm:"column:ref_package_id" json:"ref_package_id" yaml:"ref_package_id,omitempty" description:"关联包 Id"`
-	RefBlueprintId     string   `gorm:"column:ref_blueprint_id;index" json:"ref_blueprint_id" yaml:"ref_blueprint_id,omitempty" description:"所属蓝图 Id"`
-	LarkNotifyGroupId  string   `gorm:"column:lark_notify_group_id" json:"lark_notify_group_id" yaml:"lark_notify_group_id,omitempty" description:"历史飞书通知字段；可作 webhook 回退"`
-	NotifyWebhookURL   string   `gorm:"column:notify_webhook_url;type:text" json:"notify_webhook_url,omitempty" yaml:"notify_webhook_url,omitempty" description:"超时/驻留告警 webhook 地址"`
-	RunRolesSnapshot   []string `gorm:"column:run_roles;type:json;serializer:json" json:"run_roles,omitempty" yaml:"run_roles,omitempty" description:"运行发起时 run_roles 快照"`
-	AuditRolesSnapshot []string `gorm:"column:audit_roles;type:json;serializer:json" json:"audit_roles,omitempty" yaml:"audit_roles,omitempty" description:"运行发起时 audit_roles 快照"`
-	TemplateName       string   `gorm:"-" json:"template_name,omitempty" yaml:"template_name,omitempty" description:"模板名称（查询填充，不落库）"`
-	BlueprintName      string   `gorm:"-" json:"blueprint_name,omitempty" yaml:"blueprint_name,omitempty" description:"蓝图名称（查询填充，不落库）"`
+	Id                 string            `gorm:"column:id" json:"id" yaml:"id,omitempty" description:"流水线运行 Id"`
+	CreateBy           string            `gorm:"column:create_by" json:"create_by" yaml:"create_by,omitempty" description:"创建人"`
+	RunBy              string            `gorm:"column:run_by" json:"run_by" yaml:"run_by,omitempty" description:"本次运行发起人"`
+	RefArtifactId      string            `gorm:"column:ref_artifact_id" json:"ref_artifact_id" yaml:"ref_artifact_id,omitempty" description:"关联制品 Id"`
+	RefPackageId       string            `gorm:"column:ref_package_id" json:"ref_package_id" yaml:"ref_package_id,omitempty" description:"关联包 Id"`
+	RefBlueprintId     string            `gorm:"column:ref_blueprint_id;index" json:"ref_blueprint_id" yaml:"ref_blueprint_id,omitempty" description:"所属蓝图 Id"`
+	LarkNotifyGroupId  string            `gorm:"column:lark_notify_group_id" json:"lark_notify_group_id" yaml:"lark_notify_group_id,omitempty" description:"历史飞书通知字段；可作 webhook 回退"`
+	NotifyWebhookURL   string            `gorm:"column:notify_webhook_url;type:text" json:"notify_webhook_url,omitempty" yaml:"notify_webhook_url,omitempty" description:"超时/驻留告警 webhook 地址"`
+	RunRolesSnapshot   []string          `gorm:"column:run_roles;type:json;serializer:json" json:"run_roles,omitempty" yaml:"run_roles,omitempty" description:"运行发起时 run_roles 快照"`
+	AuditRolesSnapshot []string          `gorm:"column:audit_roles;type:json;serializer:json" json:"audit_roles,omitempty" yaml:"audit_roles,omitempty" description:"运行发起时 audit_roles 快照"`
+	TemplateName       string            `gorm:"-" json:"template_name,omitempty" yaml:"template_name,omitempty" description:"模板名称（查询填充，不落库）"`
+	BlueprintName      string            `gorm:"-" json:"blueprint_name,omitempty" yaml:"blueprint_name,omitempty" description:"蓝图名称（查询填充，不落库）"`
+	Duration           *PipelineDuration `gorm:"-" json:"duration,omitempty" yaml:"duration,omitempty" description:"墙钟耗时（计算字段，不落库）"`
 	*RunPipelineRequest
 	*PipelineTaskStatus
 }
@@ -134,9 +135,21 @@ func (p *PipelineTask) InitEmbeddedFields() *PipelineTask {
 	p.WorkspaceAffinity = NormalizeWorkspaceAffinity(p.WorkspaceAffinity)
 	p.WorkspaceGC = NormalizeWorkspaceGC(p.WorkspaceGC)
 	p.WorkspaceBackend = NormalizeWorkspaceBackend(p.WorkspaceBackend)
+	p.OverlapPolicy = NormalizeOverlapPolicy(p.OverlapPolicy)
+	p.CoalescePolicy = NormalizeCoalescePolicy(p.CoalescePolicy)
+	p.AdmissionState = NormalizeAdmissionState(p.AdmissionState)
+	if strings.TrimSpace(string(p.LockScope)) != "" {
+		p.LockScope = NormalizeLockScope(p.LockScope)
+	}
 	p.backfillTriggerRefId()
 	if p.Tasks == nil {
 		p.Tasks = []*task.Task{}
+	}
+	if p.TasksSnapshot == nil {
+		p.TasksSnapshot = []*task.Task{}
+	}
+	if p.CoalesceDims == nil {
+		p.CoalesceDims = []string{}
 	}
 	// 初始化 Tasks 数组中每个 Task 对象的嵌入字段
 	for i := range p.Tasks {
@@ -510,6 +523,38 @@ type RunPipelineRequest struct {
 	TimeoutSecond int64 `gorm:"column:timeout_second;type:bigint;not null;default:0" json:"timeout_second,omitempty" yaml:"timeout_second,omitempty" diff:"整单超时" description:"整单超时秒数；0=不限制"`
 	// ConcurrencyGroup 并发组；空则按 template_id 串行。
 	ConcurrencyGroup string `gorm:"column:concurrency_group;type:varchar(100);index" json:"concurrency_group,omitempty" yaml:"concurrency_group,omitempty" diff:"并发组" description:"并发组；空则按本模板串行"`
+	// LockScope 准入锁作用域（运行快照）。
+	LockScope LOCK_SCOPE `gorm:"column:lock_scope;type:varchar(32);not null;default:''" json:"lock_scope,omitempty" yaml:"lock_scope,omitempty" diff:"锁作用域" description:"准入锁作用域"`
+	// AdmissionAppKey 解析出的应用键快照（template_app）；空表示未解析到。
+	AdmissionAppKey string `gorm:"column:admission_app_key;type:varchar(128)" json:"admission_app_key,omitempty" yaml:"admission_app_key,omitempty" description:"准入应用键快照"`
+	// OverlapPolicy 撞锁策略快照。
+	OverlapPolicy OVERLAP_POLICY `gorm:"column:overlap_policy;type:varchar(32);not null;default:'forbid'" json:"overlap_policy,omitempty" yaml:"overlap_policy,omitempty" diff:"重叠策略" description:"撞锁策略"`
+	// CoalescePolicy 合并策略快照。
+	CoalescePolicy COALESCE_POLICY `gorm:"column:coalesce_policy;type:varchar(32);not null;default:'none'" json:"coalesce_policy,omitempty" yaml:"coalesce_policy,omitempty" diff:"合并策略" description:"等待合并策略"`
+	// CoalesceDims 合并指纹维度（运行快照）。
+	CoalesceDims []string `gorm:"column:coalesce_dims;type:json;serializer:json" json:"coalesce_dims,omitempty" yaml:"coalesce_dims,omitempty" description:"合并指纹维度"`
+	// MaxAdmissionWaiting 同锁等待上限快照；0=全局。
+	MaxAdmissionWaiting int `gorm:"column:max_admission_waiting;type:int;not null;default:0" json:"max_admission_waiting,omitempty" yaml:"max_admission_waiting,omitempty" description:"同锁等待上限"`
+	// AdmissionWaitSec 等待秒数快照；0=全局。
+	AdmissionWaitSec int `gorm:"column:admission_wait_sec;type:int;not null;default:0" json:"admission_wait_sec,omitempty" yaml:"admission_wait_sec,omitempty" description:"准入等待秒数"`
+	// ReplaceAfterGate 持锁方待审核/门禁时是否仍允许 replace；nil/true=允许，false=降级 queue。
+	ReplaceAfterGate *bool `gorm:"column:replace_after_gate;type:boolean;default:true" json:"replace_after_gate,omitempty" yaml:"replace_after_gate,omitempty" description:"门禁后是否仍允许 replace"`
+	// AdmissionState none|waiting|materializing|acquired。
+	AdmissionState ADMISSION_STATE `gorm:"column:admission_state;type:varchar(32);not null;default:'none';index" json:"admission_state,omitempty" yaml:"admission_state,omitempty" description:"准入状态"`
+	// AdmissionKey 规范化互斥键。
+	AdmissionKey string `gorm:"column:admission_key;type:varchar(64);index" json:"admission_key,omitempty" yaml:"admission_key,omitempty" description:"准入锁键"`
+	// AdmissionEnqueuedAt 进入 waiting 的时间。
+	AdmissionEnqueuedAt *time.Time `gorm:"column:admission_enqueued_at" json:"admission_enqueued_at,omitempty" yaml:"admission_enqueued_at,omitempty" description:"准入入队时间"`
+	// AdmissionDeadline 等待截止。
+	AdmissionDeadline *time.Time `gorm:"column:admission_deadline;index" json:"admission_deadline,omitempty" yaml:"admission_deadline,omitempty" description:"准入等待截止"`
+	// AdmissionWaitsOn 当前持锁运行 id。
+	AdmissionWaitsOn string `gorm:"column:admission_waits_on;type:varchar(100)" json:"admission_waits_on,omitempty" yaml:"admission_waits_on,omitempty" description:"等待的持锁运行 Id"`
+	// AdmissionFingerprint 合并指纹（A2）。
+	AdmissionFingerprint string `gorm:"column:admission_fingerprint;type:varchar(128);index" json:"admission_fingerprint,omitempty" yaml:"admission_fingerprint,omitempty" description:"准入合并指纹"`
+	// AdmissionQueuePosition 同 key 等待排位（1-based；仅 waiting 时 Describe 填充，不落库）。
+	AdmissionQueuePosition int `gorm:"-" json:"admission_queue_position,omitempty" yaml:"-" description:"准入等待排位"`
+	// TasksSnapshot 准入等待期间暂存 DAG（获锁后再写 devops_tasks）。
+	TasksSnapshot []*task.Task `gorm:"column:tasks_snapshot;type:json;serializer:json" json:"-" yaml:"-" description:"准入等待任务快照"`
 	// StoragePriority 存储等级；子 Task 创建时继承。
 	StoragePriority int16 `gorm:"column:storage_priority;type:int2;default:1;index:idx_pipeline_storage_start,priority:1" json:"storage_priority,omitempty" yaml:"storage_priority,omitempty" diff:"存储等级" description:"存储等级；子任务继承"`
 	// TriggerSource 触发来源（落库 devops_pipeline_records.trigger_source）。

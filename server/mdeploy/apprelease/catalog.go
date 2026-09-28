@@ -14,8 +14,10 @@ type ApplicationReleaseCatalog struct {
 	ExecutionModes     []*catalog.Option `json:"execution_modes"`
 	RemediationModes   []*catalog.Option `json:"remediation_modes"`
 	RemediationStatuses []*catalog.Option `json:"remediation_statuses"`
+	MemberRemediationStatuses []*catalog.Option `json:"member_remediation_statuses"`
 	ApprovalProviders  []*catalog.Option `json:"approval_providers"`
 	ApprovalStatuses   []*catalog.Option `json:"approval_statuses"`
+	CDBlockers         []*catalog.Option `json:"cd_blockers"`
 }
 
 func DefaultApplicationReleaseCatalog() *ApplicationReleaseCatalog {
@@ -125,6 +127,15 @@ func DefaultApplicationReleaseCatalog() *ApplicationReleaseCatalog {
 			catalog.Opt(string(REMEDIATION_STATUS_ABORTED), "已终止"),
 			catalog.Opt(string(REMEDIATION_STATUS_FAILED), "失败"),
 		},
+		MemberRemediationStatuses: []*catalog.Option{
+			catalog.Opt(string(MEMBER_REMEDIATION_PENDING), "待回滚", catalog.Color("gray")),
+			catalog.Opt(string(MEMBER_REMEDIATION_ROLLING), "回滚中", catalog.Color("arcoblue")),
+			catalog.Opt(string(MEMBER_REMEDIATION_VERIFIED), "已验证回滚", catalog.Color("orangered")),
+			catalog.Opt(string(MEMBER_REMEDIATION_DONE), "已回滚", catalog.Color("orangered"),
+				catalog.Hint("已按发版前基线收回，不算正向发布成功")),
+			catalog.Opt(string(MEMBER_REMEDIATION_SKIPPED), "已跳过", catalog.Color("gray")),
+			catalog.Opt(string(MEMBER_REMEDIATION_FAILED), "回滚失败", catalog.Color("red")),
+		},
 		ApprovalProviders: []*catalog.Option{
 			catalog.Opt(string(APPROVAL_PROVIDER_BUILTIN), "内置审批"),
 			catalog.Opt(string(APPROVAL_PROVIDER_WEBHOOK), "外部 Webhook",
@@ -135,6 +146,17 @@ func DefaultApplicationReleaseCatalog() *ApplicationReleaseCatalog {
 			catalog.Opt(string(APPROVAL_TICKET_APPROVED), "已通过"),
 			catalog.Opt(string(APPROVAL_TICKET_REJECTED), "已驳回"),
 			catalog.Opt(string(APPROVAL_TICKET_CANCELED), "已取消"),
+		},
+		CDBlockers: []*catalog.Option{
+			catalog.Opt(BlockerMissingUnit, "缺少部署单元", catalog.Hint("去部署单元向导创建")),
+			catalog.Opt(BlockerLaneIncomplete, "泳道不成对", catalog.Hint("补齐蓝绿/多槽对端")),
+			catalog.Opt(BlockerTrafficUnbound, "未绑定流量入口", catalog.Hint("绑定网关或补 backend_ref")),
+			catalog.Opt(BlockerNoArtifact, "无可用制品", catalog.Hint("先跑 CI")),
+			catalog.Opt(BlockerGateBlock, "质量门阻断", catalog.Hint("换制品或处理证据")),
+			catalog.Opt(BlockerAdmissionRequired, "待环境准入", catalog.Hint("申请准入后等人批")),
+			catalog.Opt(BlockerSessionTypeAmbiguous, "未钉放量方式", catalog.Hint("在部署单元向导选择金丝雀或灰度")),
+			catalog.Opt(BlockerShapeSessionMismatch, "会话类型与档案不兼容", catalog.Hint("改单元档案，不要在开执行改类型")),
+			catalog.Opt(BlockerAccessUnbound, "未接入访问入口", catalog.Hint("直发不挡发布；去添加环境网关或打开 Exposure")),
 		},
 	}
 }

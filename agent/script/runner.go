@@ -467,7 +467,12 @@ func (s *ExecuteScriptRequest) saveResult(result *ExecutionResult) error {
 func (e *ScriptExcutor) InjectEnv(in *ExecuteScriptRequest) error {
 	// 注入标准变量
 	in.SetEnv("SCRIPT_DIR", e.ScriptDirPrefix)
-	in.SetEnv("WORKSPACE", in.workDir)
+	// 任务私有目录用 SCRIPT_WORKDIR，避免覆盖 Job 入参 workspace
+	//（源码证据插件的 workspace=/workspace/shared/... 容器路径）。
+	in.SetEnv("SCRIPT_WORKDIR", in.workDir)
+	if _, hasWorkspace := in.envVars["WORKSPACE"]; !hasWorkspace {
+		in.SetEnv("WORKSPACE", in.workDir)
+	}
 
 	// 共享目录绝对路径（与 WithSharedPrefix 后的 in.sharedDir 一致）
 	if strings.TrimSpace(in.sharedDir) != "" {

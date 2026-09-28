@@ -91,12 +91,21 @@ func (i *TaskServiceImpl) CheckpointDispatch(ctx context.Context, in *task.Task)
 		"scheduled_at":        in.ScheduledAt,
 		"scheduled_confirmed": false,
 		"update_at":           now,
-		"extras":              in.Extras,
 	}
 	if in.ScheduledConfirmTTL > 0 {
 		updates["scheduled_confirm_ttl"] = in.ScheduledConfirmTTL
 	}
 	if err := db.Model(&task.Task{}).Where("id = ?", in.Id).Updates(updates).Error; err != nil {
+		return err
+	}
+	// extras 必须走 struct+serializer；Updates(map) 塞 map[string]string 会触发
+	// "unsupported type map[string]string"（与 status_extras 同类问题）。
+	extras := in.Extras
+	if extras == nil {
+		extras = map[string]string{}
+	}
+	if err := db.Model(&task.Task{}).Where("id = ?", in.Id).Select("extras").
+		Updates(&task.Task{TaskSpec: task.TaskSpec{Extras: extras}}).Error; err != nil {
 		return err
 	}
 	return persistStatusExtras(ctx, in.Id, in.StatusExtras)

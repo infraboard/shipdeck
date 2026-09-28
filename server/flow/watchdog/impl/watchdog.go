@@ -103,6 +103,40 @@ func (i *WatchdogServiceImpl) RunOnce(ctx context.Context) error {
 	} else if n > 0 {
 		i.log.Info().Int("count", n).Msg("timed out pipelines failed")
 	}
+	if n, err := pipeline.GetService().FailAdmissionWaitTimeouts(ctx, i.ReconcilePipelineBatch); err != nil {
+		i.log.Warn().Err(err).Msg("FailAdmissionWaitTimeouts failed")
+	} else if n > 0 {
+		i.log.Info().Int("count", n).Msg("admission wait timeouts failed")
+	}
+	if n, err := pipeline.GetService().FailStuckMaterializing(ctx, i.ReconcilePipelineBatch); err != nil {
+		i.log.Warn().Err(err).Msg("FailStuckMaterializing failed")
+	} else if n > 0 {
+		i.log.Info().Int("count", n).Msg("stuck materializing failed")
+	}
+	if n, err := pipeline.GetService().WarnLongAdmissionHolders(ctx, i.ReconcilePipelineBatch); err != nil {
+		i.log.Warn().Err(err).Msg("WarnLongAdmissionHolders failed")
+	} else if n > 0 {
+		i.log.Info().Int("count", n).Msg("long admission holders warned")
+	}
+	if n, err := pipeline.GetService().KickOrphanAdmissionWaits(ctx, i.ReconcilePipelineBatch); err != nil {
+		i.log.Warn().Err(err).Msg("KickOrphanAdmissionWaits failed")
+	} else if n > 0 {
+		i.log.Info().Int("count", n).Msg("orphan admission waits kicked")
+	}
+	if near, err := pipeline.GetService().ListNamespacesNearAdmissionCap(ctx, 20); err != nil {
+		i.log.Warn().Err(err).Msg("ListNamespacesNearAdmissionCap failed")
+	} else {
+		for _, stats := range near {
+			if stats == nil || !stats.WaitingNearCap {
+				continue
+			}
+			i.log.Warn().
+				Str("namespace", stats.Namespace).
+				Int64("waiting_depth", stats.WaitingDepth).
+				Int("cap", stats.MaxWaitingPerNamespace).
+				Msg("admission waiting near namespace cap")
+		}
+	}
 	if n, err := task.GetService().WakeDeferredTasks(ctx, 50); err != nil {
 		i.log.Warn().Err(err).Msg("WakeDeferredTasks failed")
 	} else if n > 0 {

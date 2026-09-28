@@ -11,11 +11,12 @@ import (
 	"github.com/infraboard/shipdeck/server/flow/application"
 	"github.com/infraboard/shipdeck/server/flow/artifact"
 	"github.com/infraboard/shipdeck/server/mdeploy/apprelease"
-	"github.com/infraboard/shipdeck/server/mdeploy/discovery"
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
+	"github.com/infraboard/shipdeck/server/mdeploy/discovery"
 	releaseprogram "github.com/infraboard/shipdeck/server/mdeploy/release_program"
 	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"
 	servicedeploy "github.com/infraboard/shipdeck/server/mdeploy/service_deploy"
+	mtraffic "github.com/infraboard/shipdeck/server/mdeploy/traffic"
 
 	"github.com/google/uuid"
 	"github.com/infraboard/mcube/v2/exception"
@@ -511,9 +512,22 @@ func resolveLatestAvailableBindingForService(
 		})
 	}
 	return apprelease.ServiceBinding{
-		ServiceId:  serviceID,
-		ArtifactId: strings.TrimSpace(set.Items[0].Id),
+		ServiceId:       serviceID,
+		ArtifactId:      strings.TrimSpace(set.Items[0].Id),
+		ConfigReleaseNo: memberConfigReleaseNo(rel, serviceID),
 	}, nil
+}
+
+func memberConfigReleaseNo(rel *apprelease.ApplicationRelease, serviceID string) *uint64 {
+	if rel == nil {
+		return nil
+	}
+	for _, m := range rel.Members {
+		if strings.TrimSpace(m.ServiceId) == serviceID {
+			return m.ConfigReleaseNo
+		}
+	}
+	return nil
 }
 
 func (i *ApplicationReleaseServiceImpl) CaptureBaseline(ctx context.Context, in *apprelease.CaptureBaselineRequest) (*apprelease.ApplicationRelease, error) {
@@ -644,7 +658,18 @@ func (i *ApplicationReleaseServiceImpl) OpenExecution(ctx context.Context, in *a
 	if err := i.assertCriticalSodForStage(ctx, rel, stage); err != nil {
 		return nil, err
 	}
-	abandonedSession, abandonedProgram, err := prepareStageForOpen(stage, in.Force)
+
+	fullLink := in.ExecutionMode == apprelease.EXECUTION_MODE_FULL_LINK
+	targetService := strings.TrimSpace(in.ServiceId)
+	if !fullLink {
+		sid, _, rerr := resolveOpenExecutionTarget(rel, stage, in.ServiceId)
+		if rerr != nil {
+			return nil, rerr
+		}
+		targetService = sid
+	}
+
+	abandonedSession, abandonedProgram, err := prepareStageForOpen(stage, in.Force, targetService, fullLink)
 	if err != nil {
 		return nil, err
 	}
@@ -691,9 +716,21 @@ func (i *ApplicationReleaseServiceImpl) openSingleExecution(
 	}
 
 	sessionType := releasesession.SESSION_TYPE(strings.TrimSpace(in.SessionType))
-	if sessionType == "" {
-		sessionType = releasesession.SESSION_DIRECT
+	arch := apprelease.OpenSessionArchive{}
+	if unit, uerr := findDeployUnitForMember(ctx, deployunit.GetService(), rel.Namespace, serviceID, stage.EnvironmentId); uerr == nil && unit != nil {
+		arch.ReleaseShape = string(unit.ReleaseShape)
+		arch.Platform = string(unit.Platform)
+		arch.Kind = string(unit.Kind)
+		arch.IntendedSessionType = unit.IntendedSessionType
+		if strings.TrimSpace(in.LaneId) == "" {
+			in.LaneId = unit.LaneId
+		}
 	}
+	resolved, inferErr := apprelease.ResolveOpenSessionType(string(sessionType), arch)
+	if inferErr != nil {
+		return nil, inferErr
+	}
+	sessionType = releasesession.SESSION_TYPE(resolved)
 
 	sessReq := &releasesession.CreateReleaseSessionRequest{
 		CreateReleaseSessionSpec: releasesession.CreateReleaseSessionSpec{
@@ -767,9 +804,24 @@ func (i *ApplicationReleaseServiceImpl) openFullLinkExecution(
 	abandonedSession, abandonedProgram string,
 ) (*apprelease.ApplicationReleaseDetail, error) {
 	sessionType := releasesession.SESSION_TYPE(strings.TrimSpace(in.SessionType))
-	if sessionType == "" {
-		return nil, exception.NewBadRequest("full_link requires session_type (canary|gray|blue_green)")
+	entryID := strings.TrimSpace(in.EntryServiceId)
+	if entryID == "" && len(in.Members) > 0 {
+		entryID = strings.TrimSpace(in.Members[0].ServiceId)
 	}
+	arch := apprelease.OpenSessionArchive{ReleaseShape: "multi_slot"}
+	if entryID != "" {
+		if unit, uerr := findDeployUnitForMember(ctx, deployunit.GetService(), rel.Namespace, entryID, stage.EnvironmentId); uerr == nil && unit != nil {
+			arch.ReleaseShape = string(unit.ReleaseShape)
+			arch.Platform = string(unit.Platform)
+			arch.Kind = string(unit.Kind)
+			arch.IntendedSessionType = unit.IntendedSessionType
+		}
+	}
+	resolved, inferErr := apprelease.ResolveOpenSessionType(string(sessionType), arch)
+	if inferErr != nil {
+		return nil, inferErr
+	}
+	sessionType = releasesession.SESSION_TYPE(resolved)
 	if !discovery.SessionTypesWithReleaseTag(sessionType) {
 		return nil, exception.NewBadRequest("full_link session_type must be canary, gray, or blue_green")
 	}
@@ -859,6 +911,9 @@ func (i *ApplicationReleaseServiceImpl) AdvanceStage(ctx context.Context, in *ap
 
 	if in.MarkPassed {
 		if err := apprelease.AssertRequiredTracksReady(stage); err != nil {
+			return nil, err
+		}
+		if err := apprelease.AssertMembersExecuted(stage); err != nil {
 			return nil, err
 		}
 		if err := assertSoakElapsed(stage); err != nil {
@@ -1126,6 +1181,7 @@ func (i *ApplicationReleaseServiceImpl) CreateRemediation(ctx context.Context, i
 			stage.StageKey,
 		)
 	}
+	// 关单后仍允许补救（维护回上一版）；不检查 rel.Status。正向 releasing 已在上拦。
 	if err := i.assertNoConcurrentStageLock(ctx, rel, stage.EnvironmentId); err != nil {
 		return nil, err
 	}
@@ -1179,9 +1235,11 @@ func (i *ApplicationReleaseServiceImpl) CreateRemediation(ctx context.Context, i
 
 	if in.Mode == apprelease.REMEDIATION_MODE_AUTO_BATCH {
 		if err := i.runAutoBatchRemediation(ctx, rem, strings.TrimSpace(in.CreateBy)); err != nil {
+			i.hydrateRemediationVersionDiff(ctx, rem)
 			return rem, err
 		}
 	}
+	i.hydrateRemediationVersionDiff(ctx, rem)
 	return rem, nil
 }
 
@@ -1217,12 +1275,73 @@ func (i *ApplicationReleaseServiceImpl) RollbackRemediationMember(ctx context.Co
 		return nil, exception.NewBadRequest("member %s has empty baseline_service_deploy_id; cannot rollback", member.ServiceId)
 	}
 
+	sdSvc := servicedeploy.GetService()
+	baseline, err := sdSvc.DescribeServiceDeploy(ctx, &servicedeploy.DescribeServiceDeployRequest{
+		ServiceDeployId: member.BaselineServiceDeployId,
+		Namespace:       rem.Namespace,
+	})
+	if err != nil {
+		return nil, err
+	}
+	hasDiff, err := remediationHasVersionDiff(ctx, rem.Namespace, baseline)
+	if err != nil {
+		return nil, err
+	}
+	lane, slot := i.baselineTrafficHint(ctx, rem, member.ServiceId)
+	if !hasDiff {
+		aligned := remediationTrafficAligned(ctx, rem, baseline, lane, slot)
+		if aligned {
+			member.Status = apprelease.MEMBER_REMEDIATION_SKIPPED
+			if err := i.saveRemediation(ctx, rem); err != nil {
+				return nil, err
+			}
+			i.hydrateRemediationVersionDiff(ctx, rem)
+			return rem, nil
+		}
+		member.Status = apprelease.MEMBER_REMEDIATION_ROLLING
+		if _, err := mtraffic.GetService().RestoreBaselineServing(ctx, &mtraffic.RestoreServingRequest{
+			Namespace:        rem.Namespace,
+			ServiceId:        member.ServiceId,
+			EnvironmentId:    rem.EnvironmentId,
+			LaneId:           lane,
+			BaselineSlotRole: slot,
+			Operator:         strings.TrimSpace(in.Operator),
+			Remark:           fmt.Sprintf("remediation=%s application_release=%s restore_serving", rem.Id, rem.ApplicationReleaseId),
+		}); err != nil {
+			member.Status = apprelease.MEMBER_REMEDIATION_FAILED
+			_ = i.saveRemediation(ctx, rem)
+			return nil, err
+		}
+		member.Status = apprelease.MEMBER_REMEDIATION_VERIFIED
+		if err := i.saveRemediation(ctx, rem); err != nil {
+			return nil, err
+		}
+		i.hydrateRemediationVersionDiff(ctx, rem)
+		return rem, nil
+	}
+
 	member.Status = apprelease.MEMBER_REMEDIATION_ROLLING
-	deploy, err := servicedeploy.GetService().RollbackServiceDeploy(ctx, &servicedeploy.RollbackServiceDeployRequest{
-		FromServiceDeployId: member.BaselineServiceDeployId,
-		Namespace:           rem.Namespace,
-		CreateBy:            strings.TrimSpace(in.Operator),
-		Remark:              fmt.Sprintf("remediation=%s application_release=%s", rem.Id, rem.ApplicationReleaseId),
+	if _, err := mtraffic.GetService().RestoreBaselineServing(ctx, &mtraffic.RestoreServingRequest{
+		Namespace:        rem.Namespace,
+		ServiceId:        member.ServiceId,
+		EnvironmentId:    rem.EnvironmentId,
+		LaneId:           lane,
+		BaselineSlotRole: slot,
+		Operator:         strings.TrimSpace(in.Operator),
+		Remark:           fmt.Sprintf("remediation=%s application_release=%s restore_serving", rem.Id, rem.ApplicationReleaseId),
+	}); err != nil {
+		member.Status = apprelease.MEMBER_REMEDIATION_FAILED
+		_ = i.saveRemediation(ctx, rem)
+		return nil, err
+	}
+
+	deploy, err := sdSvc.RollbackDeployUnit(ctx, &servicedeploy.RollbackDeployUnitRequest{
+		DeployUnitId:       baseline.DeployUnitId,
+		ToServiceDeployId:  baseline.Id,
+		Reason:             fmt.Sprintf("remediation=%s application_release=%s", rem.Id, rem.ApplicationReleaseId),
+		Namespace:          rem.Namespace,
+		CreateBy:           strings.TrimSpace(in.Operator),
+		SkipTrafficRestore: true,
 	})
 	if err != nil {
 		member.Status = apprelease.MEMBER_REMEDIATION_FAILED
@@ -1234,6 +1353,7 @@ func (i *ApplicationReleaseServiceImpl) RollbackRemediationMember(ctx context.Co
 	if err := i.saveRemediation(ctx, rem); err != nil {
 		return nil, err
 	}
+	i.hydrateRemediationVersionDiff(ctx, rem)
 	return rem, nil
 }
 
@@ -1249,33 +1369,56 @@ func (i *ApplicationReleaseServiceImpl) CompleteRemediation(ctx context.Context,
 	if err != nil {
 		return nil, err
 	}
-	if rem.Status == apprelease.REMEDIATION_STATUS_COMPLETED {
-		return rem, nil
-	}
+	if rem.Status != apprelease.REMEDIATION_STATUS_COMPLETED {
+		for j := range rem.Members {
+			switch rem.Members[j].Status {
+			case apprelease.MEMBER_REMEDIATION_DONE,
+				apprelease.MEMBER_REMEDIATION_VERIFIED,
+				apprelease.MEMBER_REMEDIATION_SKIPPED:
+				continue
+			case apprelease.MEMBER_REMEDIATION_ROLLING:
+				// 回滚已发起，允许办结时升为 done
+				rem.Members[j].Status = apprelease.MEMBER_REMEDIATION_DONE
+			case apprelease.MEMBER_REMEDIATION_FAILED:
+				return nil, exception.NewBadRequest("remediation member %s is failed; resolve before complete", rem.Members[j].ServiceId)
+			default:
+				return nil, exception.NewBadRequest("remediation member %s is still %s", rem.Members[j].ServiceId, rem.Members[j].Status)
+			}
+		}
 
-	for j := range rem.Members {
-		switch rem.Members[j].Status {
-		case apprelease.MEMBER_REMEDIATION_DONE,
-			apprelease.MEMBER_REMEDIATION_VERIFIED,
-			apprelease.MEMBER_REMEDIATION_SKIPPED:
-			continue
-		case apprelease.MEMBER_REMEDIATION_ROLLING:
-			// 回滚已发起，允许办结时升为 done
-			rem.Members[j].Status = apprelease.MEMBER_REMEDIATION_DONE
-		case apprelease.MEMBER_REMEDIATION_FAILED:
-			return nil, exception.NewBadRequest("remediation member %s is failed; resolve before complete", rem.Members[j].ServiceId)
-		default:
-			return nil, exception.NewBadRequest("remediation member %s is still %s", rem.Members[j].ServiceId, rem.Members[j].Status)
+		rem.Status = apprelease.REMEDIATION_STATUS_COMPLETED
+		now := time.Now()
+		rem.UpdateAt = &now
+		if err := i.saveRemediation(ctx, rem); err != nil {
+			return nil, err
 		}
 	}
-
-	rem.Status = apprelease.REMEDIATION_STATUS_COMPLETED
-	now := time.Now()
-	rem.UpdateAt = &now
-	if err := i.saveRemediation(ctx, rem); err != nil {
+	if err := i.syncStageAfterRemediationComplete(ctx, rem); err != nil {
 		return nil, err
 	}
 	return rem, nil
+}
+
+// syncStageAfterRemediationComplete 把父阶段从 rolling_back 落到 failed 并清 execution_ref。
+// 幂等：补救已 completed 但阶段仍卡着时再调 CompleteRemediation 可修好锁。
+func (i *ApplicationReleaseServiceImpl) syncStageAfterRemediationComplete(ctx context.Context, rem *apprelease.ReleaseRemediation) error {
+	if rem == nil {
+		return nil
+	}
+	rel, err := i.getById(ctx, rem.ApplicationReleaseId, rem.Namespace)
+	if err != nil {
+		return err
+	}
+	idx, stage, err := findStage(rel, rem.StageKey)
+	if err != nil {
+		return err
+	}
+	if !apprelease.ApplyRemediationCompleteToStage(stage) {
+		return nil
+	}
+	rel.Stages[idx] = *stage
+	touch(rel)
+	return datasource.DBFromCtx(ctx).Where("id = ?", rel.Id).Save(rel).Error
 }
 
 func (i *ApplicationReleaseServiceImpl) DescribeRemediation(ctx context.Context, in *apprelease.DescribeRemediationRequest) (*apprelease.ReleaseRemediation, error) {
@@ -1373,7 +1516,89 @@ func (i *ApplicationReleaseServiceImpl) getRemediationById(ctx context.Context, 
 		}
 		return nil, err
 	}
+	i.hydrateRemediationVersionDiff(ctx, &ins)
 	return &ins, nil
+}
+
+func (i *ApplicationReleaseServiceImpl) hydrateRemediationVersionDiff(ctx context.Context, rem *apprelease.ReleaseRemediation) {
+	if rem == nil {
+		return
+	}
+	for j := range rem.Members {
+		m := &rem.Members[j]
+		if strings.TrimSpace(m.BaselineServiceDeployId) == "" {
+			continue
+		}
+		baseline, err := servicedeploy.GetService().DescribeServiceDeploy(ctx, &servicedeploy.DescribeServiceDeployRequest{
+			ServiceDeployId: m.BaselineServiceDeployId,
+			Namespace:       rem.Namespace,
+		})
+		if err != nil || baseline == nil {
+			continue
+		}
+		hasDiff, err := remediationHasVersionDiff(ctx, rem.Namespace, baseline)
+		if err != nil {
+			continue
+		}
+		v := hasDiff
+		m.VersionDiff = &v
+		lane, slot := i.baselineTrafficHint(ctx, rem, m.ServiceId)
+		aligned := remediationTrafficAligned(ctx, rem, baseline, lane, slot)
+		m.TrafficAligned = &aligned
+	}
+}
+
+// remediationTrafficAligned：无多槽则视为对齐；多槽则基线槽 TrafficBinding.IsActive。
+func remediationTrafficAligned(
+	ctx context.Context,
+	rem *apprelease.ReleaseRemediation,
+	baseline *servicedeploy.ServiceDeploy,
+	lane string,
+	slot deployunit.SLOT_ROLE,
+) bool {
+	if rem == nil || baseline == nil {
+		return true
+	}
+	unit, err := deployunit.GetService().DescribeDeployUnit(ctx, &deployunit.DescribeDeployUnitRequest{
+		DeployUnitId: baseline.DeployUnitId,
+		Namespace:    rem.Namespace,
+	})
+	if err != nil || unit == nil {
+		return false
+	}
+	if !deployunit.NeedsLaneRemediation(unit) {
+		return true
+	}
+	if slot == "" {
+		slot = unit.SlotRole
+	}
+	if slot == "" {
+		return unit.TrafficBinding != nil && unit.TrafficBinding.IsActive
+	}
+	q := deployunit.NewQueryDeployUnitRequest()
+	q.Namespace = rem.Namespace
+	q.ServiceId = strings.TrimSpace(baseline.ServiceId)
+	if q.ServiceId == "" {
+		q.ServiceId = unit.ServiceId
+	}
+	q.EnvironmentId = rem.EnvironmentId
+	if lid := strings.TrimSpace(lane); lid != "" {
+		q.LaneId = lid
+	} else {
+		q.LaneId = strings.TrimSpace(unit.LaneId)
+	}
+	q.SlotRole = slot
+	q.PageSize = 8
+	set, err := deployunit.GetService().QueryDeployUnit(ctx, q)
+	if err != nil || set == nil || len(set.Items) == 0 {
+		return unit.TrafficBinding != nil && unit.TrafficBinding.IsActive && unit.SlotRole == slot
+	}
+	for _, u := range set.Items {
+		if u != nil && u.TrafficBinding != nil && u.TrafficBinding.IsActive {
+			return true
+		}
+	}
+	return false
 }
 
 func (i *ApplicationReleaseServiceImpl) saveRemediation(ctx context.Context, rem *apprelease.ReleaseRemediation) error {
@@ -1448,12 +1673,24 @@ func nextStage(rel *apprelease.ApplicationRelease, currentIdx int) *apprelease.R
 }
 
 func assertStageNotBusyForOpen(stage *apprelease.ReleaseStage) error {
-	_, _, err := prepareStageForOpen(stage, false)
+	sid := ""
+	if stage != nil && stage.ExecutionRef != nil {
+		want := strings.TrimSpace(stage.ExecutionRef.ReleaseSessionId)
+		for _, b := range stage.Bindings {
+			if want != "" && strings.TrimSpace(b.SessionId) == want {
+				sid = b.ServiceId
+				break
+			}
+		}
+	}
+	_, _, err := prepareStageForOpen(stage, false, sid, false)
 	return err
 }
 
-// prepareStageForOpen 默认拒绝 busy 重开；force=true 时废弃旧 execution_ref（不 Cancel 旧会话）。
-func prepareStageForOpen(stage *apprelease.ReleaseStage, force bool) (abandonedSession, abandonedProgram string, err error) {
+// prepareStageForOpen 忙等按「成员」计，不是整阶段只能有一个执行面。
+// 同一服务已有 session：默认 409，force 只废弃该成员。
+// 其它成员（或 full_link 且尚无 Program）可以接着开，保留已有 bindings.session_id。
+func prepareStageForOpen(stage *apprelease.ReleaseStage, force bool, targetServiceID string, fullLink bool) (abandonedSession, abandonedProgram string, err error) {
 	if stage == nil {
 		return "", "", nil
 	}
@@ -1469,17 +1706,51 @@ func prepareStageForOpen(stage *apprelease.ReleaseStage, force bool) (abandonedS
 	if abandonedSession == "" && abandonedProgram == "" {
 		return "", "", nil
 	}
+
+	targetServiceID = strings.TrimSpace(targetServiceID)
+
+	if fullLink {
+		if abandonedProgram == "" {
+			// 阶段上已有单服务会话：允许再开全链路，不冲掉已开成员
+			return "", "", nil
+		}
+		if !force {
+			return "", "", exception.NewConflict(
+				"stage %s already has open Program %s; complete it, or retry with force=true",
+				stage.StageKey, abandonedProgram,
+			)
+		}
+		stage.ExecutionRef = nil
+		return "", abandonedProgram, nil
+	}
+
+	// 单服务：该成员还没开过 → 允许（一张单多个执行面）
+	var existing string
+	for _, b := range stage.Bindings {
+		if b.ServiceId != targetServiceID {
+			continue
+		}
+		existing = strings.TrimSpace(b.SessionId)
+		break
+	}
+	if existing == "" {
+		return "", "", nil
+	}
 	if !force {
 		return "", "", exception.NewConflict(
-			"stage %s already has open execution (status=%s); retreat, complete Session/Program, or retry with force=true",
-			stage.StageKey, stage.Status,
+			"service %s already has open execution on stage %s; complete the session, or retry with force=true",
+			targetServiceID, stage.StageKey,
 		)
 	}
-	stage.ExecutionRef = nil
 	for i := range stage.Bindings {
-		stage.Bindings[i].SessionId = ""
+		if stage.Bindings[i].ServiceId == targetServiceID {
+			stage.Bindings[i].SessionId = ""
+		}
 	}
-	return abandonedSession, abandonedProgram, nil
+	if abandonedSession == existing {
+		stage.ExecutionRef = nil
+	}
+	return abandonedSession, "", nil
 }
 
 func attachForceOpenExtras(extras map[string]string, force bool, abandonedSession, abandonedProgram string, cancelAbandoned bool) {
@@ -1579,22 +1850,23 @@ func resolveFullLinkMembers(
 			if lid == "" {
 				return nil, "", "", exception.NewBadRequest("members[%d].lane_id is required (or set lane_id)", i)
 			}
-			bound := false
+			artID := ""
 			for _, b := range stage.Bindings {
 				if b.ServiceId == sid && strings.TrimSpace(b.ArtifactId) != "" {
-					bound = true
+					artID = strings.TrimSpace(b.ArtifactId)
 					break
 				}
 			}
-			if !bound {
+			if artID == "" {
 				return nil, "", "", exception.NewBadRequest("no artifact binding for service %s; bind artifacts first", sid)
 			}
 			// Order 显式传入（含 0=并行）；不因零值改成 i+1
 			specs = append(specs, releaseprogram.ProgramMemberSpec{
-				ServiceId: sid,
-				LaneId:    lid,
-				Order:     m.Order,
-				Phase:     strings.TrimSpace(m.Phase),
+				ServiceId:  sid,
+				LaneId:     lid,
+				Order:      m.Order,
+				Phase:      strings.TrimSpace(m.Phase),
+				ArtifactId: artID,
 			})
 		}
 	} else {
@@ -1609,9 +1881,10 @@ func resolveFullLinkMembers(
 				continue
 			}
 			specs = append(specs, releaseprogram.ProgramMemberSpec{
-				ServiceId: b.ServiceId,
-				LaneId:    laneDefault,
-				Order:     0, // 默认并行；需要顺序时请显式传 members[].order
+				ServiceId:  b.ServiceId,
+				LaneId:     laneDefault,
+				Order:      0, // 默认并行；需要顺序时请显式传 members[].order
+				ArtifactId: strings.TrimSpace(b.ArtifactId),
 			})
 		}
 	}
@@ -1918,12 +2191,15 @@ func (i *ApplicationReleaseServiceImpl) buildMemberBaselineSnap(
 		ConfigReleaseNo: cfgNo,
 		Source:          "empty",
 	}
-	unit, err := findDeployUnitForMember(ctx, duSvc, rel.Namespace, serviceID, stage.EnvironmentId)
+	unit, units, err := findDeployUnitsForMember(ctx, duSvc, rel.Namespace, serviceID, stage.EnvironmentId)
 	if err != nil {
 		return nil, err
 	}
 	if unit != nil {
 		snap.DeployUnitId = unit.Id
+		snap.LaneId = strings.TrimSpace(unit.LaneId)
+		snap.SlotRole = string(unit.SlotRole)
+		applyServingSlot(snap, units)
 		snap.WorkloadArtifactTag = unit.WorkloadSpec.ArtifactTag
 		if strings.TrimSpace(unit.WorkloadSpec.ArtifactId) != "" ||
 			strings.TrimSpace(unit.WorkloadSpec.ArtifactTag) != "" ||
@@ -1972,7 +2248,7 @@ func (i *ApplicationReleaseServiceImpl) buildMemberBaselineSnap(
 	return snap, nil
 }
 
-func findDeployUnitForMember(ctx context.Context, duSvc deployunit.Service, namespace, serviceID, environmentID string) (*deployunit.DeployUnit, error) {
+func findDeployUnitsForMember(ctx context.Context, duSvc deployunit.Service, namespace, serviceID, environmentID string) (*deployunit.DeployUnit, []*deployunit.DeployUnit, error) {
 	q := deployunit.NewQueryDeployUnitRequest()
 	q.Namespace = namespace
 	q.ServiceId = serviceID
@@ -1980,12 +2256,60 @@ func findDeployUnitForMember(ctx context.Context, duSvc deployunit.Service, name
 	q.PageSize = 50
 	set, err := duSvc.QueryDeployUnit(ctx, q)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if set == nil || len(set.Items) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
-	return pickPreferredDeployUnit(set.Items), nil
+	return pickPreferredDeployUnit(set.Items), set.Items, nil
+}
+
+func findDeployUnitForMember(ctx context.Context, duSvc deployunit.Service, namespace, serviceID, environmentID string) (*deployunit.DeployUnit, error) {
+	u, _, err := findDeployUnitsForMember(ctx, duSvc, namespace, serviceID, environmentID)
+	return u, err
+}
+
+func applyServingSlot(snap *apprelease.BaselineMemberSnap, units []*deployunit.DeployUnit) {
+	if snap == nil {
+		return
+	}
+	for _, u := range units {
+		if u == nil || u.TrafficBinding == nil || !u.TrafficBinding.IsActive {
+			continue
+		}
+		if id := strings.TrimSpace(u.LaneId); id != "" {
+			snap.LaneId = id
+		}
+		if role := strings.TrimSpace(string(u.SlotRole)); role != "" {
+			snap.SlotRole = role
+		}
+		return
+	}
+}
+
+func (i *ApplicationReleaseServiceImpl) baselineTrafficHint(
+	ctx context.Context,
+	rem *apprelease.ReleaseRemediation,
+	serviceID string,
+) (string, deployunit.SLOT_ROLE) {
+	if rem == nil {
+		return "", ""
+	}
+	rel, err := i.getById(ctx, rem.ApplicationReleaseId, rem.Namespace)
+	if err != nil || rel == nil {
+		return "", ""
+	}
+	_, stage, err := findStage(rel, rem.StageKey)
+	if err != nil || stage == nil || stage.Baseline == nil {
+		return "", ""
+	}
+	for _, snap := range stage.Baseline.Members {
+		if strings.TrimSpace(snap.ServiceId) != strings.TrimSpace(serviceID) {
+			continue
+		}
+		return strings.TrimSpace(snap.LaneId), deployunit.SLOT_ROLE(strings.TrimSpace(snap.SlotRole))
+	}
+	return "", ""
 }
 
 func pickPreferredDeployUnit(units []*deployunit.DeployUnit) *deployunit.DeployUnit {

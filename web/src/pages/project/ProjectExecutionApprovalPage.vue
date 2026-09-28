@@ -53,8 +53,8 @@
           >
             <template #api="{ record }">
               <div class="api-cell">
-                <a-tag size="small">{{ record.method }}</a-tag>
-                <code>{{ record.path }}</code>
+                <span class="api-title">{{ executionApprovalTitle(record) }}</span>
+                <code>{{ shortApiPath(record.path) }}</code>
               </div>
             </template>
             <template #status="{ record }">
@@ -63,7 +63,7 @@
             <template #actor="{ record }">
               <div class="actor-cell">
                 <span>{{ record.actor_name || '—' }}</span>
-                <span class="muted">{{ record.credential_kind }} {{ record.credential_id }}</span>
+                <span class="muted">{{ credentialKindLabel(record.credential_kind) }}</span>
               </div>
             </template>
             <template #actions="{ record }">
@@ -105,6 +105,12 @@ import { Message, Modal } from '@arco-design/web-vue'
 import API from '@/api'
 import { useFootprintBack } from '@/composables/useFootprintBack'
 import { usePendingExecutionApprovals } from '@/composables/usePendingExecutionApprovals'
+import { ensureInstanceOpsCatalog } from '@/utils/instanceOps'
+import {
+  credentialKindLabel,
+  executionApprovalTitle,
+  shortApiPath,
+} from '@/utils/executionApproval'
 
 const route = useRoute()
 const router = useRouter()
@@ -127,7 +133,7 @@ const { goBack } = useFootprintBack({
 
 const columns = [
   { title: 'Id', dataIndex: 'id', width: 72 },
-  { title: '接口', slotName: 'api', width: 280 },
+  { title: '动作', slotName: 'api', width: 280 },
   { title: '状态', slotName: 'status', width: 100 },
   { title: '发起方', slotName: 'actor', width: 200 },
   { title: '过期', dataIndex: 'expire_at', width: 170 },
@@ -152,6 +158,7 @@ const onStatusChange = (v) => {
 const load = async () => {
   try {
     loading.value = true
+    await ensureInstanceOpsCatalog()
     const ns = await API.mcenter.NamespaceDetail(nsId.value)
     nsCode.value = ns?.code || ''
     const params = {
@@ -186,7 +193,7 @@ const rowClassName = (record) => {
 const approve = (record) => {
   Modal.warning({
     title: '批准执行',
-    content: `批准 ${record.method} ${record.path}？批准后需用 ticket 重放原请求才会真正执行。`,
+    content: `批准「${executionApprovalTitle(record)}」？批准后需用 ticket 重放原请求才会真正执行。`,
     hideCancel: false,
     onOk: async () => {
       const res = await API.mcenter.ApproveExecutionApproval(record.id, {})
@@ -206,7 +213,7 @@ const approve = (record) => {
 const reject = (record) => {
   Modal.warning({
     title: '拒绝执行',
-    content: `拒绝 ${record.method} ${record.path}？`,
+    content: `拒绝「${executionApprovalTitle(record)}」？`,
     hideCancel: false,
     onOk: async () => {
       await API.mcenter.RejectExecutionApproval(record.id, {})
@@ -240,12 +247,17 @@ onMounted(load)
 }
 .api-cell {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.api-title {
+  font-weight: 500;
+  color: var(--color-text-1);
 }
 .api-cell code {
   font-size: 12px;
+  color: var(--color-text-3);
 }
 .actor-cell {
   display: flex;

@@ -12,7 +12,7 @@
             <a-tag v-if="unit" size="small" color="arcoblue">{{ unit.platform }}/{{ unit.kind }}</a-tag>
           </div>
           <p class="detail-hero-desc">
-            修改期望运行规格；保存后不会自动部署，请通过「快速部署」使变更生效。
+            修改期望运行规格；保存后不会自动进容器。换版本请走发版；测试环境允许直发时也可用快速部署。
           </p>
         </div>
       </section>

@@ -33,13 +33,13 @@ func (i *PipelineServiceImpl) CancelPipeline(ctx context.Context, in *pipeline.C
 			reason = "用户取消"
 		}
 	}
-	if err := i.stopPipelineTasks(ctx, p, reason, in.Force, false); err != nil {
+	if err := i.stopPipelineTasks(ctx, p, reason, in.Force, false, false); err != nil {
 		return nil, err
 	}
 	return i.loadPipelineWithTasks(ctx, p.Id, in.Namespace)
 }
 
-func (i *PipelineServiceImpl) stopPipelineTasks(ctx context.Context, p *pipeline.PipelineTask, reason string, force bool, fail bool) error {
+func (i *PipelineServiceImpl) stopPipelineTasks(ctx context.Context, p *pipeline.PipelineTask, reason string, force bool, fail bool, skipKick bool) error {
 	if p == nil {
 		return nil
 	}
@@ -47,6 +47,13 @@ func (i *PipelineServiceImpl) stopPipelineTasks(ctx context.Context, p *pipeline
 		p.MarkedFailed("%s", reason)
 	} else {
 		p.MarkedCanceled("%s", reason)
+	}
+	// 终态清空准入态（含 materializing）
+	st := pipeline.NormalizeAdmissionState(p.AdmissionState)
+	if st == pipeline.ADMISSION_STATE_ACQUIRED ||
+		st == pipeline.ADMISSION_STATE_WAITING ||
+		st == pipeline.ADMISSION_STATE_MATERIALIZING {
+		p.AdmissionState = pipeline.ADMISSION_STATE_NONE
 	}
 	if err := i.SavePipeline(ctx, p); err != nil {
 		return err
@@ -66,6 +73,11 @@ func (i *PipelineServiceImpl) stopPipelineTasks(ctx context.Context, p *pipeline
 		}
 	}
 	p.CurrentAuditTaskIds = []string{}
+	if !skipKick {
+		if key := strings.TrimSpace(p.AdmissionKey); key != "" {
+			i.KickAdmissionWait(ctx, key)
+		}
+	}
 	return nil
 }
 
@@ -77,6 +89,7 @@ func (i *PipelineServiceImpl) FailTimedOutPipelines(ctx context.Context, batch i
 	var rows []pipeline.PipelineTask
 	err := datasource.DBFromCtx(ctx).Model(&pipeline.PipelineTask{}).
 		Where("status IN ? AND timeout_second > 0", []pipeline.STATUS{pipeline.STATUS_PENDDING, pipeline.STATUS_RUNNING}).
+		Where("admission_state IS NULL OR admission_state = '' OR admission_state <> ?", pipeline.ADMISSION_STATE_WAITING).
 		Order("start_at ASC").
 		Limit(batch).
 		Find(&rows).Error
@@ -102,7 +115,7 @@ func (i *PipelineServiceImpl) FailTimedOutPipelines(ctx context.Context, batch i
 			continue
 		}
 		reason := fmt.Sprintf("%s: 流水线超过 %d 秒未结束", pipeline.CodePipelineTimeout, p.TimeoutSecond)
-		if err := i.stopPipelineTasks(ctx, p, reason, false, true); err != nil {
+		if err := i.stopPipelineTasks(ctx, p, reason, false, true, false); err != nil {
 			if i.log != nil {
 				i.log.Warn().Err(err).Str("pipeline_task_id", p.Id).Msg("timeout fail pipeline failed")
 			}
@@ -193,6 +206,10 @@ func (i *PipelineServiceImpl) ReconcileStuckPipelines(ctx context.Context, batch
 	var ids []string
 	err := datasource.DBFromCtx(ctx).Model(&pipeline.PipelineTask{}).
 		Where("status IN ?", []pipeline.STATUS{pipeline.STATUS_PENDDING, pipeline.STATUS_RUNNING}).
+		Where("admission_state IS NULL OR admission_state = '' OR admission_state NOT IN ?", []pipeline.ADMISSION_STATE{
+			pipeline.ADMISSION_STATE_WAITING,
+			pipeline.ADMISSION_STATE_MATERIALIZING,
+		}).
 		Order("start_at ASC").
 		Limit(batch).
 		Pluck("id", &ids).Error
@@ -207,6 +224,14 @@ func (i *PipelineServiceImpl) ReconcileStuckPipelines(ctx context.Context, batch
 			continue
 		}
 		if p.IsComplete() {
+			continue
+		}
+		st := pipeline.NormalizeAdmissionState(p.AdmissionState)
+		if st == pipeline.ADMISSION_STATE_WAITING || st == pipeline.ADMISSION_STATE_MATERIALIZING {
+			continue
+		}
+		// 无子任务：禁止 Advance（含 acquired/running 崩溃半成品，防空 DAG 假成功）
+		if len(p.Tasks) == 0 {
 			continue
 		}
 		hasRunning := false

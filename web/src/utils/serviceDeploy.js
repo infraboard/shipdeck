@@ -1,8 +1,22 @@
 /**
  * 部署记录（ServiceDeploy）展示与诊断工具。
+ * 状态/意图/来源中文标签来自 GET /service_deploy/catalog。
  */
 
-const TERMINAL_DEPLOY = new Set(['success', 'failed', 'cancelled', 'canceled', 'rolled_back'])
+import { reactive } from 'vue'
+import API from '@/api'
+import { createCatalogLoader, labelOf, colorOf, replaceArray } from '@/utils/catalogLoader'
+
+const TERMINAL_DEPLOY = new Set([
+  'success',
+  'failed',
+  'cancelled',
+  'canceled',
+  'rolled_back',
+  'rollback_success',
+  'rollback_failed',
+  'rollback_cancelled',
+])
 
 export function isTerminalDeployStatus(status) {
   return TERMINAL_DEPLOY.has(status)
@@ -11,7 +25,7 @@ export function isTerminalDeployStatus(status) {
 export function canAdvanceDeploy(record) {
   if (!record) return false
   return (
-    ['running', 'paused'].includes(record.status) &&
+    ['running', 'paused', 'rolling_back', 'rollback_paused'].includes(record.status) &&
     ['sequential', 'blue_green', 'canary'].includes(record.strategy)
   )
 }
@@ -20,11 +34,11 @@ export function canSyncDeploy(record) {
   if (!record || isTerminalDeployStatus(record.status)) return false
   if (record.pipeline_task_id) return true
   if (isNativeDeployExecution(record)) return true
-  if (['pending', 'running'].includes(record.status)) return true
+  if (['pending', 'running', 'rollback_pending', 'rolling_back'].includes(record.status)) return true
   return false
 }
 
-/** 失败的原生部署可同记录重试 */
+/** 失败的原生升级可同记录重试；回滚失败须重新发起 */
 export function canRetryDeploy(record) {
   if (!record || record.status !== 'failed') return false
   if (record.pipeline_task_id) return false
@@ -46,10 +60,10 @@ export function isNativeDeployExecution(record) {
 
 export function deployAttentionMessage(record) {
   if (!record) return ''
-  if (record.status === 'failed') {
-    return record.message || '部署失败'
+  if (record.status === 'failed' || record.status === 'rollback_failed') {
+    return record.message || (record.status === 'rollback_failed' ? '回滚失败' : '部署失败')
   }
-  if (record.status === 'pending') {
+  if (record.status === 'pending' || record.status === 'rollback_pending') {
     if (isNativeDeployExecution(record)) {
       return '待启动：将通过 K8s 原生执行器发布，请点击同步启动'
     }
@@ -62,34 +76,66 @@ export function deployAttentionMessage(record) {
     }
     return raw
   }
-  if (record.status === 'paused') {
+  if (record.status === 'paused' || record.status === 'rollback_paused') {
     return record.message || '已暂停：等待人工推进'
   }
-  if (record.status === 'running') {
+  if (record.status === 'running' || record.status === 'rolling_back') {
     return record.message || '进行中'
   }
   return ''
 }
 
-export const DEPLOY_STATUS_LABEL = {
-  pending: '待启动',
-  running: '进行中',
-  paused: '已暂停',
-  success: '成功',
-  failed: '失败',
-  cancelled: '已取消',
-  rolled_back: '已回滚',
+export const DEPLOY_STATUS_OPTIONS = reactive([])
+export const DEPLOY_INTENT_OPTIONS = reactive([])
+export const DEPLOY_SOURCE_OPTIONS = reactive([])
+
+const serviceDeployCatalog = createCatalogLoader(
+  () => API.mdeploy.ServiceDeployCatalog(),
+  (data) => {
+    replaceArray(DEPLOY_STATUS_OPTIONS, data.statuses || [])
+    replaceArray(DEPLOY_INTENT_OPTIONS, data.intents || [])
+    replaceArray(DEPLOY_SOURCE_OPTIONS, data.deploy_sources || [])
+  },
+)
+
+export function ensureServiceDeployCatalog(force = false) {
+  return serviceDeployCatalog.ensure(force)
 }
 
-export const DEPLOY_STATUS_COLOR = {
+const FALLBACK_STATUS_LABEL = {
+  pending: '待升级',
+  running: '升级中',
+  paused: '升级暂停',
+  success: '升级成功',
+  failed: '升级失败',
+  cancelled: '升级已取消',
+  rolled_back: '已回滚（废弃）',
+  rollback_pending: '待回滚',
+  rolling_back: '回滚中',
+  rollback_paused: '回滚暂停',
+  rollback_success: '回滚成功',
+  rollback_failed: '回滚失败',
+  rollback_cancelled: '回滚已取消',
+}
+
+const FALLBACK_STATUS_COLOR = {
   pending: 'gray',
   running: 'arcoblue',
   paused: 'gold',
   success: 'green',
   failed: 'red',
   cancelled: 'gray',
-  rolled_back: 'orange',
+  rolled_back: 'orangered',
+  rollback_pending: 'gray',
+  rolling_back: 'arcoblue',
+  rollback_paused: 'gold',
+  rollback_success: 'orangered',
+  rollback_failed: 'red',
+  rollback_cancelled: 'gray',
 }
+
+export const DEPLOY_STATUS_LABEL = FALLBACK_STATUS_LABEL
+export const DEPLOY_STATUS_COLOR = FALLBACK_STATUS_COLOR
 
 export const DEPLOY_STRATEGY_LABEL = {
   rolling: '滚动',
@@ -104,14 +150,17 @@ export const DEPLOY_SOURCE_LABEL = {
   direct: '直发',
   blueprint: '蓝图',
   breakglass: '紧急上线',
+  application_release: '发版单',
+  operate: '运行面维护',
+  rollback: '版本回滚',
 }
 
 export function deployStatusLabel(status) {
-  return DEPLOY_STATUS_LABEL[status] || status || '-'
+  return labelOf(DEPLOY_STATUS_OPTIONS, status, FALLBACK_STATUS_LABEL[status] || status || '-')
 }
 
 export function deployStatusColor(status) {
-  return DEPLOY_STATUS_COLOR[status] || 'gray'
+  return colorOf(DEPLOY_STATUS_OPTIONS, status, FALLBACK_STATUS_COLOR[status] || 'gray')
 }
 
 export function deployStrategyLabel(strategy) {
@@ -119,7 +168,23 @@ export function deployStrategyLabel(strategy) {
 }
 
 export function deploySourceLabel(source) {
-  return DEPLOY_SOURCE_LABEL[source] || source || '-'
+  return labelOf(DEPLOY_SOURCE_OPTIONS, source, DEPLOY_SOURCE_LABEL[source] || source || '-')
+}
+
+export function shortArtifactDigest(digest) {
+  const s = String(digest || '').trim()
+  if (!s) return ''
+  return s.length > 19 ? `${s.slice(0, 19)}…` : s
+}
+
+export function deployArtifactText(record) {
+  if (!record) return '-'
+  const tag = record.artifact_tag || '-'
+  const dig = shortArtifactDigest(record.spec_snapshot?.artifact_digest || record.artifact_digest)
+  if (dig) return `${tag} · ${dig}`
+  const ref = record.artifact_ref
+  if (ref) return `${ref}:${tag}`
+  return tag
 }
 
 export function deployExecutionLabel(deploy) {
@@ -139,14 +204,6 @@ export function formatDeployTime(raw) {
   const d = new Date(raw)
   if (Number.isNaN(d.getTime())) return String(raw)
   return d.toLocaleString('zh-CN', { hour12: false })
-}
-
-export function deployArtifactText(deploy) {
-  if (!deploy) return '-'
-  const ref = deploy.artifact_ref || ''
-  const tag = deploy.artifact_tag || ''
-  if (ref && tag) return `${ref}:${tag}`
-  return tag || ref || deploy.artifact_id || '-'
 }
 
 export function diagnoseDeployIssue(deploy) {

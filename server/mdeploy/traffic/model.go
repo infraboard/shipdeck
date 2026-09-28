@@ -116,6 +116,56 @@ func (r *PromoteWeightRequest) Normalize() {
 	r.Remark = strings.TrimSpace(r.Remark)
 }
 
+type RestoreServingKind string
+
+const (
+	RestoreNone        RestoreServingKind = ""
+	RestorePromoteZero RestoreServingKind = "promote_weight_zero"
+	RestoreSwitchSlot  RestoreServingKind = "switch_slot"
+)
+
+// RestoreServingPlan 按基线收回入口流量（纯函数，供补救编排）。
+type RestoreServingPlan struct {
+	Kind       RestoreServingKind
+	LaneId     string
+	ToSlotRole deployunit.SLOT_ROLE
+}
+
+type RestoreServingRequest struct {
+	Namespace        string               `json:"namespace"`
+	ServiceId        string               `json:"service_id"`
+	EnvironmentId    string               `json:"environment_id"`
+	LaneId           string               `json:"lane_id,omitempty"`
+	BaselineSlotRole deployunit.SLOT_ROLE `json:"baseline_slot_role,omitempty"`
+	Operator         string               `json:"-"`
+	Remark           string               `json:"remark,omitempty"`
+}
+
+func (r *RestoreServingRequest) Normalize() {
+	if r == nil {
+		return
+	}
+	r.Namespace = strings.TrimSpace(r.Namespace)
+	r.ServiceId = strings.TrimSpace(r.ServiceId)
+	r.EnvironmentId = strings.TrimSpace(r.EnvironmentId)
+	r.LaneId = strings.TrimSpace(r.LaneId)
+	r.Operator = strings.TrimSpace(r.Operator)
+	r.Remark = strings.TrimSpace(r.Remark)
+}
+
+func (r *RestoreServingRequest) Validate() error {
+	if r == nil {
+		return exception.NewBadRequest("request is required")
+	}
+	if strings.TrimSpace(r.ServiceId) == "" {
+		return exception.NewBadRequest("service_id is required")
+	}
+	if strings.TrimSpace(r.EnvironmentId) == "" {
+		return exception.NewBadRequest("environment_id is required")
+	}
+	return nil
+}
+
 type ApplyWhitelistRequest struct {
 	Namespace        string                    `json:"namespace" description:"所属空间 code"`
 	ServiceId        string                    `json:"service_id" validate:"required" description:"服务 Id"`

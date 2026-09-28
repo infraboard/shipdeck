@@ -29,4 +29,7 @@ func TestDefaultTaskCatalogCancelModes(t *testing.T) {
 	if !seen[WaitReasonOccupancy] || !seen[WaitReasonNoAgent] || !seen[WaitReasonEnvPaused] {
 		t.Fatal("wait_reasons incomplete")
 	}
+	if len(c.SlowQueueFilters) != 3 {
+		t.Fatalf("slow_queue_filters=%d", len(c.SlowQueueFilters))
+	}
 }

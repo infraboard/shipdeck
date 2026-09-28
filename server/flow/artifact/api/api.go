@@ -37,6 +37,17 @@ func (h *ArtifactRestfulApiHandler) Init() error {
 		Writes(artifact.CatalogResponse{}).
 		Returns(200, "OK", artifact.CatalogResponse{}))
 
+	ws.Route(ws.GET("/analytics").To(h.QueryAnalytics).
+		Doc("制品质量分析").
+		Notes("按当前空间 available 最新版聚合门禁构成、六项缺检与差服务排行。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.QueryParameter("window", "时间窗 24h|7d|30d").DataType("string")).
+		Writes(artifact.ArtifactAnalytics{}).
+		Returns(200, "OK", artifact.ArtifactAnalytics{}))
+
 	ws.Route(ws.GET("/retention").To(h.GetRetention).
 		Doc("环境制品清理策略").
 		Notes("环境制品清理策略。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").
@@ -197,7 +208,6 @@ func (h *ArtifactRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMcenterNamespaceManage)).
-		Metadata(middleware.OpenAPI(true)).
 		Reads(artifact.UpsertSpaceQualityPolicyRequest{}).
 		Writes(artifact.SpaceQualityPolicy{}).
 		Returns(200, "OK", artifact.SpaceQualityPolicy{}))
@@ -234,6 +244,12 @@ func (h *ArtifactRestfulApiHandler) Init() error {
 		Param(restful.QueryParameter("deployable", "是否可部署").DataType("boolean")).
 		Param(restful.QueryParameter("pinned", "是否钉住").DataType("boolean")).
 		Param(restful.QueryParameter("keywords", "关键词").DataType("string")).
+		Param(restful.QueryParameter("window", "登记时间窗 24h|7d|30d").DataType("string")).
+		Param(restful.QueryParameter("eval", "门禁结论 pass|warn|fail|off").DataType("string")).
+		Param(restful.QueryParameter("missing", "缺某类成功证据 kind").DataType("string")).
+		Param(restful.QueryParameter("criticality", "服务关键级").DataType("string")).
+		Param(restful.QueryParameter("min_critical", "SCA 或镜像扫描 critical 下限").DataType("integer")).
+		Param(restful.QueryParameter("min_high", "SCA 或镜像扫描 high 下限").DataType("integer")).
 		Writes(ArtifactSet{}).
 		Returns(200, "OK", ArtifactSet{}))
 

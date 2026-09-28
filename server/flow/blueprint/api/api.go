@@ -136,14 +136,19 @@ func (h *BlueprintRestfulApiHandler) Init() error {
 
 	ws.Route(ws.POST("/{id}/run").To(h.RunBlueprintPipeline).
 		Doc("执行蓝图计划").
-		Notes("执行蓝图计划。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Notes("执行蓝图计划。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。\n\n"+
+			"若进入准入等待（admission_state=waiting）返回 202；资源组忙/合并拒绝 409；准入等待已满 429。").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermFlowBlueprintManage)).
+		Metadata(middleware.OpenAPI(true)).
 		Param(restful.PathParameter("id", "蓝图 ID")).
 		Reads(blueprint.RunBlueprintPipelineRequest{}).
 		Writes(pipeline.PipelineTask{}).
-		Returns(200, "OK", pipeline.PipelineTask{}))
+		Returns(200, "立即获锁启动", pipeline.PipelineTask{}).
+		Returns(202, "准入等待（admission_state=waiting）", pipeline.PipelineTask{}).
+		Returns(409, "资源组忙 / 同指纹合并拒绝", map[string]any{}).
+		Returns(429, "准入等待已满 ADMISSION_QUEUE_FULL", map[string]any{}))
 
 	ws.Route(ws.POST("/{id}/preview-run").To(h.PreviewBlueprintPlanRun).
 		Doc("执行前预览（参数+门禁）").

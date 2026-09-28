@@ -47,7 +47,6 @@ func (h *SpaceReleasePolicyRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMcenterNamespaceManage)).
-		Metadata(middleware.OpenAPI(true)).
 		Reads(spacereleasepolicy.UpsertSpaceReleasePolicyRequest{}).
 		Writes(spacereleasepolicy.SpaceReleasePolicy{}).
 		Returns(200, "OK", spacereleasepolicy.SpaceReleasePolicy{}))

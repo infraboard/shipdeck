@@ -54,6 +54,21 @@ func EvaluateUnitRelease(unit *deployunit.DeployUnit, runtime RuntimeWorkload) (
 	return true, ""
 }
 
+// EvaluateUnitScale 调整副本：与重启/停止相同，目标侧须仍有工作负载。
+func EvaluateUnitScale(unit *deployunit.DeployUnit, runtime RuntimeWorkload) (allowed bool, reason string) {
+	if unit != nil && unit.Kind != "" && unit.Kind != deployunit.KIND_DEPLOYMENT {
+		switch unit.Kind {
+		case deployunit.KIND_STATEFULSET:
+			return false, "有状态副本请到「部署配置」改实例数量"
+		case deployunit.KIND_DAEMONSET:
+			return false, "DaemonSet 不按副本扩缩"
+		default:
+			return false, "当前形态不支持运行面调整副本"
+		}
+	}
+	return EvaluateUnitRestartStop(unit, runtime)
+}
+
 // EvaluateUnitRestartStop 重启/停止要求目标侧仍有工作负载，且未处于已释放态。
 func EvaluateUnitRestartStop(unit *deployunit.DeployUnit, runtime RuntimeWorkload) (allowed bool, reason string) {
 	if unit == nil {

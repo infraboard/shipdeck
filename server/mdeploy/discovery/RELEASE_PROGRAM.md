@@ -152,7 +152,7 @@ Phase 3（order=3）: 入口 gateway 对应 backend     → promote / switch
 | POST | `/release_program` | 创建即 running（生成共享 tag + N 个 Session） |
 | GET | `/release_program` | 列表（按 env / status） |
 | GET | `/release_program/{id}` | 详情 + 成员矩阵（含 `next_hint`、`complete_block_reason`） |
-| POST | `/release_program/{id}/complete` | 办结编排；`force` 跳过验证/入口染色门禁 |
+| POST | `/release_program/{id}/complete` | 办结编排；入口会话仍进行时自动 `sync_gateway_tag`；`force` 跳过未验证 |
 | POST | `/release_program/{id}/cancel` | 取消编排 |
 | POST | `/release_program/{id}/sync_entry_gateway` | 入口网关染色 |
 
@@ -220,7 +220,7 @@ Blueprint 可维护 **链路模板**（成员 service_id 列表 + 默认 lane �
 | **P5（已实施）** | 前端 `ReleaseProgramCreatePage` 正式命名；移除废弃 DyeGroup 页面 |
 | **P6（已实施）** | 租户级链路模板 CRUD；catalog `link_templates` 改 DB |
 | **P7（已实施）** | 移除 `/dye_groups`、`dye_group_id` API 别名（breaking） |
-| **P8（已实施）** | 办结前入口染色门禁；成员 `next_hint`；Program×APISIX 冒烟；清 tag PATCH 修复 |
+| **P8（已实施）** | 办结时入口会话仍进行则自动注入 x-release-tag；成员已办结不卡；成员 `next_hint`；Program×APISIX 冒烟；清 tag PATCH 修复 |
 
 ---
 

@@ -8,6 +8,7 @@
     "image"
   ],
   "strict": false,
+  "lock_scope": "template_app",
   "timeout_second": 7200,
   "workspace_affinity": "pipeline",
   "workspace_gc": "on_success",
@@ -98,11 +99,30 @@
       "value": ""
     },
     {
+      "name": "base_ref",
+      "name_desc": "增量覆盖基线 Ref",
+      "value_type": "text",
+      "required": false,
+      "value": "",
+      "example": "origin/main",
+      "value_desc": "优先由触发器注入（MR base SHA / push before）；空则不算增量。手动调试可填 HEAD~1 或 origin/main。开增量时 clone.depth 须为 0（全历史），否则 git diff 常失败。"
+    },
+    {
+      "name": "compare_ref",
+      "name_desc": "增量覆盖对比 Ref",
+      "value_type": "text",
+      "required": false,
+      "value": "HEAD",
+      "example": "HEAD",
+      "value_desc": "MR 事件会注入源 tip；默认 HEAD"
+    },
+    {
       "name": "dry_run",
       "name_desc": "制品/证据 dry_run（生产请 false）",
       "value_type": "boolean",
       "required": false,
-      "value": "true"
+      "value": "false",
+      "value_desc": "；铺路默认 false，本地调试可改 true"
     }
   ],
   "tasks": [
@@ -120,7 +140,8 @@
       "input_params": {
         "git_url": "${git_url}",
         "git_ref": "${git_ref}",
-        "repo_name": "${repo_name}"
+        "repo_name": "${repo_name}",
+        "depth": "0"
       },
       "extras": {
         "ui_x": "80",
@@ -135,6 +156,9 @@
       "agent_lable": {
         "env_name": "dev"
       },
+      "runner_spec": {
+        "cache_langs": "pip"
+      },
       "uses_workspace": true,
       "workspace_affinity": "pipeline",
       "depends_tasks": [
@@ -146,12 +170,16 @@
         "api_token": "${devops_api_token.value}",
         "namespace": "${namespace}",
         "service_id": "${service_id}",
-        "workspace": "/workspace/shared/${repo_name}",
+        "workspace": "/workspace/shared/${context_path}",
         "git_sha": "${clone.commit_sha}",
         "git_ref": "${git_ref}",
         "pipeline_task_id": "${pipeline_task_id}",
         "build_id": "${pipeline_task_id}",
-        "dry_run": "${dry_run}"
+        "dry_run": "${dry_run}",
+        "environment_id": "${environment_id}",
+        "repo_url": "${git_url}",
+        "PIP_INDEX_URL": "https://mirrors.aliyun.com/pypi/simple/",
+        "PIP_TRUSTED_HOST": "mirrors.aliyun.com"
       },
       "extras": {
         "ui_x": "80",
@@ -166,10 +194,13 @@
       "agent_lable": {
         "env_name": "dev"
       },
+      "runner_spec": {
+        "cache_langs": "pip"
+      },
       "uses_workspace": true,
       "workspace_affinity": "pipeline",
       "depends_tasks": [
-        "clone"
+        "python_unit"
       ],
       "on_failure_policy": "continue",
       "input_params": {
@@ -177,12 +208,18 @@
         "api_token": "${devops_api_token.value}",
         "namespace": "${namespace}",
         "service_id": "${service_id}",
-        "workspace": "/workspace/shared/${repo_name}",
+        "environment_id": "${environment_id}",
+        "workspace": "/workspace/shared/${context_path}",
+        "base_ref": "${base_ref}",
+        "compare_ref": "${compare_ref}",
         "git_sha": "${clone.commit_sha}",
         "git_ref": "${git_ref}",
         "pipeline_task_id": "${pipeline_task_id}",
         "build_id": "${pipeline_task_id}",
-        "dry_run": "${dry_run}"
+        "dry_run": "${dry_run}",
+        "repo_url": "${git_url}",
+        "PIP_INDEX_URL": "https://mirrors.aliyun.com/pypi/simple/",
+        "PIP_TRUSTED_HOST": "mirrors.aliyun.com"
       },
       "extras": {
         "ui_x": "360",
@@ -200,7 +237,7 @@
       "uses_workspace": true,
       "workspace_affinity": "pipeline",
       "depends_tasks": [
-        "clone"
+        "python_unit"
       ],
       "on_failure_policy": "continue",
       "input_params": {
@@ -208,12 +245,14 @@
         "api_token": "${devops_api_token.value}",
         "namespace": "${namespace}",
         "service_id": "${service_id}",
-        "workspace": "/workspace/shared/${repo_name}",
+        "workspace": "/workspace/shared/${context_path}",
         "git_sha": "${clone.commit_sha}",
         "git_ref": "${git_ref}",
         "pipeline_task_id": "${pipeline_task_id}",
         "build_id": "${pipeline_task_id}",
-        "dry_run": "${dry_run}"
+        "dry_run": "${dry_run}",
+        "environment_id": "${environment_id}",
+        "repo_url": "${git_url}"
       },
       "extras": {
         "ui_x": "640",
@@ -231,7 +270,7 @@
       "uses_workspace": true,
       "workspace_affinity": "pipeline",
       "depends_tasks": [
-        "clone"
+        "python_unit"
       ],
       "on_failure_policy": "continue",
       "input_params": {
@@ -239,12 +278,14 @@
         "api_token": "${devops_api_token.value}",
         "namespace": "${namespace}",
         "service_id": "${service_id}",
-        "workspace": "/workspace/shared/${repo_name}",
+        "workspace": "/workspace/shared/${context_path}",
         "git_sha": "${clone.commit_sha}",
         "git_ref": "${git_ref}",
         "pipeline_task_id": "${pipeline_task_id}",
         "build_id": "${pipeline_task_id}",
-        "dry_run": "${dry_run}"
+        "dry_run": "${dry_run}",
+        "environment_id": "${environment_id}",
+        "repo_url": "${git_url}"
       },
       "extras": {
         "ui_x": "920",
@@ -262,7 +303,7 @@
       "uses_workspace": true,
       "workspace_affinity": "pipeline",
       "depends_tasks": [
-        "clone"
+        "python_unit"
       ],
       "on_failure_policy": "continue",
       "input_params": {
@@ -270,12 +311,14 @@
         "api_token": "${devops_api_token.value}",
         "namespace": "${namespace}",
         "service_id": "${service_id}",
-        "workspace": "/workspace/shared/${repo_name}",
+        "workspace": "/workspace/shared/${context_path}",
         "git_sha": "${clone.commit_sha}",
         "git_ref": "${git_ref}",
         "pipeline_task_id": "${pipeline_task_id}",
         "build_id": "${pipeline_task_id}",
-        "dry_run": "${dry_run}"
+        "dry_run": "${dry_run}",
+        "environment_id": "${environment_id}",
+        "repo_url": "${git_url}"
       },
       "extras": {
         "ui_x": "1200",
@@ -303,7 +346,7 @@
         "context_path": "${context_path}",
         "dockerfile_path": "${dockerfile_path}",
         "image": "${image}",
-        "push": "false",
+        "push": "true",
         "enable_build_cache": "true"
       },
       "extras": {
@@ -325,7 +368,7 @@
         "build"
       ],
       "input_params": {
-        "mode": "local",
+        "mode": "copy",
         "source_image": "${image}",
         "target_image": "${image}",
         "skip_if_unchanged": "true",
@@ -394,7 +437,9 @@
         "git_sha": "${clone.commit_sha}",
         "pipeline_task_id": "${pipeline_task_id}",
         "build_id": "${pipeline_task_id}",
-        "dry_run": "${dry_run}"
+        "dry_run": "${dry_run}",
+        "environment_id": "${environment_id}",
+        "repo_url": "${git_url}"
       },
       "extras": {
         "ui_x": "360",
@@ -425,7 +470,8 @@
         "git_sha": "${clone.commit_sha}",
         "pipeline_task_id": "${pipeline_task_id}",
         "build_id": "${pipeline_task_id}",
-        "dry_run": "${dry_run}"
+        "dry_run": "${dry_run}",
+        "environment_id": "${environment_id}"
       },
       "extras": {
         "ui_x": "640",
@@ -456,7 +502,8 @@
         "git_sha": "${clone.commit_sha}",
         "pipeline_task_id": "${pipeline_task_id}",
         "build_id": "${pipeline_task_id}",
-        "dry_run": "${dry_run}"
+        "dry_run": "${dry_run}",
+        "environment_id": "${environment_id}"
       },
       "extras": {
         "ui_x": "920",

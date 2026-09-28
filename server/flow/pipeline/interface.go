@@ -22,6 +22,16 @@ func GetService() Service {
 	return ioc.Controller().Get(AppName).(Service)
 }
 
+func TryService() Service {
+	defer func() { _ = recover() }()
+	v := ioc.Controller().Get(AppName)
+	if v == nil {
+		return nil
+	}
+	s, _ := v.(Service)
+	return s
+}
+
 type Service interface {
 	RunPipeline(context.Context, *RunPipelineRequest) (*PipelineTask, error)
 	// ReportTaskResult 编排内合并任务结果并推进 DAG（Agent 等内部路径调用）。
@@ -29,6 +39,7 @@ type Service interface {
 	RerunTask(context.Context, *RerunTaskRequest) (*task.Task, error)
 	RerunFromCheckpoint(context.Context, *RerunFromCheckpointRequest) (*task.Task, error)
 	QueryPipelineTask(context.Context, *QueryPipelineTaskRequest) (*types.Set[*PipelineTask], error)
+	QueryPipelineAnalytics(context.Context, *QueryPipelineAnalyticsRequest) (*PipelineAnalytics, error)
 	DescribePipelineTask(context.Context, *DescribePipelineTask) (*PipelineTask, error)
 	SyncPipeline(context.Context, *SyncPipelineRequest) error
 	CancelPipeline(context.Context, *CancelPipelineRequest) (*PipelineTask, error)
@@ -44,6 +55,20 @@ type Service interface {
 	FailTimedOutPipelines(context.Context, int) (int, error)
 	// EscalateApproachingTimeouts 看门狗：整单超时前按 ratio 告警一次（webhook + Message）。
 	EscalateApproachingTimeouts(ctx context.Context, batch int, ratio float64) (int, error)
+	// KickAdmissionWait 持锁释放后尝试晋升准入等待队首。
+	KickAdmissionWait(ctx context.Context, admissionKey string)
+	// FailAdmissionWaitTimeouts 看门狗：准入等待超时收口。
+	FailAdmissionWaitTimeouts(ctx context.Context, batch int) (int, error)
+	// FailStuckMaterializing 看门狗：卡住的 materializing 收口。
+	FailStuckMaterializing(ctx context.Context, batch int) (int, error)
+	// WarnLongAdmissionHolders 看门狗：持锁过久打 Warn。
+	WarnLongAdmissionHolders(ctx context.Context, batch int) (int, error)
+	// KickOrphanAdmissionWaits 看门狗：无持锁仍有 waiting 时补 Kick。
+	KickOrphanAdmissionWaits(ctx context.Context, batch int) (int, error)
+	// DescribeAdmissionStats 空间准入观测（waiting/holding + 进程计数）。
+	DescribeAdmissionStats(ctx context.Context, namespace string) (*AdmissionStats, error)
+	// ListNamespacesNearAdmissionCap 看门狗：waiting 接近空间 cap 的命名空间。
+	ListNamespacesNearAdmissionCap(ctx context.Context, limit int) ([]*AdmissionStats, error)
 }
 
 func NewSyncPipelineRequest() *SyncPipelineRequest {
@@ -158,17 +183,19 @@ func NewQueryPipelineTaskRequest() *QueryPipelineTaskRequest {
 
 type QueryPipelineTaskRequest struct {
 	*request.PageRequest
-	SkipPage          bool              `form:"skip_page" json:"skip_page"`
-	Namespace         string            `form:"namespace" json:"namespace" description:"所属空间 code"`
-	IsPublic          *bool             `form:"is_public" json:"is_public" description:"是否公开"`
-	Status            []STATUS          `form:"status" json:"status" description:"状态"`
-	Keywords          string            `form:"keywords" json:"keywords" description:"关键词"`
-	RunBy             string            `form:"run_by" json:"run_by,omitempty"`
-	PipelineTaskIds   []string          `form:"pipeline_task_ids" json:"pipeline_task_ids" description:"pipeline task Id 列表"`
-	RefBlueprintId    string            `form:"ref_blueprint_id" json:"ref_blueprint_id" description:"ref blueprint Id"`
-	TemplateId        string            `form:"template_id" json:"template_id,omitempty"`
-	ConcurrencyGroup  string            `form:"concurrency_group" json:"concurrency_group,omitempty"`
-	TriggerSource     TRIGGER_SOURCE    `form:"trigger_source" json:"trigger_source,omitempty"`
+	SkipPage         bool           `form:"skip_page" json:"skip_page"`
+	Namespace        string         `form:"namespace" json:"namespace" description:"所属空间 code"`
+	IsPublic         *bool          `form:"is_public" json:"is_public" description:"是否公开"`
+	Status           []STATUS       `form:"status" json:"status" description:"状态"`
+	Keywords         string         `form:"keywords" json:"keywords" description:"关键词"`
+	RunBy            string         `form:"run_by" json:"run_by,omitempty"`
+	PipelineTaskIds  []string       `form:"pipeline_task_ids" json:"pipeline_task_ids" description:"pipeline task Id 列表"`
+	RefBlueprintId   string         `form:"ref_blueprint_id" json:"ref_blueprint_id" description:"ref blueprint Id"`
+	TemplateId       string         `form:"template_id" json:"template_id,omitempty"`
+	ConcurrencyGroup string         `form:"concurrency_group" json:"concurrency_group,omitempty"`
+	TriggerSource    TRIGGER_SOURCE `form:"trigger_source" json:"trigger_source,omitempty"`
+	// AdmissionState 准入状态筛选：waiting|acquired|none。
+	AdmissionState    ADMISSION_STATE   `form:"admission_state" json:"admission_state,omitempty" description:"准入状态筛选 waiting|acquired|none"`
 	Label             map[string]string `form:"label" json:"label,omitempty"`
 	WithBlueprintName bool              `form:"with_blueprint_name" json:"with_blueprint_name,omitempty"`
 	WithTemplateName  bool              `form:"with_template_name" json:"with_template_name,omitempty"`
@@ -176,6 +203,16 @@ type QueryPipelineTaskRequest struct {
 	WithTasks bool `form:"with_tasks" json:"with_tasks,omitempty" description:"WithTasks 列表页进度/DAG 预览：批量填充子 Task（默认 false，详情走 Describe）"`
 	// Parked 有状态驻留筛选：audit=含待审核步骤；waiting=含等待中步骤（非 Pipeline 独立 STATUS）
 	Parked string `form:"parked" json:"parked,omitempty" description:"Parked 有状态驻留筛选：audit=含待审核步骤；waiting=含等待中步骤（非 Pipeline 独立 STATUS）"`
+	// Anomaly 与 catalog anomaly_kinds 对齐，分析大盘拉回列表用
+	Anomaly string `form:"anomaly" json:"anomaly,omitempty" description:"异常类型 failed|timeout|canceled|admission_wait|audit|waiting|escalation|live_slow"`
+	// 排序：start_at（默认）| run_ms
+	OrderBy string `form:"order_by" json:"order_by" description:"排序 start_at|run_ms"`
+	// 最小墙钟耗时（毫秒）
+	MinRunMs int64 `form:"min_run_ms" json:"min_run_ms" description:"最小墙钟耗时毫秒"`
+	// 时间窗 24h|7d|30d（与 catalog duration_windows 对齐）；与 since 同时出现时 since 优先
+	Window string `form:"window" json:"window" description:"时间窗 24h|7d|30d"`
+	// 开始时间下界 RFC3339
+	Since string `form:"since" json:"since" description:"开始时间下界 RFC3339"`
 }
 
 func (r *QueryPipelineTaskRequest) AddStatus(ts ...STATUS) {

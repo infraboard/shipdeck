@@ -188,6 +188,18 @@ func (h *NamespaceRestfulApiHandler) registerServiceAccountRoutes(ws *restful.We
 		Param(restful.PathParameter("key_id", "Credential Id")).
 		Returns(200, "OK", serviceaccount.APIKeyView{}))
 
+	ws.Route(ws.PUT("/{id}/service_accounts/{sa_id}/api_keys/{key_id}").To(h.UpdateServiceAccountAPIKey).
+		Doc("调整 SA API Key 能力（scopes）").
+		Notes("调整已签发 API Key 的 scopes / 名称；明文与过期策略不变。scopes 须 ⊆ 服务账号角色能力。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMcenterServiceAccountManage)).
+		Param(restful.PathParameter("id", "Namespace Id")).
+		Param(restful.PathParameter("sa_id", "SA Id")).
+		Param(restful.PathParameter("key_id", "Credential Id")).
+		Reads(serviceaccount.UpdateAPIKeyRequest{}).
+		Returns(200, "OK", serviceaccount.APIKeyView{}))
+
 	ws.Route(ws.POST("/{id}/service_accounts/{sa_id}/api_keys").To(h.CreateServiceAccountAPIKey).
 		Doc("为 SA 创建 API Key（scopes 必填）").
 		Notes("为 SA 创建 API Key（scopes 必填）。可选 sync_to_secret+sync_ack 同步为 delivery 交付密钥；可选 sync_to_ops_secret+sync_ops_ack 同步为 ops 运维密钥（各自独立；须 flow.secret:manage，缺权整单 403）。明文仅一次回显。需鉴权并具备 service_account:manage。").
@@ -883,6 +895,56 @@ func (h *NamespaceRestfulApiHandler) CreateServiceAccountAPIKey(r *restful.Reque
 		return
 	}
 	response.Success(w, ins)
+}
+
+func (h *NamespaceRestfulApiHandler) UpdateServiceAccountAPIKey(r *restful.Request, w *restful.Response) {
+	tk := token.GetTokenFromCtx(r.Request.Context())
+	if tk == nil {
+		response.Failed(w, exception.NewUnauthorized("请先登录"))
+		return
+	}
+	ns, err := h.loadNamespaceForServiceAccount(r)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	saID, err := h.parseSAID(r)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	keyID, err := strconv.ParseUint(strings.TrimSpace(r.PathParameter("key_id")), 10, 64)
+	if err != nil || keyID == 0 {
+		response.Failed(w, exception.NewBadRequest("invalid key_id"))
+		return
+	}
+	req := &serviceaccount.UpdateAPIKeyRequest{}
+	if err := r.ReadEntity(req); err != nil {
+		response.Failed(w, err)
+		return
+	}
+	req.ServiceAccountId = saID
+	req.CredentialId = keyID
+	req.Namespace = ns.Code
+	req.OperatorId = tk.UserId
+	sa, err := h.saSvc.Describe(r.Request.Context(), &serviceaccount.DescribeRequest{
+		Id:        saID,
+		Namespace: ns.Code,
+	})
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	if err := authz.ValidateScopesSubset(r.Request.Context(), sa.Id, sa.UserName, ns.Code, req.Scopes); err != nil {
+		response.Failed(w, err)
+		return
+	}
+	view, err := h.saSvc.UpdateAPIKey(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, view)
 }
 
 func (h *NamespaceRestfulApiHandler) RevokeServiceAccountAPIKey(r *restful.Request, w *restful.Response) {

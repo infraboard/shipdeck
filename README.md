@@ -1,10 +1,11 @@
 # ShipDeck
 
-**自托管研发交付控制面** — 身份授权 · 流水线构建 · 渐进式发布 · 出站 Agent  
-*Self-hosted delivery control plane: identity, CI pipelines, progressive release, and outbound agents.*
+**人和 AI 一起交付** — 让软件交付进入 AI 时代。先进，强大，始终可控  
+*Software delivery for the AI era. Advanced. Powerful. Always in control.*
 
-> **Build runs here. Release ships here.**  
-> 流水线只负责「跑」，发布状态机只负责「发」。
+> 流水线只负责把东西做出来，发布账本只负责上线放量。  
+> 研发、测试、运维的日常在 Cursor；控制台只做审批、授权、值班。  
+> 人和 AI 走同一套权限：先只能看，授权后才能改，做过的都能查。
 
 [![Go](https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![Vue](https://img.shields.io/badge/Vue-3-42b883?logo=vuedotjs&logoColor=white)](https://vuejs.org/)
@@ -23,10 +24,12 @@
 | GitLab CI 管流水线，发布另开工单 | **构建成功 ≠ 能上线**；放量靠口头对齐 |
 | Argo / 手工 kubectl 管部署 | CMDB、密钥、灰度、审批各自为政 |
 | 人用一套权限，机器 Key 另开旁路 | 空间隔离靠约定，越权难发现 |
+| 给流水线挂了 Copilot | AI 没有机器身份，写操作不可审计 |
 
-**核心断裂只有一句话：构建引擎、发布状态机、资源真相、身份授权，长期不是同一个系统。**
+**第一道断裂：构建、发布、环境、权限，长期不是同一个系统。**  
+**第二道断裂：平台按人点按钮设计，AI 只是外挂聊天，进不了「谁能做什么」这套规则。**
 
-ShipDeck 把这四块焊回一条可控的产品面——不是又一个 CI 插件集，也不是只能盯 Git 仓库的流水线 SaaS。
+ShipDeck 把这四件事收成一套规则，人和 AI 都能用——不是又一个 CI 插件集，也不是在旧流水线上外挂聊天框。
 
 ---
 
@@ -70,9 +73,15 @@ ShipDeck 把这四块焊回一条可控的产品面——不是又一个 CI 插�
 - 机器：Service Account + **作用域 API Key**  
 - **API Key 无超管旁路**；鉴权挂在统一入口  
 
-### 5. 产品化控制台，不是脚手架页面
+### 5. AI 交互是主路径（亮点）
 
-浅色紫强调、Hero 列表/详情、导入导出、列设置所见即所得——面向日常操作，而不是「能用就行」。
+研发、测试、运维在 Cursor 里把构建、测试、发布推进做完：问失败原因、看门禁、看灰度。  
+模型和对话留在 IDE；平台提供数据、权限和审计。
+
+### 6. 控制台是人介入（基础）
+
+开钥匙、设档位、发生产审批、切流量、回滚、值班对账。  
+列表和详情要稳定可复述。赢面不在「更好看的表单」，也不在天天点页面做软件。
 
 ---
 
@@ -124,7 +133,8 @@ ShipDeck 把这四块焊回一条可控的产品面——不是又一个 CI 插�
 | 交付流水线 | `server/flow` | Job · Template · Pipeline DAG · Artifact · Application |
 | 发布与流量 | `server/mdeploy` | DeployUnit · Session/Program · 网关放量 |
 | 环境与设施 | `server/cmdb` | Env · Facility（K8s / 网关等） |
-| 边缘 Agent | `agent` | 出站接入 · Docker/K8s 等 Runner |
+| 边缘 Agent | `agent` | 出站接入 · Docker/K8s 等 Runner（CI，不是大模型 Agent） |
+| AI 出口 | `server/ai` | 页内助手 · Context Pack · MCP / OpenAPI |
 | 控制台 | `web` | Vue 3 + Arco Design |
 
 详细说明：[架构说明](./docs/ARCHITECTURE.md) · [产品说明](./docs/产品说明.md)
@@ -141,7 +151,7 @@ ShipDeck 把这四块焊回一条可控的产品面——不是又一个 CI 插�
 | 身份 | 人机分流 + 作用域 Key | 粗 | 跟 Git | K8s RBAC | 强但重 |
 | 自托管成本 | 中：领域清晰 | 低入门高债 | 低 | 中 | 高 |
 
-差异化不是「功能更多」，而是：**边界更硬、自托管更顺、交付与发布不再互相污染。**
+差异化不是「功能更多」，也不是「我们也有助手」，而是：**构建和发布分开，AI 能干活，但谁能做什么由平台管住。**
 
 ---
 
@@ -150,11 +160,14 @@ ShipDeck 把这四块焊回一条可控的产品面——不是又一个 CI 插�
 > **日常开发请在本仓库目录进行**：`/Users/yumaojun/Projects/infraboard/shipdeck`（或你 clone 的路径）。  
 > 旧目录 `go-course/.../devops` 仅作归档，勿再双开改代码。
 
-> 需要 Go 1.26+、Node 22+、以及本地 MySQL/Redis（见 `server/etc/application.toml`）。
+> 需要 Go 1.26+、Node 22+。基础设施（MySQL / Redis / NATS / Vault / MinIO / Registry）用 Docker，见 [`docs/DEV_DEPS.md`](./docs/DEV_DEPS.md)。
 
 ```bash
 git clone https://github.com/infraboard/shipdeck.git
 cd shipdeck
+
+# 依赖（已运行则重建，等到 healthy）
+make deps-up
 
 # 控制面
 make run-server
@@ -211,10 +224,11 @@ shipdeck/
 
 | 文档 | 说明 |
 |------|------|
-| [产品说明](./docs/产品说明.md) | 定位、场景、竞品对比、卖点 |
+| [产品说明](./docs/产品说明.md) | 定位、**为什么是 AI 时代的 DevOps**、场景、竞品、一页纸 |
 | [架构说明](./docs/ARCHITECTURE.md) | 域边界、数据流、部署拓扑 |
-| [AI 集成设计](./docs/AI_INTEGRATION_DESIGN.md) | 域 `server/ai`（assistant/provider/mcp…）：页内助手、IDE/MCP、告警握手 |
+| [AI 集成设计](./docs/AI_INTEGRATION_DESIGN.md) | 域 `server/ai`：页内助手、IDE/MCP、授权档位、告警握手 |
 | [示例应用](https://github.com/infraboard/examples) | 全场景发布演练样例（独立仓） |
+| [本地依赖](./docs/DEV_DEPS.md) | Docker Compose：MySQL / Redis / NATS / Vault / MinIO / Registry |
 | [贡献指南](./CONTRIBUTING.md) | 如何提 Issue / PR |
 
 ---
@@ -243,6 +257,6 @@ shipdeck/
 ---
 
 <p align="center">
-  <b>ShipDeck</b> · 让软件交付更可控<br/>
+  <b>ShipDeck</b> · 人和 AI 一起交付<br/>
   <sub>infraboard</sub>
 </p>

@@ -1,10 +1,15 @@
 package api
 
 import (
-	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
+	"context"
+	"strings"
+
 	"github.com/infraboard/shipdeck/server/mcenter/authz"
 	"github.com/infraboard/shipdeck/server/mcenter/role"
 	"github.com/infraboard/shipdeck/server/mcenter/token"
+	"github.com/infraboard/shipdeck/server/mdeploy/apprelease"
+	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
+	servicedeploy "github.com/infraboard/shipdeck/server/mdeploy/service_deploy"
 
 	"github.com/emicklei/go-restful/v3"
 	"github.com/gin-gonic/gin/binding"
@@ -172,6 +177,87 @@ func (h *DeployUnitRestfulApiHandler) DeleteDeployUnit(r *restful.Request, w *re
 		req.Namespace = tk.CurrentNamespace()
 	}
 	ins, err := h.svc.DeleteDeployUnit(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, ins)
+}
+
+func (h *DeployUnitRestfulApiHandler) DescribeRollbackPlan(r *restful.Request, w *restful.Response) {
+	req := &servicedeploy.DescribeRollbackPlanRequest{DeployUnitId: r.PathParameter("id")}
+	if err := binding.Query.Bind(r.Request, req); err != nil {
+		response.Failed(w, err)
+		return
+	}
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		req.Namespace = tk.CurrentNamespace()
+	}
+	out, err := servicedeploy.GetService().DescribeRollbackPlan(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	annotateReleaseBaseline(r.Request.Context(), out)
+	response.Success(w, out)
+}
+
+// annotateReleaseBaseline：对照页候选标「发版基线」。
+// 放在 API 层，避免 service_deploy ↔ apprelease 循环依赖。
+func annotateReleaseBaseline(ctx context.Context, plan *servicedeploy.RollbackPlan) {
+	if plan == nil || len(plan.Candidates) == 0 {
+		return
+	}
+	relID := strings.TrimSpace(plan.ReleaseId)
+	if relID == "" {
+		return
+	}
+	detail, err := apprelease.GetService().DescribeApplicationRelease(ctx, &apprelease.DescribeApplicationReleaseRequest{
+		ApplicationReleaseId: relID,
+	})
+	if err != nil || detail == nil || detail.ApplicationRelease == nil {
+		return
+	}
+	baselineIDs := map[string]struct{}{}
+	for i := range detail.Stages {
+		st := detail.Stages[i]
+		if st.Baseline == nil {
+			continue
+		}
+		for _, m := range st.Baseline.Members {
+			id := strings.TrimSpace(m.BaselineServiceDeployId)
+			if id != "" {
+				baselineIDs[id] = struct{}{}
+			}
+		}
+	}
+	if len(baselineIDs) == 0 {
+		return
+	}
+	for _, c := range plan.Candidates {
+		if c == nil {
+			continue
+		}
+		if _, ok := baselineIDs[strings.TrimSpace(c.ServiceDeployId)]; ok {
+			c.IsReleaseBaseline = true
+		}
+	}
+}
+
+func (h *DeployUnitRestfulApiHandler) RollbackDeployUnit(r *restful.Request, w *restful.Response) {
+	req := &servicedeploy.RollbackDeployUnitRequest{}
+	if err := r.ReadEntity(req); err != nil {
+		response.Failed(w, err)
+		return
+	}
+	req.DeployUnitId = r.PathParameter("id")
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		if req.CreateBy == "" {
+			req.CreateBy = tk.UserName
+		}
+		req.Namespace = tk.CurrentNamespace()
+	}
+	ins, err := servicedeploy.GetService().RollbackDeployUnit(r.Request.Context(), req)
 	if err != nil {
 		response.Failed(w, err)
 		return

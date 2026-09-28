@@ -20,7 +20,11 @@
 | [§6 生产发布路径](#6-生产发布路径) | 验证 → 标准 → 行业场景映射 | — |
 | [§7 落地计划](#7-落地计划) | 分期与评审清单 | — |
 
-相关子域设计：[apprelease/DESIGN.md](./apprelease/DESIGN.md)（**应用发布 / 发版单**）、[deploy_config/DESIGN.md](./deploy_config/DESIGN.md)（应用配置）、[deploy_unit/DEPLOY_CONFIG_UI.md](./deploy_unit/DEPLOY_CONFIG_UI.md)（部署配置 UI）
+相关子域设计：[apprelease/DESIGN.md](./apprelease/DESIGN.md)（**应用发布 / 发版单**）、[deploy_config/DESIGN.md](./deploy_config/DESIGN.md)（应用配置）、[deploy_unit/DEPLOY_CONFIG_UI.md](./deploy_unit/DEPLOY_CONFIG_UI.md)（部署配置 UI）  
+Demo 全覆盖验收（I1–V6 已闭环，C7 环境缺口）：[AI_CD_FIRST_CLASS.md](../../docs/AI_CD_FIRST_CLASS.md)  
+发布完成后的维护主视图（缺口清单；落地只扩现有对象外延）：[DEPLOY_UNIT_MAINTENANCE.md](../../docs/DEPLOY_UNIT_MAINTENANCE.md)  
+Day-2 用户模型（克制：单元 / 发版单 / 网关；切片 1 已落地）：[DEPLOY_DAY2_CONCEPTS.md](../../docs/DEPLOY_DAY2_CONCEPTS.md)  
+部署统计（环境 / 空间观察 Tab；日预聚合）：[DEPLOY_STATS.md](../../docs/DEPLOY_STATS.md)
 
 ---
 
@@ -377,6 +381,7 @@ Pipeline 步骤: release_session.open
 - 同一 `service_id + environment_id` 下，将多个 DeployUnit 归为一组。  
 - 除 `single` 外 **必须** `lane_id`。  
 - P1 可升级为 `ReleaseLane` 独立资源；P0 用字符串 ID。  
+- **Day-2（已拍板）**：不把 Lane 做成第二套创建向导，也不升成用户要学的「承接面 / Serving」。双槽仍是一对部署单元；人在单元运行面看承接 / 对端 / 权重。见 [DEPLOY_DAY2_CONCEPTS.md](../../docs/DEPLOY_DAY2_CONCEPTS.md)。  
 - **ID 规则（定稿）**：`{service_slug}-{environment}-{purpose}`，例如 `order-api-prod-serving`；冲突时后缀 `-2` 或短 UUID。
 
 **Lane 内完整性（创建/更新时校验）：**
@@ -432,7 +437,7 @@ order-api @ prod
 
 ### 3.9 部署单元详情 — 页面结构（定稿）
 
-**Hero**：单元身份、`phase`、快捷操作（重启 / 停止 / 释放 / 删除，按状态机 `v-if` 显隐，非全禁用）。
+**Hero**：单元身份、`phase`。无进行中会话时：测试/允许直发 → 主按钮「快速部署」；生产或 `direct_deploy=deny` → 主按钮「看这次发布 / 去发版」，「快速部署」进更多。有会话 → 「继续发布会话」。运行时运维（重启 / 停止 / 释放 / 删除）在更多菜单，按状态机 `v-if` 显隐。
 
 **运行面概览**（Hero 与 Tab 之间，**全 Tab 常驻**，**≤3 行**）：
 
@@ -442,6 +447,24 @@ order-api @ prod
 | L2 | 环境 · 平台/形态 · 运行包（一行） |
 | L3 | 运行状态一句 +「查看诊断」→ 弹窗（issues / conditions） |
 
+CD 交卷（Describe 水合，不落库；权威：[AI_CD_FIRST_CLASS.md](../../docs/AI_CD_FIRST_CLASS.md) §5.4）：
+
+- `last_release`：`outcome` = succeeded \| failed \| cancelled \| in_progress（会话状态映射；**禁止**只凭 `phase=running` 当发版成功）
+- `access`：`url` / `host` / `blocker`（`not_applicable` \| `exposure_off` \| `gateway_missing`）；URL = Exposure.external_url 或环境网关 `dataplane_url` + path
+
+Day-2 外延（同一条运行面，不新 Tab；权威：[DEPLOY_DAY2_CONCEPTS.md](../../docs/DEPLOY_DAY2_CONCEPTS.md)）：
+
+- `traffic_binding.is_active` → 「承接流量 / 未承接」；一对槽时运行面写清「当前由 {对端名} 承接」（`lane_integrity.siblings`）
+- 网关权重摘要（观测）；「网关」深链设施详情 `?tab=metrics`（含自动挑选到的设施），不在单元上点切流
+- 「看这次发布」优先 `last_release.application_release_id`（发版单），否则会话 / 服务部署；列表批量水合同字段
+- 「回上一版」：切片 9 单元独立页选版（直发无发版单也能进）。切片 3 把双槽赶到发版单的主入口 **废止**。权威 [DEPLOY_UNIT_ROLLBACK.md](../../docs/DEPLOY_UNIT_ROLLBACK.md)
+- 部署记录「回滚」**禁止行内无对照 POST**。双槽 **有 Diff** = 本命令（适配器切流 + 换本槽快照）；**无 Diff** = 不是版本回滚（会话或补救只恢复切流）
+- **调整副本**：运行面按钮；`instance_ops` `scale`；有进行中发布会话时 UI **与 API** 均禁用；封网 / 不在变更窗口时 **与重启/停止** 一并禁用（`Evaluate` `source=operate`，不过直发门禁）
+- 不健康时运行面第二跳「打开未就绪实例日志」（不是 Hero 主按钮）
+- 服务部署列表：健康（落库运行态推导）、最近发布、`unhealthy` 筛选；`?service_id=` / `?environment_id=` 钉在 URL（切片 7）
+- 服务详情不拆维护 Tab：基础信息「各环境部署」芯片 → 单元 / 列表（M7）
+- 应用配置未注入：「去发版」（配置管理页同样有）；快速部署仍是测试短路径（生产/禁止直发时收进更多，不当 Hero 主按钮）
+
 不把名称、运行域、目标引用等字段网格铺在概览区；完整观测字段进诊断弹窗。详见 [deploy_unit/DEPLOY_CONFIG_UI.md](./deploy_unit/DEPLOY_CONFIG_UI.md) §3。
 
 | Tab `key` | 产品名 | 内容 |
@@ -449,7 +472,7 @@ order-api @ prod
 | `workload` | **部署配置** | 平台专属组件：期望态（副本、镜像、资源、访问）；K8s = Deployment + Service；**双模式**可视化 / YAML |
 | `config` | **应用配置** | 配置块关联、私有项、发布历史（`deploy_config`） |
 | `instances` | 运行实例 | `ServiceInstance`、日志/终端、实例级运维 |
-| `deploys` | 部署记录 | `ServiceDeploy` 列表 |
+| `deploys` | 部署记录 | `ServiceDeploy` 历史；成功行「回滚到此版」进独立选版页（切片 9） |
 | `events` | 操作记录 | `pipeline_events` 聚合 |
 
 > 旧 Tab `basic`（基础信息）合并入 **`workload`（部署配置）**；URL `?tab=basic` 兼容重定向到 `workload`。
@@ -645,14 +668,19 @@ awaiting_user → completed  → 回调 Pipeline 继续
 
 ### 4.7 回滚
 
+**维护期（单元已在跑）**：统一命令是 **部署单元版本回滚**（独立 `POST /deploy_unit/{id}/rollback`，权限 `mdeploy.deploy:rollback`，须执行审批）。目标 = 本单元 `success` 或 `rollback_success` 快照。`deploy_intent=rollback`，状态走回滚族，不得记进正向部署次数。Evaluate `source=rollback`：过窗口，不过 `direct_deploy`/published。选版对照独立页。权威：[DEPLOY_UNIT_ROLLBACK.md](../../docs/DEPLOY_UNIT_ROLLBACK.md)。观察面：[DEPLOY_STATS.md](../../docs/DEPLOY_STATS.md)。
+
+**发布过程中（会话未办结）**：不是单元回滚命令；发版单补救成员回滚同样拒绝。
+
 | 类型 | 做法 |
 |------|------|
-| 账本回滚 | 新开会话或会话内 `switch_traffic` 切回 |
+| 账本回滚（流量在错槽、版本已对） | 会话内 `switch_traffic` / `promote_weight` |
 | 制品/配置回滚 | 会话内 `deploy.roll` / `deploy.config_only` 钉旧版本 |
 | 取消发布会话 | `cancel`；Pipeline 按失败/取消策略处理 |
 
-- **仅配置发布**：P0，`deploy.config_only`。  
-- **紧急热修**：`breakglass` + 可 `direct` 会话或直发。
+- **仅配置发布（正向）**：P0，`deploy.config_only`。回滚到纯配置快照仍走单元回滚命令。  
+- **紧急热修**：`breakglass` + 可 `direct` 会话或直发。回滚 **不** 用破窗豁免封网。  
+- **发版单多服务**：补救编排器按 Diff 分叉（apprelease §4.8）：有 Diff 调同一条单元命令；无 Diff 只恢复切流。
 
 ### 4.8 API 汇总
 
@@ -942,3 +970,7 @@ Pipeline / 人工
 | 2026-08 | P2 实施：`lane_id+slot_role` 部分唯一索引、泳道完整性校验、`release_session_open` 插件与 Pipeline 任务链 |
 | 2026-09 | §6.1.1 ReleaseProgram：共享 tag + 入口染色办结门禁；`smoke-apisix-release-program` |
 | 2026-09 | DeployUnit：§3.8 已落地索引、§5.2 默认 apisix；Describe `lane_integrity`；`REVIEW.md` + `smoke-deploy-unit-lane` / `smoke-mdeploy-mainstream` |
+| 2026-09-13 | **AI CD I1**：Describe 水合 `last_release` + `access`；`intended_session_type`；会话切流 action 子集审批。权威 [AI_CD_FIRST_CLASS.md](../../docs/AI_CD_FIRST_CLASS.md) |
+| 2026-09-14 | **AI CD V 闭环后**：权威文指针与 [AI_CD_FIRST_CLASS.md](../../docs/AI_CD_FIRST_CLASS.md) 对齐；补救办结 / Program 办结门禁见 apprelease / release_program |
+| 2026-09-14 | **C14**：原生 k8s ExtraEnv 合并生效配置；`deploy.config_only` 沿用 live 镜像；auto_latest bind 保留成员 `config_release_no` |
+| 2026-09-15 | **切片 9**：单元版本回滚；独立 `deploy:rollback` + 审批；`deploy_intent` 预留成功率/回滚率。权威 [DEPLOY_UNIT_ROLLBACK.md](../../docs/DEPLOY_UNIT_ROLLBACK.md) / [DEPLOY_STATS.md](../../docs/DEPLOY_STATS.md) |

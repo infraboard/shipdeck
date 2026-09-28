@@ -163,7 +163,7 @@
                 <div class="governance-switch-main">
                   <span class="governance-switch-label">允许 auto_batch 补救</span>
                   <span class="governance-switch-desc">
-                    默认关。开启后可对低/中危成员一键按基线批量 RollbackServiceDeploy。
+                    默认关。开启后可对低/中危成员一键按基线批量回滚（有 Diff 换版，无 Diff 只恢复切流）。
                   </span>
                 </div>
                 <a-switch v-model="form.allow_auto_batch_remediation" />

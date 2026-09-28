@@ -7,7 +7,7 @@
           <a-tag color="arcoblue" size="medium">{{ pagination.total }}</a-tag>
         </div>
         <p class="detail-hero-desc">
-          跨应用服务发版单：创建后按环境路径推进——绑定制品 → 采基线 →（如需）准入 → 开执行 → 验证 → 通过并推进。详情页顶部会提示「下一步」。
+          跨应用服务发版单：创建后按环境路径推进——绑定制品 →（如需）准入 → 去发布 → 验证 → 通过并推进。详情页顶部会提示「下一步」。
         </p>
       </div>
       <div class="detail-hero-actions">
@@ -15,7 +15,7 @@
           <template #icon><icon-refresh /></template>
           刷新
         </a-button>
-        <a-tooltip content="跳转到需要审批才能发布的环境准入工单；审批通过后回发版单详情继续「开执行」。">
+        <a-tooltip content="跳转到需要审批才能发布的环境准入工单；审批通过后回发版单详情继续「去发布」。">
           <a-button @click="goApprovals">
             准入待办
           </a-button>

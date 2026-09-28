@@ -2,6 +2,7 @@ package impl
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/infraboard/mcube/v2/exception"
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
 	"github.com/infraboard/mcube/v2/types"
+	"gorm.io/gorm"
 )
 
 // 登录接口(颁发Token)
@@ -94,18 +96,22 @@ func (i *TokenServiceImpl) ValiateToken(ctx context.Context, req *token.ValiateT
 }
 
 func (i *TokenServiceImpl) validateTokenFromDB(ctx context.Context, req *token.ValiateTokenRequest) (*token.Token, error) {
-	// 1. 查询Token (是不是我们这个系统颁发的)
-	tk := token.NewToken()
-	err := datasource.DBFromCtx(ctx).
-		Where("access_token = ?", req.AccessToken).
-		First(tk).
-		Error
+	plain := strings.TrimSpace(req.AccessToken)
+	if plain == "" {
+		return nil, exception.NewUnauthorized("请先登录或提供 API Key")
+	}
+
+	// 走 DescribeToken：支持 access_token_hash / 轮换宽限 / 遗留明文（API Key 已哈希落库）
+	tk, err := i.DescribeToken(ctx, token.NewDescribeTokenRequest(plain))
 	if err != nil {
-		return nil, err
+		return nil, mapTokenLookupError(err)
 	}
 
 	// 已冻结（退出登录等）直接拒绝
 	if tk.Status != nil && tk.Status.LockAt != nil {
+		if tk.IsAPICredential() {
+			return nil, exception.NewUnauthorized("API Key 已吊销，请重新签发")
+		}
 		return nil, exception.NewUnauthorized("会话已失效，请重新登录")
 	}
 
@@ -113,6 +119,9 @@ func (i *TokenServiceImpl) validateTokenFromDB(ctx context.Context, req *token.V
 	if tk.IsAPICredential() {
 		u, err := i.user.DescribeUser(ctx, user.NewDescribeUserRequestById(fmt.Sprintf("%d", tk.UserId)))
 		if err != nil {
+			if exception.IsNotFoundError(err) {
+				return nil, exception.NewUnauthorized("凭证主体不存在或已删除")
+			}
 			return nil, err
 		}
 		if u == nil || u.Locked || !u.EnabledApi {
@@ -120,22 +129,22 @@ func (i *TokenServiceImpl) validateTokenFromDB(ctx context.Context, req *token.V
 		}
 	}
 
-	// 2. Access 未过期：直接通过（API Token 永不过期；PAT 按 AccessTokenExpiredAt）
+	// Access 未过期：直接通过（API Token 永不过期；PAT 按 AccessTokenExpiredAt）
 	if err := tk.IsAccessTokenExpired(); err == nil {
 		return tk, nil
 	}
 
 	// PAT / API 凭证不支持滑动续期
 	if tk.IsAPICredential() {
-		return nil, exception.NewAccessTokenExpired("访问令牌已过期，请重新创建")
+		return nil, exception.NewAccessTokenExpired("API Key 已过期，请重新签发")
 	}
 
-	// 3. Access 已过期：仅当 Refresh 也过期才算会话失效
+	// Access 已过期：仅当 Refresh 也过期才算会话失效
 	if err := tk.IsRreshTokenExpired(); err != nil {
 		return nil, err
 	}
 
-	// 4. Refresh 仍有效：自动滑动续期（access + refresh 一并延长）
+	// Refresh 仍有效：自动滑动续期（access + refresh 一并延长）
 	if !i.AutoRefresh {
 		return nil, exception.NewAccessTokenExpired("access token 已过期，请刷新令牌")
 	}
@@ -149,6 +158,21 @@ func (i *TokenServiceImpl) validateTokenFromDB(ctx context.Context, req *token.V
 	i.log.Debug().Msgf("auto refreshed token for user %s, access until %v",
 		tk.UserName, tk.AccessTokenExpiredAt)
 	return tk, nil
+}
+
+// mapTokenLookupError 将 GORM「record not found」转为可理解的 401，避免控制台/MCP 看到裸 500。
+func mapTokenLookupError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if exception.IsNotFoundError(err) || errors.Is(err, gorm.ErrRecordNotFound) {
+		return exception.NewUnauthorized("令牌无效、已吊销或已轮换，请重新登录或重新签发 API Key")
+	}
+	// 部分驱动/包装只剩文案
+	if strings.Contains(strings.ToLower(err.Error()), "record not found") {
+		return exception.NewUnauthorized("令牌无效、已吊销或已轮换，请重新登录或重新签发 API Key")
+	}
+	return err
 }
 
 func (i *TokenServiceImpl) DescribeToken(ctx context.Context, in *token.DescribeTokenRequest) (*token.Token, error) {
@@ -180,7 +204,7 @@ func (i *TokenServiceImpl) DescribeToken(ctx context.Context, in *token.Describe
 	}
 	err = db.Where("access_token = ?", plain).First(tk).Error
 	if err != nil {
-		return nil, err
+		return nil, mapTokenLookupError(err)
 	}
 	// 懒迁移：API 凭证命中明文后改写为哈希
 	if tk.IsAPICredential() && strings.TrimSpace(tk.AccessTokenHash) == "" && !token.IsHashedAccessTokenPlaceholder(tk.AccessToken) {

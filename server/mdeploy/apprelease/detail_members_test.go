@@ -1,0 +1,83 @@
+package apprelease
+
+import "testing"
+
+func TestBuildMemberExecutions_OpenedIsNotCompleted(t *testing.T) {
+	rel := &ApplicationRelease{
+		Members: []ReleaseMember{
+			{ServiceId: "web"},
+			{ServiceId: "api"},
+			{ServiceId: "pay"},
+		},
+		Stages: []ReleaseStage{{
+			StageKey: "env-test",
+			Bindings: []ServiceBinding{
+				{ServiceId: "web", SessionId: "s-web"},
+				{ServiceId: "api", SessionId: "s-api"},
+				{ServiceId: "pay", SessionId: "s-pay"},
+			},
+			ExecutionRef: &ExecutionRef{ReleaseProgramId: "prog-1"},
+		}},
+	}
+	got := BuildMemberExecutions(rel, map[string]SessionExecSnap{
+		"s-web": {Type: "direct", Status: "completed", Verified: true},
+		"s-api": {Type: "canary", Status: "awaiting_user", PhaseHint: "weight 50", CanaryWeight: 50},
+		"s-pay": {Type: "gray", Status: "awaiting_user", ProgramId: "prog-1"},
+	}, map[string]ProgramExecSnap{
+		"prog-1": {Status: "running", SessionType: "gray"},
+	})
+	if len(got) != 3 {
+		t.Fatalf("len=%d", len(got))
+	}
+	by := map[string]MemberExecutionView{}
+	for _, v := range got {
+		by[v.ServiceId] = v
+	}
+	if by["web"].SessionStatus != "completed" || by["web"].SessionType != "direct" {
+		t.Fatalf("web=%+v", by["web"])
+	}
+	if by["api"].SessionStatus != "awaiting_user" || by["api"].SessionType != "canary" {
+		t.Fatalf("opened session must not look completed: %+v", by["api"])
+	}
+	if by["web"].ProgramId != "" {
+		t.Fatalf("single session must not inherit stage program: %+v", by["web"])
+	}
+	if by["pay"].ProgramId != "prog-1" || by["pay"].ProgramSessionType != "gray" {
+		t.Fatalf("pay program=%+v", by["pay"])
+	}
+}
+
+func TestOverlayMemberRemediations_DoneIsNotSuccess(t *testing.T) {
+	views := []MemberExecutionView{
+		{StageKey: "env-test", ServiceId: "web", SessionStatus: "completed", PhaseHint: "本服务已办结"},
+		{StageKey: "env-test", ServiceId: "api", SessionStatus: "completed"},
+	}
+	rems := []*ReleaseRemediation{{
+		StageKey: "env-test",
+		Members: []RemediationMember{
+			{ServiceId: "web", Status: MEMBER_REMEDIATION_DONE, ServiceDeployId: "dep-rb"},
+			{ServiceId: "api", Status: MEMBER_REMEDIATION_ROLLING},
+		},
+	}}
+	got := OverlayMemberRemediations(views, rems)
+	if got[0].RemediationStatus != "done" || got[0].PhaseHint != "已按基线回滚" || got[0].RollbackDeployId != "dep-rb" {
+		t.Fatalf("web overlay %+v", got[0])
+	}
+	if got[1].RemediationStatus != "rolling" || got[1].PhaseHint != "正在按基线回滚" {
+		t.Fatalf("api overlay %+v", got[1])
+	}
+}
+
+func TestBuildMemberExecutions_Unopened(t *testing.T) {
+	rel := &ApplicationRelease{
+		Members: []ReleaseMember{{ServiceId: "web"}},
+		Stages:  []ReleaseStage{{StageKey: "env-test", Bindings: []ServiceBinding{{ServiceId: "web"}}}},
+	}
+	got := BuildMemberExecutions(rel, nil, nil)
+	if len(got) != 1 {
+		t.Fatalf("len=%d", len(got))
+	}
+	if got[0].SessionId != "" || got[0].SessionStatus != "" || got[0].SessionType != "" {
+		t.Fatalf("unopened must not invent type/status: %+v", got[0])
+	}
+}

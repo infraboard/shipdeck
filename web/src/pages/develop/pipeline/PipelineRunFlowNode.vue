@@ -13,8 +13,9 @@
     <Handle
       v-if="showTarget"
       type="target"
-      :position="Position.Left"
+      :position="targetPosition"
       class="flow-handle"
+      :class="{ 'is-tb': isTb }"
       :connectable="false"
     />
     <div class="pipeline-run-flow-node-avatar" :style="{ background: avatarBg }">
@@ -38,8 +39,9 @@
     <Handle
       v-if="showSource"
       type="source"
-      :position="Position.Right"
+      :position="sourcePosition"
       class="flow-handle"
+      :class="{ 'is-tb': isTb }"
       :connectable="false"
     />
   </div>
@@ -87,6 +89,11 @@ let hideTimer = null
 const showTarget = computed(() => props.data.show_target === true)
 
 const showSource = computed(() => props.data.show_source === true)
+
+/** 运行 DAG：TB 上入下出，同层并排即并行 */
+const isTb = computed(() => String(props.data.handle_orientation || '').toLowerCase() === 'tb')
+const targetPosition = computed(() => (isTb.value ? Position.Top : Position.Left))
+const sourcePosition = computed(() => (isTb.value ? Position.Bottom : Position.Right))
 
 const title = computed(
   () => props.data.display_name || props.data.ref_job_name || props.data.node_name || '步骤',

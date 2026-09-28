@@ -90,6 +90,33 @@ func AssertRequiredTracksReady(stage *ReleaseStage) error {
 	)
 }
 
+// CountUnopenedBindings 尚未开执行面（无 session_id）的成员数。
+func CountUnopenedBindings(stage *ReleaseStage) int {
+	if stage == nil {
+		return 0
+	}
+	n := 0
+	for _, b := range stage.Bindings {
+		if strings.TrimSpace(b.SessionId) == "" {
+			n++
+		}
+	}
+	return n
+}
+
+// AssertMembersExecuted mark_passed 前：本阶段已绑定的成员必须都已开执行。
+// 发版单 members 就是这次要发谁；不能只发其中一个就标环境通过。
+func AssertMembersExecuted(stage *ReleaseStage) error {
+	n := CountUnopenedBindings(stage)
+	if n == 0 {
+		return nil
+	}
+	return exception.NewBadRequest(
+		"还有 %d 个服务未开执行，请先在服务行点「去发布」并办结会话",
+		n,
+	)
+}
+
 // ResetStageTracksOnRetreat 打回时清决裁、回 pending。
 func ResetStageTracksOnRetreat(tracks []ReleaseStageTrack) []ReleaseStageTrack {
 	if len(tracks) == 0 {

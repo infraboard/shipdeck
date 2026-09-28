@@ -1,0 +1,129 @@
+# ShipDeck 本地开发依赖（控制面 / Agent 不在此跑，请 make run-server / run-agent / run-web）
+#
+# 主入口（已运行则重建，并等到 healthy）：
+#   make deps-up
+#   或 ./docs/dev-up.sh
+#
+# 端口与账号对齐 server/etc/application.toml。
+# 流量联调 APISIX 仍走 make apisix-up（testdata 夹具，不并入本栈）。
+#
+# 数据卷可通过环境变量接管已有匿名卷，避免首次收口时丢本地库：
+#   SHIPDECK_MYSQL_VOLUME / SHIPDECK_REDIS_VOLUME
+#   SHIPDECK_MINIO_VOLUME / SHIPDECK_REGISTRY_VOLUME
+
+name: shipdeck-deps
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: mysql
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    ports:
+      - "3306:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: "123456"
+      MYSQL_DATABASE: go20
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p123456"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4
+    container_name: redis
+    command: ["redis-server"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  nats:
+    # Agent Fabric / 任务总线走 NATS Core；-js 仅本地顺带打开，不作为下发队列。
+    image: nats:2.10-alpine
+    container_name: devops-nats
+    command: ["-js", "-m", "8222"]
+    ports:
+      - "4222:4222"
+      - "8222:8222"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8222/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  vault:
+    image: hashicorp/vault:latest
+    container_name: devops-vault
+    command: server -dev
+    ports:
+      - "8200:8200"
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: devops-root
+      VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+      VAULT_ADDR: http://127.0.0.1:8200
+    cap_add:
+      - IPC_LOCK
+    healthcheck:
+      test: ["CMD", "vault", "status"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+    restart: unless-stopped
+
+  minio:
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    container_name: dev-minio-1
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  registry:
+    image: registry:2
+    container_name: local-registry
+    ports:
+      - "5001:5000"
+    volumes:
+      - registry-data:/var/lib/registry
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:5000/v2/"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  mysql-data:
+    name: ${SHIPDECK_MYSQL_VOLUME:-shipdeck-mysql-data}
+  redis-data:
+    name: ${SHIPDECK_REDIS_VOLUME:-shipdeck-redis-data}
+  minio-data:
+    name: ${SHIPDECK_MINIO_VOLUME:-shipdeck-minio-data}
+  registry-data:
+    name: ${SHIPDECK_REGISTRY_VOLUME:-shipdeck-registry-data}

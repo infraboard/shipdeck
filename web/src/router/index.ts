@@ -747,6 +747,16 @@ const router = createRouter({
           },
         },
         {
+          path: 'artifacts/analytics',
+          name: 'ArtifactAnalytics',
+          component: () => import('@/pages/develop/ArtifactAnalyticsPage.vue'),
+          meta: {
+            title: '质量分析',
+            parentTitle: '发版计划',
+            activeMenu: 'AppArtifactList',
+          },
+        },
+        {
           path: 'artifacts/:id',
           name: 'AppArtifactDetail',
           component: () => import('@/pages/develop/AppArtifactDetailPage.vue'),
@@ -881,6 +891,16 @@ const router = createRouter({
           meta: {
             title: '流水线运行',
             parentTitle: '运行中心',
+          },
+        },
+        {
+          path: 'pipeline-runs/analytics',
+          name: 'PipelineTaskAnalytics',
+          component: () => import('@/pages/develop/PipelineTaskAnalyticsPage.vue'),
+          meta: {
+            title: '流水线运行分析',
+            parentTitle: '运行中心',
+            activeMenu: 'PipelineTaskList',
           },
         },
         {
@@ -1204,6 +1224,16 @@ const router = createRouter({
           meta: {
             title: '任务执行',
             parentTitle: '运行中心',
+          },
+        },
+        {
+          path: 'tasks/analytics',
+          name: 'TaskAnalytics',
+          component: () => import('@/pages/develop/TaskAnalyticsPage.vue'),
+          meta: {
+            title: '任务执行分析',
+            parentTitle: '运行中心',
+            activeMenu: 'TaskList',
           },
         },
         {
@@ -1691,6 +1721,16 @@ const router = createRouter({
           component: () => import('@/pages/ops/DeployUnitWorkloadConfigEditPage.vue'),
           meta: {
             title: '编辑部署配置',
+            parentTitle: '部署单元详情',
+            activeMenu: 'DeployManage',
+          },
+        },
+        {
+          path: 'deploy-units/:id/rollback',
+          name: 'DeployUnitRollback',
+          component: () => import('@/pages/ops/DeployUnitRollbackPage.vue'),
+          meta: {
+            title: '回滚到某版',
             parentTitle: '部署单元详情',
             activeMenu: 'DeployManage',
           },

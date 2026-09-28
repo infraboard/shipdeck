@@ -1119,6 +1119,8 @@ POST   /artifact/{id}/quality-eval            # 重算 / dry_run
 | **P2b** | `AppService.criticality` + catalog；`QualityProfile` 四档；Eval ✅；**选版/列表徽章** ✅ |
 | **P2c** | 环境 `gate_enabled/on_fail` ✅；**CreateServiceDeploy block** ✅；平台档位治理页 ✅ |
 | **P3** | sbom/signature；misc ✅；删除制品按 artifact_id 清证据 ✅；**digest/artifact_id 孤儿证据 GC**（随 `POST /artifact/gc`）✅；示范插件 sbom/signature ✅；服务级 profile 覆盖（慎用，未做） |
+| **P4a** | 制品列表运营筛：门禁结论 / 缺证据 kind / criticality / 时间窗；URL 可分享（对齐任务/流水线列表） |
+| **P4b** | `/develop/artifacts/analytics` 空间质量运营大盘（Hero 进入，不进侧栏）；下钻回列表 |
 
 ### 12.9 决策摘要
 
@@ -1128,7 +1130,8 @@ POST   /artifact/{id}/quality-eval            # 重算 / dry_run
 4. **环境只控 warn/block/off** — 不与档位数字双源；档位阈值主入口在**系统设置**。  
 5. **挂 digest；门禁与 status 分离；大报告外置 URI。**  
 6. **符合** CMDB criticality + Sonar Quality Gate + 环境保护规则的常见组合。  
-7. **上报必须鉴权**；落地靠插件市场 Job 调上报 API（§12.10）。
+7. **上报必须鉴权**；落地靠插件市场 Job 调上报 API（§12.10）。  
+8. **质量运营与策略分层**：实例看证据 Tab；空间看制品列表 + 独立分析页；**不**按项目再做一套分析产品（§12.11）。
 
 ### 12.10 证据上报 API、凭证与 Job 集成（拍板）
 
@@ -1269,3 +1272,108 @@ Job 职责边界（每个上报类 Job 固定三步）：
 | 通用 | `register_artifact`、`image_scan`、`sbom`、`signature` | — |
 
 共用 `common.PostEvidence` / `PostRegister`；默认 `dry_run=true`。一键构建：`plugins/artifact_evidence/Makefile`。导入清单：[`docs/templates/IMPORT.md`](../../../docs/templates/IMPORT.md)。
+
+### 12.11 质量运营分析（拍板）
+
+> 背景：证据 Tab 回答「这一版过不过」；运营还要问「这个空间最近质量怎么样、哪类证据总缺、哪个服务一直挂门禁」。  
+> 这与任务执行 / 流水线运行已经落地的 **列表操作面 + 同模块独立分析页** 是同一类用户任务，不要另起产品。
+
+#### 12.11.1 行业对照：三件事，不是一张页
+
+| 行业面 | 例子 | 本平台已有 / 应对 |
+|--------|------|-------------------|
+| **实例报告** | Harbor 扫这一 digest；GitHub Checks；Sonar 某次分析 | 制品详情 `?tab=evidence` + Eval 徽章 ✅ |
+| **策略** | Sonar Quality Gate；Xray Watch；GitHub Environment protection | 平台四档 × 空间 overlay × 环境 warn/block ✅（§12.5） |
+| **组合运营** | GitHub Security Overview（Org）；GitLab Security Dashboard（Group）；Sonar Portfolio | **缺**：空间级切片与聚合，不是再做一个「每项目 Sonar」 |
+
+行业 **不会** 把组合看板塞进单个镜像详情，也 **不会** 把阈值配置和 CVE 排行做成同一个 Tab。  
+「每个 Git 仓一个 Security 页」在 GitHub/GitLab 成立，是因为 **仓 = 租户边界**。本平台租户边界是 **空间（namespace）**，制品列表已经按当前空间过滤——再给每个空间项目详情做一套独立分析产品，等于把同一份数据复制第二份入口。
+
+#### 12.11.2 归属（谁用、主入口）
+
+| 层 | 入口 | 谁用 | 职责 | 谁改数字 |
+|----|------|------|------|----------|
+| **实例** | `/develop/artifacts/:id?tab=evidence` | 发布人 / 排障 | 本 digest 六项事实 + 本次 Eval | 只读 |
+| **空间 · 操作** | `/develop/artifacts` | 发布 / 值班 | 筛出版本：门禁结论、缺证据、关键级、时间窗、应用/服务/环境 | 不改阈值 |
+| **空间 · 运营** | `/develop/artifacts/analytics` | 空间质量 / 平台看本空间 | 窗口内通过率、缺检、漏洞积压、差服务排行；点图回列表 | 不改阈值 |
+| **空间 · 策略** | 交付 Hub → 质量独立页 | 空间管理员 | 沿用 / 加严 overlay | 可加严 |
+| **环境** | 环境 · 质量门禁 | 环境负责人 | 仅 `gate_enabled` / `on_fail` | 只改模式 |
+| **平台 · 策略** | 系统设置 · 质量门禁 | 平台治理 | 四档 × 六项基线 | 改基线 |
+| **平台 · 跨空间总览** | **不做（P5 以后）** | 平台 CISO | 仅当「多空间治理」成为独立岗位任务 | — |
+
+**主入口只有「应用制品」**。分析大盘不进侧栏，从列表 Hero「质量分析」进入；`activeMenu=AppArtifactList`。禁止再拆 Tab。
+
+空间详情 **不** 增加 `?tab=quality` / `?tab=quality-analytics`。交付 Tab 继续只做 **策略 Hub**。若要提示运营数字，最多在 Hub 质量卡上放 **一句摘要 + 跳转**（如「近 7 天门禁通过 92%」），禁止把图表或排行表复制进项目详情。
+
+#### 12.11.3 否决的方案
+
+| 方案 | 结论 | 原因 |
+|------|------|------|
+| 每个项目 `/project/:id/quality-analytics` | **否决** | 与空间作用域的制品分析重复；会诱使拆空壳 Tab；策略与观测混在项目详情 |
+| 证据 Tab 里做趋势图 | **否决** | 实例页密度已够；违反「列表/详情不做图表」（与 ANALYTICS 任务/流水线一致） |
+| 制品列表内嵌图表 | **否决** | 列表是操作面；筛选项补齐即可 |
+| 侧栏新增「质量分析 / 安全中心」 | **否决** | 与任务/流水线分析 IA 不一致；侧栏只保留主入口 |
+| 把分析塞进系统设置「质量门禁」 | **否决** | 设置页是改基线的人；运营是看本空间产出的人 |
+| 按环境复制一份分析页 | **否决** | 环境只控 warn/block；分析用列表/大盘的 `environment_id` 筛选 |
+| 引入第二套时序库 | **否决（本期）** | 与任务分析相同：证据表 + Eval 快照足够 |
+
+#### 12.11.4 两问两套粒度（避免把历史行当「当前质量」）
+
+同一 digest 可在多环境各有一行制品；历史 tag 会把「当前能不能发」稀释掉。运营必须拆开：
+
+| 问题 | 粒度 | 用途 |
+|------|------|------|
+| **现在能不能发？** | 当前空间、`status=available`，按 `(service_id, environment_id)` 取 **最新一条**（钉住优先） | 在库可发：门禁通过率、缺证据率、Critical 未清 |
+| **最近质量在变好还是变差？** | 窗口内新登记或新写入证据（`create_at` / `recorded_at`） | 产出质量：通过率、覆盖率 P50、新引入 high/critical |
+
+大盘默认时间窗与任务分析同源：catalog `duration_windows`（24h / 7d / 30d）。  
+**默认看「在库可发」+「窗口内产出」两组 KPI**，不要混成一个「平均分」。
+
+证据挂在 digest 上：聚合时按 digest 去重，避免 test/prod 两行把同一次扫描算两次。
+
+#### 12.11.5 列表筛（P4a，操作面）
+
+在现有应用 / 服务 / 环境 / 状态之上补运营常用条件（选项走 `GET /artifact/catalog`，禁止前端写死）：
+
+| query | 含义 | 下钻来源 |
+|-------|------|----------|
+| `window` | 登记时间下界 24h\|7d\|30d | 分析页 |
+| `eval` | 门禁 `pass\|warn\|fail\|off` | 点通过率图 |
+| `missing` | 缺某 kind（六项之一） | 点缺检条 |
+| `criticality` | 服务关键级 | 点档位构成 |
+| `min_critical` / `min_high` | SCA 或 image_scan 严重数下限 | 点漏洞积压 |
+
+实现要点：列表已有 `POST /artifact/quality-eval/batch` 徽章；筛 `eval` / `missing` 须服务端能过滤（禁止只在当前页前端滤）。时间窗复用 `task.ResolveListSince`。
+
+#### 12.11.6 分析页（P4b）
+
+路径：`/develop/artifacts/analytics`。布局对齐任务执行分析（KPI → 图 → 排行 → 下钻）。
+
+建议首期图表（都可点回列表）：
+
+1. 在库可发：Eval 构成（pass / warn / fail / off）  
+2. 六项缺检率（available 最新版）  
+3. 窗口内：SCA / image_scan 的 critical+high 分布  
+4. 差服务排行：按 fail 次数或 P95 critical（点 `service_id` + `eval=fail`）
+
+样本上限：当前空间 available 全量（通常远小于任务 8000）；窗口内证据按 `recorded_at` 新→旧截断（建议 5000）。百分位与构成在服务端算。
+
+API：`GET /api/devops-server/v1/artifact/analytics?window=` **注册在 `/{id}` 之前**。
+
+#### 12.11.7 与任务 / 流水线分析的分工
+
+| 大盘 | 看什么 |
+|------|--------|
+| 任务执行分析 | Job 脚本耗时、排队、Agent 容量 |
+| 流水线运行分析 | DAG 墙钟、准入、取消、模板 |
+| **制品质量分析** | 证据是否齐、门禁过不过、漏洞/覆盖是否在恶化 |
+
+不要在质量大盘里再画流水线失败率——那是流水线页的事。质量页可以从差服务跳到该服务最近制品，再从制品跳流水线，用足迹返回。
+
+#### 12.11.8 非目标
+
+- 不做「项目级 Sonar 替代」（无独立项目分析产品、不进项目顶层 Tab）。  
+- 不在证据 Tab / 交付 Hub 画图。  
+- 不把 SLO 阈值做成第二套系统设置（先观测 P4，再谈目标）。  
+- 不做跨空间平台总览（直到有明确的平台治理岗位任务）。
+

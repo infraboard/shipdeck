@@ -10,7 +10,7 @@
             <h1 class="detail-hero-title">{{ pageTitle }}</h1>
             <a-tag color="arcoblue" size="medium">Service Account</a-tag>
             <a-tag v-if="isEdit" color="orangered" size="medium">调整</a-tag>
-            <a-tag v-if="isAgentPurpose" color="purple" size="medium">AI 机器人</a-tag>
+            <a-tag v-if="isAgentPurpose" color="purple" size="medium">项目智能体</a-tag>
             <a-tag v-if="nsCode" color="purple" size="medium">{{ nsCode }}</a-tag>
           </div>
           <p class="detail-hero-desc">{{ pageDesc }}</p>
@@ -49,15 +49,39 @@
           </a-alert>
 
           <a-form :model="form" layout="vertical" class="sa-form">
+            <template v-if="isAgentPurpose">
+              <h3 class="section-title">目标客户端</h3>
+              <p class="section-lead">
+                先选主要使用的平台，便于列表识别；也可选「其他 / 多端共用」。后续可改。
+              </p>
+              <div class="client-grid">
+                <button
+                  v-for="c in agentClientOptions"
+                  :key="c.value"
+                  type="button"
+                  class="client-card"
+                  :class="{ 'is-active': form.agent_client === c.value }"
+                  @click="selectAgentClient(c.value)"
+                >
+                  <div class="client-card-head">
+                    <span class="client-card-title">{{ c.label }}</span>
+                    <a-tag v-if="c.hint" size="small" color="arcoblue">{{ c.hint }}</a-tag>
+                  </div>
+                  <p class="client-card-desc">{{ c.description || '' }}</p>
+                </button>
+              </div>
+            </template>
+
             <h3 class="section-title">基本信息</h3>
             <div class="form-grid">
               <a-form-item label="标识名" required>
                 <a-input
                   v-model="form.name"
-                  placeholder="如 ci-deploy / sync-artifacts"
+                  placeholder="如 agent-cursor / ci-deploy"
                   allow-clear
                   :max-length="48"
                   :disabled="isEdit"
+                  @change="nameTouched = true"
                 />
                 <template #extra>
                   <template v-if="isEdit">标识创建后不可改。机器用户：</template>
@@ -68,8 +92,9 @@
               <a-form-item label="显示名">
                 <a-input
                   v-model="form.display_name"
-                  placeholder="如 GitHub Actions 部署"
+                  placeholder="如 Cursor 智能体（只读）"
                   allow-clear
+                  @change="displayTouched = true"
                 />
               </a-form-item>
               <a-form-item label="描述" class="is-full">
@@ -97,17 +122,27 @@
             <a-spin :loading="rolesLoading">
               <template v-if="isAgentPurpose">
                 <div v-if="agentSelectableRoles.length" class="role-grid">
-                  <button
+                  <a-tooltip
                     v-for="r in agentSelectableRoles"
                     :key="r.id"
-                    type="button"
-                    class="role-card"
-                    :class="{ 'is-active': form.role_ids.includes(r.id) }"
-                    @click="toggleRole(r)"
+                    :content="roleLockReason(r)"
+                    :disabled="!roleLockReason(r)"
                   >
+                    <span class="role-card-wrap">
+                    <button
+                      type="button"
+                      class="role-card"
+                      :class="{
+                        'is-active': form.role_ids.includes(r.id),
+                        'is-denied': isRoleLocked(r),
+                      }"
+                      :disabled="isRoleLocked(r)"
+                      @click="toggleRole(r)"
+                    >
                     <div class="role-card-head">
                       <a-checkbox
                         :model-value="form.role_ids.includes(r.id)"
+                        :disabled="isRoleLocked(r)"
                         @click.stop
                         @change="() => toggleRole(r)"
                       />
@@ -116,15 +151,18 @@
                         {{ aiRoleMeta(r).tier }}
                       </a-tag>
                       <a-tag v-if="aiRoleMeta(r).recommended" size="small" color="arcoblue">推荐</a-tag>
+                      <a-tag v-if="aiRoleMeta(r).admin_only" size="small" color="orangered">
+                        仅超管
+                      </a-tag>
                       <a-tag
-                        v-if="aiRoleMeta(r).tier === 'L3'"
+                        v-if="aiRoleMeta(r).risk === 'high'"
                         size="small"
                         color="red"
                       >
                         高危
                       </a-tag>
                       <a-tag
-                        v-else-if="['L2r', 'Lt', 'L2', 'L1'].includes(aiRoleMeta(r).tier)"
+                        v-else-if="aiRoleMeta(r).risk === 'medium'"
                         size="small"
                         color="orangered"
                       >
@@ -135,16 +173,19 @@
                     <p class="role-card-desc">
                       {{ r.description || '空间角色，能力由角色矩阵决定。' }}
                     </p>
-                  </button>
+                    </button>
+                    </span>
+                  </a-tooltip>
                 </div>
                 <a-empty v-else description="暂无可用 AI 角色，请确认服务已同步内置角色" />
 
                 <a-collapse
                   v-if="agentBannedRoles.length"
                   :bordered="false"
+                  expand-icon-position="right"
                   class="sa-banned-collapse"
                 >
-                  <a-collapse-item key="banned" :header="`不可用于 Agent（硬禁 ${agentBannedRoles.length}）`">
+                  <a-collapse-item key="banned" :header="`不可用于智能体（硬禁 ${agentBannedRoles.length}）`">
                     <p class="section-lead">
                       含 Secret / 自管 SA / 页内 chat 等平台硬禁能力；请改用上方 AI curated 角色。
                     </p>
@@ -235,9 +276,9 @@
         <aside class="form-card page-panel sa-side">
           <h3 class="section-title">创建后怎么做</h3>
           <ol v-if="isAgentPurpose" class="usage-steps">
-            <li>勾选角色、核对 Diff 后保存服务账号</li>
-            <li>进入 API Key 页签发密钥（同权主备可多发）</li>
-            <li>回到空间「AI / 助手」复制 MCP 配置，把明文 Key 填进本机 Cursor</li>
+            <li>勾选角色、核对 Diff 后保存</li>
+            <li>进入智能体工作台签发 API Key</li>
+            <li>在工作台展开「本机客户端接入」按客户端写入配置</li>
             <li>勿把 Key 提交仓库或贴进网页</li>
           </ol>
           <ol v-else class="usage-steps">
@@ -246,6 +287,12 @@
             <li>把明文 Key 写入 CI Secret，勿提交仓库</li>
             <li>用 <code>Authorization: Bearer</code> 调用开放接口</li>
           </ol>
+          <div v-if="isAgentPurpose" class="usage-block">
+            <div class="usage-label">目标客户端</div>
+            <p class="usage-risk">
+              {{ agentClientLabel(form.agent_client) || '尚未选择' }}
+            </p>
+          </div>
           <div class="usage-block">
             <div class="usage-label">本次将绑定</div>
             <div v-if="selectedRoles.length" class="usage-tags">
@@ -278,15 +325,23 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Message } from '@arco-design/web-vue'
 import API from '@/api'
+import { useAuthzStore } from '@/stores/authz'
 import { useFootprintBack } from '@/composables/useFootprintBack'
 import {
+  AI_AGENT_CLIENT_OPTIONS,
+  AI_AGENT_DEBUG_ENABLED,
   AI_AGENT_HARD_BAN_PERMS,
+  agentClientLabel,
+  agentRoleMeta,
   ensureAiCatalog,
+  purposeAllowed,
 } from '@/utils/aiCatalog'
 import { ensurePermissionCatalog, permLabel } from '@/utils/perm'
 
 const route = useRoute()
 const router = useRouter()
+const authzStore = useAuthzStore()
+const isAdmin = computed(() => !!authzStore.isAdmin)
 const nsId = computed(() => route.params.id)
 const saId = computed(() => route.params.saId)
 const isEdit = computed(() => !!saId.value)
@@ -314,6 +369,7 @@ const rolePermMap = ref({})
 /** perm code -> { access_mode, sensitive, display_name, action, agent_risk } */
 const permMetaMap = ref({})
 const approvalPermSet = ref(new Set())
+const agentPolicy = ref(null)
 
 const form = ref({
   name: '',
@@ -321,18 +377,35 @@ const form = ref({
   description: '',
   role_ids: [],
   confirm_code: '',
+  agent_client: '',
 })
 
-const AI_ROLE_META = {
-  ai_reader: { tier: 'L0', recommended: true, sort: 1 },
-  ai_knowledge_writer: { tier: 'L1', recommended: false, sort: 2 },
-  ai_dev_definer: { tier: 'L2', recommended: false, sort: 3 },
-  ai_dev_runner: { tier: 'L2r', recommended: false, sort: 4 },
-  ai_tester: { tier: 'Lt', recommended: false, sort: 5 },
-  ai_ops: { tier: 'L3', recommended: false, sort: 6 },
+const agentClientOptions = computed(() => AI_AGENT_CLIENT_OPTIONS || [])
+
+/** 用户是否已手动改过标识 / 显示名（避免切客户端时强行覆盖） */
+const nameTouched = ref(false)
+const displayTouched = ref(false)
+
+const aiRoleMeta = (role) => agentRoleMeta(role?.name)
+
+const clientSuggestedName = (client) => {
+  if (!client || client === 'other') return 'project-agent'
+  return `agent-${client}`
 }
 
-const aiRoleMeta = (role) => AI_ROLE_META[role?.name] || { tier: '', recommended: false, sort: 100 }
+const clientSuggestedDisplay = (client) => {
+  const label = agentClientLabel(client)
+  if (!client || client === 'other') return '项目智能体（只读）'
+  return `${label} 智能体（只读）`
+}
+
+const selectAgentClient = (value) => {
+  form.value.agent_client = value
+  if (!isEdit.value) {
+    if (!nameTouched.value) form.value.name = clientSuggestedName(value)
+    if (!displayTouched.value) form.value.display_name = clientSuggestedDisplay(value)
+  }
+}
 
 const displayRoleOptions = computed(() => {
   const list = [...(roleOptions.value || [])]
@@ -347,7 +420,13 @@ const displayRoleOptions = computed(() => {
 
 const agentSelectableRoles = computed(() => {
   if (!isAgentPurpose.value) return []
-  return displayRoleOptions.value.filter((r) => !isRoleHardBanned(r))
+  return displayRoleOptions.value.filter((r) => {
+    if (isRoleHardBanned(r)) return false
+    if (isDebugRole(r) && !AI_AGENT_DEBUG_ENABLED.value && !form.value.role_ids.includes(r.id)) {
+      return false
+    }
+    return true
+  })
 })
 
 const agentBannedRoles = computed(() => {
@@ -356,11 +435,10 @@ const agentBannedRoles = computed(() => {
 })
 
 const pageTitle = computed(() => {
-  if (isEdit.value && isAgentPurpose.value) return '调整 AI 机器人能力'
+  if (isEdit.value && isAgentPurpose.value) return '调整智能体能力'
   if (isEdit.value) return '编辑服务账号'
   if (!isAgentPurpose.value) return '新建服务账号'
-  if (purposeQuery.value === 'ai_reader') return '开通 AI 只读账号'
-  return '开通项目 AI 机器人'
+  return '开通项目智能体'
 })
 
 const submitLabel = computed(() => (isEdit.value ? '保存' : '创建'))
@@ -372,14 +450,11 @@ const pageDesc = computed(() => {
   if (!isAgentPurpose.value) {
     return '非人身份，供 CI / 脚本调用本空间开放接口。创建后请立刻签发 API Key，并按最小权限勾选 scopes。'
   }
-  return '给 Cursor 等 IDE Agent 用：多选角色 → 看 Diff → 签发 API Key → 本机 MCP。模型在 IDE，不走页内助手额度。'
+  return '供 Cursor / Copilot / Codex 等 Agent 客户端：选客户端 → 多选角色 → 看 Diff → 签发 API Key → 本机 MCP / OpenAPI。模型在客户端，不走页内助手额度。'
 })
 
 const agentAlertText = computed(() => {
-  if (purposeQuery.value === 'ai_reader') {
-    return '已预选「AI 只读」。可按需再勾选其它无硬禁角色；创建后签发 Key，本机接 MCP。'
-  }
-  return '建议从「AI 只读」起步；研发 / 测试 / 运维请勾选对应 AI 角色，勿整包绑 biz_*（含 chat / Secret / 自管 SA）。'
+  return '建议从「AI 只读」起步；研发 / 测试 / 运维请勾选对应 AI 角色，勿整包绑 biz_*（含 chat / Secret / 自管 SA）。AI Debug 仅系统管理员可开。目标客户端便于列表识别，可后改。'
 })
 
 const usernamePreview = computed(() => {
@@ -470,6 +545,9 @@ const roleHint = computed(() => {
 })
 
 const submitBlockReason = computed(() => {
+  if (isAgentPurpose.value && !form.value.agent_client) {
+    return '请选择目标客户端（Cursor / Copilot 等）'
+  }
   if (!isEdit.value) {
     if (!form.value.name?.trim()) return '请填写标识名'
     if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(form.value.name.trim())) {
@@ -480,6 +558,12 @@ const submitBlockReason = computed(() => {
   if (isAgentPurpose.value) {
     if (selectedRoles.value.some((r) => isRoleHardBanned(r))) {
       return '含硬禁角色，请去掉后再保存'
+    }
+    if (selectedRoles.value.some((r) => isPurposeDenied(r))) {
+      return '含空间策略禁止的档位，请去掉后再保存'
+    }
+    if (selectedRoles.value.some((r) => isAdminOnlyLocked(r))) {
+      return 'AI Debug 仅系统管理员可绑定'
     }
     if (hasBannedInDiff.value) return '能力 Diff 含平台硬禁项'
     if (needsTypeConfirm.value) {
@@ -509,12 +593,61 @@ const isRoleHardBanned = (role) => {
   return roleHardBanCodes(role).length > 0
 }
 
+const isDebugRole = (role) =>
+  role?.name === 'ai_debug' || !!aiRoleMeta(role).admin_only
+
+const isPurposeDenied = (role) => {
+  if (!isAgentPurpose.value) return false
+  const tier = aiRoleMeta(role).tier
+  if (!tier) return false
+  return !purposeAllowed(tier, agentPolicy.value)
+}
+
+const isDebugConfigOff = () => !AI_AGENT_DEBUG_ENABLED.value
+
+const isAdminOnlyLocked = (role) => {
+  if (!isAgentPurpose.value) return false
+  if (!isDebugRole(role)) return false
+  if (isDebugConfigOff()) return false
+  if (isAdmin.value) return false
+  return !form.value.role_ids.includes(role.id)
+}
+
+const isRoleLocked = (role) => isPurposeDenied(role) || isAdminOnlyLocked(role)
+
+const roleLockReason = (role) => {
+  if (isDebugRole(role) && isDebugConfigOff()) {
+    return '平台未开启 AI Debug（application.toml [ai_agent] debug）'
+  }
+  if (isAdminOnlyLocked(role)) return '仅系统管理员可绑定 AI Debug'
+  if (isPurposeDenied(role)) return purposeDenyReason(role)
+  return ''
+}
+
+const purposeDenyReason = (role) => {
+  const tier = aiRoleMeta(role).tier
+  if (!tier) return '空间策略不允许该档位'
+  return `空间策略不允许 ${tier} 档位`
+}
+
 const hardBanReason = (role) => roleHardBanCodes(role).slice(0, 3).join(', ')
 
 const toggleRole = (role) => {
   if (!role?.id) return
   if (isRoleHardBanned(role)) {
-    Message.warning('该角色含平台硬禁能力，不能绑给 AI 机器人')
+    Message.warning('该角色含平台硬禁能力，不能绑给项目智能体')
+    return
+  }
+  if (isAdminOnlyLocked(role)) {
+    Message.warning('仅系统管理员可绑定 AI Debug')
+    return
+  }
+  if (isDebugRole(role) && isDebugConfigOff() && !form.value.role_ids.includes(role.id)) {
+    Message.warning('平台未开启 AI Debug')
+    return
+  }
+  if (isPurposeDenied(role)) {
+    Message.warning(purposeDenyReason(role))
     return
   }
   const set = new Set(form.value.role_ids || [])
@@ -525,11 +658,13 @@ const toggleRole = (role) => {
 
 const applyAgentDefaults = () => {
   const aiReader = (roleOptions.value || []).find((x) => x.name === 'ai_reader')
-  form.value.name = form.value.name || 'cursor-ai-reader'
-  form.value.display_name = form.value.display_name || 'Cursor AI 只读'
+  const client = form.value.agent_client || 'cursor'
+  form.value.agent_client = client
+  if (!nameTouched.value) form.value.name = clientSuggestedName(client)
+  if (!displayTouched.value) form.value.display_name = clientSuggestedDisplay(client)
   form.value.description =
     form.value.description ||
-    '项目 AI 机器人：按所选角色授权；模型在 IDE，不走页内助手额度。'
+    '项目智能体：按所选角色授权；模型在目标客户端，不走页内助手额度。'
   form.value.confirm_code = ''
   if (aiReader?.id && !isRoleHardBanned(aiReader)) {
     form.value.role_ids = [aiReader.id]
@@ -613,6 +748,14 @@ const load = async () => {
     roleOptions.value = opts?.roles || []
     defaultRoleId.value = opts?.default_role_id || 0
 
+    if (isAgentPurpose.value && nsCode.value) {
+      try {
+        agentPolicy.value = await API.ai.GetAgentPolicy(nsCode.value)
+      } catch {
+        agentPolicy.value = { unrestricted: true, allowed_purposes: [] }
+      }
+    }
+
     if (isAgentPurpose.value) {
       await loadRolePermissions()
     }
@@ -623,6 +766,9 @@ const load = async () => {
       form.value.display_name = sa?.display_name || ''
       form.value.description = sa?.description || ''
       form.value.role_ids = [...(sa?.role_ids || [])]
+      form.value.agent_client = sa?.agent_client || ''
+      nameTouched.value = true
+      displayTouched.value = true
     } else if (isAgentPurpose.value) {
       applyAgentDefaults()
     } else if (defaultRoleId.value) {
@@ -648,8 +794,9 @@ const handleSubmit = async () => {
         display_name: form.value.display_name?.trim() || undefined,
         description: form.value.description?.trim() || '',
         role_ids: form.value.role_ids,
+        ...(isAgentPurpose.value ? { agent_client: form.value.agent_client || '' } : {}),
       })
-      Message.success('已更新机器人能力')
+      Message.success('已更新智能体能力')
       goBack()
       return
     }
@@ -658,6 +805,9 @@ const handleSubmit = async () => {
       display_name: form.value.display_name?.trim() || undefined,
       description: form.value.description?.trim() || '',
       role_ids: form.value.role_ids,
+      ...(isAgentPurpose.value && form.value.agent_client
+        ? { agent_client: form.value.agent_client }
+        : {}),
     })
     Message.success('服务账号已创建，请继续签发 API Key')
     const createdId = created?.id
@@ -665,6 +815,7 @@ const handleSubmit = async () => {
       router.replace({
         name: 'ServiceAccountApiKeyList',
         params: { id: nsId.value, saId: createdId },
+        query: isAgentPurpose.value ? { purpose: 'ai_agent' } : {},
       })
       return
     }
@@ -738,6 +889,54 @@ onMounted(load)
   grid-column: 1 / -1;
 }
 
+.client-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.client-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  text-align: left;
+  cursor: pointer;
+  border: 1px solid var(--color-border-2);
+  background: var(--color-bg-1);
+  color: inherit;
+}
+
+.client-card:hover {
+  border-color: rgb(var(--primary-6));
+}
+
+.client-card.is-active {
+  border-color: rgb(var(--primary-6));
+  background: var(--color-primary-light-1);
+}
+
+.client-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.client-card-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-1);
+}
+
+.client-card-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--color-text-3);
+}
+
 .submit-block-hint {
   margin: 0 0 10px;
   font-size: 12px;
@@ -749,13 +948,19 @@ onMounted(load)
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   gap: 10px;
 }
+.role-card-wrap {
+  display: block;
+  min-width: 0;
+}
+.role-card-wrap .role-card {
+  width: 100%;
+}
 
 .sa-banned-collapse {
   margin-top: 14px;
 }
 
 .sa-banned-collapse :deep(.arco-collapse-item-header) {
-  padding-left: 0;
   font-size: 13px;
   font-weight: 600;
   color: var(--color-text-3);
@@ -812,7 +1017,9 @@ onMounted(load)
   border-style: dashed;
 }
 
-.role-card:disabled {
+.role-card:disabled,
+.role-card.is-denied {
+  opacity: 0.55;
   cursor: not-allowed;
 }
 

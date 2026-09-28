@@ -203,6 +203,15 @@ func (t *Token) LinkedOpsSecretName() string {
 	return strings.TrimSpace(t.Extras[EXTRA_LINKED_OPS_SECRET_NAME])
 }
 
+// AuditReadsEnabled API Key 是否开启「读也记审计」（W2）。
+func (t *Token) AuditReadsEnabled() bool {
+	if t == nil || t.Extras == nil {
+		return false
+	}
+	v := strings.ToLower(strings.TrimSpace(t.Extras[EXTRA_AUDIT_READS]))
+	return v == "true" || v == "1" || v == "yes"
+}
+
 // Scopes 返回凭证能力码列表（API Key / 可选 PAT 缩小权限）。
 func (t *Token) Scopes() []string {
 	if t == nil || t.Extras == nil {

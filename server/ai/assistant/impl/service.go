@@ -17,10 +17,26 @@ import (
 
 func (i *AssistantServiceImpl) GetCatalog(ctx context.Context) *assistant.AICatalog {
 	c := assistant.DefaultAICatalog()
+	assistant.ApplyAgentDebugCatalog(c)
 	c.PermissionGuide = assistant.DefaultPermissionGuide()
 	c.Credential = assistant.BuildCatalogCredential(ctx)
+	if c.Credential != nil && c.Credential.DebugSurface {
+		c.PermissionGuide = assistant.DebugPermissionGuide()
+	}
+	assistant.EnrichMCPInstallAvailability(c.MCPInstall)
 	if tk := token.GetTokenFromCtx(ctx); tk != nil {
 		c.BoundNamespace = tk.CurrentNamespace()
+	}
+	if c.Credential != nil {
+		c.SuggestedAudience = assistant.SuggestAudienceFromRoles(c.Credential.Roles)
+		c.SuggestedAudienceNote = assistant.SuggestAudienceNote(c.SuggestedAudience)
+	}
+	if c.BoundNamespace != "" {
+		if view, err := i.GetAgentPolicy(ctx, c.BoundNamespace); err == nil {
+			c.AgentPolicy = view
+		} else {
+			c.AgentPolicy = assistant.NewUnrestrictedAgentPolicyView(c.BoundNamespace)
+		}
 	}
 	if p := provider.TryService(); p != nil && c.BoundNamespace != "" {
 		if c.Limits != nil {
@@ -152,6 +168,118 @@ func (i *AssistantServiceImpl) GetReportExcerpt(ctx context.Context, in *assista
 	return out, nil
 }
 
+func (i *AssistantServiceImpl) ListUncoveredLines(ctx context.Context, in *assistant.ListUncoveredLinesRequest) (*assistant.ListUncoveredLinesResponse, error) {
+	if in == nil {
+		return nil, exception.NewBadRequest("request is required")
+	}
+	in.Normalize()
+	if err := assistant.EnforceAPIKeyNamespace(ctx, &in.Namespace); err != nil {
+		return nil, err
+	}
+	if in.Namespace == "" {
+		if tk := token.GetTokenFromCtx(ctx); tk != nil {
+			in.Namespace = tk.CurrentNamespace()
+		}
+	}
+	out, err := assistant.FetchUncoveredLines(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	fileN := 0
+	if out != nil {
+		fileN = len(out.Files)
+	}
+	i.log.Info().
+		Str("evidence_id", in.EvidenceID).
+		Int("files", fileN).
+		Msg("assistant.list_uncovered_lines")
+	return out, nil
+}
+
+func (i *AssistantServiceImpl) ListImageFindings(ctx context.Context, in *assistant.ListImageFindingsRequest) (*assistant.ListImageFindingsResponse, error) {
+	if in == nil {
+		return nil, exception.NewBadRequest("request is required")
+	}
+	in.Normalize()
+	if err := assistant.EnforceAPIKeyNamespace(ctx, &in.Namespace); err != nil {
+		return nil, err
+	}
+	if in.Namespace == "" {
+		if tk := token.GetTokenFromCtx(ctx); tk != nil {
+			in.Namespace = tk.CurrentNamespace()
+		}
+	}
+	out, err := assistant.FetchImageFindings(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	n := 0
+	if out != nil {
+		n = len(out.Findings)
+	}
+	i.log.Info().
+		Str("evidence_id", in.EvidenceID).
+		Int("findings", n).
+		Msg("assistant.list_image_findings")
+	return out, nil
+}
+
+func (i *AssistantServiceImpl) ListSastFindings(ctx context.Context, in *assistant.ListSastFindingsRequest) (*assistant.ListSastFindingsResponse, error) {
+	if in == nil {
+		return nil, exception.NewBadRequest("request is required")
+	}
+	in.Normalize()
+	if err := assistant.EnforceAPIKeyNamespace(ctx, &in.Namespace); err != nil {
+		return nil, err
+	}
+	if in.Namespace == "" {
+		if tk := token.GetTokenFromCtx(ctx); tk != nil {
+			in.Namespace = tk.CurrentNamespace()
+		}
+	}
+	out, err := assistant.FetchSastFindings(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	n := 0
+	if out != nil {
+		n = len(out.Findings)
+	}
+	i.log.Info().
+		Str("evidence_id", in.EvidenceID).
+		Int("findings", n).
+		Msg("assistant.list_sast_findings")
+	return out, nil
+}
+
+func (i *AssistantServiceImpl) ListScaFindings(ctx context.Context, in *assistant.ListScaFindingsRequest) (*assistant.ListScaFindingsResponse, error) {
+	if in == nil {
+		return nil, exception.NewBadRequest("request is required")
+	}
+	in.Normalize()
+	if err := assistant.EnforceAPIKeyNamespace(ctx, &in.Namespace); err != nil {
+		return nil, err
+	}
+	if in.Namespace == "" {
+		if tk := token.GetTokenFromCtx(ctx); tk != nil {
+			in.Namespace = tk.CurrentNamespace()
+		}
+	}
+	out, err := assistant.FetchScaFindings(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	n := 0
+	if out != nil {
+		n = len(out.Findings)
+	}
+	i.log.Info().
+		Str("evidence_id", in.EvidenceID).
+		Int("findings", n).
+		Msg("assistant.list_sca_findings")
+	return out, nil
+}
+
 func (i *AssistantServiceImpl) SearchOpenAPI(ctx context.Context, in *assistant.OpenAPISearchRequest) (*assistant.OpenAPISearchResponse, error) {
 	return assistant.SearchOpenAPI(ctx, in)
 }
@@ -263,8 +391,8 @@ func (i *AssistantServiceImpl) Chat(ctx context.Context, req *assistant.ChatRequ
 		rule = assistant.ExplainGeneric(pack, preset)
 	default:
 		rule = &assistant.RuleAnswer{
-			Markdown: "当前 surface 的规则解释尚未实现。请使用已支持的页面入口或 correlate-changes。",
-			Citations: []assistant.Citation{},
+			Markdown:         "当前 surface 的规则解释尚未实现。请使用已支持的页面入口或 correlate-changes。",
+			Citations:        []assistant.Citation{},
 			SuggestedActions: []assistant.SuggestedAction{},
 		}
 		if len(pack.Notes) > 0 {

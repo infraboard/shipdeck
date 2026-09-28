@@ -10,8 +10,8 @@ import (
 
 	"github.com/infraboard/shipdeck/server/flow/event"
 	"github.com/infraboard/shipdeck/server/flow/secret"
-	"github.com/infraboard/shipdeck/server/mcenter/policy"
 	"github.com/infraboard/shipdeck/server/mcenter/permission"
+	"github.com/infraboard/shipdeck/server/mcenter/policy"
 	"github.com/infraboard/shipdeck/server/mcenter/role"
 	"github.com/infraboard/shipdeck/server/mcenter/serviceaccount"
 	"github.com/infraboard/shipdeck/server/mcenter/token"
@@ -77,6 +77,12 @@ func (i *ServiceAccountServiceImpl) Create(ctx context.Context, in *serviceaccou
 	if err := assertAgentHardBanRoles(ctx, roleSet.Items); err != nil {
 		return nil, err
 	}
+	if err := assertAgentAllowedPurposes(ctx, ns, roleSet.Items); err != nil {
+		return nil, err
+	}
+	if err := assertAgentDebugBindable(ctx, roleSet.Items, false); err != nil {
+		return nil, err
+	}
 
 	uname := buildSAUserName(ns, name)
 	pass, err := randomPassword()
@@ -104,6 +110,16 @@ func (i *ServiceAccountServiceImpl) Create(ctx context.Context, in *serviceaccou
 	ureq.IsAdmin = false
 	// 避免空 email 唯一索引冲突
 	ureq.Email = fmt.Sprintf("%s@service.local", uname)
+
+	if client := strings.TrimSpace(in.AgentClient); client != "" || in.AuditReads {
+		ureq.Extras = map[string]string{}
+		if client != "" {
+			ureq.Extras[serviceaccount.ExtraAgentClient] = client
+		}
+		if in.AuditReads {
+			ureq.Extras[serviceaccount.ExtraAuditReads] = "true"
+		}
+	}
 
 	u, err := i.userSvc.CreateUser(ctx, ureq)
 	if err != nil {
@@ -183,6 +199,31 @@ func (i *ServiceAccountServiceImpl) Update(ctx context.Context, in *serviceaccou
 	u.Description = strings.TrimSpace(in.Description)
 	u.UpdatedAt = &now
 
+	if in.AgentClient != nil {
+		if u.Extras == nil {
+			u.Extras = map[string]string{}
+		}
+		client := strings.TrimSpace(*in.AgentClient)
+		if client == "" {
+			delete(u.Extras, serviceaccount.ExtraAgentClient)
+		} else {
+			u.Extras[serviceaccount.ExtraAgentClient] = client
+		}
+	}
+
+	auditReadsChanged := false
+	if in.AuditReads != nil {
+		if u.Extras == nil {
+			u.Extras = map[string]string{}
+		}
+		if *in.AuditReads {
+			u.Extras[serviceaccount.ExtraAuditReads] = "true"
+		} else {
+			delete(u.Extras, serviceaccount.ExtraAuditReads)
+		}
+		auditReadsChanged = true
+	}
+
 	if in.Enabled != nil {
 		locked := !*in.Enabled
 		u.Locked = locked
@@ -195,6 +236,13 @@ func (i *ServiceAccountServiceImpl) Update(ctx context.Context, in *serviceaccou
 
 	if err := datasource.DBFromCtx(ctx).Save(u).Error; err != nil {
 		return nil, err
+	}
+
+	if auditReadsChanged {
+		enabled := u.Extras != nil && strings.EqualFold(strings.TrimSpace(u.Extras[serviceaccount.ExtraAuditReads]), "true")
+		if err := i.syncAPIKeyAuditReads(ctx, u.Id, enabled); err != nil {
+			return nil, err
+		}
 	}
 
 	if in.RoleIds != nil {
@@ -247,6 +295,16 @@ func (i *ServiceAccountServiceImpl) replaceSARoles(ctx context.Context, userId u
 		}
 	}
 	if err := assertAgentHardBanRoles(ctx, roleSet.Items); err != nil {
+		return err
+	}
+	if err := assertAgentAllowedPurposes(ctx, ns, roleSet.Items); err != nil {
+		return err
+	}
+	hadDebug, err := i.userHasRoleName(ctx, userId, ns, role.ROLE_AI_DEBUG)
+	if err != nil {
+		return err
+	}
+	if err := assertAgentDebugBindable(ctx, roleSet.Items, hadDebug); err != nil {
 		return err
 	}
 
@@ -376,12 +434,15 @@ func (i *ServiceAccountServiceImpl) CreateAPIKey(ctx context.Context, in *servic
 	if err != nil {
 		return nil, err
 	}
+	if err := i.stampAPIKeyAuditReads(ctx, tk, u); err != nil {
+		return nil, err
+	}
 	view := toAPIKeyView(tk)
 	out := &serviceaccount.APIKeyCreated{
 		APIKeyView:  view,
 		AccessToken: tk.AccessToken,
 	}
-	op := operatorLabel(in.OperatorId)
+	op := operatorLabel(ctx, in.OperatorId)
 	var warns []string
 	if in.SyncToSecret {
 		sid, sname, warn := i.syncAPIKeyToSecret(ctx, u, tk, tk.AccessToken, op, secret.DOMAIN_DELIVERY)
@@ -490,6 +551,40 @@ func (i *ServiceAccountServiceImpl) GetAPIKeyUsage(ctx context.Context, in *serv
 	return usage.DescribeUsage(ctx, in.CredentialId)
 }
 
+func (i *ServiceAccountServiceImpl) UpdateAPIKey(ctx context.Context, in *serviceaccount.UpdateAPIKeyRequest) (*serviceaccount.APIKeyView, error) {
+	u, err := i.loadSA(ctx, in.ServiceAccountId, in.Namespace)
+	if err != nil {
+		return nil, err
+	}
+	if u.Locked || !u.EnabledApi {
+		return nil, exception.NewBadRequest("Service Account 已禁用，无法调整 API Key")
+	}
+	if len(in.Scopes) == 0 {
+		return nil, exception.NewBadRequest("scopes 不能为空")
+	}
+	tk, err := i.tokenSvc.UpdateCredentialScopes(ctx, &token.UpdateCredentialScopesRequest{
+		Id:     in.CredentialId,
+		UserId: u.Id,
+		Scopes: in.Scopes,
+		Name:   in.Name,
+	})
+	if err != nil {
+		return nil, err
+	}
+	op := operatorLabel(ctx, in.OperatorId)
+	i.recordAPIKeyEvent(ctx, u.PrimaryNamespace, tk, op, event.TypeAPIKeyScopesUpdated, "调整 API Key 能力", map[string]string{
+		"service_account_id": fmt.Sprintf("%d", u.Id),
+		"sa_id":              fmt.Sprintf("%d", u.Id),
+	})
+	view := toAPIKeyView(tk)
+	if uv, uerr := usage.DescribeUsage(ctx, tk.Id); uerr == nil && uv != nil {
+		view.LastUsedAt = uv.LastUsedAt
+		view.FirstUsedAt = uv.FirstUsedAt
+		view.UsageStatus = uv.UsageStatus
+	}
+	return view, nil
+}
+
 func (i *ServiceAccountServiceImpl) RevokeAPIKey(ctx context.Context, in *serviceaccount.RevokeAPIKeyRequest) error {
 	u, err := i.loadSA(ctx, in.ServiceAccountId, in.Namespace)
 	if err != nil {
@@ -500,7 +595,7 @@ func (i *ServiceAccountServiceImpl) RevokeAPIKey(ctx context.Context, in *servic
 		return err
 	}
 	usage.ClearHot(ctx, in.CredentialId)
-	op := operatorLabel(in.OperatorId)
+	op := operatorLabel(ctx, in.OperatorId)
 	if linked := tk.LinkedSecretId(); linked != "" {
 		i.deactivateLinkedSecret(ctx, u.PrimaryNamespace, linked, op, tk)
 	}
@@ -526,12 +621,15 @@ func (i *ServiceAccountServiceImpl) RotateAPIKey(ctx context.Context, in *servic
 	if err != nil {
 		return nil, err
 	}
+	if err := i.stampAPIKeyAuditReads(ctx, tk, u); err != nil {
+		return nil, err
+	}
 	view := toAPIKeyView(tk)
 	out := &serviceaccount.APIKeyCreated{
 		APIKeyView:  view,
 		AccessToken: tk.AccessToken,
 	}
-	op := operatorLabel(in.OperatorId)
+	op := operatorLabel(ctx, in.OperatorId)
 	var warns []string
 	if linked := tk.LinkedSecretId(); linked != "" {
 		out.LinkedSecretId = linked
@@ -678,6 +776,14 @@ func (i *ServiceAccountServiceImpl) toView(ctx context.Context, u *user.User, ns
 		apiKeyCount = kset.Total
 	}
 
+	agentClient := ""
+	auditReads := false
+	if u.Extras != nil {
+		agentClient = strings.TrimSpace(u.Extras[serviceaccount.ExtraAgentClient])
+		v := strings.ToLower(strings.TrimSpace(u.Extras[serviceaccount.ExtraAuditReads]))
+		auditReads = v == "true" || v == "1" || v == "yes"
+	}
+
 	return &serviceaccount.View{
 		Id:               u.Id,
 		UserName:         u.UserName,
@@ -689,6 +795,8 @@ func (i *ServiceAccountServiceImpl) toView(ctx context.Context, u *user.User, ns
 		Roles:            roles,
 		ApiKeyCount:      apiKeyCount,
 		CreatedAt:        u.CreatedAt.Format(time.RFC3339),
+		AgentClient:      agentClient,
+		AuditReads:       auditReads,
 	}, nil
 }
 
@@ -814,6 +922,109 @@ func enrichAPIKeyUsage(view *serviceaccount.APIKeyView, last, first *time.Time, 
 	view.UsageStatus = usage.ClassifyUsageStatus(last, now)
 }
 
+func userAuditReadsEnabled(u *user.User) bool {
+	if u == nil || u.Extras == nil {
+		return false
+	}
+	v := strings.ToLower(strings.TrimSpace(u.Extras[serviceaccount.ExtraAuditReads]))
+	return v == "true" || v == "1" || v == "yes"
+}
+
+// stampAPIKeyAuditReads 创建/轮换后把 SA 的 W2 开关写入 Key extras。
+func (i *ServiceAccountServiceImpl) stampAPIKeyAuditReads(ctx context.Context, tk *token.Token, u *user.User) error {
+	if tk == nil {
+		return nil
+	}
+	if tk.Extras == nil {
+		tk.Extras = map[string]string{}
+	}
+	want := userAuditReadsEnabled(u)
+	have := strings.EqualFold(strings.TrimSpace(tk.Extras[token.EXTRA_AUDIT_READS]), "true")
+	if want == have {
+		return nil
+	}
+	if want {
+		tk.Extras[token.EXTRA_AUDIT_READS] = "true"
+	} else {
+		delete(tk.Extras, token.EXTRA_AUDIT_READS)
+	}
+	return datasource.DBFromCtx(ctx).Model(tk).Where("id = ?", tk.Id).Select("Extras").Updates(tk).Error
+}
+
+// syncAPIKeyAuditReads 更新 SA 开关后同步到全部长期 API Key（不含 runtime）。
+func (i *ServiceAccountServiceImpl) syncAPIKeyAuditReads(ctx context.Context, userId uint64, enabled bool) error {
+	db := datasource.DBFromCtx(ctx)
+	var tokens []*token.Token
+	err := db.Where("user_id = ? AND source = ?", userId, token.SOURCE_API).
+		Where("extras LIKE ?", "%\"kind\":\""+token.CREDENTIAL_KIND_API_TOKEN+"\"%").
+		Find(&tokens).Error
+	if err != nil {
+		return err
+	}
+	for _, tk := range tokens {
+		if tk == nil {
+			continue
+		}
+		if tk.Extras == nil {
+			tk.Extras = map[string]string{}
+		}
+		if enabled {
+			tk.Extras[token.EXTRA_AUDIT_READS] = "true"
+		} else {
+			delete(tk.Extras, token.EXTRA_AUDIT_READS)
+		}
+		if err := db.Model(tk).Where("id = ?", tk.Id).Select("Extras").Updates(tk).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (i *ServiceAccountServiceImpl) userHasRoleName(ctx context.Context, userId uint64, ns, roleName string) (bool, error) {
+	if userId == 0 || ns == "" || roleName == "" {
+		return false, nil
+	}
+	pq := policy.NewQueryPolicyRequest()
+	pq.PageSize = 500
+	pq.Namespace = ns
+	pq.AddUserId(userId)
+	pset, err := i.policySvc.QueryPolicy(ctx, pq)
+	if err != nil {
+		return false, err
+	}
+	ids := make([]uint64, 0, len(pset.Items))
+	seen := map[uint64]struct{}{}
+	for _, p := range pset.Items {
+		if p == nil || !p.IsEffective() {
+			continue
+		}
+		p.EnsureRoleIds()
+		if p.RoleId == 0 {
+			continue
+		}
+		if _, ok := seen[p.RoleId]; ok {
+			continue
+		}
+		seen[p.RoleId] = struct{}{}
+		ids = append(ids, p.RoleId)
+	}
+	if len(ids) == 0 {
+		return false, nil
+	}
+	roleReq := role.NewQueryRoleRequest().AddRoleId(ids...)
+	roleReq.PageSize = uint64(len(ids))
+	roleSet, err := role.GetService().QueryRole(ctx, roleReq)
+	if err != nil {
+		return false, err
+	}
+	for _, r := range roleSet.Items {
+		if r != nil && r.Name == roleName {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func toAPIKeyView(tk *token.Token) *serviceaccount.APIKeyView {
 	view := credentialViewToAPIKey(token.NewCredentialViewFromToken(tk))
 	if enc, err := encryptionViewFromToken(tk, false); err == nil {
@@ -827,12 +1038,12 @@ func credentialViewToAPIKey(v *token.CredentialView) *serviceaccount.APIKeyView 
 		return &serviceaccount.APIKeyView{}
 	}
 	out := &serviceaccount.APIKeyView{
-		Id:                v.Id,
-		Name:              v.Name,
-		AccessTokenMasked: v.AccessTokenMasked,
-		Scopes:            v.Scopes,
-		IssueAt:           v.IssueAt.Format(time.RFC3339),
-		Locked:            v.Locked,
+		Id:                  v.Id,
+		Name:                v.Name,
+		AccessTokenMasked:   v.AccessTokenMasked,
+		Scopes:              v.Scopes,
+		IssueAt:             v.IssueAt.Format(time.RFC3339),
+		Locked:              v.Locked,
 		LinkedSecretId:      v.LinkedSecretId,
 		LinkedSecretName:    v.LinkedSecretName,
 		LinkedOpsSecretId:   v.LinkedOpsSecretId,

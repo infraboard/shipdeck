@@ -1,6 +1,7 @@
 package artifact
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -96,7 +97,10 @@ func TestEvaluateCoverageMinDiffRate(t *testing.T) {
 	latest := map[string]*EvidenceSummary{
 		"coverage": {
 			Kind: EVIDENCE_COVERAGE, Status: EVIDENCE_STATUS_SUCCEEDED,
-			Metrics: map[string]any{"line_rate": 0.95, "diff_rate": 0.5},
+			Metrics: map[string]any{
+				"line_rate": 0.95, "diff_rate": 0.5,
+				"base_ref": "HEAD~1", "diff_instrumented": 10,
+			},
 		},
 	}
 	pass, reasons := EvaluateAgainstProfile(profile, latest)
@@ -105,8 +109,14 @@ func TestEvaluateCoverageMinDiffRate(t *testing.T) {
 	}
 	found := false
 	for _, r := range reasons {
-		if r.Kind == EVIDENCE_COVERAGE && !r.Passed && r.Message != "" {
+		if r.Kind == EVIDENCE_COVERAGE && !r.Passed {
 			found = true
+			if !strings.Contains(r.Message, "增量覆盖率未达标") {
+				t.Fatalf("want productized message, got %q", r.Message)
+			}
+			if !strings.Contains(r.Actual, "%") || !strings.Contains(r.Expected, "%") {
+				t.Fatalf("want percent labels in actual/expected, got %q / %q", r.Actual, r.Expected)
+			}
 		}
 	}
 	if !found {
@@ -117,6 +127,33 @@ func TestEvaluateCoverageMinDiffRate(t *testing.T) {
 	pass, _ = EvaluateAgainstProfile(profile, latest)
 	if !pass {
 		t.Fatal("expected pass when diff_rate meets threshold")
+	}
+
+	// 无 base_ref：跳过 min_diff_rate，不因 0 误杀
+	latest["coverage"].Metrics = map[string]any{"line_rate": 0.95, "diff_rate": 0}
+	pass, _ = EvaluateAgainstProfile(profile, latest)
+	if !pass {
+		t.Fatal("expected pass when base_ref absent (skip min_diff_rate)")
+	}
+
+	// diff_status=git_error：即使有 base_ref 也不按 diff_rate 考核
+	latest["coverage"].Metrics = map[string]any{
+		"line_rate": 0.95, "diff_rate": 0, "base_ref": "main",
+		"diff_instrumented": 0, "diff_status": "git_error",
+	}
+	pass, reasons = EvaluateAgainstProfile(profile, latest)
+	if !pass {
+		t.Fatalf("expected pass when diff_status=git_error, reasons=%+v", reasons)
+	}
+
+	// diff_status=ok 且不达标
+	latest["coverage"].Metrics = map[string]any{
+		"line_rate": 0.95, "diff_rate": 0.5, "base_ref": "main",
+		"diff_instrumented": 10, "diff_status": "ok",
+	}
+	pass, _ = EvaluateAgainstProfile(profile, latest)
+	if pass {
+		t.Fatal("expected fail when diff_status=ok and below min_diff_rate")
 	}
 }
 

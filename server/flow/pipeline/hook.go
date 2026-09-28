@@ -14,6 +14,11 @@ func notifyAfterTerminal(ctx context.Context, p *PipelineTask) {
 		return
 	}
 	TriggerWorkspaceGC(ctx, p)
+	if key := strings.TrimSpace(p.AdmissionKey); key != "" {
+		if svc := TryService(); svc != nil {
+			svc.KickAdmissionWait(ctx, key)
+		}
+	}
 	if AfterPipelineTerminal == nil {
 		return
 	}

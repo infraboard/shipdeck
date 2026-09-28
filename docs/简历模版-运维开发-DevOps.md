@@ -1,6 +1,6 @@
 # 运维开发 / DevOps 工程师 · 面试简历模版
 
-> 基于本仓库 **DevOps 平台**（`mcenter` / `flow` / `mdeploy` / `cmdb` / `agent` + Vue Console）整理。  
+> 基于本仓库 **ShipDeck**（`mcenter` / `flow` / `mdeploy` / `cmdb` / `agent` / `ai` + Vue Console）整理。  
 > 使用方式：把 `[方括号]` 换成你的真实信息；项目描述只写你**亲自做过**的部分，删掉未参与模块。  
 > 配套材料：[产品说明](./产品说明.md) · [运行时架构图](./archify/devops-runtime.html)
 
@@ -11,10 +11,10 @@
 | 原则 | 说明 |
 |------|------|
 | **对标岗位** | 运维开发、DevOps、平台工程、研发效能、SRE（偏平台） |
-| **技术关键词** | Go、Vue3、REST/SSE/WebSocket、DAG 编排、Agent 调度、RBAC、K8s、APISIX、MySQL、Redis、NATS、Docker、Vault |
+| **技术关键词** | Go、Vue3、REST/SSE/WebSocket、DAG 编排、Agent 调度、RBAC、MCP、K8s、APISIX、MySQL、Redis、NATS、Docker、Vault |
 | **量化优先** | 用「流水线耗时 / Agent 规模 / 发布频次 / 故障恢复」等数字，没有就写设计收益 |
 | **诚实边界** | 未做 K8s Operator、未上生产多活，不要写；可写「参与设计 / 联调 / 文档」 |
-| **面试钩子** | 准备 3 个故事：① 构建与发布分治 ② Agent 出站 + 多副本调度 ③ 人机凭证与权限入口 |
+| **面试钩子** | 准备 4 个故事：① 构建与发布分治 ② Agent 出站 + 多副本调度 ③ 人机凭证与权限入口 ④ AI 作为被授权的操作者 |
 
 建议长度：**一页半以内**（社招）；校招可压到一页。
 
@@ -33,12 +33,12 @@
 
 ### 个人优势（4～6 条，可删减）
 
-1. 具备 **DevOps 控制面** 端到端经验：身份授权 → 流水线编排 → Agent 边缘执行 → 发布放量。  
+1. 具备 **交付控制面** 端到端经验：身份授权 → 流水线编排 → 出站执行 → 发布放量 → **AI 按授权调用**。  
 2. 熟悉 **Go 后端** 与 **Vue 控制台** 协作，能独立完成 API、领域建模与联调。  
 3. 理解 **CI 与 CD 分治**：Pipeline DAG 负责「跑」，发版状态机负责「发」，避免万能流水线。  
 4. 有 **出站 Agent / WebSocket 长连接** 调度经验，理解内网节点与多副本路由问题。  
 5. 熟悉 **Namespace 租户隔离、RBAC、人机凭证分流**（会话/PAT vs Service Account API Key）。  
-6. 能把复杂系统设计成可讲解架构（控制面 / 边缘 / 外部平台：K8s、APISIX、Vault）。
+6. 理解 **AI 一等操作者**：MCP / OpenAPI、默认只读、授权可写、写必审计；不把聊天框当控制面。
 
 > 面试官 10 秒扫描区：把与 JD 重合最高的 3 条放最前。
 
@@ -56,7 +56,7 @@ Docker、Kubernetes（client-go / 部署与探测）、CI/CD 流水线、Git Web
 MySQL、Redis（缓存 / 分布式锁 / Presence）、NATS（跨副本消息）、[RabbitMQ]、[Vault]、APISIX / 网关流量
 
 **平台工程能力**  
-DAG 任务编排、Agent 注册与任务下发（WebSocket）、SSE 实时日志、RBAC / OpenAPI、Secret 治理、CMDB（环境/设施）、灰度/金丝雀/蓝绿发布（概念与对接）
+DAG 任务编排、Agent 注册与任务下发（WebSocket）、SSE 实时日志、RBAC / OpenAPI、MCP 工具契约、Secret 治理、CMDB（环境/设施）、灰度/金丝雀/蓝绿发布（概念与对接）
 
 **工程实践**  
 RESTful API 设计、领域拆分（交付 / 发布 / 权限 / 资源）、单元测试与 HTTP Smoke、Makefile / 容器化交付、技术文档与架构图
@@ -65,10 +65,10 @@ RESTful API 设计、领域拆分（交付 / 发布 / 权限 / 资源）、单�
 
 ### 工作 / 项目经历
 
-#### 项目一：DevOps 交付控制面（主项目 · 强烈建议保留并按真实贡献裁剪）
+#### 项目一：ShipDeck 交付控制面（主项目 · 强烈建议保留并按真实贡献裁剪）
 
 **[公司/团队名]｜[职位：运维开发 / 平台开发]｜[起止时间]**  
-**项目简介**：自托管 DevOps 平台，覆盖身份中心、流水线、Agent 执行、应用发布与 CMDB；目标是把「谁能做 → 怎么构建 → 如何放量」收成统一控制面。
+**项目简介**：AI 时代的自托管交付控制面。覆盖身份、流水线、出站执行、发布与 CMDB；人和 AI 共用同一套权限、门禁、审计。一句话：人提意图，AI 执行，平台执法。
 
 **技术栈**：Go · Vue3/Arco · MySQL · Redis · NATS · WebSocket/SSE · Docker · Kubernetes · APISIX · [Vault]
 
@@ -94,7 +94,11 @@ RESTful API 设计、领域拆分（交付 / 发布 / 权限 / 资源）、单�
 - 参与 Token / PAT / Service Account API Key 体系；路由级 `RequiredPerm` 与 OpenAPI 开放策略。  
 - 落实 Namespace 隔离；强调 **API Key 无超管旁路**、列表 Secret 脱敏等安全默认值。
 
-**E. 工程与协作**
+**E. AI 出口（server/ai）**
+- 参与页内助手（当前用户会话）与项目智能体（空间 SA + API Key）双身份，禁止 Key 进浏览器。  
+- 落地 MCP / OpenAPI：Context Pack 脱敏截断；默认 `ai_reader`；扩写走档位；写必审计、高危人批。
+
+**F. 工程与协作**
 - 参与前后端契约（catalog 枚举下发、权限驱动按钮显隐）。  
 - 编写/维护领域 README、Smoke 脚本、架构说明；推动可观测与可回归。
 
@@ -134,7 +138,7 @@ RESTful API 设计、领域拆分（交付 / 发布 / 权限 / 资源）、单�
 
 ---
 
-## 面试故事卡（建议背 3 个）
+## 面试故事卡（建议背 4 个）
 
 把简历项目「翻译」成面试口述，每卡 1.5～2 分钟。
 
@@ -159,6 +163,13 @@ RESTful API 设计、领域拆分（交付 / 发布 / 权限 / 资源）、单�
 - **收益**：最小权限、可吊销、可审计；前端用 `/authz/me` 对齐可见操作。  
 - **追问准备**：权限模型（RBAC vs ABAC）、Namespace 隔离、密钥注入与日志脱敏。
 
+### 故事 4：为什么 AI 不能只是「控制台里的聊天框」？
+
+- **背景**：给 Jenkins / 云效挂 Copilot，能解释日志，但不能作为被授权的操作者进入发布账本。  
+- **决策**：页内助手走用户会话；外部 Agent 走空间 SA + Key；默认只读，写必审计；模型留在客户端。  
+- **收益**：IDE 里能问门禁、能按授权干活；出事能追到 Key，而不是一段聊天记录。  
+- **追问准备**：为何不做个人 PAT 接 Agent？高危写谁拍板？Context Pack 为什么要脱敏截断？
+
 ---
 
 ## 技能 ↔ 本仓库模块对照（写简历时用）
@@ -169,6 +180,7 @@ RESTful API 设计、领域拆分（交付 / 发布 / 权限 / 资源）、单�
 | DAG 流水线编排 | `server/flow/pipeline`、`template`、`task` |
 | Agent 调度与协议 | `server/flow/agent`、`agent/connect`、`agent/tasks` |
 | RBAC / Token / API Key | `server/mcenter` |
+| AI 助手 / MCP / Context Pack | `server/ai`、`docs/AI_INTEGRATION_DESIGN.md` |
 | 应用发布 / 灰度流量 | `server/mdeploy`、`pkg/apisix` |
 | 环境设施 CMDB | `server/cmdb` |
 | 密钥治理 | `server/flow/secret` |
@@ -204,15 +216,16 @@ RESTful API 设计、领域拆分（交付 / 发布 / 权限 / 资源）、单�
 ```text
 [姓名]  运维开发/DevOps  [电话]  [邮箱]  [城市]
 
-【优势】控制面端到端｜Go+Vue｜流水线DAG｜出站Agent｜发布分治｜RBAC
+【优势】控制面端到端｜Go+Vue｜流水线DAG｜出站Agent｜发布分治｜RBAC｜MCP/AI只读起步
 
-【技能】Go/Vue3 · Docker/K8s · MySQL/Redis/NATS · WS/SSE · APISIX/Vault
+【技能】Go/Vue3 · Docker/K8s · MySQL/Redis/NATS · WS/SSE · APISIX/Vault · MCP
 
-【项目】DevOps 交付控制面（[时间]）
+【项目】ShipDeck 交付控制面（[时间]）
 - 流水线：Template/Pipeline/Task，Webhook/Cron 统一 RunPipeline
 - Agent：出站 WS 调度，docker_runner 执行，SSE 回流日志
 - 发布：DeployUnit/发版单与灰度放量，与构建账本分治
 - 权限：Namespace + RequiredPerm，人机凭证分流
+- AI：空间 SA + MCP，默认只读、授权可写、写必审计
 （量化：[ ]）
 
 【经历】[上家公司一句话 + 2 条战绩]

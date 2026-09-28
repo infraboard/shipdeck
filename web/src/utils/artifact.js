@@ -9,6 +9,12 @@ export const ARTIFACT_STATUS_OPTIONS = []
 export const ARTIFACT_EVIDENCE_KIND_OPTIONS = []
 export const ARTIFACT_EVIDENCE_STATUS_OPTIONS = []
 export const ARTIFACT_QUALITY_ON_FAIL_OPTIONS = []
+export const ARTIFACT_DURATION_WINDOW_OPTIONS = []
+export const ARTIFACT_EVAL_RESULT_OPTIONS = []
+export const ARTIFACT_CRITICALITY_OPTIONS = []
+export const ARTIFACT_VULN_FILTER_OPTIONS = []
+export const ARTIFACT_VULN_HIST_OPTIONS = []
+export const ARTIFACT_CORE_EVIDENCE_KIND_OPTIONS = []
 
 const loader = createCatalogLoader(
   () => API.flow.ArtifactCatalog(),
@@ -18,11 +24,17 @@ const loader = createCatalogLoader(
     replaceArray(ARTIFACT_EVIDENCE_KIND_OPTIONS, data?.evidence_kinds)
     replaceArray(ARTIFACT_EVIDENCE_STATUS_OPTIONS, data?.evidence_statuses)
     replaceArray(ARTIFACT_QUALITY_ON_FAIL_OPTIONS, data?.quality_on_fails)
+    replaceArray(ARTIFACT_DURATION_WINDOW_OPTIONS, data?.duration_windows)
+    replaceArray(ARTIFACT_EVAL_RESULT_OPTIONS, data?.eval_results)
+    replaceArray(ARTIFACT_CRITICALITY_OPTIONS, data?.criticalities)
+    replaceArray(ARTIFACT_VULN_FILTER_OPTIONS, data?.vuln_filters)
+    replaceArray(ARTIFACT_VULN_HIST_OPTIONS, data?.vuln_hist)
+    replaceArray(ARTIFACT_CORE_EVIDENCE_KIND_OPTIONS, data?.core_evidence_kinds)
   },
 )
 
-export function ensureArtifactCatalog() {
-  return loader.ensure()
+export function ensureArtifactCatalog(force = false) {
+  return loader.ensure(force)
 }
 
 export function artifactTypeLabel(v) {
@@ -68,14 +80,7 @@ export function qualityEvalColor(result) {
 }
 
 export function qualityEvalLabel(result) {
-  return (
-    {
-      pass: '通过',
-      warn: '告警',
-      fail: '未通过',
-      off: '未评估',
-    }[result] || result || '-'
-  )
+  return labelOf(ARTIFACT_EVAL_RESULT_OPTIONS, result, result || '-')
 }
 
 export function shortDigest(d) {

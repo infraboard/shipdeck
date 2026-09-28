@@ -19,10 +19,30 @@ func AgentHardBanPermCodes() []string {
 func IsAgentPurposeRole(name string) bool {
 	n := strings.TrimSpace(name)
 	switch n {
-	case "ai_reader", "ai_knowledge_writer", "ai_dev_definer", "ai_dev_runner", "ai_tester", "ai_ops":
+	case "ai_reader", "ai_knowledge_writer", "ai_dev_definer", "ai_dev_runner", "ai_tester", "ai_ops", "ai_debug":
 		return true
 	}
 	return strings.HasPrefix(n, "ai_")
+}
+
+// IsAgentHardBanPerm 是否为平台硬禁能力码。
+func IsAgentHardBanPerm(code string) bool {
+	c := strings.TrimSpace(code)
+	if c == "" {
+		return false
+	}
+	for _, b := range AgentHardBanPermCodes() {
+		if b == c {
+			return true
+		}
+	}
+	return false
+}
+
+// AgentDebugExtraPerms Debug 运行时注入的全局只读（不进空间角色包，避免打破 scheme1 作用域拆分）。
+// 供 MCP 列环境 / resolve_facility；不含 cmdb.*:manage。
+func AgentDebugExtraPerms() []string {
+	return []string{PermCmdbEnvRead, PermCmdbFacilityRead, PermCmdbResourceRead}
 }
 
 // IntersectAgentHardBan 返回 codes 中命中硬禁的子集。

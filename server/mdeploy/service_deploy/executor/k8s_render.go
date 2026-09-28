@@ -42,9 +42,10 @@ func renderK8sDeploymentManifest(ctx context.Context, ec *ExecContext, image str
 		replicas = *unit.WorkloadSpec.Replicas
 	}
 	workload := map[string]any{
-		"ArtifactRef": deploy.ArtifactRef,
-		"ArtifactTag": deploy.ArtifactTag,
-		"Replicas":    replicas,
+		"ArtifactRef":    deploy.ArtifactRef,
+		"ArtifactTag":    deploy.ArtifactTag,
+		"ArtifactDigest": deploy.SnapshotDigest(),
+		"Replicas":       replicas,
 	}
 	if image != "" {
 		workload["Image"] = image

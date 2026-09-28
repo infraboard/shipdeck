@@ -72,13 +72,43 @@ const MDEPLOY_API = {
   CancelServiceDeploy: (id, data) => client.post(`/api/devops-server/v1/service_deploy/${id}/cancel`, data),
   SyncServiceDeploy: (id) => client.post(`/api/devops-server/v1/service_deploy/${id}/sync`, {}),
   RetryServiceDeploy: (id, data) => client.post(`/api/devops-server/v1/service_deploy/${id}/retry`, data || {}),
+  // 已废弃：请用 RollbackDeployUnit
   RollbackServiceDeploy: (data) => client.post('/api/devops-server/v1/service_deploy/rollback', data),
+  ServiceDeployCatalog: () => client.get('/api/devops-server/v1/service_deploy/catalog'),
+  DeployStatsCatalog: () => client.get('/api/devops-server/v1/deploy_stats/catalog'),
+  DeployStatsEnv: (id, params) =>
+    client.get(`/api/devops-server/v1/deploy_stats/environments/${id}`, { params, timeout: 15000 }),
+  DeployStatsEnvSpaces: (id, params, config) =>
+    client.get(`/api/devops-server/v1/deploy_stats/environments/${id}/spaces`, {
+      params,
+      timeout: 15000,
+      ...config,
+    }),
+  DeployStatsEnvCompareTrend: (id, params, config) =>
+    client.get(`/api/devops-server/v1/deploy_stats/environments/${id}/compare_trend`, {
+      params,
+      timeout: 15000,
+      ...config,
+    }),
+  DeployStatsSpace: (params, config) =>
+    client.get('/api/devops-server/v1/deploy_stats/space', { params, timeout: 15000, ...config }),
+  DeployStatsSpaceCompareTrend: (params, config) =>
+    client.get('/api/devops-server/v1/deploy_stats/space/compare_trend', {
+      params,
+      timeout: 15000,
+      ...config,
+    }),
+  DeployUnitRollbackPlan: (id, params) =>
+    client.get(`/api/devops-server/v1/deploy_unit/${id}/rollback_plan`, { params }),
+  RollbackDeployUnit: (id, data, config) =>
+    client.post(`/api/devops-server/v1/deploy_unit/${id}/rollback`, data, config),
 
   ReleaseSessionCatalog: () => client.get('/api/devops-server/v1/release_session/catalog'),
   ReleaseSessionList: (params) => client.get('/api/devops-server/v1/release_session', { params }),
   ReleaseSessionDetail: (id) => client.get(`/api/devops-server/v1/release_session/${id}`),
   CreateReleaseSession: (data) => client.post('/api/devops-server/v1/release_session', data),
-  ReleaseSessionAction: (id, data) => client.post(`/api/devops-server/v1/release_session/${id}/action`, data),
+  ReleaseSessionAction: (id, data, config) =>
+    client.post(`/api/devops-server/v1/release_session/${id}/action`, data, config),
   CompleteReleaseSession: (id, data) => client.post(`/api/devops-server/v1/release_session/${id}/complete`, data || {}),
   CancelReleaseSession: (id, data) => client.post(`/api/devops-server/v1/release_session/${id}/cancel`, data || {}),
   FailReleaseSession: (id, data) => client.post(`/api/devops-server/v1/release_session/${id}/fail`, data || {}),
@@ -185,6 +215,10 @@ const MDEPLOY_API = {
     client.get('/api/devops-server/v1/application_release/catalog'),
   ApplicationReleaseSuggestPath: (params) =>
     client.get('/api/devops-server/v1/application_release/suggest-path', { params }),
+  ApplicationReleaseVisibleEnvironments: (params) =>
+    client.get('/api/devops-server/v1/application_release/visible-environments', { params }),
+  ApplicationReleaseCDReadiness: (params) =>
+    client.get('/api/devops-server/v1/application_release/cd-readiness', { params }),
   ApplicationReleaseList: (params) =>
     client.get('/api/devops-server/v1/application_release', { params }),
   ApplicationReleaseDetail: (id) =>

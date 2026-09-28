@@ -87,6 +87,10 @@ func (r *ReportEvidenceRequest) Normalize() {
 	r.GitRef = strings.TrimSpace(r.GitRef)
 	r.Tool = strings.TrimSpace(r.Tool)
 	r.ToolVersion = strings.TrimSpace(r.ToolVersion)
+	// DB 列为 varchar(64)；golangci-lint 等会吐出整段 version banner。
+	if len(r.ToolVersion) > 64 {
+		r.ToolVersion = r.ToolVersion[:64]
+	}
 	r.Status = EVIDENCE_STATUS(strings.ToLower(strings.TrimSpace(string(r.Status))))
 	if r.Status == "" {
 		r.Status = EVIDENCE_STATUS_SUCCEEDED

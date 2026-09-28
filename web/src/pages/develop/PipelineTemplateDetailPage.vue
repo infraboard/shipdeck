@@ -279,7 +279,53 @@
                             :class="{ 'is-muted': !detail.concurrency_group }"
                           >
                             <code v-if="detail.concurrency_group">{{ detail.concurrency_group }}</code>
-                            <template v-else>按本模板串行</template>
+                            <template v-else>未设置</template>
+                          </div>
+                        </div>
+                        <div class="detail-field">
+                          <div class="detail-field-label">锁作用域</div>
+                          <div class="detail-field-value">{{ lockScopeLabel }}</div>
+                        </div>
+                        <div class="detail-field">
+                          <div class="detail-field-label">撞锁策略</div>
+                          <div class="detail-field-value">{{ overlapPolicyLabel }}</div>
+                        </div>
+                        <div
+                          v-if="String(detail.overlap_policy || '') === 'queue'"
+                          class="detail-field"
+                        >
+                          <div class="detail-field-label">等待合并</div>
+                          <div class="detail-field-value">{{ coalescePolicyLabel }}</div>
+                        </div>
+                        <div
+                          v-if="String(detail.overlap_policy || '') === 'queue' && (detail.coalesce_dims || []).length"
+                          class="detail-field is-full"
+                        >
+                          <div class="detail-field-label">合并指纹维度</div>
+                          <div class="detail-field-value">
+                            <code>{{ (detail.coalesce_dims || []).join(', ') }}</code>
+                          </div>
+                        </div>
+                        <div
+                          v-if="String(detail.overlap_policy || '') === 'queue'"
+                          class="detail-field"
+                        >
+                          <div class="detail-field-label">同锁等待上限</div>
+                          <div class="detail-field-value">
+                            {{ detail.max_admission_waiting > 0 ? detail.max_admission_waiting : '平台默认' }}
+                          </div>
+                        </div>
+                        <div
+                          v-if="String(detail.overlap_policy || '') === 'queue'"
+                          class="detail-field"
+                        >
+                          <div class="detail-field-label">等待时限</div>
+                          <div class="detail-field-value">
+                            {{
+                              detail.admission_wait_sec > 0
+                                ? `${detail.admission_wait_sec}s`
+                                : '平台默认'
+                            }}
                           </div>
                         </div>
                         <div class="detail-field">
@@ -509,6 +555,9 @@ const workspaceMaps = reactive({
   backend: {},
   gc: {},
   affinity: {},
+  lockScope: {},
+  overlapPolicy: {},
+  coalescePolicy: {},
 })
 
 const isEnabled = computed(() => detail.value?.enabled !== false)
@@ -569,6 +618,38 @@ const workspaceAffinityLabel = computed(() => {
   return (
     workspaceMaps.affinity[raw] ||
     ({ none: '不亲和', pipeline: '流水线粘滞' }[raw] || raw)
+  )
+})
+const lockScopeLabel = computed(() => {
+  if (detail.value?.concurrency_group) {
+    return workspaceMaps.lockScope.group || '按并发组（已填并发组）'
+  }
+  const raw = String(detail.value?.lock_scope || 'template').trim() || 'template'
+  return (
+    workspaceMaps.lockScope[raw] ||
+    ({
+      template: '按模板',
+      group: '按并发组',
+      template_app: '按模板+应用',
+    }[raw] || raw)
+  )
+})
+const overlapPolicyLabel = computed(() => {
+  const raw = String(detail.value?.overlap_policy || 'forbid').trim() || 'forbid'
+  return (
+    workspaceMaps.overlapPolicy[raw] ||
+    ({ forbid: '拒绝', queue: '排队等待', allow: '允许并行', replace: '替换进行中' }[raw] || raw)
+  )
+})
+const coalescePolicyLabel = computed(() => {
+  const raw = String(detail.value?.coalesce_policy || 'none').trim() || 'none'
+  return (
+    workspaceMaps.coalescePolicy[raw] ||
+    ({
+      none: '不合并',
+      same_fingerprint: '同指纹拒绝重复',
+      keep_latest: '同指纹只留最新',
+    }[raw] || raw)
   )
 })
 
@@ -781,6 +862,9 @@ onMounted(async () => {
     workspaceMaps.backend = cat.workspaceBackendMap || {}
     workspaceMaps.gc = cat.workspaceGcMap || {}
     workspaceMaps.affinity = cat.workspaceAffinityMap || {}
+    workspaceMaps.lockScope = cat.lockScopeMap || {}
+    workspaceMaps.overlapPolicy = cat.overlapPolicyMap || {}
+    workspaceMaps.coalescePolicy = cat.coalescePolicyMap || {}
   } catch {
     /* keep fallbacks in computed */
   }

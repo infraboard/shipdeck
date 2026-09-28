@@ -65,8 +65,19 @@ export function pipelineStatusLabel(status, catalogMap = {}) {
   return catalogMap[key] || status || '-'
 }
 
-/** 运行是否含「等待中」步骤 */
+/** 是否准入等待（等资源组锁，非 Agent 排队） */
+export function pipelineRunIsAdmissionWaiting(record) {
+  return String(record?.admission_state || '').toLowerCase() === 'waiting'
+}
+
+/** 是否获锁落步骤中（算持锁 / 进行中，非「等资源组」） */
+export function pipelineRunIsAdmissionMaterializing(record) {
+  return String(record?.admission_state || '').toLowerCase() === 'materializing'
+}
+
+/** 运行是否含「等待中」步骤（Agent/有状态等待） */
 export function pipelineRunHasWaiting(record) {
+  if (pipelineRunIsAdmissionWaiting(record)) return false
   return (record?.tasks || []).some((t) => t?.status === '等待中')
 }
 
@@ -77,7 +88,11 @@ export function pipelineRunHasAudit(record) {
 }
 
 /** 列表/详情：有待审步骤时软展示为「暂停审核」（落库仍为 running） */
-export function pipelineRunStatusLabel(record, catalogMap = {}) {
+export function pipelineRunStatusLabel(record, catalogMap = {}, admissionStateMap = {}) {
+  const adm = String(record?.admission_state || '').toLowerCase()
+  if (pipelineRunIsAdmissionWaiting(record) || pipelineRunIsAdmissionMaterializing(record)) {
+    return admissionStateMap[adm] || (adm === 'materializing' ? '落步骤中' : '等待资源组')
+  }
   if (pipelineRunHasAudit(record) && String(record?.status || '').toLowerCase() === 'running') {
     return '暂停审核'
   }
@@ -85,6 +100,12 @@ export function pipelineRunStatusLabel(record, catalogMap = {}) {
 }
 
 export function pipelineRunStatusBadge(record) {
+  if (pipelineRunIsAdmissionWaiting(record)) {
+    return 'processing'
+  }
+  if (pipelineRunIsAdmissionMaterializing(record)) {
+    return 'processing'
+  }
   if (pipelineRunHasAudit(record) && String(record?.status || '').toLowerCase() === 'running') {
     return 'warning'
   }
@@ -236,22 +257,33 @@ export function summarizePipelineListPage(items = []) {
   let failed = 0
   let success = 0
   let waiting = 0
+  let admissionWaiting = 0
   let audit = 0
   let escalation = 0
+  let canceled = 0
   ;(items || []).forEach((item) => {
     const s = String(item?.status || '').toLowerCase()
     if (s === 'running') running += 1
     else if (s === 'failed') failed += 1
     else if (s === 'success') success += 1
-    if (pipelineRunHasWaiting(item)) waiting += 1
+    else if (s === 'canceled') canceled += 1
+    if (pipelineRunIsAdmissionWaiting(item)) admissionWaiting += 1
+    else if (pipelineRunHasWaiting(item)) waiting += 1
     if (pipelineRunHasAudit(item)) audit += 1
     if (pipelineRunHasEscalation(item)) escalation += 1
   })
-  return { running, failed, success, waiting, audit, escalation, total: items.length }
+  return { running, failed, success, waiting, admissionWaiting, audit, escalation, canceled, total: items.length }
 }
 
 /** 列表状态列副文案 */
 export function pipelineRunParkedHint(record) {
+  if (pipelineRunIsAdmissionWaiting(record)) {
+    const pos = Number(record?.admission_queue_position || 0)
+    return pos > 0 ? `等资源组 · 第 ${pos} 位` : '等资源组'
+  }
+  if (pipelineRunIsAdmissionMaterializing(record)) {
+    return '落步骤中（已获锁）'
+  }
   const esc = pipelineRunEscalationHint(record)
   if (pipelineRunHasAudit(record)) {
     return esc ? `待审核 · ${esc}` : '待审核'
@@ -259,7 +291,7 @@ export function pipelineRunParkedHint(record) {
   if (pipelineRunHasWaiting(record)) {
     const w = (record?.tasks || []).find((t) => t?.status === '等待中')
     const progress = String(w?.status_extras?.progress || w?.output?._progress || '').trim()
-    const base = progress ? `等待中 · ${progress}` : '等待中'
+    const base = progress ? `等执行节点 · ${progress}` : '等执行节点'
     return esc ? `${base} · ${esc}` : base
   }
   return esc

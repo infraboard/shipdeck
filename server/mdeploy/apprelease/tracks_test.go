@@ -7,6 +7,28 @@ import (
 	"github.com/infraboard/shipdeck/server/mdeploy/apprelease"
 )
 
+func TestAssertMembersExecuted(t *testing.T) {
+	t.Parallel()
+	stage := &apprelease.ReleaseStage{
+		Bindings: []apprelease.ServiceBinding{
+			{ServiceId: "web", SessionId: "s1"},
+			{ServiceId: "api"},
+			{ServiceId: "worker"},
+		},
+	}
+	if err := apprelease.AssertMembersExecuted(stage); err == nil {
+		t.Fatal("expected block when bindings have no session")
+	}
+	stage.Bindings[1].SessionId = "s2"
+	stage.Bindings[2].SessionId = "s3"
+	if err := apprelease.AssertMembersExecuted(stage); err != nil {
+		t.Fatal(err)
+	}
+	if err := apprelease.AssertMembersExecuted(&apprelease.ReleaseStage{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestAssertRequiredTracksReady(t *testing.T) {
 	t.Parallel()
 	stage := &apprelease.ReleaseStage{

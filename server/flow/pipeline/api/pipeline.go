@@ -1,6 +1,7 @@
 package api
 
 import (
+	"net/http"
 	"strings"
 
 	"github.com/infraboard/shipdeck/server/flow/pipeline"
@@ -82,6 +83,9 @@ func (h *PipelineRestfulApiHandler) RunPipeline(r *restful.Request, w *restful.R
 		response.Failed(w, err)
 		return
 	}
+	if ins != nil && pipeline.NormalizeAdmissionState(ins.AdmissionState) == pipeline.ADMISSION_STATE_WAITING {
+		w.WriteHeader(http.StatusAccepted)
+	}
 	response.Success(w, ins)
 }
 
@@ -101,6 +105,23 @@ func (h *PipelineRestfulApiHandler) QueryPipelineTask(r *restful.Request, w *res
 		return
 	}
 	response.Success(w, &PipelineTaskSet{Total: set.Total, Items: set.Items})
+}
+
+func (h *PipelineRestfulApiHandler) QueryPipelineAnalytics(r *restful.Request, w *restful.Response) {
+	req := &pipeline.QueryPipelineAnalyticsRequest{}
+	if err := binding.Query.Bind(r.Request, req); err != nil {
+		response.Failed(w, err)
+		return
+	}
+	if req.Namespace == "" {
+		req.Namespace = namespaceFromToken(r)
+	}
+	ins, err := h.svc.QueryPipelineAnalytics(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, ins)
 }
 
 func (h *PipelineRestfulApiHandler) DescribePipelineTask(r *restful.Request, w *restful.Response) {

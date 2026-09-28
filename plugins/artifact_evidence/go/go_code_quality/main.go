@@ -44,8 +44,17 @@ func main() {
 		fmt.Printf("[go_code_quality] local report: %s\n", local)
 	}
 
+	productHTML := ""
+	rep := buildCQProductReport(cfg, m)
+	if path, werr := WriteCQProductReport(rep); werr != nil {
+		fmt.Printf("[go_code_quality] write product report warn: %v\n", werr)
+	} else {
+		productHTML = path
+		fmt.Printf("[go_code_quality] product report: %s (smells=%d)\n", path, rep.SmellCount)
+	}
+
 	payload := cfg.BasePayload("code_quality", status, summary, extra)
-	common.AttachReport(cfg, &payload, cfg.ReportPath, local)
+	common.AttachReport(cfg, &payload, productHTML, cfg.ReportPath, local)
 	if err := common.PostEvidence(cfg, payload); err != nil {
 		fatal(err)
 	}
@@ -74,7 +83,17 @@ func toolVersion(bin string, args ...string) string {
 	if i := strings.IndexByte(line, '\n'); i >= 0 {
 		line = line[:i]
 	}
-	return line
+	// "golangci-lint has version 1.64.8 built with ..." → "1.64.8"（DB tool_version varchar(64)）
+	if i := strings.Index(line, "version "); i >= 0 {
+		rest := strings.TrimSpace(line[i+len("version "):])
+		if j := strings.IndexByte(rest, ' '); j >= 0 {
+			rest = rest[:j]
+		}
+		if rest != "" {
+			return rest
+		}
+	}
+	return truncate(line, 64)
 }
 
 func truncate(s string, n int) string {

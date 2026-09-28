@@ -132,7 +132,7 @@ func (i *ServiceAccountServiceImpl) PutAPIKeyEncryption(ctx context.Context, in 
 		SetResourceKind(event.ResourceKindAPIKey).
 		SetResourceName(tk.CredentialName()).
 		SetMessage("注册/更新 API Key 应用层加密公钥").
-		SetOperator(operatorLabel(in.OperatorId)).
+		SetOperator(operatorLabel(ctx, in.OperatorId)).
 		SetLabel(event.LabelTokenID, fmt.Sprintf("%d", tk.Id)).
 		SetLabel("enc_kid", kid))
 

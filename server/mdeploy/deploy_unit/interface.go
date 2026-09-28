@@ -32,6 +32,8 @@ type Service interface {
 	DescribeWorkloadConfig(context.Context, *DescribeWorkloadConfigRequest) (*WorkloadConfigResponse, error)
 	ValidateWorkloadConfig(context.Context, *ValidateWorkloadConfigRequest) (*ValidateWorkloadConfigResponse, error)
 	SaveWorkloadConfig(context.Context, *SaveWorkloadConfigRequest) (*WorkloadConfigResponse, error)
+	// SetDesiredReplicas 维护扩缩：写回期望副本（含工作负载 spec），不开发版单
+	SetDesiredReplicas(context.Context, *SetDesiredReplicasRequest) (*DeployUnit, error)
 }
 
 func NewCreateDeployUnitRequest() *CreateDeployUnitRequest {
@@ -65,6 +67,7 @@ type UpdateDeployUnitRequest struct {
 	// SpecProfile / DeploySpecId 资源画像与选用规格（部署单元固定属性）
 	SpecProfile  string `json:"spec_profile,omitempty" description:"SpecProfile / DeploySpecId 资源画像与选用规格（部署单元固定属性）"`
 	DeploySpecId string `json:"deploy_spec_id,omitempty" description:"deploy spec id（Id）"`
+	IntendedSessionType string `json:"intended_session_type,omitempty" description:"multi_slot 放量方式 canary|gray"`
 }
 
 func (r *UpdateDeployUnitRequest) Validate() error {
@@ -132,6 +135,8 @@ type QueryDeployUnitRequest struct {
 	CapacityClass CAPACITY_CLASS `json:"capacity_class" form:"capacity_class" description:"容量大类"`
 	ReleaseShape  RELEASE_SHAPE  `json:"release_shape" form:"release_shape" description:"发布形态"`
 	SlotRole      SLOT_ROLE      `json:"slot_role" form:"slot_role" description:"槽位角色"`
+	// Unhealthy 仅不健康：降级/失败/未知，或正常运行但就绪不足。不含待部署/已停止/发布中。
+	Unhealthy bool `json:"unhealthy" form:"unhealthy" description:"仅不健康"`
 }
 
 func NewDescribeDeployUnitRequest(id string) *DescribeDeployUnitRequest {
@@ -180,5 +185,36 @@ func (r *MarkReleasedRequest) Normalize() {
 	r.DeployUnitId = strings.TrimSpace(r.DeployUnitId)
 	r.Namespace = strings.TrimSpace(r.Namespace)
 	r.Message = strings.TrimSpace(r.Message)
+	r.UpdateBy = strings.TrimSpace(r.UpdateBy)
+}
+
+func NewSetDesiredReplicasRequest(id string, replicas int) *SetDesiredReplicasRequest {
+	return &SetDesiredReplicasRequest{DeployUnitId: id, Replicas: replicas}
+}
+
+// SetDesiredReplicasRequest 维护扩缩：写回期望副本，不开发版单。
+type SetDesiredReplicasRequest struct {
+	DeployUnitId string `json:"deploy_unit_id" validate:"required" description:"部署单元 Id"`
+	Namespace    string `json:"namespace,omitempty"`
+	Replicas     int    `json:"replicas" description:"期望副本数"`
+	UpdateBy     string `json:"update_by,omitempty"`
+}
+
+func (r *SetDesiredReplicasRequest) Validate() error {
+	if strings.TrimSpace(r.DeployUnitId) == "" {
+		return exception.NewBadRequest("deploy_unit_id is required")
+	}
+	if r.Replicas < 1 {
+		return exception.NewBadRequest("缩到 0 请用「停止」")
+	}
+	if r.Replicas > 999 {
+		return exception.NewBadRequest("期望副本不能超过 999")
+	}
+	return nil
+}
+
+func (r *SetDesiredReplicasRequest) Normalize() {
+	r.DeployUnitId = strings.TrimSpace(r.DeployUnitId)
+	r.Namespace = strings.TrimSpace(r.Namespace)
 	r.UpdateBy = strings.TrimSpace(r.UpdateBy)
 }

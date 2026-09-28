@@ -10,8 +10,9 @@
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| GET | `/catalog` | 字典（含 evidence_kinds、quality_on_fails） |
-| GET/POST | `/` | 列表 / 创建补录 |
+| GET | `/catalog` | 字典（含 evidence_kinds、eval_results、duration_windows） |
+| GET | `/analytics` | 空间质量分析（须注册在 `/{id}` 之前） |
+| GET/POST | `/` | 列表 / 创建补录（列表可筛 window/eval/missing/criticality/min_critical） |
 | POST | `/register` | 幂等登记（开放 API Token） |
 | GET/PUT/DELETE | `/{id}` | 详情 / 更新 / 删除 |
 | POST | `/{id}/deprecate\|yank\|pin` | 状态 / 钉住 |
@@ -29,7 +30,7 @@
 
 ## 产品入口
 
-- 研发 → **应用制品** → 详情 `?tab=evidence`（证据卡片 + 门禁结论）  
+- 研发 → **应用制品** → 详情 `?tab=evidence`（证据卡片 + 门禁结论）；列表 Hero → **质量分析**（独立页，不进侧栏，见 DESIGN §12.11）  
 - 环境详情 → Tab「部署制品」→「质量门禁」/「清理策略」独立页  
 - **系统设置 → 质量门禁**（平台四档基线）  
 - **项目 → 交付配置** → 质量门禁卡 → `/project/:id/quality-policy/edit`（沿用 / 加严）  

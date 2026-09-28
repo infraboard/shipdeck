@@ -1,12 +1,17 @@
 package main
 
+// SpotBugs findings + product report wiring helpers live beside parse.
+
 import (
 	"encoding/xml"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+
+	"github.com/infraboard/shipdeck/plugins/artifact_evidence/common"
 )
 
 type sevMetrics struct {
@@ -15,6 +20,7 @@ type sevMetrics struct {
 	Medium        int
 	Low           int
 	FindingsCount int
+	Findings      []common.SastFinding
 }
 
 type spotBugsBugCollection struct {
@@ -22,9 +28,18 @@ type spotBugsBugCollection struct {
 }
 
 type spotBugsBug struct {
-	Priority string `xml:"priority,attr"`
-	Rank     string `xml:"rank,attr"`
-	Category string `xml:"category,attr"`
+	Type       string            `xml:"type,attr"`
+	Priority   string            `xml:"priority,attr"`
+	Rank       string            `xml:"rank,attr"`
+	Category   string            `xml:"category,attr"`
+	ShortMsg   string            `xml:"ShortMessage"`
+	SourceLine []spotBugsSrcLine `xml:"SourceLine"`
+}
+
+type spotBugsSrcLine struct {
+	SourcePath string `xml:"sourcepath,attr"`
+	Start      string `xml:"start,attr"`
+	Primary    string `xml:"primary,attr"`
 }
 
 func parseSpotBugsXML(r io.Reader) (sevMetrics, error) {
@@ -38,13 +53,57 @@ func parseSpotBugsXML(r io.Reader) (sevMetrics, error) {
 	}
 	var m sevMetrics
 	for _, b := range doc.BugInstance {
-		bumpSev(&m, spotBugsSeverity(b))
+		sev := spotBugsSeverity(b)
+		bumpSev(&m, sev)
 		m.FindingsCount++
+		file, line := spotBugsLocation(b)
+		rule := strings.TrimSpace(b.Type)
+		title := strings.TrimSpace(b.ShortMsg)
+		if title == "" {
+			title = rule
+		}
+		hint := "按 SpotBugs 规则 " + rule + " 修复"
+		if file != "" {
+			hint = fmt.Sprintf("打开 %s", file)
+			if line > 0 {
+				hint += fmt.Sprintf(":%d", line)
+			}
+			hint += "，按规则 " + rule + " 消除该问题后重跑 java_sast"
+		}
+		m.Findings = append(m.Findings, common.SastFinding{
+			Severity: sev,
+			RuleID:   rule,
+			Title:    title,
+			File:     file,
+			Line:     line,
+			FixHint:  hint,
+		})
 	}
 	return m, nil
 }
 
-// SpotBugs priority: 1=scariest … 5=of_concern; also map SECURITY category up.
+func spotBugsLocation(b spotBugsBug) (string, int) {
+	var primary, anyFile string
+	var primaryLine, anyLine int
+	for _, sl := range b.SourceLine {
+		path := strings.TrimSpace(sl.SourcePath)
+		ln, _ := strconv.Atoi(strings.TrimSpace(sl.Start))
+		if path == "" {
+			continue
+		}
+		if anyFile == "" {
+			anyFile, anyLine = path, ln
+		}
+		if strings.EqualFold(sl.Primary, "true") {
+			primary, primaryLine = path, ln
+		}
+	}
+	if primary != "" {
+		return primary, primaryLine
+	}
+	return anyFile, anyLine
+}
+
 func spotBugsSeverity(b spotBugsBug) string {
 	p := strings.TrimSpace(b.Priority)
 	switch p {

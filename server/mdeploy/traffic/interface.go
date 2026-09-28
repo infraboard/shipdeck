@@ -22,4 +22,5 @@ type Service interface {
 	ReleaseGray(context.Context, *ReleaseGrayRequest) error
 	QueryTrafficOp(context.Context, *QueryTrafficOpRequest) (*types.Set[*TrafficOp], error)
 	DescribeTrafficOp(context.Context, *DescribeTrafficOpRequest) (*TrafficOp, error)
+	RestoreBaselineServing(context.Context, *RestoreServingRequest) (*TrafficOp, error)
 }

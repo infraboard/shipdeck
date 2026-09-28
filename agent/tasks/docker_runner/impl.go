@@ -47,6 +47,10 @@ func (t *DockerRunner) Run(ctx context.Context, spec *tasks.RunTaskRequest) (*sc
 		req.SetEnv(k, v)
 	}
 	req.SetEnvFileDenyKeys(spec.EnvFileDenyKeys)
+	// Secret 不落 intput.env，但容器仍需 -e 注入；把 deny keys 交给 docker_runner.sh。
+	if keys := spec.EnvFileDenyKeys; len(keys) > 0 {
+		req.SetEnv("DOCKER_RUNNER_SECRET_ENV_KEYS", strings.Join(keys, ","))
+	}
 
 	// 添加 runner 参数
 	req.SetEnv("DOCKER_RUNNER_IMAGE", runnerSpec.Image)

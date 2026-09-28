@@ -224,6 +224,12 @@ func (i *ArtifactServiceImpl) QueryArtifact(ctx context.Context, in *artifact.Qu
 		like := "%" + kw + "%"
 		query = query.Where("name LIKE ? OR tag LIKE ? OR digest LIKE ? OR repository LIKE ? OR uri LIKE ?", like, like, like, like, like)
 	}
+	query = artifact.ApplyArtifactListSQL(query, in)
+
+	eval := strings.ToLower(strings.TrimSpace(in.Eval))
+	if eval != "" && artifact.ValidEvalResult(eval) {
+		return i.queryArtifactByEval(ctx, query, in, artifact.QUALITY_EVAL_RESULT(eval))
+	}
 
 	set := types.New[*artifact.AppArtifact]()
 	if err := query.Count(&set.Total).Error; err != nil {
@@ -482,4 +488,44 @@ func (i *ArtifactServiceImpl) recordEnvEvent(ctx context.Context, env *environme
 		SetMessage(message).
 		SetOperator(operator).
 		SetLabel(event.LabelEnvironmentID, env.Id))
+}
+
+func (i *ArtifactServiceImpl) queryArtifactByEval(
+	ctx context.Context,
+	query *gorm.DB,
+	in *artifact.QueryArtifactRequest,
+	want artifact.QUALITY_EVAL_RESULT,
+) (*types.Set[*artifact.AppArtifact], error) {
+	var rows []*artifact.AppArtifact
+	if err := query.Order("create_at DESC").Limit(artifact.EvalFilterScanCap).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	matched := make([]*artifact.AppArtifact, 0, len(rows))
+	for _, row := range rows {
+		if row == nil {
+			continue
+		}
+		eval, err := i.EvaluateQuality(ctx, &artifact.EvaluateQualityRequest{
+			ArtifactId: row.Id,
+			Namespace:  in.Namespace,
+		})
+		if err != nil || eval == nil {
+			continue
+		}
+		if eval.Result == want {
+			matched = append(matched, row)
+		}
+	}
+	set := types.New[*artifact.AppArtifact]()
+	set.Total = int64(len(matched))
+	start := int(in.ComputeOffset())
+	if start > len(matched) {
+		start = len(matched)
+	}
+	end := start + int(in.PageSize)
+	if end > len(matched) {
+		end = len(matched)
+	}
+	set.Items = matched[start:end]
+	return set, nil
 }

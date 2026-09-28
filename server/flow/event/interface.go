@@ -37,6 +37,8 @@ type QueryEventRequest struct {
 	ResourceKind string            `json:"resource_kind" form:"resource_kind"`
 	// Operator 按操作人过滤（匹配 label.operator / source）
 	Operator string `json:"operator" form:"operator" description:"Operator 按操作人过滤（匹配 label.operator / source）"`
+	// ActorKind 按主体类型过滤：user | service_account（写入 label.actor_kind）
+	ActorKind string `json:"actor_kind" form:"actor_kind" description:"主体类型 user|service_account"`
 	// StartTime / EndTime 按事件时间过滤（RFC3339，含端点）
 	StartTime string `json:"start_time" form:"start_time" description:"StartTime / EndTime 按事件时间过滤（RFC3339，含端点）"`
 	EndTime   string `json:"end_time" form:"end_time"`
@@ -80,6 +82,9 @@ func (r *QueryEventRequest) ApplyConvenienceFilters() {
 	if op := strings.TrimSpace(r.Operator); op != "" {
 		r.Operator = op
 		r.SetLabel(LabelOperator, op)
+	}
+	if kind := strings.TrimSpace(r.ActorKind); kind != "" {
+		r.SetLabel(LabelActorKind, kind)
 	}
 	if id := r.BlueprintID; id != "" {
 		r.SetLabel(LabelBlueprintID, id)

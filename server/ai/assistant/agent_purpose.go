@@ -9,7 +9,7 @@ import (
 // 创建页已改为直接多选角色；本目录仍供文档 / 列表摘要对齐 L0～Lx 文案。
 // 前端禁止再维护 L0～Lx OPTIONS；P4b Ensure 小包后可改 DefaultRoleNames。
 type AgentPurpose struct {
-	Value              string   `json:"value" description:"档位值 L0|L1|L2|L2r|L3|Lx"`
+	Value              string   `json:"value" description:"档位值 L0|L1|L2|L2r|Lt|L3|Ld|Lx"`
 	Label              string   `json:"label" description:"产品名"`
 	Description        string   `json:"description,omitempty" description:"说明"`
 	Hint               string   `json:"hint,omitempty" description:"短提示"`
@@ -21,6 +21,7 @@ type AgentPurpose struct {
 	DefaultName        string   `json:"default_name,omitempty" description:"建议标识名"`
 	DefaultDisplayName string   `json:"default_display_name,omitempty" description:"建议显示名"`
 	Recommended        bool     `json:"recommended,omitempty" description:"是否推荐起步"`
+	AdminOnly          bool     `json:"admin_only,omitempty" description:"仅系统管理员可绑定；不进空间 allowed_purposes"`
 }
 
 // AgentHardBanPermCodes 项目 AI SA 不得授予的能力（平台硬禁；与档位无关）。
@@ -35,15 +36,15 @@ func DefaultAgentPurposes() []*AgentPurpose {
 		{
 			Value:              "L0",
 			Label:              "AI 只读",
-			Description:        "默认推荐。MCP / Cursor 拉流水线、发布、门禁等只读语境；模型在客户端。",
+			Description:        "默认推荐。MCP / OpenAPI 拉流水线、发布、门禁等只读语境；模型在 Cursor / Copilot / Codex 等客户端。",
 			Hint:               "一键开通",
 			Risk:               "low",
 			DefaultRoleNames:   []string{role.ROLE_AI_READER},
 			AllowExtraRoles:    false,
 			AllowRun:           false,
 			RequireTypeConfirm: false,
-			DefaultName:        "cursor-ai-reader",
-			DefaultDisplayName: "Cursor AI 只读",
+			DefaultName:        "project-agent",
+			DefaultDisplayName: "项目智能体（只读）",
 			Recommended:        true,
 		},
 		{
@@ -57,7 +58,7 @@ func DefaultAgentPurposes() []*AgentPurpose {
 			AllowRun:           false,
 			RequireTypeConfirm: false,
 			DefaultName:        "ai-knowledge-writer",
-			DefaultDisplayName: "AI 知识写手",
+			DefaultDisplayName: "智能体 · 知识写手",
 		},
 		{
 			Value:              "L2",
@@ -70,7 +71,7 @@ func DefaultAgentPurposes() []*AgentPurpose {
 			AllowRun:           false,
 			RequireTypeConfirm: true,
 			DefaultName:        "ai-dev-assistant",
-			DefaultDisplayName: "AI 研发助手",
+			DefaultDisplayName: "智能体 · 研发定义",
 		},
 		{
 			Value:              "L2r",
@@ -83,7 +84,7 @@ func DefaultAgentPurposes() []*AgentPurpose {
 			AllowRun:           true,
 			RequireTypeConfirm: true,
 			DefaultName:        "ai-dev-runner",
-			DefaultDisplayName: "AI 研发助手（可跑）",
+			DefaultDisplayName: "智能体 · 研发可跑",
 		},
 		{
 			Value:              "Lt",
@@ -96,7 +97,7 @@ func DefaultAgentPurposes() []*AgentPurpose {
 			AllowRun:           true,
 			RequireTypeConfirm: true,
 			DefaultName:        "ai-tester",
-			DefaultDisplayName: "AI 测试助手",
+			DefaultDisplayName: "智能体 · 测试",
 		},
 		{
 			Value:              "L3",
@@ -109,7 +110,21 @@ func DefaultAgentPurposes() []*AgentPurpose {
 			AllowRun:           true,
 			RequireTypeConfirm: true,
 			DefaultName:        "ai-ops-assistant",
-			DefaultDisplayName: "AI 运维助手",
+			DefaultDisplayName: "智能体 · 运维",
+		},
+		{
+			Value:              "Ld",
+			Label:              "AI Debug",
+			Description:        "平台 Debug。仅系统管理员可绑。CI+CD 写包全开；未标 OpenAPI 的非硬禁路由可调；注入环境/设施只读。仍禁止 Secret / 自管 SA / 页内 chat。高危写仍走审批票。",
+			Hint:               "仅超管",
+			Risk:               "high",
+			DefaultRoleNames:   []string{role.ROLE_AI_DEBUG},
+			AllowExtraRoles:    false,
+			AllowRun:           true,
+			RequireTypeConfirm: true,
+			DefaultName:        "ai-debug",
+			DefaultDisplayName: "智能体 · Debug",
+			AdminOnly:          true,
 		},
 		{
 			Value:              "Lx",
@@ -122,7 +137,7 @@ func DefaultAgentPurposes() []*AgentPurpose {
 			AllowRun:           true,
 			RequireTypeConfirm: true,
 			DefaultName:        "ai-custom",
-			DefaultDisplayName: "AI 自定义机器人",
+			DefaultDisplayName: "智能体 · 自定义",
 		},
 	}
 }

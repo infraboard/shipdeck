@@ -49,6 +49,7 @@ func TestBuiltinRolePermissions_Scheme1ScopeSplit(t *testing.T) {
 	assertPackScope(role.ROLE_AI_DEV_RUNNER, permission.SCOPE_NAMESPACE)
 	assertPackScope(role.ROLE_AI_TESTER, permission.SCOPE_NAMESPACE)
 	assertPackScope(role.ROLE_AI_OPS, permission.SCOPE_NAMESPACE)
+	assertPackScope(role.ROLE_AI_DEBUG, permission.SCOPE_NAMESPACE)
 
 	packHas := func(roleName, code string) bool {
 		for _, c := range packs[roleName] {
@@ -83,9 +84,20 @@ func TestBuiltinRolePermissions_Scheme1ScopeSplit(t *testing.T) {
 		packHas(role.ROLE_AI_OPS, permission.PermAiAssistantChat) {
 		t.Fatal("ai_ops must not include secret / SA manage / chat")
 	}
+	if !packHas(role.ROLE_AI_DEBUG, permission.PermMdeployReleaseWrite) ||
+		!packHas(role.ROLE_AI_DEBUG, permission.PermFlowPipelineRun) ||
+		!packHas(role.ROLE_AI_DEBUG, permission.PermFlowPipelineManage) {
+		t.Fatal("ai_debug must include CI+CD write/run")
+	}
+	if packHas(role.ROLE_AI_DEBUG, permission.PermCmdbEnvRead) ||
+		packHas(role.ROLE_AI_DEBUG, permission.PermFlowSecretRead) ||
+		packHas(role.ROLE_AI_DEBUG, permission.PermMcenterServiceAccountManage) ||
+		packHas(role.ROLE_AI_DEBUG, permission.PermAiAssistantChat) {
+		t.Fatal("ai_debug pack must not include cmdb/secret/SA/chat")
+	}
 	for _, rn := range []string{
 		role.ROLE_AI_KNOWLEDGE_WRITER, role.ROLE_AI_DEV_DEFINER, role.ROLE_AI_DEV_RUNNER,
-		role.ROLE_AI_TESTER, role.ROLE_AI_OPS,
+		role.ROLE_AI_TESTER, role.ROLE_AI_OPS, role.ROLE_AI_DEBUG,
 	} {
 		if packHas(rn, permission.PermFlowSecretRead) || packHas(rn, permission.PermFlowSecretManage) {
 			t.Fatalf("%s must not include secret", rn)
@@ -117,11 +129,13 @@ func TestBuiltinRolePermissions_Scheme1ScopeSplit(t *testing.T) {
 	}
 	if !has(permission.PermMcenterNamespaceMemberManage) ||
 		!has(permission.PermMcenterAccessRequestReview) ||
-		!has(permission.PermMcenterServiceAccountManage) {
+		!has(permission.PermMcenterServiceAccountManage) ||
+		!has(permission.PermAiResourceManage) {
 		t.Fatal("ns_admin must include governance perms")
 	}
-	if has(permission.PermMdeployDeployWrite) || has(permission.PermMdeployReleaseWrite) {
-		t.Fatal("ns_admin must not include deploy/release write")
+	if has(permission.PermMdeployDeployWrite) || has(permission.PermMdeployReleaseWrite) ||
+		has(permission.PermAiBaselineManage) {
+		t.Fatal("ns_admin must not include deploy/release write or platform baseline manage")
 	}
 
 	aiReader := packs[role.ROLE_AI_READER]
@@ -136,7 +150,8 @@ func TestBuiltinRolePermissions_Scheme1ScopeSplit(t *testing.T) {
 	if !aiHas(permission.PermAiAssistantRead) || !aiHas(permission.PermFlowTaskLogRead) {
 		t.Fatal("ai_reader must include assistant read + task_log read")
 	}
-	if aiHas(permission.PermAiAssistantChat) || aiHas(permission.PermFlowSecretRead) || aiHas(permission.PermFlowPipelineRun) {
-		t.Fatal("ai_reader must not include chat / secret / run")
+	if aiHas(permission.PermAiAssistantChat) || aiHas(permission.PermFlowSecretRead) || aiHas(permission.PermFlowPipelineRun) ||
+		aiHas(permission.PermAiResourceManage) || aiHas(permission.PermAiBaselineManage) {
+		t.Fatal("ai_reader must not include chat / secret / run / resource manage / baseline manage")
 	}
 }

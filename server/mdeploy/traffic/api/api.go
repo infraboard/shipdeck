@@ -45,6 +45,7 @@ func (h *TrafficRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployTrafficWrite)).
+		Metadata(middleware.OpenAPI(true)).
 		Param(restful.QueryParameter("service_id", "服务 Id").DataType("string").Required(true)).
 		Param(restful.QueryParameter("environment_id", "环境 Id").DataType("string").Required(true)).
 		Param(restful.QueryParameter("lane_id", "泳道 Id").DataType("string").Required(true)).
@@ -57,6 +58,7 @@ func (h *TrafficRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployTrafficWrite)).
+		Metadata(middleware.OpenAPI(true)).
 		Metadata(middleware.RequiredApproval(true)).
 		Metadata(middleware.RequiredAudit(true)).
 		Reads(traffic.SwitchTrafficRequest{}).
@@ -69,6 +71,7 @@ func (h *TrafficRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployTrafficWrite)).
+		Metadata(middleware.OpenAPI(true)).
 		Metadata(middleware.RequiredApproval(true)).
 		Metadata(middleware.RequiredAudit(true)).
 		Reads(traffic.PromoteWeightRequest{}).
@@ -81,6 +84,7 @@ func (h *TrafficRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployTrafficWrite)).
+		Metadata(middleware.OpenAPI(true)).
 		Metadata(middleware.RequiredApproval(true)).
 		Metadata(middleware.RequiredAudit(true)).
 		Reads(traffic.ApplyWhitelistRequest{}).

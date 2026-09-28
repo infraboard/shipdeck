@@ -59,3 +59,14 @@ func TestBuildImage(t *testing.T) {
 		t.Fatalf("unexpected image: %s", got)
 	}
 }
+
+func TestPinnedImagePrefersDigest(t *testing.T) {
+	got := PinnedImage("registry/app", "v1", "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+	want := "registry/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	if got != want {
+		t.Fatalf("got %s want %s", got, want)
+	}
+	if got := PinnedImage("registry/app", "v1", ""); got != "registry/app:v1" {
+		t.Fatalf("empty digest should keep tag, got %s", got)
+	}
+}

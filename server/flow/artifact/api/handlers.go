@@ -22,6 +22,23 @@ func (h *ArtifactRestfulApiHandler) Catalog(r *restful.Request, w *restful.Respo
 	response.Success(w, out)
 }
 
+func (h *ArtifactRestfulApiHandler) QueryAnalytics(r *restful.Request, w *restful.Response) {
+	req := &artifact.QueryArtifactAnalyticsRequest{}
+	if err := binding.Query.Bind(r.Request, req); err != nil {
+		response.Failed(w, err)
+		return
+	}
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		req.Namespace = tk.CurrentNamespace()
+	}
+	ins, err := h.svc.QueryArtifactAnalytics(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, ins)
+}
+
 func (h *ArtifactRestfulApiHandler) Query(r *restful.Request, w *restful.Response) {
 	req := artifact.NewQueryArtifactRequest()
 	if err := binding.Query.Bind(r.Request, req); err != nil {

@@ -188,3 +188,63 @@ func buildImage(ref, tag string) string {
 	}
 	return ref + sep + tag
 }
+
+// PinnedImage 优先用钉住的 digest 拼 repo@sha256:…，避免回滚只滚可移动 tag。
+func PinnedImage(ref, tag, digest string) string {
+	digest = normalizeImageDigest(digest)
+	repo := imageRepository(ref, tag)
+	if digest != "" && repo != "" && !strings.Contains(digest, "/") {
+		return repo + "@" + digest
+	}
+	if digest != "" && strings.Contains(digest, "/") {
+		return digest
+	}
+	return buildImage(ref, tag)
+}
+
+func normalizeImageDigest(d string) string {
+	d = strings.TrimSpace(d)
+	if d == "" {
+		return ""
+	}
+	if i := strings.LastIndex(d, "@"); i >= 0 {
+		d = strings.TrimSpace(d[i+1:])
+	}
+	if d == "" {
+		return ""
+	}
+	if strings.HasPrefix(d, "sha256:") {
+		return d
+	}
+	if len(d) == 64 && isHexDigest(d) {
+		return "sha256:" + d
+	}
+	return d
+}
+
+func imageRepository(ref, tag string) string {
+	img := buildImage(ref, tag)
+	if img == "" {
+		return strings.TrimSpace(ref)
+	}
+	if i := strings.LastIndex(img, "@"); i >= 0 {
+		return img[:i]
+	}
+	if i := strings.LastIndex(img, ":"); i >= 0 {
+		after := img[i+1:]
+		if !strings.Contains(after, "/") {
+			return img[:i]
+		}
+	}
+	return img
+}
+
+func isHexDigest(s string) bool {
+	for _, c := range s {
+		if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') {
+			continue
+		}
+		return false
+	}
+	return true
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/infraboard/shipdeck/server/flow/blueprint"
 	"github.com/infraboard/shipdeck/server/flow/job"
@@ -113,18 +114,118 @@ func (i *PipelineServiceImpl) RunPipeline(ctx context.Context, in *pipeline.RunP
 		p.RefBlueprintId = bp
 	}
 	p.SeedOutputFromRunParams()
+	i.prepareAdmission(p.RunPipelineRequest)
+	if p.Labels != nil && p.Labels["admission_replace_degraded"] == "1" {
+		pipeline.RecordAdmissionLifecycle(ctx, pipeline.AdmissionEventReplaceDegraded, p, "非 manual replace 已降级为 queue")
+	}
 	p.GenTaskID()
-	p.MarkedRunning()
 
 	if _, err := pipeline.BuildDAGFromTasks(p.Tasks, p.StrictValue()); err != nil {
 		return nil, exception.NewBadRequest("invalid task dag: %s", err)
 	}
-	if err := i.errIfTemplateBusy(ctx, in.Namespace, in.TemplateId, in.ConcurrencyGroup, ""); err != nil {
+
+	policy := pipeline.NormalizeOverlapPolicy(p.OverlapPolicy)
+
+	if policy == pipeline.OVERLAP_ALLOW || strings.TrimSpace(p.AdmissionKey) == "" {
+		p.AdmissionState = pipeline.ADMISSION_STATE_NONE
+		return i.startPipelineAcquired(ctx, p)
+	}
+
+	holder, err := i.findAdmissionHolder(ctx, p.Namespace, p.AdmissionKey, p.TemplateId, p.ConcurrencyGroup, "")
+	if err != nil {
+		return nil, err
+	}
+	if holder == nil {
+		// 防插队：锁空闲但已有 waiting 时，forbid/queue 不得抢锁；replace 可插队获锁
+		nWait, err := i.countAdmissionWaiting(ctx, p.Namespace, p.AdmissionKey)
+		if err != nil {
+			return nil, err
+		}
+		if nWait > 0 {
+			switch policy {
+			case pipeline.OVERLAP_QUEUE:
+				return i.enqueueAdmissionWait(ctx, p, "")
+			case pipeline.OVERLAP_REPLACE:
+				p.AdmissionState = pipeline.ADMISSION_STATE_ACQUIRED
+				return i.startPipelineAcquired(ctx, p)
+			default:
+				head, _ := i.peekAdmissionWaitHead(ctx, p.AdmissionKey)
+				hid := ""
+				if head != nil {
+					hid = head.Id
+				}
+				pipeline.ObserveAdmissionReject(pipeline.AdmissionRejectBusy)
+				return nil, exception.NewConflict("%s: 资源组有准入等待排队中 %s，禁止插队", pipeline.CodeAdmissionBusy, hid)
+			}
+		}
+		p.AdmissionState = pipeline.ADMISSION_STATE_ACQUIRED
+		return i.startPipelineAcquired(ctx, p)
+	}
+
+	switch policy {
+	case pipeline.OVERLAP_QUEUE:
+		return i.enqueueAdmissionWait(ctx, p, holder.Id)
+	case pipeline.OVERLAP_REPLACE:
+		return i.replaceAdmissionHolder(ctx, p, holder)
+	default:
+		pipeline.ObserveAdmissionReject(pipeline.AdmissionRejectBusy)
+		return nil, exception.NewConflict("%s", pipeline.AdmissionBusyMessage("", holder.Id))
+	}
+}
+
+func (i *PipelineServiceImpl) startPipelineAcquired(ctx context.Context, p *pipeline.PipelineTask) (*pipeline.PipelineTask, error) {
+	needsLock := strings.TrimSpace(p.AdmissionKey) != "" &&
+		pipeline.NormalizeAdmissionState(p.AdmissionState) != pipeline.ADMISSION_STATE_NONE
+
+	if needsLock {
+		// materializing：落库到写步骤之间禁止 Reconcile 空推进
+		p.AdmissionState = pipeline.ADMISSION_STATE_MATERIALIZING
+		p.Message = "获锁落步骤中"
+		now := time.Now()
+		p.UpdateAt = &now
+	} else {
+		p.AdmissionState = pipeline.ADMISSION_STATE_NONE
+	}
+	p.Status = pipeline.STATUS_PENDDING
+	if p.StartAt.IsZero() {
+		p.StartAt = time.Now()
+	}
+	db := datasource.DBFromCtx(ctx)
+	if err := db.Omit("Tasks").Create(p).Error; err != nil {
 		return nil, err
 	}
 
-	db := datasource.DBFromCtx(ctx)
-	if err := db.Omit("Tasks").Create(p).Error; err != nil {
+	if needsLock {
+		sole, winner, err := i.ensureSoleAdmissionHolder(ctx, p)
+		if err != nil {
+			i.rollbackNewRun(ctx, p)
+			return nil, err
+		}
+		if !sole {
+			policy := pipeline.NormalizeOverlapPolicy(p.OverlapPolicy)
+			if policy == pipeline.OVERLAP_QUEUE || policy == pipeline.OVERLAP_REPLACE {
+				hid := ""
+				if winner != nil {
+					hid = winner.Id
+				}
+				return i.demoteAcquiredToWaiting(ctx, p, hid)
+			}
+			i.rollbackNewRun(ctx, p)
+			hid := ""
+			if winner != nil {
+				hid = winner.Id
+			}
+			return nil, exception.NewConflict("%s", pipeline.AdmissionBusyMessage("", hid))
+		}
+		if err := i.materializeAndStart(ctx, p); err != nil {
+			return p, err
+		}
+		return p, nil
+	}
+
+	p.MarkedRunning()
+	if err := db.Omit("Tasks").Save(p).Error; err != nil {
+		i.rollbackNewRun(ctx, p)
 		return nil, err
 	}
 	for _, t := range p.Tasks {
@@ -134,12 +235,9 @@ func (i *PipelineServiceImpl) RunPipeline(ctx context.Context, in *pipeline.RunP
 		t.InitEmbeddedFields()
 		t.Status = task.STATUS_PENDDING
 		if err := db.Create(t).Error; err != nil {
+			i.rollbackNewRun(ctx, p)
 			return nil, fmt.Errorf("create task %s: %w", t.Name, err)
 		}
-	}
-	if err := i.errIfTemplateBusy(ctx, in.Namespace, in.TemplateId, in.ConcurrencyGroup, p.Id); err != nil {
-		i.rollbackNewRun(ctx, p)
-		return nil, err
 	}
 
 	if err := i.orch.Advance(ctx, p); err != nil {
@@ -287,6 +385,15 @@ func (i *PipelineServiceImpl) QueryPipelineTask(ctx context.Context, in *pipelin
 	if ts := strings.TrimSpace(string(in.TriggerSource)); ts != "" {
 		query = query.Where("trigger_source = ?", ts)
 	}
+	if as := strings.TrimSpace(string(in.AdmissionState)); as != "" {
+		query = query.Where("admission_state = ?", as)
+	}
+	if since, ok := task.ResolveListSince(in.Window, in.Since, time.Now()); ok {
+		query = query.Where("start_at >= ?", since)
+	}
+	if in.MinRunMs > 0 {
+		query = query.Where(pipeline.SQLExprRunMs+" >= ?", in.MinRunMs)
+	}
 	switch strings.ToLower(strings.TrimSpace(in.Parked)) {
 	case "audit":
 		query = query.Where(
@@ -299,6 +406,7 @@ func (i *PipelineServiceImpl) QueryPipelineTask(ctx context.Context, in *pipelin
 			task.STATUS_WAITING,
 		)
 	}
+	query = applyAnomalyFilter(query, in.Anomaly)
 	for k, v := range in.Label {
 		switch datasource.DBFromCtx(ctx).Dialector.Name() {
 		case "postgres":
@@ -310,7 +418,7 @@ func (i *PipelineServiceImpl) QueryPipelineTask(ctx context.Context, in *pipelin
 		}
 	}
 
-	query = query.Order("start_at DESC")
+	query = applyPipelineDurationOrder(query, in.OrderBy)
 	if err := query.Count(&set.Total).Error; err != nil {
 		return nil, err
 	}
@@ -320,9 +428,11 @@ func (i *PipelineServiceImpl) QueryPipelineTask(ctx context.Context, in *pipelin
 	if err := query.Find(&set.Items).Error; err != nil {
 		return nil, err
 	}
+	now := time.Now()
 	for _, item := range set.Items {
 		if item != nil {
 			item.InitEmbeddedFields()
+			item.FillDuration(now)
 		}
 	}
 	if in.WithBlueprintName {
@@ -353,6 +463,8 @@ func (i *PipelineServiceImpl) DescribePipelineTask(ctx context.Context, in *pipe
 	if in.WithTemplateName {
 		hydrateTemplateNames(ctx, []*pipeline.PipelineTask{p})
 	}
+	_ = i.fillAdmissionQueuePosition(ctx, p)
+	p.FillDuration(time.Now())
 	return p, nil
 }
 
@@ -722,6 +834,7 @@ func hydrateInlineTasks(ctx context.Context, in *pipeline.RunPipelineRequest) ([
 			Namespace:       in.Namespace,
 			Description:     t.Description,
 			InputParams:     t.InputParams,
+			RunnerValues:    t.RunnerSpec, // 步骤 runner_spec 覆盖/追加 Job 默认（如 cache_langs）
 			AgentLabel:      t.AgentLable,
 			DependsTasks:    t.DependsTasks,
 			WhenCondition:   t.WhenCondition,

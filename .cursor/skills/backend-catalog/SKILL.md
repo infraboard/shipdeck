@@ -48,7 +48,7 @@ description: >-
 | job（二级动态） | `GET /job/subcategories?category=` |
 | template | `GET /template/catalog-options` |
 | permission | `GET /permission/catalog`（domains / actions / apply_hints / builtin_roles / permissions） |
-| access_request | `GET /access_request/catalog`（statuses / grant_types / view_modes） |
+| deploy_stats | `GET /deploy_stats/catalog`（windows / sorts / health） |
 
 ## 新增模块清单
 

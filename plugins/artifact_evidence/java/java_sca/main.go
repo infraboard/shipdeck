@@ -25,6 +25,14 @@ func main() {
 	if err != nil {
 		summary = truncate(err.Error(), 480)
 		payload := cfg.BasePayload("sca", status, summary, extra)
+		productPath := ""
+		if p, werr := common.WriteScaProductReport(common.ScaProductReport{
+			Tool: cfg.Tool, RepoURL: cfg.RepoURL, GitSHA: cfg.GitSHA, GitRef: cfg.GitRef,
+			Critical: m.Critical, High: m.High, Medium: m.Medium, Low: m.Low,
+		}); werr == nil {
+			productPath = p
+		}
+		common.AttachReport(cfg, &payload, productPath, cfg.ReportPath)
 		_ = common.PostEvidence(cfg, payload)
 		_ = common.WriteOutputEnv(outputKV(cfg, status, summary))
 		fatal(err)
@@ -35,7 +43,14 @@ func main() {
 		fmt.Printf("[java_sca] %s\n", hint)
 	}
 	payload := cfg.BasePayload("sca", status, summary, extra)
-	common.AttachReport(cfg, &payload, cfg.ReportPath, common.PathFromCollectHint(hint))
+	productPath := ""
+	if p, err := common.WriteScaProductReport(common.ScaProductReport{
+		Tool: cfg.Tool, RepoURL: cfg.RepoURL, GitSHA: cfg.GitSHA, GitRef: cfg.GitRef,
+		Critical: m.Critical, High: m.High, Medium: m.Medium, Low: m.Low,
+	}); err == nil {
+		productPath = p
+	}
+	common.AttachReport(cfg, &payload, productPath, cfg.ReportPath, common.PathFromCollectHint(hint))
 	if err := common.PostEvidence(cfg, payload); err != nil {
 		fatal(err)
 	}

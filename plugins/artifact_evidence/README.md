@@ -74,19 +74,29 @@
 
 ## 构建
 
-镜像统一推到阿里云 ACR：
+默认推到 **阿里云 ACR `godev`**（清本地缓存后可直接 `docker pull`，不必重打）：
 
-`registry.cn-hangzhou.aliyuncs.com/infraboard/plugin_<name>:latest`
+`registry.cn-hangzhou.aliyuncs.com/godev/plugin_<name>:latest`
 
 ```bash
 cd plugins/artifact_evidence
-make build-all   # 或 make build-go / build-java / build-node / build-python / build-common
-make push-all    # 构建并推送
+make ensure-tools           # 缺啥下载到 _tools/（网络不稳时优先离线拷贝本目录）
+make build-base push-base   # L0/L1 + trivy → ACR godev
+make build-all push-all     # 插件 → ACR godev
 make test
+
+# 本地联调 registry：
+# make push-all REGISTRY=127.0.0.1:5001/base PLUGIN_REGISTRY=127.0.0.1:5001/base
 ```
+
+**本地工具优先**：[`_tools/`](./_tools/README.md)（trivy / jdk / maven / node / composer / phpunit / pywheels…）。Dockerfile 只 `COPY`，禁止构建期 `composer global` / `apt install openjdk` / 裸拉 DB。周更漏洞库：`make seed-trivy-db && make build-base`。
+
+**国内包源**：基座 `apk`/`apt` 默认 `mirrors.aliyun.com`（`ALPINE_MIRROR` / `DEBIAN_MIRROR`）；PHP 镜像预置阿里云 Packagist。
+
+基座目录：[`_base/`](./_base/)（`runtime-*` / `lang-*` / `trivy`）。扫描类插件 `FROM …/trivy` 并默认 `--skip-db-update`。
 
 全仓插件（含 git/container/mdeploy 等）：
 
 ```bash
-cd plugins && make push-all
+cd plugins && REGISTRY=registry.cn-hangzhou.aliyuncs.com/godev ./push-all.sh
 ```

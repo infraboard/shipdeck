@@ -33,10 +33,11 @@ func (h *JobRestfulApiHandler) Init() error {
 
 	ws.Route(ws.GET("").To(h.QueryJob).
 		Doc("Job列表查询").
-		Notes("Job列表查询。支持分页与筛选（见 Query 参数）。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Notes("Job列表查询。支持分页与筛选（见 Query 参数）。需鉴权；API Key / PAT 须具备 flow.job:read（见 x-perm）。").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
-		Metadata(middleware.RequiredPerm(permission.PermFlowJobManage)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowJobRead)).
+		Metadata(middleware.OpenAPI(true)).
 		Param(restful.QueryParameter("page_size", "页大小").DataType("integer")).
 		Param(restful.QueryParameter("page_number", "页码").DataType("integer")).
 		Param(restful.QueryParameter("keywords", "关键词").DataType("string")).
@@ -51,10 +52,11 @@ func (h *JobRestfulApiHandler) Init() error {
 
 	ws.Route(ws.GET("/catalog").To(h.QueryRunnerCatalog).
 		Doc("Runner 参数目录").
-		Notes("Runner 参数目录。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Notes("Runner 参数目录。需鉴权；API Key / PAT 须具备 flow.job:read（见 x-perm）。").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
-		Metadata(middleware.RequiredPerm(permission.PermFlowJobManage)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowJobRead)).
+		Metadata(middleware.OpenAPI(true)).
 		Param(restful.QueryParameter("runner_type", "执行器类型，如 docker_runner").DataType("string")).
 		Writes(job.RunnerCatalogSet{}).
 		Returns(200, "OK", job.RunnerCatalogSet{}))
@@ -62,29 +64,32 @@ func (h *JobRestfulApiHandler) Init() error {
 	// /catalog 已被 Runner 占用；状态/用途/分类等枚举走 /enum-catalog
 	ws.Route(ws.GET("/enum-catalog").To(h.GetJobEnumCatalog).
 		Doc("Job 枚举字典（状态/适用场景/能力分类等；前端筛选项唯一数据源）").
-		Notes("Job 枚举字典（状态/适用场景/能力分类等；前端筛选项唯一数据源）。返回枚举/选项目录。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Notes("Job 枚举字典（状态/适用场景/能力分类等；前端筛选项唯一数据源）。返回枚举/选项目录。需鉴权；API Key / PAT 须具备 flow.job:read（见 x-perm）。").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
-		Metadata(middleware.RequiredPerm(permission.PermFlowJobManage)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowJobRead)).
+		Metadata(middleware.OpenAPI(true)).
 		Writes(job.EnumCatalog{}).
 		Returns(200, "OK", job.EnumCatalog{}))
 
 	ws.Route(ws.GET("/subcategories").To(h.ListJobSubcategories).
 		Doc("本空间某一级下已出现的二级分类（供筛选与表单合并 catalog）").
-		Notes("本空间某一级下已出现的二级分类（供筛选与表单合并 catalog）。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Notes("本空间某一级下已出现的二级分类（供筛选与表单合并 catalog）。需鉴权；API Key / PAT 须具备 flow.job:read（见 x-perm）。").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
-		Metadata(middleware.RequiredPerm(permission.PermFlowJobManage)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowJobRead)).
+		Metadata(middleware.OpenAPI(true)).
 		Param(restful.QueryParameter("category", "一级能力分类").DataType("string").Required(true)).
 		Writes(job.SubcategorySet{}).
 		Returns(200, "OK", job.SubcategorySet{}))
 
 	ws.Route(ws.GET("/{id}").To(h.DescribeJob).
 		Doc("Job详情查询").
-		Notes("Job详情查询。支持分页与筛选（见 Query 参数）。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Notes("Job详情查询。需鉴权；API Key / PAT 须具备 flow.job:read（见 x-perm）。").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
-		Metadata(middleware.RequiredPerm(permission.PermFlowJobManage)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowJobRead)).
+		Metadata(middleware.OpenAPI(true)).
 		Param(restful.PathParameter("id", "Job Id 或名称")).
 		Writes(job.Job{}).
 		Returns(200, "OK", job.Job{}))

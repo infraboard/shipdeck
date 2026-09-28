@@ -24,6 +24,8 @@ type Task struct {
 	TaskSpec
 	// 任务状态
 	TaskStatus
+	// Duration 排队/执行耗时（计算字段，不落库）
+	Duration *TaskDuration `json:"duration,omitempty" gorm:"-"`
 }
 
 func (t *Task) String() string {

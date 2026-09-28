@@ -8,6 +8,9 @@
         </div>
         <p class="detail-hero-desc">
           查看当前空间内的资源变更与操作审计记录
+          <template v-if="actorKindPreset">
+            · 已筛选<strong>服务账号</strong>主体（项目智能体 / API Key）
+          </template>
         </p>
       </div>
     </section>
@@ -50,6 +53,16 @@
               @change="handleSearch"
               @clear="handleSearch"
             />
+            <a-select
+              v-model="filterActorKind"
+              placeholder="全部主体"
+              allow-clear
+              style="width: 140px"
+              @change="handleSearch"
+            >
+              <a-option value="user">用户</a-option>
+              <a-option value="service_account">服务账号</a-option>
+            </a-select>
             <a-select
               v-model="filterKind"
               placeholder="全部资源"
@@ -153,7 +166,7 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { IconRefresh, IconRight } from '@arco-design/web-vue/es/icon'
 import API from '@/api'
 import EventDiffView from '@/components/EventDiffView.vue'
@@ -167,14 +180,18 @@ import {
   eventSummary,
   eventTypeLabel,
   formatEventTime,
+  resolveEventOperatorLabels,
 } from '@/utils/operationLog'
 
+const route = useRoute()
 const router = useRouter()
 const loading = ref(false)
 const items = ref([])
 const filterKind = ref(undefined)
 const filterType = ref(undefined)
 const filterOperator = ref('')
+const filterActorKind = ref(undefined)
+const filterSpaceCode = ref('')
 const filterKeywords = ref('')
 const filterTimeRange = ref([])
 const pagination = reactive({
@@ -182,6 +199,8 @@ const pagination = reactive({
   pageSize: 20,
   total: 0,
 })
+
+const actorKindPreset = computed(() => filterActorKind.value === 'service_account')
 
 const expandable = {
   title: '',
@@ -219,6 +238,16 @@ function toDayBoundary(value, endOfDay) {
   return d.toISOString()
 }
 
+const applyRouteQuery = () => {
+  const q = route.query || {}
+  if (q.actor_kind) filterActorKind.value = String(q.actor_kind)
+  if (q.operator) filterOperator.value = String(q.operator)
+  if (q.resource_kind) filterKind.value = String(q.resource_kind)
+  if (q.type) filterType.value = String(q.type)
+  if (q.space_code) filterSpaceCode.value = String(q.space_code)
+  if (q.keywords) filterKeywords.value = String(q.keywords)
+}
+
 const loadData = async () => {
   try {
     loading.value = true
@@ -237,6 +266,12 @@ const loadData = async () => {
     if (operator) {
       params.operator = operator
     }
+    if (filterActorKind.value) {
+      params.actor_kind = filterActorKind.value
+    }
+    if (filterSpaceCode.value.trim()) {
+      params.space_code = filterSpaceCode.value.trim()
+    }
     const range = filterTimeRange.value || []
     if (range[0]) {
       params.start_time = toDayBoundary(range[0], false)
@@ -247,6 +282,7 @@ const loadData = async () => {
     const resp = await API.flow.EventList(params)
     items.value = resp?.items || []
     pagination.total = Number(resp?.total || 0)
+    await resolveEventOperatorLabels(items.value)
   } catch {
     items.value = []
     pagination.total = 0
@@ -264,6 +300,8 @@ const resetFilters = () => {
   filterKind.value = undefined
   filterType.value = undefined
   filterOperator.value = ''
+  filterActorKind.value = undefined
+  filterSpaceCode.value = ''
   filterKeywords.value = ''
   filterTimeRange.value = []
   handleSearch()
@@ -275,11 +313,12 @@ const onPageChange = (page) => {
 }
 
 const openResource = (record) => {
-  const route = eventResourceRoute(record)
-  if (route) router.push(route)
+  const routeLoc = eventResourceRoute(record)
+  if (routeLoc) router.push(routeLoc)
 }
 
 onMounted(async () => {
+  applyRouteQuery()
   await ensureEventCatalog()
   await loadData()
 })

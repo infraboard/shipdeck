@@ -13,8 +13,8 @@
 
 1. **开链路**：选环境 + 成员（服务/泳道）+ 可选入口服务；系统生成共享 `release_tag`，并为每个成员创建同型 `ReleaseSession`。
 2. **按矩阵推进**：在各会话内 deploy / 切流 / 验证；`order > 0` 为**软约束**（详情矩阵可提示阻塞，会话 API 仍可操作）。
-3. **入口染色**：配置了入口时，办结前须 `POST .../sync_entry_gateway`（对入口会话执行 `sync_gateway_tag`，APISIX 注入 `x-release-tag`）。
-4. **办结 / 取消**：`complete`（全员验证 + 入口已染色，除非 `force`）或 `cancel`；成员会话办结时清入口染色 Header。
+3. **入口 x-release-tag（可选）**：配置了入口时，会话仍进行可 `POST .../sync_entry_gateway`（对入口会话执行 `sync_gateway_tag`）。这与会话内灰度 Header 白名单不是同一条染色。
+4. **办结 / 取消**：`complete`（全员验证即可；入口会话仍进行时自动注入 tag；成员已办结则不再注入，也不再卡住。`force` 跳过未验证）或 `cancel`；成员会话办结时清入口 tag。
 
 详情矩阵提供 `next_hint`（建议下一步）与 `summary.complete_block_reason`（办结阻塞原因）。
 

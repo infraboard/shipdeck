@@ -96,6 +96,7 @@ func TestMultiSlotDynamicRole(t *testing.T) {
 	spec.ReleaseShape = deployunit.SHAPE_MULTI_SLOT
 	spec.SlotRole = deployunit.SLOT_ROLE("slot_d")
 	spec.LaneId = "order-api-prod-canary"
+	spec.IntendedSessionType = "canary"
 	spec.TrafficBinding = &deployunit.TrafficBinding{
 		Provider:   deployunit.TRAFFIC_PROVIDER_APISIX,
 		BackendRef: "10.0.1.21:8080",

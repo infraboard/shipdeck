@@ -1,1 +1,6 @@
-_tools/
+# 本目录 _tools/ 是误放/历史下载位；正式入口：
+#   artifact_evidence/_tools  （make -C plugins/artifact_evidence ensure-tools）
+#   container/_tools
+# 二进制 / JDK / Node / wheels / BuildKit 一律不入库，仅 README 可追踪。
+_tools/**
+!_tools/README.md

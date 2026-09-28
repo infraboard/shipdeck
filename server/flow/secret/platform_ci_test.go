@@ -5,8 +5,16 @@ import "testing"
 func TestRejectUnauthorizedPlatformCICreate(t *testing.T) {
 	spec := NewCreateSecretSpec()
 	spec.SecretName = PlatformCISecretRegistry
+	spec.Namespace = "default"
 	if err := RejectUnauthorizedPlatformCICreate(spec); err == nil {
-		t.Fatal("expected reject reserved name")
+		t.Fatal("expected reject reserved name in business ns")
+	}
+
+	sys := NewCreateSecretSpec()
+	sys.SecretName = PlatformCISecretRegistry
+	sys.Namespace = "system"
+	if err := RejectUnauthorizedPlatformCICreate(sys); err != nil {
+		t.Fatalf("system ns should allow reserved name body: %v", err)
 	}
 
 	spec2 := NewCreateSecretSpec()

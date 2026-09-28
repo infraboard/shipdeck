@@ -331,13 +331,31 @@
                   v-if="
                     sessionEndedGuide.showTimelineLink ||
                     sessionEndedGuide.showPipelineLink ||
+                    sessionEndedGuide.showReleaseLink ||
+                    sessionEndedGuide.showUnitLink ||
                     sessionEndedGuide.showBackLink
                   "
                   class="next-step-actions"
                 >
                   <a-button
-                    v-if="sessionEndedGuide.showTimelineLink"
+                    v-if="sessionEndedGuide.showReleaseLink && session?.application_release_id"
                     type="primary"
+                    size="small"
+                    @click="goApplicationRelease"
+                  >
+                    回发版单继续验证
+                  </a-button>
+                  <a-button
+                    v-if="sessionEndedGuide.showUnitLink && sessionEndedGuide.unitId"
+                    :type="sessionEndedGuide.showReleaseLink ? 'outline' : 'primary'"
+                    size="small"
+                    @click="goUnitDetail(sessionEndedGuide.unitId)"
+                  >
+                    打开部署单元
+                  </a-button>
+                  <a-button
+                    v-if="sessionEndedGuide.showTimelineLink"
+                    :type="sessionEndedGuide.showReleaseLink || sessionEndedGuide.showUnitLink ? 'outline' : 'primary'"
                     size="small"
                     @click="activeTab = 'timeline'"
                   >
@@ -354,6 +372,26 @@
                   <a-button v-if="sessionEndedGuide.showBackLink" size="small" @click="goBack">
                     返回列表
                   </a-button>
+                </div>
+              </div>
+            </a-alert>
+          </section>
+
+          <section v-if="pendingApproval" class="next-step-panel page-panel">
+            <a-alert type="warning" :show-icon="true">
+              <template #title>该操作须执行审批</template>
+              <div class="next-step-content">
+                <p class="next-step-desc">
+                  {{
+                    pendingApproval.message ||
+                    '请到「执行审批」批准后，再在本页重试同一操作。批准后不会自动切流。'
+                  }}
+                </p>
+                <div class="next-step-actions">
+                  <a-button type="primary" size="small" @click="goPendingApproval">
+                    去执行审批
+                  </a-button>
+                  <a-button size="small" @click="pendingApproval = null">知道了</a-button>
                 </div>
               </div>
             </a-alert>
@@ -936,6 +974,8 @@ import { useAssistant } from '@/composables/useAssistant'
 import { useFootprintBack } from '@/composables/useFootprintBack'
 import { useTabAnchor } from '@/composables/useTabAnchor'
 import token from '@/stores/token'
+import { executionApprovalFromAxiosError } from '@/utils/executionApproval'
+import { goCurrentNamespaceExecutionApprovals } from '@/utils/namespaceNav'
 import {
   deployUnitPhaseColor,
   deployUnitPhaseLabel,
@@ -1006,6 +1046,7 @@ const injectPreviewVisible = ref(false)
 const injectPreviewLoading = ref(false)
 const injectPreview = ref(null)
 const pendingAction = ref('')
+const pendingApproval = ref(null)
 const quickDeployRef = ref(null)
 const rollDeployBlockReason = ref('')
 
@@ -1227,7 +1268,18 @@ const nextStepGuide = computed(() =>
   }),
 )
 
-const sessionEndedGuide = computed(() => resolveSessionEndedGuide(session.value))
+const handoverUnitId = computed(() => {
+  if (session.value?.deploy_unit_id) return session.value.deploy_unit_id
+  const units = displayUnits.value || []
+  const serving = units.find(
+    (u) => u.traffic_binding?.is_active || u.slot_role === 'slot_a' || u.slot_role === 'blue',
+  )
+  return serving?.id || units[0]?.id || ''
+})
+
+const sessionEndedGuide = computed(() =>
+  resolveSessionEndedGuide(session.value, { unitId: handoverUnitId.value }),
+)
 
 const hasFailedDeploy = computed(() => deployRows.value.some((d) => d?.status === 'failed'))
 
@@ -1342,10 +1394,24 @@ const selectedRollUnit = computed(
 )
 
 const batchCandidates = computed(() => {
-  const terminal = new Set(['success', 'failed', 'cancelled', 'rolled_back'])
+  const terminal = new Set([
+    'success',
+    'failed',
+    'cancelled',
+    'rolled_back',
+    'rollback_success',
+    'rollback_failed',
+    'rollback_cancelled',
+  ])
   return deployRows.value.filter((d) => {
     if (!d || terminal.has(d.status)) return false
-    return d.strategy === 'sequential' || d.status === 'paused' || d.status === 'running'
+    return (
+      d.strategy === 'sequential' ||
+      d.status === 'paused' ||
+      d.status === 'running' ||
+      d.status === 'rolling_back' ||
+      d.status === 'rollback_paused'
+    )
   })
 })
 
@@ -1867,10 +1933,27 @@ const goSessionPipelineOrTask = () => {
   goSessionTask()
 }
 
+const goApplicationRelease = () => {
+  const id = session.value?.application_release_id
+  if (!id) return
+  router.push({ name: 'ApplicationReleaseDetail', params: { id } })
+}
+
+const goPendingApproval = async () => {
+  try {
+    await goCurrentNamespaceExecutionApprovals(router, { status: 'pending' })
+  } catch (e) {
+    Message.error(e?.message || '打不开执行审批')
+  }
+}
+
 const runAction = async (payload) => {
   acting.value = true
+  pendingApproval.value = null
   try {
-    const out = await API.mdeploy.ReleaseSessionAction(sessionId.value, payload)
+    const out = await API.mdeploy.ReleaseSessionAction(sessionId.value, payload, {
+      skipErrorMessage: true,
+    })
     session.value = out?.session || session.value
     if (out?.service_deploy) {
       const sd = out.service_deploy
@@ -1888,7 +1971,12 @@ const runAction = async (payload) => {
       Message.success('会话已办结')
     }
   } catch (e) {
-    Message.error(e?.message || '操作失败')
+    const pending = executionApprovalFromAxiosError(e)
+    if (pending?.approval_id) {
+      pendingApproval.value = pending
+      return
+    }
+    Message.error(e?.message || e?.response?.data?.message || '操作失败')
   } finally {
     acting.value = false
   }

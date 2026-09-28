@@ -307,6 +307,19 @@
               </a-form-item>
 
               <a-form-item
+                v-if="form.release_shape === 'multi_slot'"
+                label="放量方式"
+                field="intended_session_type"
+                tooltip="双槽须钉死金丝雀或灰度；去发布按此推断，不再手选。"
+                :rules="[{ required: true, message: '请选择金丝雀或灰度' }]"
+              >
+                <a-radio-group v-model="form.intended_session_type">
+                  <a-radio value="canary">金丝雀</a-radio>
+                  <a-radio value="gray">灰度</a-radio>
+                </a-radio-group>
+              </a-form-item>
+
+              <a-form-item
                 label="槽位角色"
                 field="slot_role"
                 tooltip="泳道内逻辑角色；蓝绿为 blue/green，多槽为 slot_a、slot_b…"
@@ -952,6 +965,7 @@ const form = ref({
   capacity_class: 'standard',
   release_shape: 'single',
   slot_role: 'stable',
+  intended_session_type: '',
   lane_id: '',
   traffic_provider: '',
   gateway_facility_ref: '',
@@ -1000,6 +1014,9 @@ const onCapacityClassChange = () => {
 }
 
 const onReleaseShapeChange = () => {
+  if (form.value.release_shape !== 'multi_slot') {
+    form.value.intended_session_type = ''
+  }
   if (form.value.release_shape === 'single') {
     form.value.lane_id = ''
     form.value.slot_role = 'stable'
@@ -1504,6 +1521,9 @@ const applyLaneSiblingPrefill = async () => {
 
   form.value.capacity_class = capacity
   form.value.release_shape = shape
+  if (sessionType === 'canary' || sessionType === 'gray') {
+    form.value.intended_session_type = sessionType
+  }
   onReleaseShapeChange()
   if (slot) {
     form.value.slot_role = slot
@@ -1692,6 +1712,7 @@ const fillForm = (data) => {
     capacity_class: data.capacity_class || 'standard',
     release_shape: data.release_shape || 'single',
     slot_role: data.slot_role || 'stable',
+    intended_session_type: data.intended_session_type || '',
     lane_id: data.lane_id || '',
     traffic_provider: data.traffic_binding?.provider || '',
     gateway_facility_ref: data.traffic_binding?.gateway_facility_ref || '',
@@ -1818,6 +1839,10 @@ const buildPayload = () => {
     capacity_class: form.value.capacity_class || 'standard',
     release_shape: form.value.release_shape || 'single',
     slot_role: form.value.slot_role || 'stable',
+    intended_session_type:
+      form.value.release_shape === 'multi_slot'
+        ? String(form.value.intended_session_type || '').trim() || undefined
+        : undefined,
     lane_id: releaseNeedsLane.value ? String(form.value.lane_id || '').trim() : undefined,
     traffic_binding: (form.value.traffic_provider ||
       form.value.gateway_facility_ref ||

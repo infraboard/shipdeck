@@ -1,6 +1,8 @@
 package ai
 
 import (
+	_ "github.com/infraboard/shipdeck/server/ai/airesource/api"
+	_ "github.com/infraboard/shipdeck/server/ai/airesource/impl"
 	_ "github.com/infraboard/shipdeck/server/ai/assistant/api"
 	_ "github.com/infraboard/shipdeck/server/ai/assistant/impl"
 	_ "github.com/infraboard/shipdeck/server/ai/correlate/impl"

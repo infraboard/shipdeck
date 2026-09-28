@@ -8,6 +8,7 @@
     "image"
   ],
   "strict": false,
+  "lock_scope": "template_app",
   "timeout_second": 7200,
   "workspace_affinity": "pipeline",
   "workspace_gc": "on_success",
@@ -22,10 +23,10 @@
       "name_desc": "Agent 环境说明（请把各步骤 env_name 改成实际环境）",
       "value_type": "text",
       "required": false,
-      "value": "dev",
-      "example": "dev",
+      "value": "local",
+      "example": "local",
       "is_hidden": true,
-      "value_desc": "模板步骤默认 agent_lable.env_name=dev；导入后请统一修改"
+      "value_desc": "模板步骤默认 agent_lable.env_name=local；导入后请按实际 Agent label.env 修改"
     },
     {
       "name": "git_url",
@@ -48,17 +49,17 @@
       "name_desc": "SharedDir 下目录名",
       "value_type": "text",
       "required": true,
-      "value": "app",
-      "example": "demo"
+      "value": "examples",
+      "example": "examples"
     },
     {
       "name": "context_path",
       "name_desc": "构建上下文（相对 shared）",
       "value_type": "text",
       "required": true,
-      "value": "app",
-      "example": "app",
-      "value_desc": "通常等于 repo_name；子目录构建则写 repo/sub"
+      "value": "examples/demo-order",
+      "example": "examples/demo-order",
+      "value_desc": "相对 Agent SharedDir：monorepo 填 {repo_name}/{module}，如 examples/demo-order；证据 Job 的 workspace 与此一致"
     },
     {
       "name": "dockerfile_path",
@@ -108,11 +109,30 @@
       "value_desc": "java_unit_test / java_coverage 空 report_path 时会跑 Maven；sast/code_quality 依赖构建产物或显式 report_path"
     },
     {
+      "name": "base_ref",
+      "name_desc": "增量覆盖基线 Ref",
+      "value_type": "text",
+      "required": false,
+      "value": "",
+      "example": "origin/main",
+      "value_desc": "优先由触发器注入（MR base SHA / push before）；空则不算增量。手动调试可填 HEAD~1 或 origin/main。开增量时 clone.depth 须为 0（全历史），否则 git diff 常失败。"
+    },
+    {
+      "name": "compare_ref",
+      "name_desc": "增量覆盖对比 Ref",
+      "value_type": "text",
+      "required": false,
+      "value": "HEAD",
+      "example": "HEAD",
+      "value_desc": "MR 事件会注入源 tip；默认 HEAD"
+    },
+    {
       "name": "dry_run",
       "name_desc": "制品/证据 dry_run（生产请 false）",
       "value_type": "boolean",
       "required": false,
-      "value": "true"
+      "value": "false",
+      "value_desc": "；铺路默认 false，本地调试可改 true"
     }
   ],
   "tasks": [
@@ -122,7 +142,7 @@
       "ref_job_name": "git_clone",
       "description": "拉取源码",
       "agent_lable": {
-        "env_name": "dev"
+        "env_name": "local"
       },
       "uses_workspace": true,
       "workspace_affinity": "pipeline",
@@ -130,7 +150,8 @@
       "input_params": {
         "git_url": "${git_url}",
         "git_ref": "${git_ref}",
-        "repo_name": "${repo_name}"
+        "repo_name": "${repo_name}",
+        "depth": "0"
       },
       "extras": {
         "ui_x": "80",
@@ -143,7 +164,10 @@
       "ref_job_name": "java_unit_test",
       "description": "Java 单测上报",
       "agent_lable": {
-        "env_name": "dev"
+        "env_name": "local"
+      },
+      "runner_spec": {
+        "cache_langs": "maven"
       },
       "uses_workspace": true,
       "workspace_affinity": "pipeline",
@@ -156,12 +180,15 @@
         "api_token": "${devops_api_token.value}",
         "namespace": "${namespace}",
         "service_id": "${service_id}",
-        "workspace": "/workspace/shared/${repo_name}",
+        "workspace": "/workspace/shared/${context_path}",
         "git_sha": "${clone.commit_sha}",
         "git_ref": "${git_ref}",
         "pipeline_task_id": "${pipeline_task_id}",
         "build_id": "${pipeline_task_id}",
-        "dry_run": "${dry_run}"
+        "dry_run": "${dry_run}",
+        "maven_goals": "-s docker/maven-settings.xml test",
+        "environment_id": "${environment_id}",
+        "repo_url": "${git_url}"
       },
       "extras": {
         "ui_x": "80",
@@ -174,12 +201,12 @@
       "ref_job_name": "java_coverage",
       "description": "Java 覆盖率上报",
       "agent_lable": {
-        "env_name": "dev"
+        "env_name": "local"
       },
       "uses_workspace": true,
       "workspace_affinity": "pipeline",
       "depends_tasks": [
-        "clone"
+        "java_unit"
       ],
       "on_failure_policy": "continue",
       "input_params": {
@@ -187,16 +214,23 @@
         "api_token": "${devops_api_token.value}",
         "namespace": "${namespace}",
         "service_id": "${service_id}",
-        "workspace": "/workspace/shared/${repo_name}",
+        "environment_id": "${environment_id}",
+        "workspace": "/workspace/shared/${context_path}",
+        "base_ref": "${base_ref}",
+        "compare_ref": "${compare_ref}",
         "git_sha": "${clone.commit_sha}",
         "git_ref": "${git_ref}",
         "pipeline_task_id": "${pipeline_task_id}",
         "build_id": "${pipeline_task_id}",
-        "dry_run": "${dry_run}"
+        "dry_run": "${dry_run}",
+        "repo_url": "${git_url}"
       },
       "extras": {
         "ui_x": "360",
         "ui_y": "240"
+      },
+      "runner_spec": {
+        "cache_langs": "maven"
       }
     },
     {
@@ -205,12 +239,12 @@
       "ref_job_name": "java_code_quality",
       "description": "Java 代码质量上报",
       "agent_lable": {
-        "env_name": "dev"
+        "env_name": "local"
       },
       "uses_workspace": true,
       "workspace_affinity": "pipeline",
       "depends_tasks": [
-        "clone"
+        "java_unit"
       ],
       "on_failure_policy": "continue",
       "input_params": {
@@ -218,16 +252,21 @@
         "api_token": "${devops_api_token.value}",
         "namespace": "${namespace}",
         "service_id": "${service_id}",
-        "workspace": "/workspace/shared/${repo_name}",
+        "workspace": "/workspace/shared/${context_path}",
         "git_sha": "${clone.commit_sha}",
         "git_ref": "${git_ref}",
         "pipeline_task_id": "${pipeline_task_id}",
         "build_id": "${pipeline_task_id}",
-        "dry_run": "${dry_run}"
+        "dry_run": "${dry_run}",
+        "environment_id": "${environment_id}",
+        "repo_url": "${git_url}"
       },
       "extras": {
         "ui_x": "640",
         "ui_y": "240"
+      },
+      "runner_spec": {
+        "cache_langs": "maven"
       }
     },
     {
@@ -236,12 +275,12 @@
       "ref_job_name": "java_sast",
       "description": "Java SAST 上报",
       "agent_lable": {
-        "env_name": "dev"
+        "env_name": "local"
       },
       "uses_workspace": true,
       "workspace_affinity": "pipeline",
       "depends_tasks": [
-        "clone"
+        "java_unit"
       ],
       "on_failure_policy": "continue",
       "input_params": {
@@ -249,16 +288,21 @@
         "api_token": "${devops_api_token.value}",
         "namespace": "${namespace}",
         "service_id": "${service_id}",
-        "workspace": "/workspace/shared/${repo_name}",
+        "workspace": "/workspace/shared/${context_path}",
         "git_sha": "${clone.commit_sha}",
         "git_ref": "${git_ref}",
         "pipeline_task_id": "${pipeline_task_id}",
         "build_id": "${pipeline_task_id}",
-        "dry_run": "${dry_run}"
+        "dry_run": "${dry_run}",
+        "environment_id": "${environment_id}",
+        "repo_url": "${git_url}"
       },
       "extras": {
         "ui_x": "920",
         "ui_y": "240"
+      },
+      "runner_spec": {
+        "cache_langs": "maven"
       }
     },
     {
@@ -267,7 +311,7 @@
       "ref_job_name": "java_sca",
       "description": "Java SCA 上报",
       "agent_lable": {
-        "env_name": "dev"
+        "env_name": "local"
       },
       "uses_workspace": true,
       "workspace_affinity": "pipeline",
@@ -280,16 +324,21 @@
         "api_token": "${devops_api_token.value}",
         "namespace": "${namespace}",
         "service_id": "${service_id}",
-        "workspace": "/workspace/shared/${repo_name}",
+        "workspace": "/workspace/shared/${context_path}",
         "git_sha": "${clone.commit_sha}",
         "git_ref": "${git_ref}",
         "pipeline_task_id": "${pipeline_task_id}",
         "build_id": "${pipeline_task_id}",
-        "dry_run": "${dry_run}"
+        "dry_run": "${dry_run}",
+        "environment_id": "${environment_id}",
+        "repo_url": "${git_url}"
       },
       "extras": {
         "ui_x": "1200",
         "ui_y": "240"
+      },
+      "runner_spec": {
+        "cache_langs": "maven"
       }
     },
     {
@@ -298,7 +347,7 @@
       "ref_job_name": "image_build",
       "description": "BuildKit 构建镜像",
       "agent_lable": {
-        "env_name": "dev"
+        "env_name": "local"
       },
       "uses_workspace": true,
       "workspace_affinity": "pipeline",
@@ -313,8 +362,9 @@
         "context_path": "${context_path}",
         "dockerfile_path": "${dockerfile_path}",
         "image": "${image}",
-        "push": "false",
-        "enable_build_cache": "true"
+        "push": "true",
+        "enable_build_cache": "false",
+        "insecure": "true"
       },
       "extras": {
         "ui_x": "640",
@@ -327,7 +377,7 @@
       "ref_job_name": "image_push",
       "description": "推送镜像到 Registry",
       "agent_lable": {
-        "env_name": "dev"
+        "env_name": "local"
       },
       "uses_workspace": true,
       "workspace_affinity": "pipeline",
@@ -335,17 +385,19 @@
         "build"
       ],
       "input_params": {
-        "mode": "local",
+        "mode": "copy",
         "source_image": "${image}",
         "target_image": "${image}",
-        "skip_if_unchanged": "true",
+        "skip_if_unchanged": "false",
         "registry_username": "${registry.metadata.username}",
-        "registry_password": "${registry.value}"
+        "registry_password": "${registry.value}",
+        "insecure": "true"
       },
       "extras": {
         "ui_x": "640",
         "ui_y": "560"
-      }
+      },
+      "on_failure_policy": "block"
     },
     {
       "name": "docker_runner",
@@ -353,7 +405,7 @@
       "ref_job_name": "register_artifact",
       "description": "登记制品到平台",
       "agent_lable": {
-        "env_name": "dev"
+        "env_name": "local"
       },
       "uses_workspace": false,
       "workspace_affinity": "none",
@@ -386,7 +438,7 @@
       "ref_job_name": "image_scan",
       "description": "镜像漏洞扫描上报",
       "agent_lable": {
-        "env_name": "dev"
+        "env_name": "local"
       },
       "uses_workspace": false,
       "depends_tasks": [
@@ -404,7 +456,9 @@
         "git_sha": "${clone.commit_sha}",
         "pipeline_task_id": "${pipeline_task_id}",
         "build_id": "${pipeline_task_id}",
-        "dry_run": "${dry_run}"
+        "dry_run": "${dry_run}",
+        "environment_id": "${environment_id}",
+        "repo_url": "${git_url}"
       },
       "extras": {
         "ui_x": "360",
@@ -417,7 +471,7 @@
       "ref_job_name": "sbom",
       "description": "SBOM 上报",
       "agent_lable": {
-        "env_name": "dev"
+        "env_name": "local"
       },
       "uses_workspace": false,
       "depends_tasks": [
@@ -435,7 +489,8 @@
         "git_sha": "${clone.commit_sha}",
         "pipeline_task_id": "${pipeline_task_id}",
         "build_id": "${pipeline_task_id}",
-        "dry_run": "${dry_run}"
+        "dry_run": "${dry_run}",
+        "environment_id": "${environment_id}"
       },
       "extras": {
         "ui_x": "640",
@@ -448,7 +503,7 @@
       "ref_job_name": "signature",
       "description": "镜像签名上报",
       "agent_lable": {
-        "env_name": "dev"
+        "env_name": "local"
       },
       "uses_workspace": false,
       "depends_tasks": [
@@ -466,7 +521,8 @@
         "git_sha": "${clone.commit_sha}",
         "pipeline_task_id": "${pipeline_task_id}",
         "build_id": "${pipeline_task_id}",
-        "dry_run": "${dry_run}"
+        "dry_run": "${dry_run}",
+        "environment_id": "${environment_id}"
       },
       "extras": {
         "ui_x": "920",

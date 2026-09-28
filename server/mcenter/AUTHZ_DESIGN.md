@@ -232,7 +232,7 @@ HTTP 请求
 | 主体 | 凭证 | 权限来源 |
 |------|------|----------|
 | 人（User） | 会话 Token、PAT | Policy → Role → perms；PAT 可再 **缩小** scopes（⊆ 用户有效 perms） |
-| 机器（Service Account） | **仅 API Key** | SA 自身的 Policy → Role → perms；Key 可再 **缩小** scopes；且只能调 `open_to_api_key=true` 的路由 |
+| 机器（Service Account） | **仅 API Key** | SA 自身的 Policy → Role → perms；Key 可再 **缩小** scopes；且只能调 `open_to_api_key=true` 的路由。**例外**：`[ai_agent] debug=true` 且空间角色 `ai_debug`（仅系统管理员可绑）可越过 OpenAPI 门禁并忽略 scopes 裁剪，仍须 `RequiredPerm`、硬禁与 `required_approval`。见 [AI_AGENT_AUTHZ_DESIGN.md](../ai/AI_AGENT_AUTHZ_DESIGN.md)。 |
 
 要点：
 
@@ -286,6 +286,7 @@ ws.Route(ws.POST("/...").To(h.CreateXxx).
 Validate Token（会话 / PAT / API Key）          ← 统一中间件
   → 解析主体（User 或 SA）与当前 namespace
   → 若 API Key：拒绝非 open_to_api_key 路由；scopes 须覆盖 required_perm
+     （[ai_agent] debug + Ld `ai_debug`：越过 OpenAPI 门禁、忽略 scopes；仍须 RequiredPerm / 硬禁 / 审批票）
   → 加载有效 Policy（namespace ∈ {*, currentNs}）
   → 展开 Role → Permission 集合（建议进程内缓存）
   → 路由 required_perm ∈ 有效集合？（或过渡期 required_role）
@@ -402,7 +403,7 @@ Validate Token（会话 / PAT / API Key）          ← 统一中间件
 |------|------|------|------|
 | 会话 | User | 滑动窗口（现网） | 用户有效 perms |
 | PAT | User | 有 TTL | 默认=用户 perms；创建时可选 scopes ⊆ 用户 perms |
-| API Key | **仅 SA** | 可永不过期或可选 TTL | scopes ⊆ SA 有效 perms；仅 open_to_api_key 路由 |
+| API Key | **仅 SA** | 可永不过期或可选 TTL | scopes ⊆ SA 有效 perms；仅 open_to_api_key 路由（Ld Debug 例外见 §4.2） |
 
 管理接口仍走浏览器会话；SA 不能管理自己的 Key 以外的人机资源（可禁止 SA 调 credentials 管理 API）。
 
@@ -739,3 +740,5 @@ Policy.namespace = * | <code>         → 在哪个边界打开该角色
 | 2026-08-29 | **API Key 用量**：Redis 热路径 + 定时刷库 + 详情页；见 `CREDENTIAL_USAGE_DESIGN.md` |
 | 2026-08-29 | **API Key 覆盖面**：详情概览按 scopes 展示可调 OpenAPI 列表（复用 scope_options） |
 | 2026-08-29 | **API Key 用量强化**：列表 Redis∪DB 近实时；first_used；deny 入 recent；never_used/stale(90d) 卫生；详情刷新/轮询 |
+| 2026-09-13 | **AI CD I1**：CD 铺路 OpenAPI 白名单与拓扑写关闭；Ld Debug 配置闸 inert。见 [AI_CD_FIRST_CLASS.md](../../docs/AI_CD_FIRST_CLASS.md) |
+| 2026-09-14 | **AI CD V6 关 Debug**：本地 `[ai_agent] debug=false` 后越门 inert；L3 单独 SA 不能改 DeployUnit。权威 [AI_CD_FIRST_CLASS.md](../../docs/AI_CD_FIRST_CLASS.md) |

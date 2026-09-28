@@ -377,12 +377,12 @@ ResolveObjectStorage(environment_id):
 
 ## 9. 本地开发（MinIO）
 
-Compose 样例：[`dev/minio-compose.yml`](./dev/minio-compose.yml)
+Compose 入口：仓库 [`docs/docker-compose.yml`](../../../docs/docker-compose.yml)（`make deps-up`）。历史单文件样例：[`dev/minio-compose.yml`](./dev/minio-compose.yml)（不要并行 up）。
 
 ```bash
-docker compose -f server/cmdb/facility/dev/minio-compose.yml up -d
+make deps-up
 # API http://127.0.0.1:9000  Console http://127.0.0.1:9001
-# Root: minioadmin / minioadmin ；init 容器会建 private 桶 shipdeck-reports
+# Root: minioadmin / minioadmin ；deps-up 会确保 private 桶 shipdeck-reports
 ```
 
 建议登记 Facility：

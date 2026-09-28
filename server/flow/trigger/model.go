@@ -270,6 +270,10 @@ func (e *TriggerRecord) InitDefaults() {
 	if e.ExtractedParams == nil {
 		e.ExtractedParams = map[string]any{}
 	}
+	// EventData 为 nil 时 GORM json serializer 在 Save 会 NPE；Create/Update 前统一落空对象。
+	if e.EventData == nil {
+		e.EventData = map[string]any{}
+	}
 	if e.IsPublic == nil {
 		f := false
 		e.IsPublic = &f

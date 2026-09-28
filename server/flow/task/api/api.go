@@ -40,6 +40,18 @@ func (h *TaskRestfulApiHandler) Init() error {
 		Metadata(middleware.OpenAPI(true)).
 		Returns(200, "OK", task.TaskCatalog{}))
 
+	ws.Route(ws.GET("/analytics").To(h.QueryTaskAnalytics).
+		Doc("任务执行分析").
+		Notes("按时间窗聚合当前空间任务的排队/执行耗时与慢 Job 排行。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowTaskRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.QueryParameter("window", "时间窗 24h|7d|30d").DataType("string")).
+		Param(restful.QueryParameter("ref_job_name", "关联 Job 名称").DataType("string")).
+		Writes(task.TaskAnalytics{}).
+		Returns(200, "OK", task.TaskAnalytics{}))
+
 	ws.Route(ws.POST("").To(h.RunTask).
 		Doc("运行任务").
 		Notes("运行任务。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
@@ -73,6 +85,12 @@ func (h *TaskRestfulApiHandler) Init() error {
 		Param(restful.QueryParameter("status", "任务状态").DataType("string")).
 		Param(restful.QueryParameter("ref_job_name", "关联 Job 名称").DataType("string")).
 		Param(restful.QueryParameter("scheduled_agent_id", "调度 Agent Id").DataType("string")).
+		Param(restful.QueryParameter("order_by", "排序 create_at|run_ms|queue_ms|total_ms").DataType("string")).
+		Param(restful.QueryParameter("min_run_ms", "最小执行耗时毫秒").DataType("integer")).
+		Param(restful.QueryParameter("min_queue_ms", "最小排队耗时毫秒").DataType("integer")).
+		Param(restful.QueryParameter("wait_reason", "容量排队原因 occupancy|no_agent|env_paused").DataType("string")).
+		Param(restful.QueryParameter("window", "时间窗 24h|7d|30d").DataType("string")).
+		Param(restful.QueryParameter("since", "创建时间下界 RFC3339").DataType("string")).
 		Writes(TaskSet{}).
 		Returns(200, "OK", TaskSet{}))
 

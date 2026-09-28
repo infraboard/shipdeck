@@ -9,8 +9,11 @@ import (
 	"github.com/infraboard/shipdeck/server/cmdb/facility"
 	"github.com/infraboard/shipdeck/server/flow/application"
 	"github.com/infraboard/shipdeck/server/flow/event"
-	deployconfig "github.com/infraboard/shipdeck/server/mdeploy/deploy_config"
+	"github.com/infraboard/shipdeck/server/mdeploy/deploy_config"
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
+	"github.com/infraboard/shipdeck/server/mdeploy/gateway"
+	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"
+	servicedeploy "github.com/infraboard/shipdeck/server/mdeploy/service_deploy"
 
 	"github.com/infraboard/mcube/v2/exception"
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
@@ -144,6 +147,12 @@ func (i *DeployUnitServiceImpl) UpdateDeployUnit(ctx context.Context, in *deploy
 	}
 	if id := strings.TrimSpace(in.DeploySpecId); id != "" {
 		ins.DeploySpecId = id
+	}
+	if v := strings.TrimSpace(in.IntendedSessionType); v != "" {
+		ins.IntendedSessionType = strings.ToLower(v)
+		if err := deployunit.ValidateReleaseProfile(&ins.CreateDeployUnitSpec); err != nil {
+			return nil, err
+		}
 	}
 	now := time.Now()
 	ins.UpdateAt = &now
@@ -297,6 +306,17 @@ func (i *DeployUnitServiceImpl) QueryDeployUnit(ctx context.Context, in *deployu
 	if v := strings.TrimSpace(string(in.SlotRole)); v != "" {
 		query = query.Where("slot_role = ?", v)
 	}
+	if in.Unhealthy {
+		phases := make([]string, 0, 3)
+		for _, p := range deployunit.UnhealthyListPhases() {
+			phases = append(phases, string(p))
+		}
+		query = query.Where(
+			"phase IN ? OR phase = '' OR phase IS NULL OR (phase = ? AND desired_replicas > 0 AND ready_replicas < desired_replicas)",
+			phases,
+			string(deployunit.PHASE_RUNNING),
+		)
+	}
 
 	if err := query.Count(&set.Total).Error; err != nil {
 		return nil, err
@@ -309,6 +329,13 @@ func (i *DeployUnitServiceImpl) QueryDeployUnit(ctx context.Context, in *deployu
 		return nil, err
 	}
 	i.enrichLaneIntegrityBatch(ctx, set.Items)
+	i.enrichLastReleaseBatch(ctx, set.Items)
+	for _, ins := range set.Items {
+		if ins == nil {
+			continue
+		}
+		ins.Health = deployunit.ListHealthFromStored(ins)
+	}
 	return set, nil
 }
 
@@ -324,6 +351,7 @@ func (i *DeployUnitServiceImpl) DescribeDeployUnit(ctx context.Context, in *depl
 		return nil, err
 	}
 	i.enrichLaneIntegrity(ctx, ins)
+	i.enrichLastReleaseAndAccess(ctx, ins)
 	return ins, nil
 }
 
@@ -387,6 +415,7 @@ func (i *DeployUnitServiceImpl) attachLaneIntegrity(ins *deployunit.DeployUnit, 
 	}
 	view.LaneId = ins.LaneId
 	view.SiblingIds = ids
+	view.Siblings = deployunit.LaneSiblingsFromUnits(units)
 	ins.LaneIntegrity = view
 }
 
@@ -601,4 +630,286 @@ func filterSiblingsExcept(units []*deployunit.DeployUnit, selfID string) []*depl
 		out = append(out, u)
 	}
 	return out
+}
+
+func (i *DeployUnitServiceImpl) enrichLastReleaseAndAccess(ctx context.Context, ins *deployunit.DeployUnit) {
+	if ins == nil {
+		return
+	}
+	serving := deployunit.LooksLikeServing(ins.Exposure, ins.TrafficBinding)
+	url, gwID := resolveGatewayForUnit(ctx, ins)
+	acc := deployunit.ComposeAccess(ins.Exposure, url, serving)
+	acc.GatewayFacilityID = gwID
+	ins.Access = &acc
+
+	sessCand := lastReleaseFromSessions(ctx, ins)
+	deployCand := lastReleaseFromDeploys(ctx, ins)
+	ins.LastRelease = deployunit.ChooseLastRelease(sessCand, deployCand)
+	if ins.LastRelease == nil {
+		return
+	}
+	if strings.TrimSpace(ins.LastRelease.ApplicationReleaseId) == "" && sessCand != nil && sessCand.View != nil {
+		ins.LastRelease.ApplicationReleaseId = sessCand.View.ApplicationReleaseId
+	}
+}
+
+func lastReleaseFromSessions(ctx context.Context, ins *deployunit.DeployUnit) *deployunit.LastReleaseCandidate {
+	q := releasesession.NewQueryReleaseSessionRequest()
+	q.Namespace = ins.Namespace
+	q.ServiceId = ins.ServiceId
+	q.EnvironmentId = ins.EnvironmentId
+	q.PageSize = 20
+	set, err := releasesession.GetService().QueryReleaseSession(ctx, q)
+	if err != nil || set == nil || len(set.Items) == 0 {
+		return nil
+	}
+	var picked *releasesession.ReleaseSession
+	for _, s := range set.Items {
+		if s == nil {
+			continue
+		}
+		if strings.TrimSpace(ins.LaneId) != "" && strings.TrimSpace(s.LaneId) != "" && s.LaneId != ins.LaneId {
+			continue
+		}
+		if strings.TrimSpace(s.DeployUnitId) != "" && s.DeployUnitId != ins.Id && strings.TrimSpace(ins.LaneId) == "" {
+			continue
+		}
+		picked = s
+		break
+	}
+	if picked == nil {
+		return nil
+	}
+	completed := ""
+	at := deployunit.LastReleaseAt(picked.UpdateAt, nil, picked.CreateAt)
+	if !at.IsZero() {
+		completed = at.UTC().Format(time.RFC3339)
+	}
+	art := strings.TrimSpace(picked.ArtifactTag)
+	if art == "" {
+		art = strings.TrimSpace(picked.ArtifactRef)
+	}
+	reason := strings.TrimSpace(picked.Message)
+	if reason == "" {
+		reason = strings.TrimSpace(picked.Remark)
+	}
+	return &deployunit.LastReleaseCandidate{
+		At: at,
+		View: &deployunit.LastReleaseView{
+			Outcome:              deployunit.LastReleaseOutcome(string(picked.Status)),
+			ApplicationReleaseId: picked.ApplicationReleaseId,
+			ReleaseSessionId:     picked.Id,
+			ArtifactRef:          art,
+			Reason:               reason,
+			CompletedAt:          completed,
+		},
+	}
+}
+
+func lastReleaseFromDeploys(ctx context.Context, ins *deployunit.DeployUnit) *deployunit.LastReleaseCandidate {
+	ids := []string{ins.Id}
+	if ins.LaneIntegrity != nil {
+		for _, id := range ins.LaneIntegrity.SiblingIds {
+			id = strings.TrimSpace(id)
+			if id == "" || id == ins.Id {
+				continue
+			}
+			ids = append(ids, id)
+		}
+	}
+	sdSvc := servicedeploy.GetService()
+	var best *servicedeploy.ServiceDeploy
+	var bestAt time.Time
+	for _, uid := range ids {
+		q := servicedeploy.NewQueryServiceDeployRequest()
+		q.Namespace = ins.Namespace
+		q.DeployUnitId = uid
+		q.PageSize = 8
+		set, err := sdSvc.QueryServiceDeploy(ctx, q)
+		if err != nil || set == nil {
+			continue
+		}
+		for _, d := range set.Items {
+			if d == nil {
+				continue
+			}
+			at := deployunit.LastReleaseAt(d.UpdateAt, d.FinishedAt, d.CreateAt)
+			if best == nil || at.After(bestAt) {
+				best = d
+				bestAt = at
+			}
+		}
+	}
+	if best == nil {
+		return nil
+	}
+	return lastReleaseCandidateFromDeploy(best)
+}
+
+func lastReleaseCandidateFromDeploy(best *servicedeploy.ServiceDeploy) *deployunit.LastReleaseCandidate {
+	if best == nil {
+		return nil
+	}
+	art := strings.TrimSpace(best.ArtifactTag)
+	if art == "" {
+		art = strings.TrimSpace(best.ArtifactRef)
+	}
+	reason := strings.TrimSpace(best.Message)
+	if reason == "" {
+		reason = strings.TrimSpace(best.Remark)
+	}
+	outcome := deployunit.LastReleaseOutcomeFromDeploy(string(best.Status), best.RollbackFromDeployId)
+	if outcome == deployunit.LAST_RELEASE_ROLLED_BACK && reason == "" {
+		reason = "已回滚到基线"
+	}
+	bestAt := deployunit.LastReleaseAt(best.UpdateAt, best.FinishedAt, best.CreateAt)
+	completed := ""
+	if !bestAt.IsZero() {
+		completed = bestAt.UTC().Format(time.RFC3339)
+	}
+	return &deployunit.LastReleaseCandidate{
+		At: bestAt,
+		View: &deployunit.LastReleaseView{
+			Outcome:              outcome,
+			ApplicationReleaseId: deployunit.ParseRemarkLabeledID(best.Remark, "application_release"),
+			ReleaseSessionId:     strings.TrimSpace(best.ReleaseSessionId),
+			ServiceDeployId:      best.Id,
+			ArtifactRef:          art,
+			Reason:               reason,
+			CompletedAt:          completed,
+		},
+	}
+}
+
+func (i *DeployUnitServiceImpl) enrichLastReleaseBatch(ctx context.Context, items []*deployunit.DeployUnit) {
+	if len(items) == 0 {
+		return
+	}
+	ids := make([]string, 0, len(items))
+	ns := ""
+	seen := map[string]struct{}{}
+	for _, ins := range items {
+		if ins == nil || strings.TrimSpace(ins.Id) == "" {
+			continue
+		}
+		if _, ok := seen[ins.Id]; ok {
+			continue
+		}
+		seen[ins.Id] = struct{}{}
+		ids = append(ids, ins.Id)
+		if ns == "" {
+			ns = ins.Namespace
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	db := datasource.DBFromCtx(ctx)
+	sub := db.Model(&servicedeploy.ServiceDeploy{}).
+		Select("deploy_unit_id, MAX(create_at) as max_at").
+		Where("namespace = ? AND deploy_unit_id IN ?", ns, ids).
+		Group("deploy_unit_id")
+	var rows []*servicedeploy.ServiceDeploy
+	err := db.Table("mdeploy_service_deploys AS d").
+		Joins("INNER JOIN (?) AS t ON d.deploy_unit_id = t.deploy_unit_id AND d.create_at = t.max_at", sub).
+		Where("d.namespace = ? AND d.deploy_unit_id IN ?", ns, ids).
+		Find(&rows).Error
+	if err != nil {
+		return
+	}
+	latest := map[string]*servicedeploy.ServiceDeploy{}
+	for _, d := range rows {
+		if d == nil {
+			continue
+		}
+		prev := latest[d.DeployUnitId]
+		if prev == nil || d.CreateAt.After(prev.CreateAt) {
+			latest[d.DeployUnitId] = d
+		}
+	}
+	arBySess := map[string]string{}
+	sessIDs := make([]string, 0)
+	seenSess := map[string]struct{}{}
+	for _, d := range latest {
+		if d == nil {
+			continue
+		}
+		sid := strings.TrimSpace(d.ReleaseSessionId)
+		if sid == "" {
+			continue
+		}
+		if _, ok := seenSess[sid]; ok {
+			continue
+		}
+		seenSess[sid] = struct{}{}
+		sessIDs = append(sessIDs, sid)
+	}
+	if len(sessIDs) > 0 {
+		var sessRows []*releasesession.ReleaseSession
+		_ = db.Model(&releasesession.ReleaseSession{}).
+			Select("id, application_release_id").
+			Where("namespace = ? AND id IN ?", ns, sessIDs).
+			Find(&sessRows).Error
+		for _, s := range sessRows {
+			if s == nil {
+				continue
+			}
+			if ar := strings.TrimSpace(s.ApplicationReleaseId); ar != "" {
+				arBySess[s.Id] = ar
+			}
+		}
+	}
+	for _, ins := range items {
+		if ins == nil {
+			continue
+		}
+		cand := lastReleaseCandidateFromDeploy(latest[ins.Id])
+		if cand != nil && cand.View != nil {
+			if strings.TrimSpace(cand.View.ApplicationReleaseId) == "" && cand.View.ReleaseSessionId != "" {
+				if ar := arBySess[cand.View.ReleaseSessionId]; ar != "" {
+					cand.View.ApplicationReleaseId = ar
+				}
+			}
+			ins.LastRelease = cand.View
+		}
+	}
+}
+
+func resolveGatewayForUnit(ctx context.Context, ins *deployunit.DeployUnit) (dataplaneURL, facilityID string) {
+	if ins == nil {
+		return "", ""
+	}
+	gwSvc := gateway.GetService()
+	ref := ""
+	if ins.TrafficBinding != nil {
+		ref = strings.TrimSpace(ins.TrafficBinding.GatewayFacilityRef)
+	}
+	if ref != "" {
+		if gw, err := gwSvc.DescribeGateway(ctx, ref, ins.Namespace); err == nil && gw != nil {
+			return strings.TrimSpace(gw.DataplaneURL), strings.TrimSpace(gw.FacilityId)
+		}
+		return "", ref
+	}
+	q := gateway.NewQueryGatewayRequest()
+	q.Namespace = ins.Namespace
+	q.EnvironmentId = ins.EnvironmentId
+	q.PageSize = 5
+	set, err := gwSvc.QueryGateway(ctx, q)
+	if err != nil || set == nil {
+		return "", ""
+	}
+	for _, gw := range set.Items {
+		if gw == nil {
+			continue
+		}
+		if u := strings.TrimSpace(gw.DataplaneURL); u != "" {
+			return u, strings.TrimSpace(gw.FacilityId)
+		}
+	}
+	return "", ""
+}
+
+func dataplaneURLForUnit(ctx context.Context, ins *deployunit.DeployUnit) string {
+	u, _ := resolveGatewayForUnit(ctx, ins)
+	return u
 }

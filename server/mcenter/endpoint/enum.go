@@ -22,4 +22,6 @@ const (
 	META_OPEN_TO_API_KEY = "open_to_api_key"
 	// META_REQUIRED_APPROVAL_KEY 调用须执行审批（pending → 人批 → 执行）
 	META_REQUIRED_APPROVAL_KEY = "required_approval"
+	// META_APPROVAL_ACTIONS_KEY 同一路由按 JSON action 子集拦截（逗号分隔）
+	META_APPROVAL_ACTIONS_KEY = "approval_actions"
 )

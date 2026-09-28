@@ -132,6 +132,12 @@ func (e *RouteEntry) LoadMeta(meta map[string]any) {
 	e.RequiredAudit = GetRouteMeta[bool](meta, META_REQUIRED_AUDIT_KEY)
 	e.RequiredApproval = GetRouteMeta[bool](meta, META_REQUIRED_APPROVAL_KEY)
 	e.RequiredNamespace = GetRouteMeta[bool](meta, META_REQUIRED_NAMESPACE_KEY)
+	if acts := GetRouteMeta[string](meta, META_APPROVAL_ACTIONS_KEY); acts != "" {
+		if e.Extras == nil {
+			e.Extras = map[string]string{}
+		}
+		e.Extras[META_APPROVAL_ACTIONS_KEY] = acts
+	}
 	if e.Perm != "" {
 		e.RequiredPerm = true
 	}

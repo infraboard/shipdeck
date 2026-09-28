@@ -7,15 +7,37 @@
         </a-button>
         <div class="detail-hero-main">
           <div class="detail-hero-title-row">
-            <h1 class="detail-hero-title">{{ isRuntime ? '签发 Runtime Token' : '创建 API Key' }}</h1>
+            <h1 class="detail-hero-title">
+              {{
+                isEdit
+                  ? isAgentSa
+                    ? '调整智能体 Key 能力'
+                    : '调整 API Key 能力'
+                  : isRuntime
+                    ? '签发 Runtime Token'
+                    : isAgentSa
+                      ? '签发智能体 Key'
+                      : '创建 API Key'
+              }}
+            </h1>
             <a-tag color="arcoblue" size="medium">Service Account</a-tag>
             <a-tag v-if="saName" color="purple" size="medium">{{ saName }}</a-tag>
+            <a-tag v-if="isAgentSa && !isRuntime" color="purple" size="medium">项目智能体</a-tag>
             <a-tag v-if="isRuntime" color="orangered" size="medium">短时票</a-tag>
           </div>
           <p class="detail-hero-desc">
-            <template v-if="isRuntime">
+            <template v-if="isEdit">
+              调整已签发 Key 的能力范围；明文与有效期不变，MCP / CI 无需更换令牌。勾选「查看 Job」等开放只读项后保存即可。
+            </template>
+            <template v-else-if="isRuntime">
               为本次 Pipeline / Job 签发短时 Bearer（≤60 分钟），用于调用开放 HTTP API；
               不要替代长期 API Key，也不要注入到 Agent 环境变量长期保存。
+            </template>
+            <template v-else-if="isAgentSa">
+              为本机
+              {{ agentClientLabel(options?.service_account?.agent_client) || '目标客户端' }}
+              签发 Key：已预填名称与开放只读 scopes，确认后即可创建；明文只展示一次，写入本机
+              MCP，勿提交仓库。
             </template>
             <template v-else>
               为自动化（CI / 脚本）签发机器凭证：按最小权限勾选 scopes，仅可调用对 API Key 开放的接口。
@@ -33,7 +55,7 @@
           <a-button @click="goBack">取消</a-button>
           <a-tooltip v-if="submitBlockReason" :content="submitBlockReason">
             <span class="disabled-btn-wrap">
-              <a-button type="primary" :disabled="true">{{ isRuntime ? '签发' : '创建' }}</a-button>
+              <a-button type="primary" :disabled="true">{{ primaryActionLabel }}</a-button>
             </span>
           </a-tooltip>
           <a-button
@@ -42,7 +64,7 @@
             :loading="submitting"
             @click="openConfirm"
           >
-            {{ isRuntime ? '签发' : '创建' }}
+            {{ primaryActionLabel }}
           </a-button>
         </div>
       </section>
@@ -50,8 +72,14 @@
       <div v-if="options" class="detail-body apikey-form-layout">
         <div class="form-card page-panel apikey-main">
           <a-alert type="info" show-icon class="apikey-alert">
-            <template v-if="isRuntime">
+            <template v-if="isEdit">
+              仅调整 scopes / 名称；明文令牌不变。保存后 Agent 可用 get_my_capabilities 看到新能力；建议重选「全部开放只读」以包含「查看 Job」。
+            </template>
+            <template v-else-if="isRuntime">
               Runtime Token 不落长期 Key 列表；Scopes 必须是该服务账号角色能力的子集。
+            </template>
+            <template v-else-if="isAgentSa">
+              已按「开放只读」预选 scopes（⊆ 本智能体角色）。需要写知识 / 跑流水线等时再改档位或增选；勿勾选交付/运维密钥同步。
             </template>
             <template v-else>
               Scopes 必须是该服务账号角色能力的子集。勾选写能力（run / manage / write）前请确认 CI
@@ -64,15 +92,20 @@
             <a-form-item v-if="!isRuntime" label="名称" required>
               <a-input
                 v-model="form.name"
-                placeholder="如 github-actions / sync-artifacts"
+                :placeholder="isAgentSa ? '如 cursor-mcp / copilot-key' : '如 github-actions / sync-artifacts'"
                 allow-clear
                 :max-length="64"
               />
-              <template #extra>用于列表识别来源，建议与 CI Job / 脚本名一致。</template>
+              <template #extra>
+                <template v-if="isAgentSa">
+                  已按目标客户端预填；用于列表区分多把 Key，可改。
+                </template>
+                <template v-else>用于列表识别来源，建议与 CI Job / 脚本名一致。</template>
+              </template>
             </a-form-item>
 
-            <a-form-item :label="isRuntime ? 'TTL' : '有效期'" required>
-              <div v-if="!isRuntime" class="expire-cards">
+            <a-form-item v-if="!isRuntime && !isEdit" :label="'有效期'" required>
+              <div class="expire-cards">
                 <button
                   v-for="opt in expireOptions"
                   :key="String(opt.value)"
@@ -85,7 +118,9 @@
                   <span class="expire-card-desc">{{ opt.desc }}</span>
                 </button>
               </div>
-              <div v-else class="expire-cards">
+            </a-form-item>
+            <a-form-item v-else-if="isRuntime" label="TTL" required>
+              <div class="expire-cards">
                 <button
                   v-for="opt in runtimeTtlOptions"
                   :key="String(opt.value)"
@@ -98,16 +133,12 @@
                   <span class="expire-card-desc">{{ opt.desc }}</span>
                 </button>
               </div>
-              <template #extra>
-                {{
-                  isRuntime
-                    ? '仅用于本次调用开放 API；过期即失效，请勿当作长期密钥保存。'
-                    : '行业实践建议设过期并轮换；永不过期仅用于长期基础设施集成。'
-                }}
-              </template>
             </a-form-item>
+            <a-alert v-else-if="isEdit" type="normal" show-icon class="apikey-alert">
+              有效期与明文令牌保持不变；若需换密钥请用列表「轮换」。
+            </a-alert>
 
-            <template v-if="!isRuntime">
+            <template v-if="!isRuntime && !isAgentSa && !isEdit">
               <h3 class="section-title">同步为交付密钥（可选）</h3>
               <a-form-item label="同步 Secret">
                 <a-tooltip :content="syncDenyReason" :disabled="!syncDenyReason">
@@ -213,7 +244,12 @@
             </template>
 
             <h3 class="section-title">场景预设</h3>
-            <p class="section-lead">一键套用常见场景，仍可继续增删单个 scope。</p>
+            <p class="section-lead">
+              <template v-if="isAgentSa">
+                已默认套用「开放只读」；升档写面时再换预设或勾选单项即可。
+              </template>
+              <template v-else>一键套用常见场景，仍可继续增删单个 scope。</template>
+            </p>
             <div v-if="options.presets?.length" class="preset-grid">
               <button
                 v-for="p in options.presets"
@@ -254,7 +290,15 @@
               show-icon
               class="apikey-alert"
             >
-              已勾选写操作能力（run / write / manage / execute）。请确认 CI 确需变更资源，否则改用只读预设。
+              <template v-if="isEdit">
+                已勾选写操作能力。确认本智能体确需写面后再保存。
+              </template>
+              <template v-else-if="isAgentSa">
+                已勾选写操作能力。高危接口仍走执行审批；确认本智能体档位确需写面后再创建。
+              </template>
+              <template v-else>
+                已勾选写操作能力（run / write / manage / execute）。请确认 CI 确需变更资源，否则改用只读预设。
+              </template>
             </a-alert>
 
             <div v-if="filteredGroups.length" class="scope-groups">
@@ -345,7 +389,13 @@
 
         <aside class="form-card page-panel apikey-side">
           <h3 class="section-title">怎么用</h3>
-          <ol class="usage-steps">
+          <ol v-if="isAgentSa" class="usage-steps">
+            <li>签发后<strong>立即复制</strong>明文 Key（只展示一次）。</li>
+            <li>下载二进制，填绝对路径，复制 MCP JSON 到 <code>.cursor/mcp.json</code>。</li>
+            <li>本页测通 → Reload → Tools & MCP 启用；Configure 见 Connected + Tools。</li>
+            <li>开 Agent 对话，用自然语言问（如「当前空间有哪些流水线模板」）；不必记 Tool 名。</li>
+          </ol>
+          <ol v-else class="usage-steps">
             <li>创建后<strong>立即复制</strong>明文 Key（只展示一次）。</li>
             <li>写入 CI Secret / 本地环境变量，勿提交到 Git。</li>
             <li>请求头携带 Bearer，仅调用下方开放接口。</li>
@@ -405,7 +455,15 @@
 
     <a-modal
       v-model:visible="confirmVisible"
-      :title="isRuntime ? '确认签发 Runtime Token' : '确认创建 API Key'"
+      :title="
+        isEdit
+          ? '确认调整 Key 能力'
+          : isRuntime
+            ? '确认签发 Runtime Token'
+            : isAgentSa
+              ? '确认签发智能体 Key'
+              : '确认创建 API Key'
+      "
       :footer="false"
       unmount-on-close
       :width="520"
@@ -414,14 +472,15 @@
       <a-descriptions :column="1" size="large" bordered>
         <a-descriptions-item v-if="!isRuntime" label="名称">{{ form.name }}</a-descriptions-item>
         <a-descriptions-item label="服务账号">{{ saName || '—' }}</a-descriptions-item>
-        <a-descriptions-item :label="isRuntime ? 'TTL' : '有效期'">{{ expireLabel }}</a-descriptions-item>
-        <a-descriptions-item v-if="!isRuntime && form.sync_to_secret" label="同步交付密钥">
+        <a-descriptions-item v-if="!isEdit" :label="isRuntime ? 'TTL' : '有效期'">{{ expireLabel }}</a-descriptions-item>
+        <a-descriptions-item v-if="isEdit" label="明文令牌">不变（无需更新 MCP）</a-descriptions-item>
+        <a-descriptions-item v-if="!isEdit && !isRuntime && form.sync_to_secret" label="同步交付密钥">
           {{ previewSecretName }}（L3 空白名单）
         </a-descriptions-item>
-        <a-descriptions-item v-if="!isRuntime && form.sync_to_ops_secret" label="同步运维密钥">
+        <a-descriptions-item v-if="!isEdit && !isRuntime && form.sync_to_ops_secret" label="同步运维密钥">
           {{ previewOpsSecretName }}（L3 空白名单）
         </a-descriptions-item>
-        <a-descriptions-item v-if="!isRuntime && form.enable_encryption" label="应用层加密">
+        <a-descriptions-item v-if="!isEdit && !isRuntime && form.enable_encryption" label="应用层加密">
           启用{{ form.force_sealed_sensitive ? ' · 强制密封' : '' }}（创建后下载私钥）
         </a-descriptions-item>
         <a-descriptions-item label="Scopes">
@@ -443,29 +502,30 @@
         class="apikey-alert"
         style="margin-top: 12px"
       >
-        包含写操作 scopes，{{ isRuntime ? '签发' : '创建' }}后即可调用变更类开放接口。
+        包含写操作 scopes，{{ isRuntime || isAgentSa ? '签发' : '创建' }}后即可调用变更类开放接口。
       </a-alert>
       <ModalSubmitFooter
-        :ok-text="isRuntime ? '确认签发' : '确认创建'"
+        :ok-text="isEdit ? '确认保存' : isRuntime ? '确认签发' : isAgentSa ? '确认签发' : '确认创建'"
         :loading="submitting"
         block-reason=""
         @cancel="confirmVisible = false"
-        @ok="doCreate"
+        @ok="() => (isEdit ? doUpdate() : doCreate())"
       />
     </a-modal>
 
     <a-modal
       v-model:visible="secretVisible"
-      title="请立即保存 API Key"
+      :title="isAgentSa ? 'Key 已签发 · 完成本机接入' : '请立即保存 API Key'"
       :footer="false"
       :mask-closable="false"
       :esc-to-close="false"
       :closable="false"
       unmount-on-close
-      :width="640"
+      :width="isAgentSa ? 760 : 640"
+      class="apikey-secret-modal"
     >
       <a-alert type="warning" show-icon class="apikey-alert">
-        明文仅展示一次。关闭后无法再次查看，请先复制或下载到密钥库。
+        明文仅展示一次。关闭后无法再次查看，请先复制到本机配置或密钥库。
       </a-alert>
       <a-alert
         v-if="linkedSecretWarning"
@@ -478,10 +538,42 @@
       <div class="secret-box">
         <code>{{ createdSecret }}</code>
         <a-space>
-          <a-button type="primary" @click="copySecret">复制</a-button>
+          <a-button type="primary" @click="copySecret">复制 Key</a-button>
           <a-button @click="downloadSecret">下载 .txt</a-button>
         </a-space>
       </div>
+
+      <template v-if="isAgentSa && createdSecret">
+        <ol class="secret-next-steps">
+          <li>复制 Key；下方 JSON 已带入 Key，确认 command 为<strong>绝对路径</strong>。</li>
+          <li>配置放到 <code>.cursor/mcp.json</code>；本页可先「测连通」。</li>
+          <li>Reload Window → Tools & MCP 启用；Configure：Local=<strong>Connected</strong> 且有 Tools。</li>
+          <li>开 Agent 对话，用自然语言问空间数据（工作台第 4 步有可复制示例）。</li>
+        </ol>
+        <div class="probe-row">
+          <a-button
+            type="outline"
+            size="small"
+            :loading="probeLoading"
+            @click="runCatalogProbe"
+          >
+            测连通（catalog）
+          </a-button>
+          <span v-if="probeResult" class="probe-result" :class="{ 'is-ok': probeResult.ok && !probeResult.namespace_mismatch, 'is-bad': !probeResult.ok }">
+            {{ probeResultText }}
+          </span>
+        </div>
+        <AgentClientSetupPanel
+          :key="`mcp-${options?.service_account?.agent_client || 'cursor'}-${createdSecret.slice(0, 8)}`"
+          :namespace="nsCode"
+          :api-key="createdSecret"
+          :default-client="options?.service_account?.agent_client || 'cursor'"
+          compact
+          :show-intro="false"
+          :show-install="true"
+        />
+      </template>
+
       <div v-if="linkedSecretName" class="usage-block secret-usage">
         <div class="usage-label">已同步交付密钥</div>
         <code>{{ linkedSecretName }}</code>
@@ -512,32 +604,46 @@
           <code>POST /api/devops-server/v1/secret/{'{id}'}/resolve</code>
         </p>
       </div>
-      <div class="usage-block secret-usage">
-        <div class="usage-label">鉴权头</div>
-        <code>Authorization: Bearer {{ createdSecret }}</code>
-      </div>
-      <div class="usage-block secret-usage">
-        <div class="usage-label">快速验证</div>
-        <pre class="usage-pre">{{ verifyCurl }}</pre>
-        <a-space style="margin-top: 8px">
-          <a-button @click="copyCurl">复制 curl</a-button>
-          <a-button v-if="apiDocUI" @click="openApiDoc()">打开 API Doc</a-button>
-        </a-space>
-      </div>
+
+      <template v-if="!isAgentSa">
+        <div class="usage-block secret-usage">
+          <div class="usage-label">鉴权头</div>
+          <code>Authorization: Bearer {{ createdSecret }}</code>
+        </div>
+        <div class="usage-block secret-usage">
+          <div class="usage-label">快速验证</div>
+          <pre class="usage-pre">{{ verifyCurl }}</pre>
+          <a-space style="margin-top: 8px">
+            <a-button @click="copyCurl">复制 curl</a-button>
+            <a-button v-if="apiDocUI" @click="openApiDoc()">打开 API Doc</a-button>
+          </a-space>
+        </div>
+      </template>
+
       <div class="usage-meta secret-meta">
         <div>有效期：{{ createdExpireLabel }}</div>
         <div>Scopes：{{ selectedItems.map((i) => i.display_name || i.code).join('、') }}</div>
       </div>
       <a-checkbox v-model="secretAck" class="secret-ack">
-        我已将 Key{{ createdEncKid ? ' 与加密私钥' : '' }}保存到安全位置（CI Secret / 密钥库）
+        <template v-if="isAgentSa">
+          我已将 Key 写入本机 {{ agentClientLabel(options?.service_account?.agent_client) || '客户端' }}
+          配置（或密钥库）{{ createdEncKid ? '，并保存加密私钥' : '' }}
+        </template>
+        <template v-else>
+          我已将 Key{{ createdEncKid ? ' 与加密私钥' : '' }}保存到安全位置（CI Secret / 密钥库）
+        </template>
       </a-checkbox>
       <div class="secret-footer">
         <a-tooltip v-if="!secretAck" content="请先勾选「我已保存」">
           <span class="disabled-btn-wrap">
-            <a-button type="primary" :disabled="true">完成并返回列表</a-button>
+            <a-button type="primary" :disabled="true">
+              {{ isAgentSa ? '完成并回工作台' : '完成并返回列表' }}
+            </a-button>
           </span>
         </a-tooltip>
-        <a-button v-else type="primary" @click="finishAfterSecret">完成并返回列表</a-button>
+        <a-button v-else type="primary" @click="finishAfterSecret">
+          {{ isAgentSa ? '完成并回工作台' : '完成并返回列表' }}
+        </a-button>
       </div>
     </a-modal>
   </div>
@@ -550,14 +656,19 @@ import { Message } from '@arco-design/web-vue'
 import { IconLeft } from '@arco-design/web-vue/es/icon'
 import API from '@/api'
 import ModalSubmitFooter from '@/components/ModalSubmitFooter.vue'
+import AgentClientSetupPanel from '@/components/AgentClientSetupPanel.vue'
 import { useFootprintBack } from '@/composables/useFootprintBack'
 import { hasPerm, permDenyReason } from '@/utils/perm'
 import { downloadTextFile, generateMleKeyPair, MLE_ALG_RSA } from '@/utils/mleCrypto'
+import { isAiAgentAccount, probeAssistantCatalog } from '@/utils/agentClientGuides'
+import { agentClientLabel } from '@/utils/aiCatalog'
 
 const route = useRoute()
 const router = useRouter()
 const nsId = computed(() => route.params.id)
 const saId = computed(() => route.params.saId)
+const keyId = computed(() => route.params.keyId)
+const isEdit = computed(() => !!keyId.value && route.name === 'ServiceAccountApiKeyEdit')
 const { goBack } = useFootprintBack({
   name: 'ServiceAccountApiKeyList',
   params: { id: route.params.id, saId: route.params.saId },
@@ -579,7 +690,7 @@ const form = ref({
   enc_ack: false,
   force_sealed_sensitive: false,
 })
-const isRuntime = computed(() => String(route.query.runtime || '') === '1')
+const isRuntime = computed(() => !isEdit.value && String(route.query.runtime || '') === '1')
 const scopeKeyword = ref('')
 const onlyOpenAPI = ref(true)
 const activePreset = ref('')
@@ -596,14 +707,65 @@ const secretAck = ref(false)
 const createdEncKid = ref('')
 const createdEncFingerprint = ref('')
 const createdPrivatePem = ref('')
+const probeLoading = ref(false)
+const probeResult = ref(null)
 
-const expireOptions = [
-  { value: 30, label: '30 天', desc: '短期 CI' },
-  { value: 90, label: '90 天', desc: '推荐轮换' },
-  { value: 180, label: '180 天', desc: '半年集成' },
-  { value: 365, label: '365 天', desc: '长期上限' },
-  { value: 0, label: '永不过期', desc: '需主动吊销' },
-]
+const probeResultText = computed(() => {
+  const r = probeResult.value
+  if (!r) return ''
+  if (!r.ok) return `失败：${r.error || r.status}`
+  const ns = r.bound_namespace || '—'
+  const cred = r.credential || {}
+  const who = cred.subject_name || cred.name || ''
+  if (r.namespace_mismatch && r.warning) {
+    return `空间不一致：${r.warning}`
+  }
+  return who ? `Key 有效 · ${who} · 空间 ${ns}` : `Key 有效 · 空间 ${ns}`
+})
+
+const runCatalogProbe = async () => {
+  if (!createdSecret.value) {
+    Message.warning('无明文 Key')
+    return
+  }
+  probeLoading.value = true
+  probeResult.value = null
+  try {
+    const r = await probeAssistantCatalog(createdSecret.value, undefined, {
+      expectedNamespace: nsCode.value,
+    })
+    probeResult.value = r
+    if (r.ok) {
+      if (r.namespace_mismatch) {
+        Message.warning(r.warning || '空间不一致')
+      } else {
+        Message.success('Key 有效，请按弹窗步骤写入客户端配置')
+      }
+    } else {
+      Message.error(r.error || '连通失败')
+    }
+  } finally {
+    probeLoading.value = false
+  }
+}
+
+const expireOptions = computed(() =>
+  isAgentSa.value
+    ? [
+        { value: 30, label: '30 天', desc: '试用 / 排障' },
+        { value: 90, label: '90 天', desc: '推荐' },
+        { value: 180, label: '180 天', desc: '半年' },
+        { value: 365, label: '365 天', desc: '长期上限' },
+        { value: 0, label: '永不过期', desc: '需主动吊销' },
+      ]
+    : [
+        { value: 30, label: '30 天', desc: '短期 CI' },
+        { value: 90, label: '90 天', desc: '推荐轮换' },
+        { value: 180, label: '180 天', desc: '半年集成' },
+        { value: 365, label: '365 天', desc: '长期上限' },
+        { value: 0, label: '永不过期', desc: '需主动吊销' },
+      ],
+)
 
 const runtimeTtlSecond = ref(1800)
 const runtimeTtlOptions = [
@@ -616,6 +778,19 @@ const WRITE_ACTIONS = new Set(['run', 'write', 'manage', 'execute', 'create', 'r
 const saName = computed(
   () => options.value?.service_account?.display_name || options.value?.service_account?.user_name || '',
 )
+const nsCode = computed(() => options.value?.namespace || '')
+const isAgentSa = computed(() => {
+  if (isRuntime.value) return false
+  if (['ai_reader', 'ai_agent'].includes(String(route.query.purpose || ''))) return true
+  return isAiAgentAccount(options.value?.service_account)
+})
+
+const primaryActionLabel = computed(() => {
+  if (isEdit.value) return '保存能力'
+  if (isRuntime.value) return '签发'
+  if (isAgentSa.value) return '签发 Key'
+  return '创建'
+})
 
 const apiDocUI = computed(() => options.value?.usage?.api_doc_ui || '/api/devops-server/v1/apidoc/ui.html')
 const apiDocJSON = computed(
@@ -692,7 +867,7 @@ const expireLabel = computed(() => {
     const hit = runtimeTtlOptions.find((o) => o.value === runtimeTtlSecond.value)
     return hit ? `${hit.label}（${hit.desc}）` : `${runtimeTtlSecond.value}s`
   }
-  const hit = expireOptions.find((o) => o.value === form.value.expire_days)
+  const hit = expireOptions.value.find((o) => o.value === form.value.expire_days)
   return hit ? `${hit.label}（${hit.desc}）` : '—'
 })
 
@@ -728,6 +903,7 @@ const onSyncOpsToggle = (on) => {
 const submitBlockReason = computed(() => {
   if (!isRuntime.value && !form.value.name?.trim()) return '请填写 Key 名称'
   if (!form.value.scopes?.length) return '请至少选择一个 scope'
+  if (isEdit.value) return ''
   if (!isRuntime.value && (form.value.expire_days === null || form.value.expire_days === undefined)) {
     return '请选择有效期'
   }
@@ -823,21 +999,84 @@ const clearScopes = () => {
   activePreset.value = ''
 }
 
+const applyAgentDefaults = () => {
+  if (isRuntime.value || !isAgentSa.value) return
+  // 名称：按目标客户端预填，用户可改
+  if (!form.value.name?.trim()) {
+    const client = String(options.value?.service_account?.agent_client || '').trim() || 'agent'
+    const safe = client.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'agent'
+    form.value.name = `${safe}-mcp`
+  }
+  // 智能体默认不开同步密钥 / MLE（MCP 本机持 Key）
+  form.value.sync_to_secret = false
+  form.value.sync_ack = false
+  form.value.sync_to_ops_secret = false
+  form.value.sync_ops_ack = false
+  form.value.enable_encryption = false
+  form.value.enc_ack = false
+  form.value.force_sealed_sensitive = false
+  // 有效期保持 90 天（已是表单初始值）；高危由后端强制
+  if (form.value.expire_days === null || form.value.expire_days === undefined) {
+    form.value.expire_days = 90
+  }
+}
+
 const loadOptions = async () => {
   try {
     loading.value = true
     options.value = await API.mcenter.ServiceAccountAPIKeyScopeOptions(nsId.value, saId.value)
     const items = options.value?.items || []
     onlyOpenAPI.value = items.some((i) => i.has_open_api)
-    const openRead = (options.value?.presets || []).find((p) => p.key === 'all_open_read')
+
+    if (isEdit.value) {
+      const detail = await API.mcenter.ServiceAccountAPIKeyDetail(
+        nsId.value,
+        saId.value,
+        keyId.value,
+      )
+      if (detail?.locked) {
+        Message.error('Key 已吊销，无法调整能力')
+        goBack()
+        return
+      }
+      if (detail?.expired) {
+        Message.error('Key 已过期，无法调整能力')
+        goBack()
+        return
+      }
+      form.value.name = detail?.name || ''
+      form.value.scopes = [...(detail?.scopes || [])]
+      activePreset.value = ''
+      return
+    }
+
+    applyAgentDefaults()
+    const presets = options.value?.presets || []
+    // 智能体优先「开放只读」；若无则全选有开放接口的只读项
+    const openRead = presets.find((p) => p.key === 'all_open_read')
     if (openRead?.scopes?.length) {
       applyPreset(openRead)
+    } else if (isAgentSa.value && !form.value.scopes?.length) {
+      const readCodes = items
+        .filter((i) => i.has_open_api && !isWriteScopeCode(i.code))
+        .map((i) => i.code)
+      if (readCodes.length) {
+        form.value.scopes = readCodes
+        activePreset.value = ''
+      }
     }
   } catch {
     options.value = null
+    if (isEdit.value) Message.error('加载 Key 失败')
   } finally {
     loading.value = false
   }
+}
+
+const isWriteScopeCode = (code) => {
+  const parts = String(code || '').toLowerCase().split(/[:.]/)
+  const action = parts[parts.length - 1] || ''
+  return WRITE_ACTIONS.has(action)
 }
 
 const openConfirm = () => {
@@ -846,6 +1085,30 @@ const openConfirm = () => {
     return
   }
   confirmVisible.value = true
+}
+
+const doUpdate = async () => {
+  if (submitBlockReason.value) {
+    Message.error(submitBlockReason.value)
+    return
+  }
+  try {
+    submitting.value = true
+    await API.mcenter.UpdateServiceAccountAPIKey(nsId.value, saId.value, keyId.value, {
+      name: form.value.name.trim(),
+      scopes: form.value.scopes,
+    })
+    confirmVisible.value = false
+    Message.success('能力已更新；明文不变，可直接继续用现有 MCP Key')
+    router.replace({
+      name: 'ServiceAccountApiKeyDetail',
+      params: { id: nsId.value, saId: saId.value, keyId: keyId.value },
+    })
+  } catch (e) {
+    Message.error(e?.message || '保存失败')
+  } finally {
+    submitting.value = false
+  }
 }
 
 const doCreate = async () => {
@@ -903,6 +1166,7 @@ const doCreate = async () => {
       }
     }
     createdSecret.value = resp?.access_token || ''
+    probeResult.value = null
     linkedSecretId.value = resp?.linked_secret_id || ''
     linkedSecretName.value = resp?.linked_secret_name || ''
     linkedOpsSecretId.value = resp?.linked_ops_secret_id || ''
@@ -1442,6 +1706,47 @@ onMounted(loadOptions)
 
 .secret-usage {
   margin-top: 8px;
+}
+
+.probe-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 10px;
+}
+
+.probe-result {
+  font-size: 12px;
+  color: var(--color-text-3);
+}
+
+.probe-result.is-ok {
+  color: rgb(var(--success-6));
+}
+
+.probe-result.is-bad {
+  color: rgb(var(--danger-6));
+}
+
+.secret-next-steps {
+  margin: 12px 0 0;
+  padding: 12px 12px 12px 28px;
+  border: 1px solid var(--color-border-2);
+  background: var(--color-fill-1);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--color-text-2);
+}
+
+.secret-next-steps li + li {
+  margin-top: 6px;
+}
+
+.secret-next-steps code {
+  font-size: 11px;
+  padding: 0 4px;
+  background: var(--color-fill-2);
 }
 
 @media (max-width: 1100px) {

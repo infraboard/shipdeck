@@ -69,6 +69,24 @@ func (h *TaskRestfulApiHandler) QueryTask(r *restful.Request, w *restful.Respons
 	})
 }
 
+func (h *TaskRestfulApiHandler) QueryTaskAnalytics(r *restful.Request, w *restful.Response) {
+	req := &task.QueryTaskAnalyticsRequest{}
+	if err := binding.Query.Bind(r.Request, req); err != nil {
+		response.Failed(w, err)
+		return
+	}
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		req.Namespace = tk.CurrentNamespace()
+	}
+
+	ins, err := h.svc.QueryTaskAnalytics(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, ins)
+}
+
 func (h *TaskRestfulApiHandler) CancelTask(r *restful.Request, w *restful.Response) {
 	req := &task.CancelTaskRequest{}
 	_ = r.ReadEntity(req)

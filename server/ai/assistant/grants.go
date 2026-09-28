@@ -4,9 +4,9 @@ import (
 	"context"
 	"strings"
 
+	shipapidoc "github.com/infraboard/shipdeck/server/docs/apidoc"
 	"github.com/infraboard/shipdeck/server/mcenter/authz"
 	"github.com/infraboard/shipdeck/server/mcenter/token"
-	shipapidoc "github.com/infraboard/shipdeck/server/docs/apidoc"
 )
 
 // EnrichOpenAPISearchWithGrants 为检索结果标注当前凭证是否可调用。
@@ -56,7 +56,9 @@ func canCallOpenAPI(tk *token.Token, eff *authz.EffectiveAuthz, op shipapidoc.Op
 	}
 
 	if tk.IsAPIToken() && !op.OpenToAPIKey {
-		return false, "not_open_to_api_key"
+		if !authz.APIKeyDebugOpensRoute(eff, perm) {
+			return false, "not_open_to_api_key"
+		}
 	}
 
 	if !authz.HasPermission(eff.Permissions, perm) {
@@ -64,6 +66,10 @@ func canCallOpenAPI(tk *token.Token, eff *authz.EffectiveAuthz, op shipapidoc.Op
 			return false, "missing_role_perm"
 		}
 		return false, "missing_perm"
+	}
+
+	if tk.IsAPIToken() && authz.HasAgentDebug(eff) {
+		return true, ""
 	}
 
 	scopes := tk.Scopes()

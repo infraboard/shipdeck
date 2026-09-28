@@ -32,6 +32,7 @@ import (
 	_ "github.com/infraboard/shipdeck/server/mcenter/endpoint/api"
 	_ "github.com/infraboard/shipdeck/server/mcenter/endpoint/impl"
 
+	_ "github.com/infraboard/shipdeck/server/mcenter/authz"
 	_ "github.com/infraboard/shipdeck/server/mcenter/authz/api"
 
 	_ "github.com/infraboard/shipdeck/server/mcenter/sysconfig/api"

@@ -45,6 +45,8 @@ type Service interface {
 	DescribeRemediation(context.Context, *DescribeRemediationRequest) (*ReleaseRemediation, error)
 	Catalog(context.Context) (*ApplicationReleaseCatalog, error)
 	SuggestTargetPath(context.Context, *SuggestTargetPathRequest) (*SuggestTargetPathResult, error)
+	VisibleEnvironments(context.Context, *VisibleEnvironmentsRequest) (*VisibleEnvironmentSet, error)
+	CDReadiness(context.Context, *CDReadinessRequest) (*CDReadinessSet, error)
 }
 
 type CreateApplicationReleaseRequest struct {
@@ -557,4 +559,15 @@ func (r *SuggestTargetPathRequest) Validate() error {
 	}
 	r.PathProfile = p
 	return nil
+}
+
+type VisibleEnvironmentsRequest struct {
+	Namespace string `json:"namespace" form:"namespace"`
+}
+
+type CDReadinessRequest struct {
+	Namespace     string `json:"namespace" form:"namespace"`
+	ApplicationId string `json:"application_id" form:"application_id"`
+	EnvironmentId string `json:"environment_id" form:"environment_id"`
+	ServiceId     string `json:"service_id" form:"service_id"`
 }

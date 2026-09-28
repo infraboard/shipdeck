@@ -8,10 +8,19 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/infraboard/shipdeck/plugins/artifact_evidence/common"
 )
 
 type scaMetrics struct {
 	Critical, High, Medium, Low, ComponentCount int
+	Findings                                    []common.ScaFinding
+}
+
+type pipVuln struct {
+	ID      string `json:"id"`
+	Aliases []string `json:"aliases"`
+	FixVersions []string `json:"fix_versions"`
 }
 
 func parsePipAuditJSON(r io.Reader) (scaMetrics, error) {
@@ -23,10 +32,9 @@ func parsePipAuditJSON(r io.Reader) (scaMetrics, error) {
 	// pip-audit >=2 object form
 	var obj struct {
 		Dependencies []struct {
-			Name  string `json:"name"`
-			Vulns []struct {
-				ID string `json:"id"`
-			} `json:"vulns"`
+			Name    string    `json:"name"`
+			Version string    `json:"version"`
+			Vulns   []pipVuln `json:"vulns"`
 		} `json:"dependencies"`
 	}
 	if err := json.Unmarshal(raw, &obj); err == nil && (len(obj.Dependencies) > 0 || strings.Contains(trimmed, `"dependencies"`)) {
@@ -36,9 +44,9 @@ func parsePipAuditJSON(r io.Reader) (scaMetrics, error) {
 			if d.Name != "" {
 				comps[d.Name] = struct{}{}
 			}
-			for range d.Vulns {
-				// pip-audit 通常不带 severity → 记 Medium
+			for _, v := range d.Vulns {
 				m.Medium++
+				m.Findings = append(m.Findings, pipFinding(d.Name, d.Version, v))
 			}
 		}
 		m.ComponentCount = len(comps)
@@ -46,10 +54,9 @@ func parsePipAuditJSON(r io.Reader) (scaMetrics, error) {
 	}
 	// array form: [{name,version,vulns:[{id,...}]}]
 	var arr []struct {
-		Name  string `json:"name"`
-		Vulns []struct {
-			ID string `json:"id"`
-		} `json:"vulns"`
+		Name    string    `json:"name"`
+		Version string    `json:"version"`
+		Vulns   []pipVuln `json:"vulns"`
 	}
 	if err := json.Unmarshal(raw, &arr); err != nil {
 		return scaMetrics{}, fmt.Errorf("pip-audit json: %w", err)
@@ -60,12 +67,37 @@ func parsePipAuditJSON(r io.Reader) (scaMetrics, error) {
 		if d.Name != "" {
 			comps[d.Name] = struct{}{}
 		}
-		for range d.Vulns {
+		for _, v := range d.Vulns {
 			m.Medium++
+			m.Findings = append(m.Findings, pipFinding(d.Name, d.Version, v))
 		}
 	}
 	m.ComponentCount = len(comps)
 	return m, nil
+}
+
+func pipFinding(name, version string, v pipVuln) common.ScaFinding {
+	fixed := ""
+	if len(v.FixVersions) > 0 {
+		fixed = v.FixVersions[0]
+	}
+	hint := "升级 " + name
+	if fixed != "" {
+		hint += " 到 " + fixed
+	}
+	osv := strings.TrimSpace(v.ID)
+	if osv == "" && len(v.Aliases) > 0 {
+		osv = v.Aliases[0]
+	}
+	return common.ScaFinding{
+		Severity:         "MEDIUM",
+		Package:          name,
+		Module:           name,
+		InstalledVersion: version,
+		FixedVersion:     fixed,
+		OSVID:            osv,
+		FixHint:          hint,
+	}
 }
 
 func findPipAuditReport(workspace string) (string, error) {

@@ -29,7 +29,15 @@ func main() {
 		fmt.Printf("[python_sca] %s\n", hint)
 	}
 	payload := cfg.BasePayload("sca", status, summary, extra)
-	common.AttachReport(cfg, &payload, cfg.ReportPath, common.PathFromCollectHint(hint))
+	productPath := ""
+	if p, err := common.WriteScaProductReport(common.ScaProductReport{
+		Tool: cfg.Tool, RepoURL: cfg.RepoURL, GitSHA: cfg.GitSHA, GitRef: cfg.GitRef,
+		Critical: m.Critical, High: m.High, Medium: m.Medium, Low: m.Low,
+		Findings: m.Findings,
+	}); err == nil {
+		productPath = p
+	}
+	common.AttachReport(cfg, &payload, productPath, cfg.ReportPath, common.PathFromCollectHint(hint))
 	if err := common.PostEvidence(cfg, payload); err != nil {
 		fatal(err)
 	}

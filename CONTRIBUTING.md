@@ -6,9 +6,11 @@
 
 - Go **1.26+**
 - Node.js **22+**（控制台）
-- 本地 MySQL / Redis（配置见 `server/etc/application.toml`）
+- Docker（MySQL / Redis / NATS / Vault / MinIO / Registry，见 [`docs/DEV_DEPS.md`](./docs/DEV_DEPS.md)）
+- 配置见 `server/etc/application.toml`
 
 ```bash
+make deps-up
 make run-server
 make run-agent
 cd web && npm install && npm run dev
@@ -28,6 +30,7 @@ Go module：`github.com/infraboard/shipdeck`
 - **后端**：按域分包（`mcenter` / `flow` / `mdeploy` / `cmdb`），跨域禁止反向污染（例如 flow 不得依赖 mdeploy 的发版状态机实现细节以外的违规耦合——详见各包 README / DESIGN）
 - **前端**：遵循仓库内 `.cursor/skills` 与 `web/src/styles` 的既有产品规约（直角、浅色紫强调、列表 Hero 等）
 - **枚举 / 下拉**：业务选项走后端 catalog，避免前后端双份维护
+- **AI 出口**：外部 Agent 走空间 SA + API Key + OpenAPI/MCP；禁止为助手旁路权限或把 Key 送进浏览器
 - **密钥**：禁止把明文密钥、`.pem`、`*.dev.env` 提交进仓库（见 `.gitignore`）
 
 ## 测试

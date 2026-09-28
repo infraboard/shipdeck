@@ -32,7 +32,7 @@ func memberNeedsVerification(m ProgramMemberProgress) bool {
 	return true
 }
 
-func ComputeCompleteBlockReason(members []ProgramMemberProgress, force bool, entryConfigured, entrySynced bool) string {
+func ComputeCompleteBlockReason(members []ProgramMemberProgress, force bool) string {
 	if force {
 		return ""
 	}
@@ -56,10 +56,7 @@ func ComputeCompleteBlockReason(members []ProgramMemberProgress, force bool, ent
 		}
 		return fmt.Sprintf("仍有 %d 个成员未验证，请先在各发布会话内完成验证", len(pending))
 	}
-	// 全员已验证：办结前要求入口至少同步过一次染色（force 可跳过）
-	if entryConfigured && !entrySynced {
-		return "入口网关尚未注入染色，请先点「同步入口染色」后再办结（或强制办结）"
-	}
+	// x-release-tag 不是办结硬门：入口会话仍进行时 complete 会自动注入；成员已办结则无法再注入，也不再卡住。
 	return ""
 }
 
@@ -82,7 +79,7 @@ func ComputeMemberNextHint(m ProgramMemberProgress, isEntry bool) string {
 		return "已取消"
 	case MEMBER_STATUS_VERIFIED:
 		if isEntry && !m.GatewayTagSynced {
-			return "入口：同步网关染色后可办结全链路"
+			return "入口已验证；办结时将自动注入 x-release-tag，也可先同步以便观察带标流量"
 		}
 		return "已验证，等待办结全链路"
 	default:
@@ -135,6 +132,20 @@ func EntryGatewaySynced(program *ReleaseProgram, members []ProgramMemberProgress
 		if m.ServiceId == program.EntryServiceId && m.LaneId == program.EntryLaneId {
 			return m.GatewayTagSynced
 		}
+	}
+	return false
+}
+
+// EntrySessionActive 入口成员会话仍可执行 sync_gateway_tag（active / verified，未终态）。
+func EntrySessionActive(program *ReleaseProgram, members []ProgramMemberProgress) bool {
+	if program == nil || strings.TrimSpace(program.EntryServiceId) == "" {
+		return false
+	}
+	for _, m := range members {
+		if m.ServiceId != program.EntryServiceId || m.LaneId != program.EntryLaneId {
+			continue
+		}
+		return m.MemberStatus == MEMBER_STATUS_ACTIVE || m.MemberStatus == MEMBER_STATUS_VERIFIED
 	}
 	return false
 }

@@ -28,10 +28,28 @@ func TestAssertStageNotBusyForOpen(t *testing.T) {
 		Bindings: []apprelease.ServiceBinding{{ServiceId: "svc-1", SessionId: "sess-1"}},
 	}
 	if err := assertStageNotBusyForOpen(busy); err == nil {
-		t.Fatal("releasing with session should block re-open")
+		t.Fatal("releasing with session should block re-open of the same service")
 	}
 
-	sess, prog, err := prepareStageForOpen(busy, true)
+	other := &apprelease.ReleaseStage{
+		StageKey: "env1",
+		Status:   apprelease.STAGE_STATUS_RELEASING,
+		ExecutionRef: &apprelease.ExecutionRef{
+			ReleaseSessionId: "sess-1",
+		},
+		Bindings: []apprelease.ServiceBinding{
+			{ServiceId: "svc-1", SessionId: "sess-1"},
+			{ServiceId: "svc-2"},
+		},
+	}
+	if _, _, err := prepareStageForOpen(other, false, "svc-2", false); err != nil {
+		t.Fatalf("opening another member should be allowed: %v", err)
+	}
+	if other.Bindings[0].SessionId != "sess-1" {
+		t.Fatal("opening another member must keep existing session_id")
+	}
+
+	sess, prog, err := prepareStageForOpen(busy, true, "svc-1", false)
 	if err != nil {
 		t.Fatalf("force should allow busy open: %v", err)
 	}
@@ -55,7 +73,7 @@ func TestAssertStageNotBusyForOpen(t *testing.T) {
 			ReleaseProgramId: "prog-1",
 		},
 	}
-	_, prog, err2 := prepareStageForOpen(progBusy, true)
+	_, prog, err2 := prepareStageForOpen(progBusy, true, "", true)
 	if err2 != nil {
 		t.Fatal(err2)
 	}

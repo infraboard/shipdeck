@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -39,6 +40,11 @@ func (c *Checker) InterceptRequiredApproval(r *restful.Request, w *restful.Respo
 	}
 	_ = r.Request.Body.Close()
 	r.Request.Body = io.NopCloser(bytes.NewReader(body))
+
+	if !approvalAppliesToBody(route, body) {
+		return false
+	}
+
 	digest := executionapproval.HashBody(body)
 
 	hdr := strings.TrimSpace(r.Request.Header.Get(headerExecutionApproval))
@@ -133,4 +139,37 @@ func (c *Checker) InterceptRequiredApproval(r *restful.Request, w *restful.Respo
 		"replay_hint":   "批准后 Header: X-Execution-Approval: {approval_id}:{ticket}，并重放相同方法/路径/请求体",
 	})
 	return true
+}
+
+func approvalAppliesToBody(route *endpoint.RouteEntry, body []byte) bool {
+	if route == nil {
+		return true
+	}
+	acts := ""
+	if route.Extras != nil {
+		acts = strings.TrimSpace(route.Extras[endpoint.META_APPROVAL_ACTIONS_KEY])
+	}
+	if acts == "" {
+		return true
+	}
+	action := jsonBodyAction(body)
+	if action == "" {
+		return true
+	}
+	for _, a := range strings.Split(acts, ",") {
+		if strings.EqualFold(strings.TrimSpace(a), action) {
+			return true
+		}
+	}
+	return false
+}
+
+func jsonBodyAction(body []byte) string {
+	var payload struct {
+		Action string `json:"action"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(payload.Action)
 }

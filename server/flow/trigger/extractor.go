@@ -29,6 +29,8 @@ type ExtractedEvent struct {
 	MRTargetBranch string `json:"mr_target_branch,omitempty"`
 	MRSourceCommit string `json:"mr_source_commit,omitempty"`
 	MRTargetCommit string `json:"mr_target_commit,omitempty"`
+	// BeforeCommit push 事件的 before tip（用于增量覆盖 base_ref）。
+	BeforeCommit string `json:"before_commit,omitempty"`
 
 	PullRequestID       int    `json:"pr_id,omitempty"`
 	PullRequestTitle    string `json:"pr_title,omitempty"`
@@ -82,10 +84,30 @@ func DefaultEventParams(ev *ExtractedEvent) map[string]any {
 	set("mr_target_branch", ev.MRTargetBranch)
 	set("mr_source_commit", ev.MRSourceCommit)
 	set("mr_target_commit", ev.MRTargetCommit)
+	set("before_commit", ev.BeforeCommit)
 	set("pr_title", ev.PullRequestTitle)
 	set("trigger_user", ev.TriggerUser)
 	if ev.PullRequestID > 0 {
 		out["pr_id"] = ev.PullRequestID
 	}
+
+	// 增量覆盖专用：优先 MR/PR base SHA → push before → origin/<target_branch>
+	baseRef := strings.TrimSpace(ev.MRTargetCommit)
+	if baseRef == "" {
+		baseRef = strings.TrimSpace(ev.BeforeCommit)
+	}
+	if baseRef == "" && strings.TrimSpace(ev.MRTargetBranch) != "" {
+		baseRef = "origin/" + strings.TrimSpace(ev.MRTargetBranch)
+	}
+	compareRef := strings.TrimSpace(ev.MRSourceCommit)
+	if compareRef == "" {
+		compareRef = strings.TrimSpace(ev.Commit)
+	}
+	if compareRef == "" {
+		compareRef = "HEAD"
+	}
+	set("base_ref", baseRef)
+	set("compare_ref", compareRef)
+
 	return out
 }

@@ -188,13 +188,152 @@
               field="concurrency_group"
               label="并发组"
               class="meta-cell"
-              tooltip="同空间同组只允许一条未结束运行。留空则只按本模板串行，不取消进行中的运行"
+              tooltip="同空间同组只允许一条未结束运行。填写后优先生效（覆盖下方锁作用域）。留空则按锁作用域"
             >
               <a-input
                 v-model="form.concurrency_group"
-                placeholder="留空则按本模板串行"
+                placeholder="留空则按锁作用域"
                 allow-clear
                 maxlength="100"
+              />
+            </a-form-item>
+
+            <a-form-item
+              field="lock_scope"
+              label="锁作用域"
+              class="meta-cell"
+              tooltip="template=整模板串行；template_app=同模板不同应用可并行（需 labels/params 带 application_id）；有并发组时忽略此项"
+            >
+              <a-select
+                v-model="form.lock_scope"
+                :loading="workspaceCatalogLoading"
+                allow-clear
+                placeholder="按模板串行"
+              >
+                <a-option
+                  v-for="opt in lockScopeOptions"
+                  :key="opt.value"
+                  :value="opt.value"
+                >
+                  {{ opt.label }}
+                </a-option>
+              </a-select>
+            </a-form-item>
+
+            <a-form-item
+              field="overlap_policy"
+              label="撞锁策略"
+              class="meta-cell"
+              tooltip="forbid=立即拒绝；queue=有界排队；allow=跳过互斥；replace=仅手动可打断持锁（系统触发降级排队）"
+            >
+              <div class="meta-cell-stack">
+                <a-select
+                  v-model="form.overlap_policy"
+                  :loading="workspaceCatalogLoading"
+                  placeholder="拒绝"
+                >
+                  <a-option
+                    v-for="opt in overlapPolicyOptions"
+                    :key="opt.value"
+                    :value="opt.value"
+                  >
+                    {{ opt.label }}
+                  </a-option>
+                </a-select>
+                <a-button
+                  v-if="webhookAdmissionPreset"
+                  type="text"
+                  size="small"
+                  @click="applyWebhookAdmissionHint"
+                >
+                  应用 {{ webhookAdmissionPreset.label || 'Webhook 推荐' }}
+                </a-button>
+              </div>
+            </a-form-item>
+
+            <a-form-item
+              v-if="form.overlap_policy === 'replace'"
+              field="replace_after_gate"
+              label="门禁后仍替换"
+              class="meta-cell"
+              tooltip="关闭后：持锁运行处于待审核/人工门禁时，replace 降级为排队，不打断门禁"
+            >
+              <a-switch v-model="form.replace_after_gate" />
+            </a-form-item>
+
+            <a-form-item
+              v-if="form.overlap_policy === 'queue'"
+              field="coalesce_policy"
+              label="等待合并"
+              class="meta-cell"
+              tooltip="同指纹等待如何合并：none=各排各的；same_fingerprint=拒绝重复；keep_latest=只留最新（webhook 推荐）"
+            >
+              <a-select
+                v-model="form.coalesce_policy"
+                :loading="workspaceCatalogLoading"
+                placeholder="不合并"
+              >
+                <a-option
+                  v-for="opt in coalescePolicyOptions"
+                  :key="opt.value"
+                  :value="opt.value"
+                >
+                  {{ opt.label }}
+                </a-option>
+              </a-select>
+            </a-form-item>
+
+            <a-form-item
+              v-if="form.overlap_policy === 'queue' && form.coalesce_policy && form.coalesce_policy !== 'none'"
+              field="coalesce_dims"
+              label="合并指纹维度"
+              class="meta-cell"
+              tooltip="参与指纹的 labels/params 键；空则用平台默认 application_id/git_ref/commit_sha"
+            >
+              <a-select
+                v-model="form.coalesce_dims"
+                multiple
+                allow-create
+                allow-clear
+                placeholder="默认维度"
+              >
+                <a-option
+                  v-for="d in coalesceDimPresets"
+                  :key="d"
+                  :value="d"
+                >
+                  {{ d }}
+                </a-option>
+              </a-select>
+            </a-form-item>
+
+            <a-form-item
+              v-if="form.overlap_policy === 'queue'"
+              field="max_admission_waiting"
+              label="同锁等待上限"
+              class="meta-cell"
+              tooltip="0=平台默认（通常 20）；不可超过全局 per-key cap"
+            >
+              <a-input-number
+                v-model="form.max_admission_waiting"
+                :min="0"
+                :max="20"
+                placeholder="0=默认"
+              />
+            </a-form-item>
+
+            <a-form-item
+              v-if="form.overlap_policy === 'queue'"
+              field="admission_wait_sec"
+              label="等待时限（秒）"
+              class="meta-cell"
+              tooltip="0=默认 3600；受全局 cap（通常 86400）钳制"
+            >
+              <a-input-number
+                v-model="form.admission_wait_sec"
+                :min="0"
+                :max="86400"
+                placeholder="0=默认"
               />
             </a-form-item>
 
@@ -500,6 +639,13 @@ const form = reactive({
   notify_webhook_url: '',
   timeout_second: 0,
   concurrency_group: '',
+  lock_scope: '',
+  overlap_policy: 'forbid',
+  coalesce_policy: 'none',
+  coalesce_dims: [],
+  max_admission_waiting: 0,
+  admission_wait_sec: 0,
+  replace_after_gate: true,
   workspace_backend: 'local',
   workspace_gc: 'on_success',
   workspace_object_uri: '',
@@ -513,6 +659,37 @@ const runParams = ref([])
 const roleOptions = ref([])
 const roleLoading = ref(false)
 const workspaceCatalogLoading = ref(false)
+const lockScopeOptions = ref([
+  { value: 'template', label: '按模板' },
+  { value: 'group', label: '按并发组' },
+  { value: 'template_app', label: '按模板+应用' },
+])
+const overlapPolicyOptions = ref([
+  { value: 'forbid', label: '拒绝' },
+  { value: 'queue', label: '排队等待' },
+  { value: 'allow', label: '允许并行' },
+  { value: 'replace', label: '替换进行中' },
+])
+const coalescePolicyOptions = ref([
+  { value: 'none', label: '不合并' },
+  { value: 'same_fingerprint', label: '同指纹拒绝重复' },
+  { value: 'keep_latest', label: '同指纹只留最新' },
+])
+const coalesceDimPresets = ref([
+  'application_id',
+  'git_ref',
+  'commit_sha',
+  'service_id',
+  'blueprint_entity',
+  'params_hash',
+])
+const admissionPresets = ref([])
+const webhookAdmissionPreset = computed(
+  () =>
+    (admissionPresets.value || []).find((p) => String(p?.value || '') === 'webhook') ||
+    (admissionPresets.value || [])[0] ||
+    null,
+)
 const workspaceBackendOptions = ref([
   { value: 'local', label: '本机 SharedDir' },
   { value: 'object_storage', label: '对象存储' },
@@ -833,6 +1010,23 @@ const buildPayload = () => {
     notify_webhook_url: String(form.notify_webhook_url || '').trim(),
     timeout_second: Number(form.timeout_second || 0),
     concurrency_group: String(form.concurrency_group || '').trim(),
+    lock_scope: String(form.lock_scope || '').trim(),
+    overlap_policy: String(form.overlap_policy || 'forbid').trim() || 'forbid',
+    coalesce_policy:
+      form.overlap_policy === 'queue'
+        ? String(form.coalesce_policy || 'none').trim() || 'none'
+        : 'none',
+    coalesce_dims:
+      form.overlap_policy === 'queue' && form.coalesce_policy && form.coalesce_policy !== 'none'
+        ? (Array.isArray(form.coalesce_dims) ? form.coalesce_dims : [])
+            .map((d) => String(d || '').trim())
+            .filter(Boolean)
+        : [],
+    max_admission_waiting:
+      form.overlap_policy === 'queue' ? Number(form.max_admission_waiting || 0) || 0 : 0,
+    admission_wait_sec:
+      form.overlap_policy === 'queue' ? Number(form.admission_wait_sec || 0) || 0 : 0,
+    replace_after_gate: form.overlap_policy === 'replace' ? !!form.replace_after_gate : true,
     workspace_backend: String(form.workspace_backend || 'local').trim() || 'local',
     workspace_gc: String(form.workspace_gc || 'on_success').trim() || 'on_success',
     workspace_object_uri:
@@ -848,6 +1042,21 @@ const buildPayload = () => {
       : [],
     params: (runParams.value || []).filter((item) => String(item?.name || '').trim()),
   }
+}
+
+const applyWebhookAdmissionHint = () => {
+  const preset = webhookAdmissionPreset.value
+  form.overlap_policy = String(preset?.overlap_policy || 'queue')
+  form.coalesce_policy = String(preset?.coalesce_policy || 'keep_latest')
+  const dims = Array.isArray(preset?.coalesce_dims) ? preset.coalesce_dims.filter(Boolean) : []
+  if (!Array.isArray(form.coalesce_dims) || form.coalesce_dims.length === 0) {
+    form.coalesce_dims = dims.length
+      ? [...dims]
+      : (coalesceDimPresets.value || []).filter((d) => d).slice(0, 3)
+  }
+  Message.success(
+    `已套用 ${preset?.label || 'Webhook 推荐'}：${form.overlap_policy} + ${form.coalesce_policy}`,
+  )
 }
 
 const handleSave = async () => {
@@ -905,6 +1114,32 @@ const loadWorkspaceCatalog = async () => {
         .filter((o) => o?.value && !String(o.value).includes('<'))
         .map((o) => ({ value: o.value, label: o.label || o.value }))
     }
+    if (cat.lockScopes?.length) {
+      lockScopeOptions.value = cat.lockScopes.map((o) => ({
+        value: o.value,
+        label: o.label || o.value,
+      }))
+    }
+    if (cat.overlapPolicies?.length) {
+      overlapPolicyOptions.value = cat.overlapPolicies.map((o) => ({
+        value: o.value,
+        label: o.label || o.value,
+      }))
+    }
+    if (cat.coalescePolicies?.length) {
+      coalescePolicyOptions.value = cat.coalescePolicies.map((o) => ({
+        value: o.value,
+        label: o.label || o.value,
+      }))
+    }
+    if (Array.isArray(cat.admissionPresets)) {
+      admissionPresets.value = cat.admissionPresets
+    }
+    if (Array.isArray(cat.coalesceDimPresets) && cat.coalesceDimPresets.length) {
+      coalesceDimPresets.value = cat.coalesceDimPresets
+        .map((o) => String(o?.value || o?.label || '').trim())
+        .filter(Boolean)
+    }
   } catch {
     /* keep fallbacks */
   } finally {
@@ -927,6 +1162,15 @@ const applyImportDraft = (draft) => {
   form.notify_webhook_url = draft.notify_webhook_url || ''
   form.timeout_second = Number(draft.timeout_second) > 0 ? Number(draft.timeout_second) : 0
   form.concurrency_group = String(draft.concurrency_group || '').trim()
+  form.lock_scope = String(draft.lock_scope || '').trim()
+  form.overlap_policy = String(draft.overlap_policy || 'forbid').trim() || 'forbid'
+  form.coalesce_policy = String(draft.coalesce_policy || 'none').trim() || 'none'
+  form.coalesce_dims = Array.isArray(draft.coalesce_dims)
+    ? draft.coalesce_dims.map((d) => String(d || '').trim()).filter(Boolean)
+    : []
+  form.max_admission_waiting = Number(draft.max_admission_waiting) > 0 ? Number(draft.max_admission_waiting) : 0
+  form.admission_wait_sec = Number(draft.admission_wait_sec) > 0 ? Number(draft.admission_wait_sec) : 0
+  form.replace_after_gate = draft.replace_after_gate !== false
   form.workspace_backend = String(draft.workspace_backend || 'local').trim() || 'local'
   form.workspace_gc = String(draft.workspace_gc || 'on_success').trim() || 'on_success'
   form.workspace_object_uri = String(draft.workspace_object_uri || '').trim()
@@ -1093,6 +1337,14 @@ onBeforeUnmount(() => {
 .meta-cell {
   min-width: 0;
   margin-bottom: 16px;
+}
+
+.meta-cell-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
 }
 
 .meta-cell.is-full {

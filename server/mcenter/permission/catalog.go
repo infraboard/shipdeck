@@ -129,7 +129,7 @@ func BuiltinPermissions() []Spec {
 		spec(PermFlowCrontabRead, "flow", "crontab", "read", r, n, "查看定时任务", false),
 		withApply(spec(PermFlowCrontabManage, "flow", "crontab", "manage", w, n, "管理定时任务", false), role.ROLE_BIZ_DEV, "需要管理定时任务"),
 		spec(PermFlowTriggerRead, "flow", "trigger", "read", r, n, "查看触发器", false),
-            withApply(spec(PermFlowTriggerManage, "flow", "trigger", "manage", w, n, "管理触发器", false), role.ROLE_BIZ_DEV, "需要管理 Webhook 触发策略"),
+		withApply(spec(PermFlowTriggerManage, "flow", "trigger", "manage", w, n, "管理触发器", false), role.ROLE_BIZ_DEV, "需要管理 Webhook 触发策略"),
 		withDesc(spec(PermFlowEventRead, "flow", "event", "read", r, n, "查看事件", false),
 			"读取交付事件流；审计与同步脚本可用。"),
 		withDesc(spec(PermFlowTaskLogRead, "flow", "task_log", "read", r, n, "查看任务日志", false),
@@ -144,7 +144,9 @@ func BuiltinPermissions() []Spec {
 		withDesc(spec(PermMdeployDeployRead, "mdeploy", "deploy", "read", r, n, "查看部署单元", false),
 			"读取部署单元、配置与实例摘要。"),
 		withApply(withDesc(spec(PermMdeployDeployWrite, "mdeploy", "deploy", "write", w, n, "管理部署单元", false),
-			"管理部署单元与快速部署等写操作。"), role.ROLE_BIZ_OPS, "需要管理部署单元与快速部署"),
+			"管理部署单元与快速部署等写操作。不含版本回滚。"), role.ROLE_BIZ_OPS, "需要管理部署单元与快速部署"),
+		withAgentRisk(withApply(withDesc(spec(PermMdeployDeployRollback, "mdeploy", "deploy", "rollback", w, n, "回滚部署单元版本", true),
+			"把部署单元回到某次已成功落地的制品与配置快照。不含在 deploy:write / release:write。"), role.ROLE_BIZ_OPS, "需要执行版本回滚"), "high"),
 		spec(PermMdeployInstanceOpsRead, "mdeploy", "instance_ops", "read", r, n, "查看实例运维动作", false),
 		withApply(spec(PermMdeployInstanceOpsExecute, "mdeploy", "instance_ops", "execute", w, n, "执行实例运维动作", false), role.ROLE_BIZ_OPS, "需要执行实例运维动作"),
 		spec(PermMdeployGatewayRead, "mdeploy", "gateway", "read", r, n, "查看网关", false),
@@ -167,8 +169,12 @@ func BuiltinPermissions() []Spec {
 			"调用页内 /assistant/chat；仅用户会话，不对 API Key 开放。"),
 		withDesc(spec(PermAiKnowledgeManage, "ai", "knowledge", "manage", w, n, "管理空间 Runbook", false),
 			"空间知识 / Runbook 条目增删改。"),
+		withDesc(spec(PermAiResourceManage, "ai", "resource", "manage", w, n, "管理空间 AI 规范覆盖", false),
+			"覆盖本项目 AI 规范 / 提问手册；不能改角色基线。不对默认 AI Key 开放。"),
 		withDesc(spec(PermAiQuotaManage, "ai", "quota", "manage", w, n, "管理空间 LLM 配额", false),
 			"覆盖空间页内 LLM rpm/日 token/并发；不对 API Key 开放。"),
+		withDesc(spec(PermAiBaselineManage, "ai", "baseline", "manage", w, g, "管理平台作业规范基线", false),
+			"改角色基线正文与平台技能；不对 API Key、空间管理员开放。仅全局管理员。"),
 	}
 }
 
@@ -222,9 +228,10 @@ func BuiltinRolePermissions() map[string][]string {
 			PermFlowTemplateRead, PermFlowTemplateFork, PermFlowEventRead,
 			PermFlowSecretProvisionPlatformCI,
 			PermMdeployReleaseRead, PermMdeployDeployRead, PermMdeployDiscoveryRead,
+			PermMdeployDeployRollback,
 			PermMcenterNamespaceMemberManage, PermMcenterServiceAccountManage,
 			PermMcenterAccessRequestReview,
-			PermAiAssistantRead, PermAiAssistantChat, PermAiKnowledgeManage, PermAiQuotaManage,
+			PermAiAssistantRead, PermAiAssistantChat, PermAiKnowledgeManage, PermAiResourceManage, PermAiQuotaManage,
 		},
 
 		role.ROLE_BIZ_DEV: {
@@ -238,7 +245,7 @@ func BuiltinRolePermissions() map[string][]string {
 			PermFlowCrontabRead, PermFlowCrontabManage,
 			PermFlowTriggerRead, PermFlowTriggerManage, PermFlowEventRead,
 			PermMdeployDeployRead, PermMdeployReleaseRead, PermMdeployInstanceOpsRead,
-			PermAiAssistantRead, PermAiAssistantChat, PermAiKnowledgeManage, PermAiQuotaManage,
+			PermAiAssistantRead, PermAiAssistantChat, PermAiKnowledgeManage, PermAiResourceManage, PermAiQuotaManage,
 		},
 
 		role.ROLE_BIZ_OPS: {
@@ -246,14 +253,14 @@ func BuiltinRolePermissions() map[string][]string {
 			PermFlowSecretRead, PermFlowTemplateRead, PermFlowApplicationRead,
 			PermFlowArtifactRead, PermFlowBlueprintRead, PermFlowEventRead,
 			PermMdeployReleaseRead, PermMdeployReleaseWrite,
-			PermMdeployDeployRead, PermMdeployDeployWrite,
+			PermMdeployDeployRead, PermMdeployDeployWrite, PermMdeployDeployRollback,
 			PermMdeployInstanceOpsRead, PermMdeployInstanceOpsExecute,
 			PermMdeployGatewayRead, PermMdeployGatewayManage,
 			PermMdeployTrafficRead, PermMdeployTrafficWrite, PermMdeployDiscoveryRead,
 			// 兼容：运维仍可管成员；专职委托请用 ns_admin
 			PermMcenterNamespaceMemberManage, PermMcenterServiceAccountManage,
 			PermMcenterAccessRequestReview,
-			PermAiAssistantRead, PermAiAssistantChat, PermAiKnowledgeManage, PermAiQuotaManage,
+			PermAiAssistantRead, PermAiAssistantChat, PermAiKnowledgeManage, PermAiResourceManage, PermAiQuotaManage,
 		},
 
 		role.ROLE_BIZ_TEST: {
@@ -326,7 +333,25 @@ func BuiltinRolePermissions() map[string][]string {
 			PermFlowTemplateRead, PermFlowApplicationRead,
 			PermFlowArtifactRead, PermFlowBlueprintRead, PermFlowEventRead,
 			PermMdeployReleaseRead, PermMdeployReleaseWrite,
-			PermMdeployDeployRead, PermMdeployDeployWrite,
+			PermMdeployDeployRead, PermMdeployDeployWrite, PermMdeployDeployRollback,
+			PermMdeployInstanceOpsRead, PermMdeployInstanceOpsExecute,
+			PermMdeployGatewayRead, PermMdeployGatewayManage,
+			PermMdeployTrafficRead, PermMdeployTrafficWrite, PermMdeployDiscoveryRead,
+			PermAiAssistantRead, PermAiKnowledgeManage,
+		},
+
+		// Ld：平台 Debug（L2r ∪ L3；cmdb.*:read 见 AgentDebugExtraPerms 运行时注入，不进本包）
+		role.ROLE_AI_DEBUG: {
+			PermFlowPipelineRead, PermFlowPipelineRun, PermFlowPipelineManage,
+			PermFlowJobRead, PermFlowJobManage, PermFlowTaskRead, PermFlowTaskLogRead,
+			PermFlowTemplateRead, PermFlowTemplateFork, PermFlowTemplateManage,
+			PermFlowApplicationRead, PermFlowApplicationManage,
+			PermFlowArtifactRead, PermFlowArtifactManage,
+			PermFlowBlueprintRead, PermFlowBlueprintManage,
+			PermFlowCrontabRead, PermFlowCrontabManage,
+			PermFlowTriggerRead, PermFlowTriggerManage, PermFlowEventRead,
+			PermMdeployReleaseRead, PermMdeployReleaseWrite,
+			PermMdeployDeployRead, PermMdeployDeployWrite, PermMdeployDeployRollback,
 			PermMdeployInstanceOpsRead, PermMdeployInstanceOpsExecute,
 			PermMdeployGatewayRead, PermMdeployGatewayManage,
 			PermMdeployTrafficRead, PermMdeployTrafficWrite, PermMdeployDiscoveryRead,

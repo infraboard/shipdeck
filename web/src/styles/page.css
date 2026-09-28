@@ -299,6 +299,11 @@
   cursor: pointer;
 }
 
+.detail-hero-more-menu__disabled-wrap {
+  display: block;
+  width: 100%;
+}
+
 .detail-hero-more-menu__item:hover:not(:disabled) {
   background: var(--color-fill-2);
 }

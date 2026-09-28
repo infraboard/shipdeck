@@ -212,6 +212,20 @@ ReleaseStage
       remediation_id       // 若处于回滚补救（§4.8）
 ```
 
+**详情页成员行（准备轴 ≠ 发布进展）**
+
+发版单仍是意图 Hub，不把切流/调权/分批搬进本表。人到这页要回答的是：**每个服务怎么发、发到哪了**。禁止用「制品→基线→执行→门禁」四绿点冒充已发完。
+
+| 轴 | 列 | 何时算完 |
+|----|----|----------|
+| 准备 | 制品、基线、门禁 | 能开执行 / 能推进；**不是**服务已上线 |
+| 发布进展 | **发布类型**、**发布状态** | 会话 `completed` 才算该服务在本环境发完 |
+
+- **发布类型**：来自成员会话 `session_type`（catalog：直发 / 金丝雀 / 蓝绿分批 / 灰度 / 逐台）。全链路再标「全链路」，类型仍是成员会话的金丝雀/灰度/蓝绿。未开会话：显示「未开」，不猜。
+- **发布状态**：成员会话 status（catalog）。`awaiting_user` / `open` = 还在放量；只有 `completed` 才绿。副文案用 `phase_hint`（等待操作、权重、已切流），链到会话详情。
+- 阶段顶栏「发布」计数 = **已办结 / 成员数**，全员办结才标绿。禁止「有会话」就绿。
+- Describe 水合 `member_executions[]`（按 stage_key + service_id；不落库）。`executions[]` 仍是阶段级摘要，不能替代成员行。
+
 ### 4.4 状态机
 
 **发版单**
@@ -553,7 +567,9 @@ OA Webhook                                       → Ticket 终态 → admission
 1. **发版前锁定基线**：进入某环境执行（`open-execution`）之前，把该环境各成员「当前可回滚目标」写入 `stage.baseline`，之后不以「此刻线上漂移」覆盖（除非显式 RefreshBaseline，需权限）。  
 2. **基线来自已有部署事实**，不另造影子库：优先 **最近一次成功的 `ServiceDeploy`**，并与 **DeployUnit.workload_spec.artifact_*** 对齐校验。  
 3. **默认人工逐服务回滚验证**（`remediation_mode=manual`）；自动批量仅作显式选项，适合低 criticality / 演练。  
-4. 回滚执行仍走 **Session 工作台或已有 `POST /service_deploy/rollback`**，发版单只编排意图与进度——不在 apprelease 内再写一套 roll。
+4. 发版单只编排意图与进度。成员执行 **按 Diff 分叉**（权威：[DEPLOY_UNIT_ROLLBACK.md](../../../docs/DEPLOY_UNIT_ROLLBACK.md) §0.2）：有制品/配置 Diff → 有切流形态则先 `RestoreBaselineServing`，再进程内 `RollbackDeployUnit`（须 `deploy:rollback`，**不再** HTTP 202）；无 Diff 且切流偏离 → **只**恢复切流，不写 `ServiceDeploy`。  
+5. **维护期单单元换版本**主入口是单元独立页，**不是**本补救。不另做「回退对象」。双槽有 Diff 也可在单元页滚（适配器含切流）；禁止再规定「多槽必须进发版单才能换版本」。无 Diff 的错流：会话未办结走会话动作；办结后走本补救「只恢复切流」。  
+6. **关单后仍可补救**：`completed` / `aborted` / `failed` 不重开整张单 status，仍允许对本阶段 `POST .../remediation`（须已有 baseline）。办结后阶段仍落到 `failed`（原 §4.8.4）；发版单 `outcome` 保持关单时的值。
 
 #### 4.8.2 基线快照模型
 
@@ -569,6 +585,7 @@ StageBaseline（写入 stage.baseline，按成员）
     artifact_id / artifact_ref / artifact_tag / artifact_digest
     config_release_no            // 若有配置钉扎
     workload_artifact_tag        // 捕获时 WorkloadSpec 上的标识（对照用）
+    lane_id / slot_role           // 采集时的泳道与槽；蓝绿切回流用 slot_role
     source                       // service_deploy | workload_spec | mixed
     note                         // 如「无成功部署记录，仅 workload 期望态」
 ```
@@ -624,16 +641,29 @@ ReleaseRemediation
   → 基于 stage.baseline 生成 Remediation
   → UI：成员列表，每服务 CTA「回滚该服务」
 
-对单个服务：
-  1. 打开 ReleaseSession（session 标注 remediation / rollback）
-     或调用 RollbackServiceDeploy(from=baseline_service_deploy_id)
-     （生产有泳道/蓝绿时优先 Session，与正向发布一致）
-  2. 人在工作台推进 → 验证 → 办结
-  3. 成员 status=verified/done
-  4. 全部必回成员 done → Remediation.completed
-     → 阶段 status 可标 rolling_back 结束为 failed 或单独 remediation_completed
+对单个服务（用户已点「回滚」= 已确认目标=基线；进程内执行，不再 HTTP 202）：
+
+  0. **先判 Diff**（该成员 live/最近成功 vs `baseline_service_deploy_id`）
+     · 无 Diff 且切流已在基线 → 该行 disabled
+     · 无 Diff 且切流偏离 → **只做步骤 1**，成员 verified；不产生 ServiceDeploy、不计回滚次数
+     · 有 Diff → 步骤 1（有切流形态时）+ 步骤 2
+  1. **收回流量**（有泳道/切流形态时；直发无 lane 则跳过）
+     · 金丝雀 / 多槽 canary·gray：`PromoteWeight(weight_percent=0)` → 100% slot_a
+       禁止按 `baseline.deploy_unit_id` 切到 slot_b（采集时末次成功可能在金丝雀槽）
+     · 蓝绿：`SwitchTraffic(to=baseline.slot_role)`（采集时的接流色）
+     · 灰度（SHAPE_GRAY）：`SwitchTraffic` 到基线槽
+     内部 Go 调 traffic.RestoreBaselineServing，落 TrafficOp 账本；**不** 202、**不**开会话
+  2. **对齐制品**：`RollbackDeployUnit(to=baseline_service_deploy_id)`（回滚族状态；须 `deploy:rollback`）
+  3. 有步骤 2 时：成员 status=verified/done；交卷面 `last_release` 取该回滚部署（outcome=rolled_back），
+     不是正向 Session「已办结」
+  4. 发版单成员行 overlay 补救态：已按基线回滚，不计入「发布 n/N 已办结」
+  5. 全部必回成员 done → Remediation.completed
+     → CompleteRemediation 将阶段 rolling_back → failed，并清空 execution_ref
+     → 同环境执行锁与 open-execution busy 409 随即解除
      → 发版单可 close(outcome=rolled_back) 或继续修复后重推（新 change_ref 建议新单）
 ```
+
+流量恢复失败不得把成员标成成功（制品已滚也标 failed，允许再点回滚）。直发无流量形状 = 只做制品回滚仍算该成员成功。
 
 **禁止默认**：一键对全员自动 rollback 且无人确认（高 criticality）。
 
@@ -644,8 +674,8 @@ mode=auto_batch 仅当：
   · 用户显式选择，且
   · 空间策略允许，且
   · 成员 criticality 均 ≤ 阈值（如仅 low/medium）
-行为：按 baseline 顺序（或 entry 最后）批量 RollbackServiceDeploy / 开会话并自动 complete（仅 direct 形态）
-蓝绿/金丝雀形态仍强制落入 manual（自动无法替人看验证）
+行为：按 baseline 顺序（或 entry 最后）对**有 Diff** 的成员批量 `RollbackDeployUnit` 并自动 complete（仅 direct 形态）；无 Diff 成员跳过，不造回滚记录。  
+蓝绿/金丝雀形态仍强制落入 manual（自动不替人看验证）。manual 的切流分叉见 §4.8.1。
 ```
 
 #### 4.8.6 与正向发布的关系
@@ -653,8 +683,8 @@ mode=auto_batch 仅当：
 | 时机 | 行为 |
 |------|------|
 | `open-execution` 前 | **必须** CaptureBaseline（幂等：已有则跳过，除非 refresh） |
-| 正向 Session 进行中 | baseline 不变；可另开 remediation（需先 cancel/暂停正向会话策略另定：P1 要求先办结或取消正向） |
-| 热修单 | 同样捕获基线；回滚仍回本单 baseline（通常是事故前版本） |
+| 正向 Session 进行中 | baseline 不变；**禁止**创建补救、禁止成员回滚、禁止单元版本回滚。切流/钉旧版只走会话。须先办结或取消正向 |
+| 热修单 | 同样捕获基线；按基线回仍回本单 baseline（通常是事故前版本）；执行仍按 Diff 分叉 |
 
 #### 4.8.7 API（补）
 
@@ -914,9 +944,10 @@ POST /{id}/stages/{stage_key}/retreat
 ### 6.3 应用详情「发布」Tab（深链，非主入口）
 
 - 当前各环境：最新可用制品、gate 灯、运行版本（若可从 DeployUnit 读）。  
+- **CD 就绪（I1）**：`GET /visible-environments` + `GET /cd-readiness`（`mdeploy.release:read`，OpenAPI）；Hub **禁止**再直调 `GET /environment` 当唯一源。阻塞码走本包 `catalog.cd_blockers`。  
 - 与本应用相关的进行中发版单（该应用在 `members[]` 或主应用标签命中）。  
 - 主 CTA：**发起发布**（可预填本应用服务为成员；用户仍可继续添加其他应用的服务）。  
-- disabled 时必须说明原因：无服务 / 无可用制品 / 环境未 active 等。
+- disabled 时必须说明原因：无服务 / 无可用制品 / 环境未 active / catalog 会挡 open-execution 的 blocker（`access_unbound` 仅警告）。
 
 ---
 
@@ -931,6 +962,9 @@ POST /{id}/stages/{stage_key}/retreat
 | `GET /{id}` | 详情 + `executions[]` / `admissions[]` 水合 |
 | `GET /approvals` | **P2.5 已落地**：准入 Ticket 列表（待办/历史） |
 | `GET /suggest-path` | **P3 已落地**：按 path_profile 软建议环境序（HotfixPathPolicy；不强制） |
+| `GET /visible-environments` | **I1**：发版可见环境；`release:read`；不要求 `cmdb.env:read` |
+| `GET /cd-readiness` | **I1**：服务×环境就绪；blocker / warning catalog 同源 |
+| `open-execution` `session_type` | **I1**：空则按 DeployUnit 档案推断；`multi_slot` 禁止静默 `direct`；须 `intended_session_type` |
 | `change_kind` 字段 | **P3 进行中**：code \| config_only \| mixed（catalog）；见 §17.6 |
 | 空间 Extras `allowed_change_ref_patterns` | **P3 进行中**：Start/写路径校验 change_ref |
 | `POST /{id}/stages/{stage_key}/request-promote` | **P2.5 已落地**：触发晋升模板 `RunPipeline`；写入 `execution_ref.promote_pipeline_task_id` |
@@ -1215,14 +1249,14 @@ execution_mode=full_link 时：
 
 ```text
 定稿：
-  若 stage.status ∈ {releasing, rolling_back} 且已有 execution_ref
-    → 默认 409 Conflict，提示先 retreat 或办结执行面
-  可选 force=true（写权限 + 审计）：
-    → 废弃本阶段旧 execution_ref（及 bindings[].session_id 关联）
+  忙等按成员计（一张单多个执行面）：
+  · 单服务 open：该服务 bindings.session_id 已有值 → 默认 409；force=true 只废弃该成员会话引用
+  · 其它成员即使阶段已是 releasing 也可以继续「去发布」，保留已开成员的 session_id
+  · full_link：已有 Program 引用 → 默认 409 / force 废弃 Program 引用；已有单服务会话则允许再开全链路
+  force=true（写权限 + 审计）：
     → **默认不**自动 Cancel 旧 Session/Program
     → 可选 cancel_abandoned=true：尽力 Cancel 旧执行面（失败不阻断新开）
-    → **保留** baseline / bindings 制品 / gate_snapshot
-    → 再按本次入参创建新 Session/Program
+    → **保留** baseline / 其它成员 bindings / gate_snapshot
     → 事件 execution_opened 带 force=true、可选 cancel_abandoned 与 abandoned_* 标签
 ```
 
@@ -1853,3 +1887,8 @@ SuggestTargetPath：
 | 2026-08-30 | **P3+ 首切片**：§18；发版通知 Webhook（空间 extras + RecordReleaseEvent 异步出站） |
 | 2026-08-30 | **空间交付配置**：`space_release_policy` + `space_build_policy` 双表双 API；详情 delivery Tab；extras 迁移 |
 | 2026-08-30 | **P3+ 次切片**：§18.3 空间默认路径档 + 主轴类型序；suggest-path 读策略 |
+| 2026-09-13 | **AI CD I1**：visible-environments / cd-readiness / catalog `cd_blockers`；open-execution 按档案推断 session_type。权威 [AI_CD_FIRST_CLASS.md](../../../docs/AI_CD_FIRST_CLASS.md) |
+| 2026-09-14 | **补救办结离 rolling_back**：CompleteRemediation 将阶段落到 failed 并清 execution_ref（§4.8.4）；幂等可修已 completed 仍卡锁的单 |
+| 2026-09-14 | **发版单详情成员行**：准备轴（制品/基线/门禁）与发布进展（类型+状态）分离；有会话不算发完；Describe 水合 `member_executions` |
+| 2026-09-14 | **补救一键回滚含切流**：manual 成员回滚先 RestoreBaselineServing（金丝雀 weight=0 / 蓝绿切回基线槽）再 RollbackServiceDeploy；`last_release.outcome=rolled_back`；成员行 overlay 已回滚 |
+| 2026-09-15 | **切片 9 边界**：维护期单单元换版本主入口改为单元页；§4.8 补救按 Diff 分叉；正向会话进行中禁止补救/单元回滚。权威 [DEPLOY_UNIT_ROLLBACK.md](../../../docs/DEPLOY_UNIT_ROLLBACK.md) |

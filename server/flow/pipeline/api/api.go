@@ -63,7 +63,10 @@ func (h *PipelineRestfulApiHandler) Init() error {
 		Metadata(middleware.OpenAPI(true)).
 		Reads(pipeline.RunPipelineRequest{}).
 		Writes(pipeline.PipelineTask{}).
-		Returns(200, "OK", pipeline.PipelineTask{}))
+		Returns(200, "立即获锁启动", pipeline.PipelineTask{}).
+		Returns(202, "准入等待（admission_state=waiting）", pipeline.PipelineTask{}).
+		Returns(409, "资源组忙 / 同指纹合并拒绝", map[string]any{}).
+		Returns(429, "准入等待已满 ADMISSION_QUEUE_FULL", map[string]any{}))
 
 	ws.Route(ws.GET("").To(h.QueryPipelineTask).
 		Doc("流水线运行列表").
@@ -81,10 +84,40 @@ func (h *PipelineRestfulApiHandler) Init() error {
 		Param(restful.QueryParameter("template_id", "模板 ID").DataType("string")).
 		Param(restful.QueryParameter("concurrency_group", "并发组").DataType("string")).
 		Param(restful.QueryParameter("trigger_source", "触发来源").DataType("string")).
+		Param(restful.QueryParameter("admission_state", "准入状态 waiting|acquired|none").DataType("string")).
+		Param(restful.QueryParameter("parked", "驻留 audit|waiting").DataType("string")).
+		Param(restful.QueryParameter("anomaly", "异常类型，见 catalog anomaly_kinds").DataType("string")).
+		Param(restful.QueryParameter("order_by", "排序 start_at|run_ms").DataType("string")).
+		Param(restful.QueryParameter("min_run_ms", "最小墙钟耗时毫秒").DataType("integer")).
+		Param(restful.QueryParameter("window", "时间窗 24h|7d|30d").DataType("string")).
+		Param(restful.QueryParameter("since", "开始时间下界 RFC3339").DataType("string")).
 		Param(restful.QueryParameter("with_template_name", "填充模板名称").DataType("boolean")).
 		Param(restful.QueryParameter("with_tasks", "填充子任务（列表进度）").DataType("boolean")).
 		Writes(PipelineTaskSet{}).
 		Returns(200, "OK", PipelineTaskSet{}))
+
+	ws.Route(ws.GET("/admission_stats").To(h.DescribeAdmissionStats).
+		Doc("准入闸观测").
+		Notes("返回空间 waiting/holding 深度与本进程拒绝/入队计数，用于区分「等资源组」与 Agent 排队。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowPipelineRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.QueryParameter("namespace", "所属空间").DataType("string")).
+		Writes(pipeline.AdmissionStats{}).
+		Returns(200, "OK", pipeline.AdmissionStats{}))
+
+	ws.Route(ws.GET("/analytics").To(h.QueryPipelineAnalytics).
+		Doc("流水线运行分析").
+		Notes("按时间窗聚合当前空间流水线运行的墙钟耗时、慢模板与失败/准入/审核等异常。需鉴权。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowPipelineRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.QueryParameter("window", "时间窗 24h|7d|30d").DataType("string")).
+		Param(restful.QueryParameter("template_id", "模板 ID").DataType("string")).
+		Writes(pipeline.PipelineAnalytics{}).
+		Returns(200, "OK", pipeline.PipelineAnalytics{}))
 
 	ws.Route(ws.POST("/sync").To(h.SyncPipeline).
 		Doc("同步/重扫流水线状态").

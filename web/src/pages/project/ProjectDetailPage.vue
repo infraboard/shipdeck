@@ -602,6 +602,9 @@
                           <template #icon><icon-refresh /></template>
                           刷新
                         </a-button>
+                        <a-button aria-label="查看本空间近 7 天部署统计" @click="goSpaceDeployStats">
+                          {{ statsChipLabel }}
+                        </a-button>
                         <PermAction code="mcenter.namespace:manage">
                           <template #default="{ disabled, reason }">
                             <a-tooltip
@@ -825,7 +828,7 @@
                           </div>
                           <h3 class="delivery-hub-title">质量门禁</h3>
                           <p class="delivery-hub-desc">
-                            证据阈值默认跟系统四档。空间可 clone 后仅加严；环境 warn/block 仍在环境页。
+                            证据阈值默认跟系统四档。空间可 clone 后仅加严。观测走应用制品 · 质量分析，本卡不画图。
                           </p>
                           <dl class="delivery-hub-facts">
                             <div class="delivery-hub-fact">
@@ -858,27 +861,40 @@
                             </span>
                           </div>
                           <div class="delivery-hub-actions">
-                            <PermAction code="mcenter.namespace:manage">
-                              <template #default="{ disabled, reason }">
-                                <a-tooltip v-if="disabled" :content="reason || '无权限编辑'">
-                                  <span class="disabled-btn-wrap">
-                                    <a-button type="outline" :disabled="true">编辑</a-button>
-                                  </span>
-                                </a-tooltip>
-                                <a-button
-                                  v-else
-                                  :type="qualityPolicyCustom ? 'outline' : 'primary'"
-                                  @click="goQualityPolicyEdit"
-                                >
-                                  {{ qualityPolicyCustom ? '编辑质量门禁' : '配置质量门禁' }}
-                                </a-button>
-                              </template>
-                            </PermAction>
+                            <a-space :size="8">
+                              <a-button @click="goQualityAnalytics">质量分析</a-button>
+                              <PermAction code="mcenter.namespace:manage">
+                                <template #default="{ disabled, reason }">
+                                  <a-tooltip v-if="disabled" :content="reason || '无权限编辑'">
+                                    <span class="disabled-btn-wrap">
+                                      <a-button type="outline" :disabled="true">编辑</a-button>
+                                    </span>
+                                  </a-tooltip>
+                                  <a-button
+                                    v-else
+                                    :type="qualityPolicyCustom ? 'outline' : 'primary'"
+                                    @click="goQualityPolicyEdit"
+                                  >
+                                    {{ qualityPolicyCustom ? '编辑质量门禁' : '配置质量门禁' }}
+                                  </a-button>
+                                </template>
+                              </PermAction>
+                            </a-space>
                           </div>
                         </article>
                       </div>
                     </section>
                   </a-spin>
+                </div>
+              </a-tab-pane>
+
+              <a-tab-pane key="deploy-stats" title="部署统计">
+                <div class="detail-tab-panel">
+                  <DeployStatsPanel
+                    v-if="activeTab === 'deploy-stats'"
+                    mode="space"
+                    v-model:environment-id="statsEnvId"
+                  />
                 </div>
               </a-tab-pane>
 
@@ -1782,6 +1798,7 @@ import { Message, Modal } from '@arco-design/web-vue'
 import { IconLeft, IconEdit, IconPlus, IconSafe, IconMoreVertical, IconDelete, IconPoweroff, IconCode, IconApps, IconRefresh, IconRobot, IconBook } from '@arco-design/web-vue/es/icon'
 import API from '@/api'
 import OperationLogPanel from '@/components/OperationLogPanel.vue'
+import DeployStatsPanel from '@/components/DeployStatsPanel.vue'
 import PermAction from '@/components/PermAction.vue'
 import AccessReviewModal from '@/components/AccessReviewModal.vue'
 import ModalSubmitFooter from '@/components/ModalSubmitFooter.vue'
@@ -1816,6 +1833,7 @@ import {
   applicationReleasePathProfileLabel,
   ensureApplicationReleaseCatalog,
 } from '@/utils/applicationRelease'
+import { ensureDeployStatsCatalog, formatCount } from '@/utils/deployStats'
 
 const route = useRoute()
 const router = useRouter()
@@ -1824,13 +1842,19 @@ const loading = ref(false)
 const detail = ref(null)
 const planExportRef = ref(null)
 const visibleLabels = computed(() => visibleNamespaceLabels(detail.value?.labels))
-const { activeTab } = useTabAnchor(['basic', 'members', 'credentials', 'delivery', 'ai', 'events'], {
+const { activeTab } = useTabAnchor(['basic', 'members', 'credentials', 'delivery', 'deploy-stats', 'ai', 'events'], {
   legacyTabMap: { service_accounts: 'credentials', deploy: 'delivery' },
 })
+const statsEnvId = ref('')
 
 const deliveryLoading = ref(false)
 const deliveryLoaded = ref(false)
 const deliveryLoadWarning = ref('')
+const stats7dDeploys = ref(null)
+const statsChipLabel = computed(() => {
+  if (stats7dDeploys.value == null) return '部署统计 · 去统计'
+  return `最近 7 天部署 ${formatCount(stats7dDeploys.value)} · 去统计`
+})
 const releasePolicy = ref(null)
 const buildPolicy = ref(null)
 const qualityPolicy = ref(null)
@@ -1949,6 +1973,10 @@ const loadDeliveryPolicies = async () => {
       API.flow.SpaceBuildPolicyDescribe({ namespace: ns }),
       API.flow.SpaceQualityPolicyDescribe({ namespace: ns }),
       API.flow.PipelineTemplateList({ page_number: 1, page_size: 200 }),
+      (async () => {
+        await ensureDeployStatsCatalog()
+        return API.mdeploy.DeployStatsSpace({ window: '7d' }, { skipErrorMessage: true })
+      })(),
     ])
     const warnings = []
     if (results[0].status === 'fulfilled') {
@@ -1977,6 +2005,14 @@ const loadDeliveryPolicies = async () => {
     }
     buildTemplateNameMap.value = nameMap
     promoteTemplateNameMap.value = nameMap
+    if (results[4].status === 'fulfilled') {
+      const payload = results[4].value || {}
+      const summary = payload.summary || payload.data?.summary || {}
+      const n = Number(summary.forward_terminal)
+      stats7dDeploys.value = Number.isFinite(n) ? n : 0
+    } else {
+      stats7dDeploys.value = null
+    }
     deliveryLoaded.value = true
     if (warnings.length) {
       deliveryLoadWarning.value = `${warnings.join('；')}（权限不足或网络异常时其余项仍可查看）`
@@ -1996,6 +2032,14 @@ const goBuildPolicyEdit = () => {
 }
 const goQualityPolicyEdit = () => {
   router.push({ name: 'ProjectQualityPolicyEdit', params: { id: route.params.id } })
+}
+const goQualityAnalytics = () => {
+  router.push({ name: 'ArtifactAnalytics' })
+}
+const goSpaceDeployStats = async () => {
+  const query = { ...route.query, tab: 'deploy-stats', window: '7d' }
+  await router.replace({ query })
+  activeTab.value = 'deploy-stats'
 }
 const goAiQuotaEdit = () => {
   router.push({ name: 'ProjectAiQuotaEdit', params: { id: route.params.id } })
@@ -2056,7 +2100,7 @@ const aiReaderKeyCount = computed(() =>
   aiAgentAccounts.value.reduce((n, s) => n + (Number(s.api_key_count) || 0), 0),
 )
 
-const TIER_RANK = { L0: 0, L1: 1, L2: 2, L2r: 3, Lt: 4, L3: 5, Lx: 6 }
+const TIER_RANK = { L0: 0, L1: 1, L2: 2, L2r: 3, Lt: 4, L3: 5, Ld: 6, Lx: 7 }
 
 
 const aiIdeHighestTier = computed(() => {
@@ -2076,7 +2120,7 @@ const aiIdeTierSummary = computed(() => {
     const t = aiBotPurpose(acc).tier
     counts[t] = (counts[t] || 0) + 1
   }
-  const order = ['L0', 'L1', 'L2', 'L2r', 'Lt', 'L3', 'Lx', '—']
+  const order = ['L0', 'L1', 'L2', 'L2r', 'Lt', 'L3', 'Ld', 'Lx', '—']
   const parts = order.filter((k) => counts[k]).map((k) => `${k}×${counts[k]}`)
   return parts.length ? parts.join(' · ') : '未开通'
 })
@@ -2084,7 +2128,7 @@ const aiIdeTierSummary = computed(() => {
 const aiIdeReady = computed(() => aiReaderAccounts.value.length > 0)
 const aiAgentPolicyLabel = computed(() => {
   const pol = aiAgentPolicy.value
-  if (!pol || pol.unrestricted) return '不限制，可开通 L0～L3 / 自定义。L0 研发仍能安装研发套装。'
+  if (!pol || pol.unrestricted) return '不限制，可开通 L0～L3 / 自定义。AI Debug 仅系统管理员可绑。'
   const labels = (AI_AGENT_PURPOSE_OPTIONS || [])
     .filter((p) => (pol.allowed_purposes || []).includes(p.value))
     .map((p) => p.label || p.value)

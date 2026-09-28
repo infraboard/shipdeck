@@ -17,6 +17,7 @@ import (
 	"github.com/infraboard/shipdeck/server/mcenter/token"
 	"github.com/infraboard/shipdeck/server/mcenter/token/usage"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/emicklei/go-restful/v3"
@@ -74,6 +75,11 @@ func RequiredApproval(v bool) (string, bool) {
 	return endpoint.META_REQUIRED_APPROVAL_KEY, v
 }
 
+// ApprovalActions 同一路由仅这些 JSON action 走执行审批（逗号分隔，配合 RequiredApproval）。
+func ApprovalActions(actions ...string) (string, string) {
+	return endpoint.META_APPROVAL_ACTIONS_KEY, strings.Join(actions, ",")
+}
+
 type Checker struct {
 	ioc.ObjectImpl
 	log *zerolog.Logger
@@ -123,7 +129,7 @@ func (c *Checker) Check(r *restful.Request, w *restful.Response, next *restful.F
 			track = tk
 		}
 
-		if err := c.CheckAPIAccess(tk, route); err != nil {
+		if err := c.CheckAPIAccess(ctx, tk, route); err != nil {
 			observeAPIKeyDeny(r, track, route)
 			response.Failed(w, err)
 			return
@@ -157,6 +163,8 @@ func (c *Checker) Check(r *restful.Request, w *restful.Response, next *restful.F
 	next.ProcessFilter(r, w)
 	if route.RequiredAudit {
 		RecordRequiredAudit(r, w, route)
+	} else if shouldOptInReadAudit(r, route) {
+		RecordOptInReadAudit(r, w, route)
 	}
 	if track != nil {
 		observeAPIKeyRequest(r, w, track, route)
@@ -165,6 +173,18 @@ func (c *Checker) Check(r *restful.Request, w *restful.Response, next *restful.F
 
 func isUsageTrackedAPIKey(tk *token.Token) bool {
 	return tk != nil && tk.IsAPICredential() && tk.CredentialKind() == token.CREDENTIAL_KIND_API_TOKEN
+}
+
+// shouldOptInReadAudit：API Key + OpenAPI 路由 + Key 开启 audit_reads（W2）。
+func shouldOptInReadAudit(r *restful.Request, route *endpoint.RouteEntry) bool {
+	if route == nil || !route.OpenToAPIKey {
+		return false
+	}
+	tk := token.GetTokenFromCtx(r.Request.Context())
+	if tk == nil || !tk.IsAPICredential() || !tk.AuditReadsEnabled() {
+		return false
+	}
+	return true
 }
 
 func observeAPIKeyDeny(r *restful.Request, tk *token.Token, route *endpoint.RouteEntry) {
@@ -222,14 +242,28 @@ func routePath(route *endpoint.RouteEntry) string {
 	return route.Path
 }
 
-func (c *Checker) CheckAPIAccess(tk *token.Token, route *endpoint.RouteEntry) error {
+func (c *Checker) CheckAPIAccess(ctx context.Context, tk *token.Token, route *endpoint.RouteEntry) error {
 	if tk == nil || !tk.IsAPIToken() {
 		return nil
 	}
 	if routeAllowsAPIAccess(route) {
 		return nil
 	}
+	if c.apiKeyDebugOpens(ctx, tk, route) {
+		return nil
+	}
 	return exception.NewPermissionDeny("该接口未对 API Token 开放，请使用已标注 OpenAPI / ROLE_API 的接口，或改用 PAT / 浏览器会话")
+}
+
+func (c *Checker) apiKeyDebugOpens(ctx context.Context, tk *token.Token, route *endpoint.RouteEntry) bool {
+	if tk == nil || route == nil {
+		return false
+	}
+	eff, err := authz.ResolveEffectiveAuthzCached(ctx, tk, tk.CurrentNamespace())
+	if err != nil || eff == nil {
+		return false
+	}
+	return authz.APIKeyDebugOpensRoute(eff, route.Perm)
 }
 
 func routeAllowsAPIAccess(route *endpoint.RouteEntry) bool {
@@ -279,9 +313,11 @@ func (c *Checker) CheckPerm(ctx context.Context, tk *token.Token, route *endpoin
 		return exception.NewPermissionDeny("缺少权限 %s（空间 %s）", required, tk.CurrentNamespace())
 	}
 	if tk.IsAPIToken() {
-		scopes := tk.Scopes()
-		if len(scopes) > 0 && !authz.HasPermission(scopes, required) {
-			return exception.NewPermissionDeny("API Key scopes 不包含 %s", required)
+		if !authz.HasAgentDebug(eff) {
+			scopes := tk.Scopes()
+			if len(scopes) > 0 && !authz.HasPermission(scopes, required) {
+				return exception.NewPermissionDeny("API Key scopes 不包含 %s", required)
+			}
 		}
 	}
 	if tk.IsPAT() {

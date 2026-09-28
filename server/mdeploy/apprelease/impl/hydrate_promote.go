@@ -37,46 +37,99 @@ func (i *ApplicationReleaseServiceImpl) hydrateDetail(ctx context.Context, rel *
 	rpSvc := releaseprogram.GetService()
 	plSvc := pipeline.GetService()
 
+	sessionSnaps := map[string]apprelease.SessionExecSnap{}
+	programSnaps := map[string]apprelease.ProgramExecSnap{}
+
+	loadSession := func(id string) *releasesession.ReleaseSession {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			return nil
+		}
+		if _, seen := sessionSnaps[id]; seen {
+			return nil
+		}
+		sess, err := rsSvc.DescribeReleaseSession(ctx, &releasesession.DescribeReleaseSessionRequest{
+			ReleaseSessionId: id,
+			Namespace:        rel.Namespace,
+		})
+		if err != nil || sess == nil {
+			sessionSnaps[id] = apprelease.SessionExecSnap{}
+			return nil
+		}
+		sessionSnaps[id] = apprelease.SessionExecSnap{
+			Type:           string(sess.SessionType),
+			Status:         string(sess.Status),
+			Verified:       sess.Progress.Verified,
+			PhaseHint:      sess.Progress.PhaseHint,
+			CanaryWeight:   sess.Progress.CanaryWeight,
+			ActiveSlotRole: sess.Progress.ActiveSlotRole,
+			ProgramId:      strings.TrimSpace(sess.Progress.ReleaseProgramId),
+		}
+		return sess
+	}
+	loadProgram := func(id string) {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			return
+		}
+		if _, seen := programSnaps[id]; seen {
+			return
+		}
+		prog, err := rpSvc.DescribeReleaseProgram(ctx, &releaseprogram.DescribeReleaseProgramRequest{
+			ReleaseProgramId: id,
+			Namespace:        rel.Namespace,
+		})
+		if err != nil || prog == nil {
+			programSnaps[id] = apprelease.ProgramExecSnap{}
+			return
+		}
+		programSnaps[id] = apprelease.ProgramExecSnap{
+			Status:      string(prog.Status),
+			SessionType: string(prog.SessionType),
+		}
+	}
+
 	for _, st := range rel.Stages {
 		view := apprelease.StageExecutionView{StageKey: st.StageKey}
 		ref := st.ExecutionRef
-		if ref == nil {
-			out.Executions = append(out.Executions, view)
-			continue
-		}
-		view.ReleaseSessionId = strings.TrimSpace(ref.ReleaseSessionId)
-		view.ReleaseProgramId = strings.TrimSpace(ref.ReleaseProgramId)
-		view.PipelineTaskId = strings.TrimSpace(ref.PipelineTaskId)
-		view.PromotePipelineTaskId = strings.TrimSpace(ref.PromotePipelineTaskId)
+		if ref != nil {
+			view.ReleaseSessionId = strings.TrimSpace(ref.ReleaseSessionId)
+			view.ReleaseProgramId = strings.TrimSpace(ref.ReleaseProgramId)
+			view.PipelineTaskId = strings.TrimSpace(ref.PipelineTaskId)
+			view.PromotePipelineTaskId = strings.TrimSpace(ref.PromotePipelineTaskId)
 
-		if view.ReleaseSessionId != "" {
-			if sess, err := rsSvc.DescribeReleaseSession(ctx, &releasesession.DescribeReleaseSessionRequest{
-				ReleaseSessionId: view.ReleaseSessionId,
-				Namespace:        rel.Namespace,
-			}); err == nil && sess != nil {
+			if sess := loadSession(view.ReleaseSessionId); sess != nil {
 				view.SessionStatus = string(sess.Status)
 				view.SessionVerified = sess.Progress.Verified
+			} else if snap, ok := sessionSnaps[view.ReleaseSessionId]; ok {
+				view.SessionStatus = snap.Status
+				view.SessionVerified = snap.Verified
+			}
+			if view.ReleaseProgramId != "" {
+				loadProgram(view.ReleaseProgramId)
+				view.ProgramStatus = programSnaps[view.ReleaseProgramId].Status
+			}
+			pipeID := view.PromotePipelineTaskId
+			if pipeID == "" {
+				pipeID = view.PipelineTaskId
+			}
+			if pipeID != "" {
+				if pt, err := plSvc.DescribePipelineTask(ctx, pipeline.NewDescribePipelineTask(pipeID)); err == nil && pt != nil && pt.PipelineTaskStatus != nil {
+					view.PipelineStatus = string(pt.Status)
+				}
 			}
 		}
-		if view.ReleaseProgramId != "" {
-			if prog, err := rpSvc.DescribeReleaseProgram(ctx, &releaseprogram.DescribeReleaseProgramRequest{
-				ReleaseProgramId: view.ReleaseProgramId,
-				Namespace:        rel.Namespace,
-			}); err == nil && prog != nil {
-				view.ProgramStatus = string(prog.Status)
-			}
-		}
-		pipeID := view.PromotePipelineTaskId
-		if pipeID == "" {
-			pipeID = view.PipelineTaskId
-		}
-		if pipeID != "" {
-			if pt, err := plSvc.DescribePipelineTask(ctx, pipeline.NewDescribePipelineTask(pipeID)); err == nil && pt != nil && pt.PipelineTaskStatus != nil {
-				view.PipelineStatus = string(pt.Status)
-			}
+		for _, b := range st.Bindings {
+			loadSession(b.SessionId)
 		}
 		out.Executions = append(out.Executions, view)
 	}
+	rems := i.listRemediationsForRelease(ctx, rel.Id, rel.Namespace)
+	out.Remediations = rems
+	out.MemberExecutions = apprelease.OverlayMemberRemediations(
+		apprelease.BuildMemberExecutions(rel, sessionSnaps, programSnaps),
+		rems,
+	)
 	out.Admissions = i.hydrateAdmissions(ctx, rel)
 	return out
 }
@@ -209,4 +262,26 @@ func (i *ApplicationReleaseServiceImpl) RequestPromote(ctx context.Context, in *
 		},
 	)
 	return i.hydrateDetail(ctx, rel), nil
+}
+
+func (i *ApplicationReleaseServiceImpl) listRemediationsForRelease(
+	ctx context.Context,
+	releaseID, namespace string,
+) []*apprelease.ReleaseRemediation {
+	releaseID = strings.TrimSpace(releaseID)
+	if releaseID == "" {
+		return nil
+	}
+	var rows []*apprelease.ReleaseRemediation
+	q := datasource.DBFromCtx(ctx).Where("application_release_id = ?", releaseID)
+	if ns := strings.TrimSpace(namespace); ns != "" {
+		q = q.Where("namespace = ?", ns)
+	}
+	if err := q.Order("create_at desc").Limit(20).Find(&rows).Error; err != nil {
+		return nil
+	}
+	for _, rem := range rows {
+		i.hydrateRemediationVersionDiff(ctx, rem)
+	}
+	return rows
 }

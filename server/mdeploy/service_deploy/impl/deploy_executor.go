@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/infraboard/shipdeck/server/flow/event"
+	deployconfig "github.com/infraboard/shipdeck/server/mdeploy/deploy_config"
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 	"github.com/infraboard/shipdeck/server/mdeploy/discovery"
 	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"
@@ -37,20 +37,20 @@ func (i *ServiceDeployServiceImpl) runNativeExecutor(
 	}
 
 	if err != nil {
-		ins.Status = servicedeploy.DEPLOY_STATUS_FAILED
+		ins.ApplyCanonicalStatus(servicedeploy.DEPLOY_STATUS_FAILED)
 		ins.Message = err.Error()
 		ins.FinishedAt = &now
 		if saveErr := datasource.DBFromCtx(ctx).Where("id = ?", ins.Id).Save(ins).Error; saveErr != nil {
 			return saveErr
 		}
 		i.syncUnitPhaseFromDeploy(ctx, unit.Id, unit.Namespace, ins, false)
-		recordServiceDeployEvent(ctx, ins, unit, event.TypeServiceDeployFailed, "原生执行器启动失败", ins.CreateBy)
+		recordServiceDeployEvent(ctx, ins, unit, deployFailEventType(ins), deployFailEventMessage(ins), ins.CreateBy)
 		return err
 	}
 
-	ins.Status = res.Status
+	ins.ApplyCanonicalStatus(res.Status)
 	ins.Message = res.Message
-	if ins.Status == servicedeploy.DEPLOY_STATUS_RUNNING && ins.StartedAt == nil {
+	if servicedeploy.CanonicalStatus(ins.Status) == servicedeploy.DEPLOY_STATUS_RUNNING && ins.StartedAt == nil {
 		ins.StartedAt = &now
 	}
 	if saveErr := datasource.DBFromCtx(ctx).Where("id = ?", ins.Id).Save(ins).Error; saveErr != nil {
@@ -87,8 +87,8 @@ func (i *ServiceDeployServiceImpl) syncFromExecutor(
 
 	changed := false
 	now := time.Now()
-	if res.Status != "" && res.Status != ins.Status {
-		ins.Status = res.Status
+	if res.Status != "" && servicedeploy.StatusForIntent(ins.EffectiveIntent(), res.Status) != ins.Status {
+		ins.ApplyCanonicalStatus(res.Status)
 		changed = true
 	}
 	if res.Message != "" && res.Message != ins.Message {
@@ -106,7 +106,7 @@ func (i *ServiceDeployServiceImpl) syncFromExecutor(
 		}
 		changed = true
 	}
-	if ins.Status == servicedeploy.DEPLOY_STATUS_RUNNING && ins.StartedAt == nil {
+	if servicedeploy.CanonicalStatus(ins.Status) == servicedeploy.DEPLOY_STATUS_RUNNING && ins.StartedAt == nil {
 		ins.StartedAt = &now
 		changed = true
 	}
@@ -120,15 +120,12 @@ func (i *ServiceDeployServiceImpl) syncFromExecutor(
 	if err := datasource.DBFromCtx(ctx).Where("id = ?", ins.Id).Save(ins).Error; err != nil {
 		return nil, err
 	}
-	i.syncUnitPhaseFromDeploy(ctx, ins.DeployUnitId, ins.Namespace, ins, res.Status == servicedeploy.DEPLOY_STATUS_SUCCESS)
-	switch ins.Status {
-	case servicedeploy.DEPLOY_STATUS_SUCCESS:
+	i.syncUnitPhaseFromDeploy(ctx, ins.DeployUnitId, ins.Namespace, ins, servicedeploy.CanonicalStatus(res.Status) == servicedeploy.DEPLOY_STATUS_SUCCESS)
+	if servicedeploy.CanonicalStatus(ins.Status) == servicedeploy.DEPLOY_STATUS_SUCCESS {
 		i.markConfigLiveOnSuccess(ctx, ins)
 		i.syncUnitInstancesFromK8s(ctx, unit)
-		recordServiceDeployEvent(ctx, ins, unit, event.TypeServiceDeploySucceeded, "部署成功", "")
-	case servicedeploy.DEPLOY_STATUS_FAILED:
-		recordServiceDeployEvent(ctx, ins, unit, event.TypeServiceDeployFailed, "部署失败", "")
 	}
+	recordDeployTerminalEvent(ctx, ins, unit)
 	return ins, nil
 }
 
@@ -158,7 +155,7 @@ func (i *ServiceDeployServiceImpl) shouldUseNativeExecutor(
 	if strings.TrimSpace(ins.PipelineTaskId) != "" {
 		return false
 	}
-	if ins.Status != servicedeploy.DEPLOY_STATUS_PENDING && ins.Status != servicedeploy.DEPLOY_STATUS_RUNNING {
+	if servicedeploy.CanonicalStatus(ins.Status) != servicedeploy.DEPLOY_STATUS_PENDING && servicedeploy.CanonicalStatus(ins.Status) != servicedeploy.DEPLOY_STATUS_RUNNING {
 		return false
 	}
 	return executor.Get(unit, ins.Strategy) != nil
@@ -183,7 +180,49 @@ func (i *ServiceDeployServiceImpl) buildDiscoveryEnv(
 			return nil, err
 		}
 	}
-	return discovery.BuildInjectEnv(ctx, unit, sess)
+	env, err := discovery.BuildInjectEnv(ctx, unit, sess)
+	if err != nil {
+		return nil, err
+	}
+	return mergeEffectiveConfigEnv(ctx, ins, env)
+}
+
+func mergeEffectiveConfigEnv(ctx context.Context, ins *servicedeploy.ServiceDeploy, env map[string]string) (map[string]string, error) {
+	if ins == nil {
+		return env, nil
+	}
+	// 回滚且无配置发布号：不叠 live 配置，只用目标快照已注入的环境。
+	if ins.EffectiveIntent() == servicedeploy.DEPLOY_INTENT_ROLLBACK &&
+		(ins.ConfigReleaseNo == nil || *ins.ConfigReleaseNo == 0) {
+		return env, nil
+	}
+	req := &deployconfig.PreviewEffectiveConfigRequest{
+		DeployUnitId: ins.DeployUnitId,
+		Namespace:    ins.Namespace,
+		MaskSecret:   false,
+	}
+	if ins.ConfigReleaseNo != nil && *ins.ConfigReleaseNo > 0 {
+		relNo := *ins.ConfigReleaseNo
+		req.ReleaseNo = &relNo
+	}
+	eff, err := deployconfig.GetService().PreviewEffectiveConfig(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	if eff == nil || len(eff.Env) == 0 {
+		return env, nil
+	}
+	if env == nil {
+		env = map[string]string{}
+	}
+	for k, v := range eff.Env {
+		key := strings.TrimSpace(k)
+		if key == "" {
+			continue
+		}
+		env[key] = v
+	}
+	return env, nil
 }
 
 func (i *ServiceDeployServiceImpl) describeUnitForDeploy(ctx context.Context, ins *servicedeploy.ServiceDeploy) (*deployunit.DeployUnit, error) {

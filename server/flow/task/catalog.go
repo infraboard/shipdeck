@@ -4,10 +4,26 @@ import "github.com/infraboard/shipdeck/server/pkg/catalog"
 
 // TaskCatalog 任务状态字典（前端筛选项唯一数据源）。
 type TaskCatalog struct {
-	Statuses    []*catalog.Option `json:"statuses" description:"状态枚举"`
-	WaitReasons []*catalog.Option `json:"wait_reasons" description:"容量排队原因"`
-	CancelModes []*catalog.Option `json:"cancel_modes" description:"取消模式"`
-	Hops        []*catalog.Option `json:"hops" description:"调度足迹 hop"`
+	Statuses         []*catalog.Option `json:"statuses" description:"状态枚举"`
+	WaitReasons      []*catalog.Option `json:"wait_reasons" description:"容量排队原因"`
+	CancelModes      []*catalog.Option `json:"cancel_modes" description:"取消模式"`
+	Hops             []*catalog.Option `json:"hops" description:"调度足迹 hop"`
+	DurationWindows  []*catalog.Option `json:"duration_windows" description:"分析时间窗"`
+	SlowFilters      []*catalog.Option `json:"slow_filters" description:"慢任务执行耗时下限"`
+	SlowQueueFilters []*catalog.Option `json:"slow_queue_filters" description:"慢排队耗时下限"`
+	DurationSorts    []*catalog.Option `json:"duration_sorts" description:"耗时排序"`
+	DurationHist     []*catalog.Option `json:"duration_hist" description:"耗时分布桶"`
+}
+
+func DurationHistOptions() []*catalog.Option {
+	return []*catalog.Option{
+		catalog.Opt(HistLt30s, "< 30 秒"),
+		catalog.Opt(Hist30s1m, "30 秒 – 1 分钟"),
+		catalog.Opt(Hist1m5m, "1 – 5 分钟"),
+		catalog.Opt(Hist5m15m, "5 – 15 分钟"),
+		catalog.Opt(Hist15m30m, "15 – 30 分钟"),
+		catalog.Opt(HistGte30m, "≥ 30 分钟"),
+	}
 }
 
 func DefaultTaskCatalog() *TaskCatalog {
@@ -43,5 +59,27 @@ func DefaultTaskCatalog() *TaskCatalog {
 			catalog.Opt("wait", "排队", catalog.Hint("容量等待 / 环境暂停")),
 			catalog.Opt("cancel", "取消", catalog.Hint("取消意图已落账")),
 		},
+		DurationWindows: []*catalog.Option{
+			catalog.Opt("24h", "近 24 小时", catalog.Hint("值班排障默认窗")),
+			catalog.Opt("7d", "近 7 天", catalog.Hint("周运营回顾")),
+			catalog.Opt("30d", "近 30 天", catalog.Hint("容量与 Job 优化基线")),
+		},
+		SlowFilters: []*catalog.Option{
+			catalog.Opt("60000", "执行 ≥ 1 分钟"),
+			catalog.Opt("300000", "执行 ≥ 5 分钟"),
+			catalog.Opt("900000", "执行 ≥ 15 分钟"),
+		},
+		SlowQueueFilters: []*catalog.Option{
+			catalog.Opt("60000", "排队 ≥ 1 分钟"),
+			catalog.Opt("300000", "排队 ≥ 5 分钟"),
+			catalog.Opt("900000", "排队 ≥ 15 分钟"),
+		},
+		DurationSorts: []*catalog.Option{
+			catalog.Opt("create_at", "按创建时间"),
+			catalog.Opt("run_ms", "按执行耗时"),
+			catalog.Opt("queue_ms", "按排队耗时"),
+			catalog.Opt("total_ms", "按端到端耗时"),
+		},
+		DurationHist: DurationHistOptions(),
 	}
 }

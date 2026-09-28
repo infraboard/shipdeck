@@ -70,6 +70,7 @@ type ExecuteUnitActionRequest struct {
 	DeployUnitId string `json:"deploy_unit_id" validate:"required" description:"部署单元 Id"`
 	Namespace    string `json:"namespace" description:"所属空间 code"`
 	Action       Action `json:"action" validate:"required"`
+	Replicas     int    `json:"replicas,omitempty" description:"调整副本时的期望副本数（1–999）"`
 	Operator     string `json:"-"`
 }
 
@@ -79,6 +80,14 @@ func (r *ExecuteUnitActionRequest) Validate() error {
 	}
 	switch r.Action {
 	case ActionRestart, ActionStop, ActionRelease, ActionDelete:
+		return nil
+	case ActionScale:
+		if r.Replicas < 1 {
+			return exception.NewBadRequest("缩到 0 请用「停止」")
+		}
+		if r.Replicas > 999 {
+			return exception.NewBadRequest("期望副本不能超过 999")
+		}
 		return nil
 	default:
 		return exception.NewBadRequest("unsupported unit action: %s", r.Action)

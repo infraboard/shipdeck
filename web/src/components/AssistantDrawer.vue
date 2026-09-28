@@ -17,6 +17,22 @@
     <div class="assistant-body">
       <p v-if="surfaceLabel" class="context-hint">{{ surfaceLabel }}</p>
 
+      <div class="audience-row">
+        <span class="audience-label">作业角色</span>
+        <div class="audience-chips">
+          <a-tag
+            v-for="opt in audienceChipOptions"
+            :key="opt.value"
+            checkable
+            :checked="audienceOverride === opt.value"
+            @change="(checked) => onAudienceChip(opt.value, checked)"
+          >
+            {{ opt.label || opt.value }}
+          </a-tag>
+        </div>
+        <span class="audience-hint">只影响页内手册，不钉盘</span>
+      </div>
+
       <a-spin :loading="loading" class="answer-spin">
         <div v-if="error" class="error-box">{{ error }}</div>
         <template v-else-if="answer">
@@ -87,12 +103,13 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { Message, Modal } from '@arco-design/web-vue'
 import API from '@/api'
 import MarkdownView from '@/components/MarkdownView.vue'
 import { useAssistant } from '@/composables/useAssistant'
+import { ensureAiCatalog, AI_AUDIENCE_OPTIONS } from '@/utils/aiCatalog'
 
 const router = useRouter()
 const { visible, contextRef, close } = useAssistant()
@@ -105,6 +122,11 @@ const citations = ref([])
 const actions = ref([])
 const followUp = ref('')
 const messages = ref([])
+const audienceOverride = ref('')
+
+const audienceChipOptions = computed(() =>
+  (AI_AUDIENCE_OPTIONS || []).filter((o) => o?.value && o.value !== 'all' && !o.disabled),
+)
 
 const isGeneric = computed(() => contextRef.value?.surface === 'generic')
 
@@ -149,6 +171,10 @@ const askBlockReason = computed(() => {
   }
   return ''
 })
+
+const onAudienceChip = (value, checked) => {
+  audienceOverride.value = checked ? value : ''
+}
 
 const resetResult = () => {
   error.value = ''
@@ -210,9 +236,16 @@ const runChat = async (fromFollowUp = false) => {
     const defaultPrompt = isGeneric.value
       ? ''
       : '解释这次失败，并给出可执行的下一步'
+    const baseHints = { ...(refPayload.hints || {}) }
+    if (audienceOverride.value) {
+      baseHints.audience = audienceOverride.value
+    } else {
+      delete baseHints.audience
+    }
     const body = {
       context_ref: {
         ...refPayload,
+        hints: baseHints,
         preset_prompt: extra || refPayload.preset_prompt || defaultPrompt,
       },
       messages: [],
@@ -248,6 +281,8 @@ watch(
   ([vis]) => {
     if (!vis) return
     resetResult()
+    const hintAud = String(contextRef.value?.hints?.audience || '').trim()
+    audienceOverride.value = hintAud
     // 全局入口：等用户输入；带 preset 的页面入口仍自动解释
     const refPayload = contextRef.value
     if (refPayload?.surface === 'generic' && !String(refPayload.preset_prompt || '').trim()) {
@@ -256,6 +291,10 @@ watch(
     runChat(false)
   },
 )
+
+onMounted(() => {
+  ensureAiCatalog().catch(() => {})
+})
 </script>
 
 <style scoped>
@@ -274,6 +313,30 @@ watch(
 
 .context-hint {
   margin: 0;
+  font-size: 12px;
+  color: var(--color-text-3);
+}
+
+.audience-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.audience-label {
+  font-size: 12px;
+  color: var(--color-text-3);
+  flex-shrink: 0;
+}
+
+.audience-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.audience-hint {
   font-size: 12px;
   color: var(--color-text-3);
 }

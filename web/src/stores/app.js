@@ -314,6 +314,12 @@ const DEFAULT_APP = {
           perm: 'ui.settings:sysconfig',
         },
         {
+          key: 'PlatformAiBaseline',
+          icon: 'IconBook',
+          title: '作业规范',
+          perm: 'ui.settings:sysconfig',
+        },
+        {
           key: 'SystemEventList',
           icon: 'IconStamp',
           title: '系统事件',

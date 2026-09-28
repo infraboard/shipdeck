@@ -17,6 +17,7 @@ type Config struct {
 	BaseURL   string // e.g. https://devops.example.com 或含 /api/devops-server/v1
 	APIKey    string
 	Namespace string
+	Client    string // cursor|copilot|codex|claude|other；来自 SHIPDECK_CLIENT
 	HTTP      *http.Client
 }
 
@@ -72,6 +73,8 @@ func normalizeAPIBase(raw string) (string, error) {
 
 func (c *Client) Namespace() string { return c.cfg.Namespace }
 
+func (c *Client) AgentClient() string { return strings.TrimSpace(c.cfg.Client) }
+
 // VerifyNamespace M2：对照 /assistant/catalog.bound_namespace。
 func (c *Client) VerifyNamespace(ctx context.Context) error {
 	cat, err := c.GetCatalog(ctx)
@@ -95,6 +98,49 @@ func (c *Client) GetCatalog(ctx context.Context) (map[string]any, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+func (c *Client) SearchSpaceAIResources(ctx context.Context, body map[string]any) (json.RawMessage, error) {
+	if body == nil {
+		body = map[string]any{}
+	}
+	if err := c.injectNamespace(body); err != nil {
+		return nil, err
+	}
+	return c.postRaw(ctx, "/ai_resource/search", body)
+}
+
+func (c *Client) GetSpaceAIResource(ctx context.Context, id string) (json.RawMessage, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil, fmt.Errorf("id is required")
+	}
+	q := url.Values{}
+	q.Set("namespace", c.cfg.Namespace)
+	return c.getRaw(ctx, "/ai_resource/"+url.PathEscape(id), q)
+}
+
+func (c *Client) GetSpaceAIApplyPlan(ctx context.Context, body map[string]any) (json.RawMessage, error) {
+	if body == nil {
+		body = map[string]any{}
+	}
+	if err := c.injectNamespace(body); err != nil {
+		return nil, err
+	}
+	if client, _ := body["client"].(string); strings.TrimSpace(client) == "" && c.cfg.Client != "" {
+		body["client"] = strings.TrimSpace(c.cfg.Client)
+	}
+	return c.postRaw(ctx, "/ai_resource/apply-plan", body)
+}
+
+func (c *Client) ExportSpaceAIResources(ctx context.Context, body map[string]any) (json.RawMessage, error) {
+	if body == nil {
+		body = map[string]any{}
+	}
+	if err := c.injectNamespace(body); err != nil {
+		return nil, err
+	}
+	return c.postRaw(ctx, "/ai_resource/export", body)
 }
 
 func (c *Client) GetContextPack(ctx context.Context, body map[string]any) (json.RawMessage, error) {
@@ -204,6 +250,46 @@ func (c *Client) GetReportExcerpt(ctx context.Context, body map[string]any) (jso
 	return c.postRaw(ctx, "/assistant/report-excerpt", body)
 }
 
+func (c *Client) ListUncoveredLines(ctx context.Context, body map[string]any) (json.RawMessage, error) {
+	if body == nil {
+		body = map[string]any{}
+	}
+	if err := c.injectNamespace(body); err != nil {
+		return nil, err
+	}
+	return c.postRaw(ctx, "/assistant/uncovered-lines", body)
+}
+
+func (c *Client) ListImageFindings(ctx context.Context, body map[string]any) (json.RawMessage, error) {
+	if body == nil {
+		body = map[string]any{}
+	}
+	if err := c.injectNamespace(body); err != nil {
+		return nil, err
+	}
+	return c.postRaw(ctx, "/assistant/image-findings", body)
+}
+
+func (c *Client) ListSastFindings(ctx context.Context, body map[string]any) (json.RawMessage, error) {
+	if body == nil {
+		body = map[string]any{}
+	}
+	if err := c.injectNamespace(body); err != nil {
+		return nil, err
+	}
+	return c.postRaw(ctx, "/assistant/sast-findings", body)
+}
+
+func (c *Client) ListScaFindings(ctx context.Context, body map[string]any) (json.RawMessage, error) {
+	if body == nil {
+		body = map[string]any{}
+	}
+	if err := c.injectNamespace(body); err != nil {
+		return nil, err
+	}
+	return c.postRaw(ctx, "/assistant/sca-findings", body)
+}
+
 func (c *Client) ChatOps(ctx context.Context, body map[string]any) (json.RawMessage, error) {
 	if body == nil {
 		body = map[string]any{}
@@ -216,6 +302,32 @@ func (c *Client) ChatOps(ctx context.Context, body map[string]any) (json.RawMess
 
 // CallOpenAPI 代理调控制面 OpenAPI（仍走同一 Bearer Key + 鉴权；Header X-ShipDeck-Via: mcp）。
 func (c *Client) CallOpenAPI(ctx context.Context, method, path string, query map[string]string, body any) (json.RawMessage, int, error) {
+	return c.CallOpenAPIWithHeaders(ctx, method, path, query, body, nil)
+}
+
+// AllowedCallOpenAPIHeader 仅放行执行审批重放头（大小写不敏感）。
+func FilterCallOpenAPIHeaders(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := map[string]string{}
+	for k, v := range in {
+		if !strings.EqualFold(strings.TrimSpace(k), "X-Execution-Approval") {
+			continue
+		}
+		v = strings.TrimSpace(v)
+		if v == "" {
+			continue
+		}
+		out["X-Execution-Approval"] = v
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func (c *Client) CallOpenAPIWithHeaders(ctx context.Context, method, path string, query map[string]string, body any, headers map[string]string) (json.RawMessage, int, error) {
 	method = strings.ToUpper(strings.TrimSpace(method))
 	path = strings.TrimSpace(path)
 	if method == "" {
@@ -270,6 +382,9 @@ func (c *Client) CallOpenAPI(ctx context.Context, method, path string, query map
 		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("X-ShipDeck-Via", "mcp")
+	for k, v := range FilterCallOpenAPIHeaders(headers) {
+		req.Header.Set(k, v)
+	}
 	raw, status, err := c.doStatus(req)
 	return raw, status, err
 }

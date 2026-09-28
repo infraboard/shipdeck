@@ -20,6 +20,22 @@
             <a-tooltip
               :content="
                 detail.locked || detail.expired
+                  ? '已失效，无法调整'
+                  : '调整 scopes（明文不变）'
+              "
+            >
+              <span>
+                <a-button
+                  :disabled="detail.locked || detail.expired"
+                  @click="goEdit"
+                >
+                  调整能力
+                </a-button>
+              </span>
+            </a-tooltip>
+            <a-tooltip
+              :content="
+                detail.locked || detail.expired
                   ? '已失效，无法轮换'
                   : linkedRotateTip
               "
@@ -57,7 +73,7 @@
         <div class="detail-body">
           <div class="detail-tabs-card page-panel">
             <a-tabs v-model:active-key="activeTab" type="line">
-              <a-tab-pane key="basic" title="概览">
+              <a-tab-pane key="basic" title="基本信息">
                 <div class="detail-tab-panel">
                   <div class="detail-blocks">
                     <section class="detail-block">
@@ -136,23 +152,25 @@
                           </div>
                         </div>
                         <div class="detail-field is-full">
-                          <div class="detail-field-label">Scopes</div>
+                          <div class="detail-field-label">{{ isAgentSa ? '可用能力' : 'Scopes' }}</div>
                           <div class="detail-field-value">
-                            <div v-if="detail.scopes?.length" class="scope-tags">
-                              <a-tag
-                                v-for="s in detail.scopes"
-                                :key="s"
-                                size="small"
-                              >
-                                {{ permLabel(s) }}
-                              </a-tag>
-                            </div>
-                            <span v-else class="is-muted">—</span>
+                            <ApiKeyCapabilitySummary
+                              :agent-mode="isAgentSa"
+                              :show-header="false"
+                              :scopes="detail.scopes || []"
+                              :meta-by-code="scopeMetaByCode"
+                            />
                           </div>
                         </div>
                       </div>
                     </section>
+                  </div>
+                </div>
+              </a-tab-pane>
 
+              <a-tab-pane key="encryption" title="加密配置">
+                <div class="detail-tab-panel">
+                  <div class="detail-blocks">
                     <section class="detail-block">
                       <div class="coverage-head">
                         <div class="coverage-head-main">
@@ -306,75 +324,6 @@
                         <div class="detail-field-label">联调结果（请用私钥解密 JWE，应等于 plaintext）</div>
                         <pre class="mle-pre">{{ encTestResultText }}</pre>
                       </div>
-                    </section>
-
-                    <section class="detail-block">
-                      <div class="coverage-head">
-                        <h3 class="detail-block-title">可调用的开放接口</h3>
-                        <a-button
-                          v-if="apiDocUI"
-                          size="small"
-                          type="text"
-                          @click="openApiDoc()"
-                        >
-                          API Doc
-                        </a-button>
-                      </div>
-                      <p class="coverage-hint">
-                        由本 Key 的 scopes 与平台 OpenAPI 标注求交；无开放接口的 scope 无法用 Bearer 调通。
-                      </p>
-                      <a-spin :loading="scopeLoading">
-                        <div v-if="coveredScopes.length" class="coverage-list">
-                          <div
-                            v-for="item in coveredScopes"
-                            :key="item.code"
-                            class="coverage-row"
-                            :class="{ 'is-closed': !item.has_open_api }"
-                          >
-                            <div class="coverage-row-title">
-                              <span>{{ item.display_name || item.code }}</span>
-                              <a-tag
-                                v-if="item.has_open_api"
-                                size="small"
-                                color="green"
-                              >
-                                {{ item.open_endpoint_count }} 个开放接口
-                              </a-tag>
-                              <a-tag v-else size="small">无开放接口</a-tag>
-                            </div>
-                            <code class="coverage-code">{{ item.code }}</code>
-                            <div v-if="item.open_endpoints?.length" class="scope-eps">
-                              <a
-                                v-for="(ep, idx) in item.open_endpoints"
-                                :key="`${ep.method}-${ep.path}-${idx}`"
-                                class="scope-ep"
-                                :class="{ 'is-link': !!endpointDocURL(ep) }"
-                                :href="endpointDocURL(ep) || undefined"
-                                :target="endpointDocURL(ep) ? '_blank' : undefined"
-                                :rel="endpointDocURL(ep) ? 'noopener noreferrer' : undefined"
-                              >
-                                <span class="scope-ep-method">{{ ep.method }}</span>
-                                <code class="scope-ep-path">{{ ep.path }}</code>
-                                <span v-if="ep.description" class="scope-ep-desc">{{
-                                  ep.description
-                                }}</span>
-                              </a>
-                              <p
-                                v-if="item.open_endpoint_count > item.open_endpoints.length"
-                                class="scope-ep-more"
-                              >
-                                另有
-                                {{ item.open_endpoint_count - item.open_endpoints.length }}
-                                个接口，见 API Doc
-                              </p>
-                            </div>
-                          </div>
-                        </div>
-                        <a-empty
-                          v-else-if="!scopeLoading"
-                          description="未勾选 scopes，或 scopes 均无开放接口"
-                        />
-                      </a-spin>
                     </section>
                   </div>
                 </div>
@@ -542,10 +491,13 @@ import API from '@/api'
 import DetailTabOverviewShell from '@/components/shared/DetailTabOverviewShell.vue'
 import DetailTabMetricChip from '@/components/shared/DetailTabMetricChip.vue'
 import OperationLogPanel from '@/components/OperationLogPanel.vue'
+import ApiKeyCapabilitySummary from '@/components/ApiKeyCapabilitySummary.vue'
 import { useFootprintBack } from '@/composables/useFootprintBack'
 import { useTabAnchor } from '@/composables/useTabAnchor'
-import { ensurePermissionCatalog, permLabel } from '@/utils/perm'
+import { ensurePermissionCatalog } from '@/utils/perm'
 import { downloadTextFile, generateMleKeyPair, MLE_ALG_RSA } from '@/utils/mleCrypto'
+import { isAiAgentAccount } from '@/utils/agentClientGuides'
+import { ensureAiCatalog } from '@/utils/aiCatalog'
 
 const route = useRoute()
 const router = useRouter()
@@ -557,21 +509,23 @@ const { goBack } = useFootprintBack({
   name: 'ServiceAccountApiKeyList',
   params: { id: route.params.id, saId: route.params.saId },
 })
-const { activeTab } = useTabAnchor(['basic', 'usage', 'events'], {
+const { activeTab } = useTabAnchor(['basic', 'encryption', 'usage', 'events'], {
   defaultTab: 'basic',
   legacyTabMap: { actions: 'events' },
 })
 
 const loading = ref(false)
 const usageLoading = ref(false)
-const scopeLoading = ref(false)
 const rotating = ref(false)
 const revoking = ref(false)
 const detail = ref(null)
 const usage = ref(null)
 const scopeOptions = ref(null)
 const saName = ref('')
+const saAccount = ref(null)
 let usagePollTimer = null
+
+const isAgentSa = computed(() => isAiAgentAccount(saAccount.value))
 
 const encSaving = ref(false)
 const encTesting = ref(false)
@@ -609,10 +563,6 @@ const encTestResultText = computed(() => {
   return JSON.stringify(encTestResult.value, null, 2)
 })
 
-const apiDocUI = computed(
-  () => scopeOptions.value?.usage?.api_doc_ui || '/api/devops-server/v1/apidoc/ui.html',
-)
-
 const recentRows = computed(() =>
   (usage.value?.recent || []).map((r, i) => ({
     ...r,
@@ -649,26 +599,13 @@ const usageHygieneAlert = computed(() => {
   return null
 })
 
-const coveredScopes = computed(() => {
-  const selected = new Set((detail.value?.scopes || []).map((s) => String(s).trim()).filter(Boolean))
-  if (!selected.size) return []
-  return (scopeOptions.value?.items || []).filter((it) => it?.code && selected.has(it.code))
-})
-
-const endpointDocURL = (ep) => {
-  if (ep?.doc_url) return ep.doc_url
-  if (ep?.tag && ep?.function_name) {
-    const tag = String(ep.tag).replace(/ /g, '-')
-    return `${apiDocUI.value}#tag/${tag}/${ep.function_name}`
+const scopeMetaByCode = computed(() => {
+  const map = {}
+  for (const it of scopeOptions.value?.items || []) {
+    if (it?.code) map[it.code] = it
   }
-  return apiDocUI.value
-}
-
-const openApiDoc = (url) => {
-  const target = url || apiDocUI.value
-  if (!target) return
-  window.open(target, '_blank', 'noopener,noreferrer')
-}
+  return map
+})
 
 const openMleGuide = () => {
   window.open('/docs/api-key-mle.html', '_blank', 'noopener,noreferrer')
@@ -685,8 +622,7 @@ const formatTime = (time) => {
   return new Date(time).toLocaleString('zh-CN')
 }
 
-const loadScopeCoverage = async () => {
-  scopeLoading.value = true
+const loadScopeMeta = async () => {
   try {
     scopeOptions.value = await API.mcenter.ServiceAccountAPIKeyScopeOptions(
       nsId.value,
@@ -694,8 +630,6 @@ const loadScopeCoverage = async () => {
     )
   } catch {
     scopeOptions.value = null
-  } finally {
-    scopeLoading.value = false
   }
 }
 
@@ -706,9 +640,10 @@ const loadDetail = async () => {
     const [key, sa] = await Promise.all([
       API.mcenter.ServiceAccountAPIKeyDetail(nsId.value, saId.value, keyId.value),
       API.mcenter.ServiceAccountDetail(nsId.value, saId.value).catch(() => null),
-      loadScopeCoverage(),
+      loadScopeMeta(),
     ])
     detail.value = key || null
+    saAccount.value = sa || null
     saName.value = sa?.display_name || sa?.user_name || ''
     encForceSealed.value = !!key?.encryption?.forced_seal
     if (key?.encryption?.alg) {
@@ -895,6 +830,14 @@ const goLinkedOpsSecret = () => {
   })
 }
 
+const goEdit = () => {
+  if (!detail.value?.id || detail.value.locked || detail.value.expired) return
+  router.push({
+    name: 'ServiceAccountApiKeyEdit',
+    params: { id: nsId.value, saId: saId.value, keyId: detail.value.id },
+  })
+}
+
 const rotateKey = () => {
   const record = detail.value
   if (!record) return
@@ -963,18 +906,16 @@ const revokeKey = () => {
   })
 }
 
-onMounted(loadDetail)
+onMounted(() => {
+  ensureAiCatalog().catch(() => {})
+  loadDetail()
+})
 </script>
 
 <style scoped>
 .detail-spin {
   display: block;
   width: 100%;
-}
-.scope-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
 }
 .card-block {
   margin-bottom: 8px;
@@ -1010,70 +951,6 @@ onMounted(loadDetail)
 }
 .coverage-hint a {
   color: rgb(var(--primary-6));
-}
-.coverage-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.coverage-row {
-  padding: 12px 14px;
-  border: 1px solid var(--color-border-2);
-  background: var(--color-fill-1);
-}
-.coverage-row.is-closed {
-  opacity: 0.72;
-}
-.coverage-row-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  font-weight: 600;
-  font-size: 13px;
-}
-.coverage-code {
-  display: block;
-  margin-top: 4px;
-  font-size: 12px;
-  color: var(--color-text-3);
-}
-.scope-eps {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 10px;
-}
-.scope-ep {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px;
-  padding: 6px 8px;
-  font-size: 12px;
-  color: inherit;
-  text-decoration: none;
-  background: var(--color-bg-2);
-  border: 1px solid transparent;
-}
-.scope-ep.is-link:hover {
-  border-color: rgb(var(--primary-6));
-}
-.scope-ep-method {
-  font-weight: 600;
-  color: rgb(var(--primary-6));
-  min-width: 52px;
-}
-.scope-ep-path {
-  font-size: 12px;
-}
-.scope-ep-desc {
-  color: var(--color-text-3);
-}
-.scope-ep-more {
-  margin: 0;
-  font-size: 12px;
-  color: var(--color-text-3);
 }
 .mle-actions {
   display: flex;

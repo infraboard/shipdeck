@@ -40,14 +40,8 @@ func main() {
 			fmt.Printf("[java_coverage] diff report: %s\n", path)
 		}
 		extra = m.extra()
-		if res.Total > 0 || res.BaseRef != "" {
-			extra["diff_instrumented"] = res.Total
-			extra["diff_covered"] = res.Covered
-			extra["diff_uncovered"] = res.Uncovered
-			if res.BaseRef != "" {
-				extra["base_ref"] = res.BaseRef
-				extra["compare_ref"] = res.CompareRef
-			}
+		for k, v := range common.DiffMetricsExtras(res) {
+			extra[k] = v
 		}
 	}
 	status = "succeeded"

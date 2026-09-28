@@ -68,11 +68,13 @@
 
 | 位置 | 做什么 | 不做什么 |
 |------|--------|----------|
-| 空间详情 `?tab=delivery` | **Hub**：策略摘要卡 + 完整度 + 跳转独立编辑页 | 不在 Tab 内联大表单；不拆多个策略 Tab |
+| 空间详情 `?tab=delivery` | **Hub**：策略摘要卡 + 完整度 + 跳转独立编辑页 | 不在 Tab 内联大表单；不拆多个策略 Tab；**不**放部署次数图表 |
+| 空间详情 `?tab=deploy-stats` | 本空间部署观察（应用排行 / 趋势） | 不改策略；权威 [DEPLOY_STATS.md](../../docs/DEPLOY_STATS.md) |
 | 基础信息 Tab / 编辑页 | 名称、负责人、标签等；可放交付芯片跳转 | 保存时 **strip** `apprelease.*` extras，避免复活 |
 | `/project/:id/build-policy/edit` | 空间 CI 默认 | 不替代 AppService language/Dockerfile |
 | `/project/:id/release-policy/edit` | 路径建议、晋升、审批、通知 | 不替代 `deploy_config`；不塞质量阈值 |
 | `/project/:id/quality-policy/edit` | 空间质量：沿用系统 / 加严 overlay | 不配环境 on_fail；不替代系统基线主入口 |
+| `/develop/artifacts/analytics` | 空间质量观测（从应用制品 Hero 或 Hub 质量卡「质量分析」进入） | 不改阈值；不进项目顶层 Tab |
 | 系统设置 · 质量门禁 | 平台四档基线 | 不为单个空间改全站 |
 | 环境 · 质量门禁 | `gate_enabled` / `on_fail` | 不配六项数字 |
 | 新建服务页 | 若空间已配构建策略，Alert 提示 | 不覆盖服务字段 |
@@ -99,6 +101,8 @@
 ### 路由
 
 - 空间详情：`ProjectDetail` + `?tab=delivery`（旧 `deploy` query 映射到 delivery）  
+- 空间详情：`ProjectDetail` + `?tab=deploy-stats`（部署观察，非策略）  
+- 交付 Hub 顶栏芯片跳到 `deploy-stats`（「最近 7 天部署 N · 去统计」，URL `window=7d`；不在 Hub 里嵌图表）  
 - 编辑：`ProjectBuildPolicyEdit` · `ProjectReleasePolicyEdit` · `ProjectQualityPolicyEdit`  
 - 足迹返回一律落回 `delivery`
 
@@ -110,3 +114,4 @@
 - 继续用 extras 扩发版字段  
 - 为策略子项增加项目顶层 Tab  
 - 空间质量默认允许比系统基线更松（须平台授权豁免才可，默认禁止）
+- 在交付 Hub / 项目详情做质量趋势图或「每项目一套分析页」（观测走 `/develop/artifacts` + `/develop/artifacts/analytics`；Hub 质量卡仅摘要跳转，见 `flow/artifact/DESIGN.md` §12.11）

@@ -19,7 +19,8 @@ const (
 	EVIDENCE_MISC          EVIDENCE_KIND = "misc"
 )
 
-// EVIDENCE_STATUS 工具执行态（非门禁结论）。
+// EVIDENCE_STATUS 工具执行/上报态（非门禁结论、非业务校验结论）。
+// 例：signature 校验未通过仍可为 succeeded（已上报 verified=false）；门禁看 metrics / require_verified。
 type EVIDENCE_STATUS string
 
 const (
@@ -74,8 +75,8 @@ func EvidenceKindOptions() []*catalog.Option {
 
 func EvidenceStatusOptions() []*catalog.Option {
 	return []*catalog.Option{
-		catalog.Opt(string(EVIDENCE_STATUS_SUCCEEDED), "成功"),
-		catalog.Opt(string(EVIDENCE_STATUS_FAILED), "失败"),
+		catalog.Opt(string(EVIDENCE_STATUS_SUCCEEDED), "已上报", catalog.Desc("插件已执行并写入证据；不等于门禁通过或校验通过")),
+		catalog.Opt(string(EVIDENCE_STATUS_FAILED), "执行失败"),
 		catalog.Opt(string(EVIDENCE_STATUS_ERROR), "错误"),
 		catalog.Opt(string(EVIDENCE_STATUS_SKIPPED), "跳过"),
 	}

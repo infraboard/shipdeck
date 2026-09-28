@@ -4,7 +4,7 @@
 set -u
 
 DOCKER="${DOCKER:-docker}"
-REGISTRY="${REGISTRY:-registry.cn-hangzhou.aliyuncs.com/infraboard}"
+REGISTRY="${REGISTRY:-registry.cn-hangzhou.aliyuncs.com/godev}"
 TAG="${TAG:-latest}"
 # 默认跟本机架构（Apple Silicon=arm64）。生产 amd64 Agent 请：PLATFORM=linux/amd64 ./push-all.sh
 PLATFORM="${PLATFORM:-}"
@@ -15,63 +15,11 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 img() { echo "${REGISTRY}/plugin_${1}:${TAG}"; }
 
 ensure_tools() {
-  local tools="$ROOT/artifact_evidence/_tools"
-  mkdir -p "$tools"
-  local arch trivy_arch cosign_arch
-  arch="$(uname -m)"
-  case "$arch" in
-    arm64|aarch64) trivy_arch=ARM64; cosign_arch=arm64 ;;
-    x86_64|amd64) trivy_arch=64bit; cosign_arch=amd64 ;;
-    *) echo "unsupported host arch $arch"; exit 1 ;;
-  esac
-  if [[ ! -x "$tools/trivy" ]]; then
-    echo "==> download trivy"
-    curl -fL --retry 8 --retry-delay 2 --http1.1 -o /tmp/trivy.tgz \
-      "https://github.com/aquasecurity/trivy/releases/download/v0.74.0/trivy_0.74.0_Linux-${trivy_arch}.tar.gz"
-    tar -xzf /tmp/trivy.tgz -C "$tools" trivy
-    chmod +x "$tools/trivy"
-  fi
-  if [[ ! -x "$tools/cosign" ]]; then
-    echo "==> download cosign"
-    curl -fL --retry 8 --retry-delay 2 --http1.1 -o "$tools/cosign" \
-      "https://github.com/sigstore/cosign/releases/download/v2.4.1/cosign-linux-${cosign_arch}"
-    chmod +x "$tools/cosign"
-  fi
-  local bin_arch
-  case "$arch" in
-    arm64|aarch64) bin_arch=arm64 ;;
-    x86_64|amd64) bin_arch=amd64 ;;
-  esac
-  if [[ ! -x "$tools/golangci-lint" ]]; then
-    echo "==> download golangci-lint"
-    curl -fL --retry 8 --retry-delay 2 --http1.1 -o /tmp/golangci.tgz \
-      "https://github.com/golangci/golangci-lint/releases/download/v1.64.8/golangci-lint-1.64.8-linux-${bin_arch}.tar.gz"
-    tar -xzf /tmp/golangci.tgz -C /tmp
-    cp "/tmp/golangci-lint-1.64.8-linux-${bin_arch}/golangci-lint" "$tools/golangci-lint"
-    chmod +x "$tools/golangci-lint"
-  fi
-  if [[ ! -x "$tools/gosec" ]]; then
-    echo "==> download gosec"
-    curl -fL --retry 8 --retry-delay 2 --http1.1 -o /tmp/gosec.tgz \
-      "https://github.com/securego/gosec/releases/download/v2.22.3/gosec_2.22.3_linux_${bin_arch}.tar.gz" \
-      || curl -fL --retry 8 --retry-delay 2 --http1.1 -o /tmp/gosec.tgz \
-      "https://ghproxy.net/https://github.com/securego/gosec/releases/download/v2.22.3/gosec_2.22.3_linux_${bin_arch}.tar.gz"
-    tar -xzf /tmp/gosec.tgz -C /tmp gosec
-    cp /tmp/gosec "$tools/gosec"
-    chmod +x "$tools/gosec"
-  fi
-  if [[ ! -x "$tools/govulncheck" ]]; then
-    echo "==> build govulncheck (linux/${bin_arch})"
-    local goarch="$bin_arch"
-    [[ "$bin_arch" == "amd64" ]] || true
-    unset GOBIN
-    GOPROXY="${GOPROXY:-https://goproxy.cn,direct}" GOOS=linux GOARCH="$goarch" CGO_ENABLED=0 \
-      go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
-    local gopath
-    gopath="$(go env GOPATH)"
-    cp "${gopath}/bin/linux_${goarch}/govulncheck" "$tools/govulncheck"
-    chmod +x "$tools/govulncheck"
-  fi
+  # 本地 _tools 优先：缺啥再下载；网络不稳时先拷贝已有 _tools 再构建
+  echo "==> ensure artifact_evidence/_tools"
+  (cd "$ROOT/artifact_evidence" && ./scripts/ensure-tools.sh)
+  echo "==> ensure container/_tools"
+  (cd "$ROOT/container" && ./scripts/ensure-tools.sh)
 }
 
 

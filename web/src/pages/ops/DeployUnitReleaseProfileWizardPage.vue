@@ -148,14 +148,14 @@
               <div v-if="form.session_type" class="form-grid">
                 <a-form-item
                   v-if="needsServingLane"
-                  label="生产/serving 泳道 ID"
+                  label="生产泳道 ID"
                   field="serving_lane_id"
                   class="is-full"
                   :rules="[{ required: true, message: '请填写泳道 ID' }]"
                 >
                   <a-input
                     v-model="form.serving_lane_id"
-                    placeholder="如 order-api-prod-serving"
+                    placeholder="如 order-api-prod-lane"
                     allow-clear
                     :disabled="siblingCompleteMode"
                   >
@@ -404,7 +404,7 @@ const needsServingLane = computed(
 
 const isApisix = computed(() => String(form.traffic_provider || 'apisix') === 'apisix')
 
-/** 顶部一次填写、下发到各 serving 槽的节点字段 */
+/** 顶部一次填写、下发到各承接槽的节点字段 */
 const sharedSlotNodeFields = computed(() => {
   if (!needsServingLane.value || !isApisix.value) return []
   const extra = 'host:port，多个用逗号分隔；将写入对应槽位的 traffic_binding.backend_ref'
@@ -557,6 +557,7 @@ const syncUnitForms = () => {
       uf.capacity_class = spec.capacity_class
       uf.release_shape = spec.release_shape
       uf.slot_role = spec.slot_role
+      uf.intended_session_type = spec.intended_session_type || ''
       uf.lane_id = spec.lane_id || ''
       uf.traffic_provider = spec.traffic_binding?.provider || form.traffic_provider || ''
       uf.traffic_binding_is_active = !!spec.traffic_binding?.is_active
@@ -765,7 +766,7 @@ const handleSubmit = async () => {
     return
   }
   if (needsServingLane.value && !form.serving_lane_id.trim()) {
-    Message.warning('请填写 serving 泳道')
+    Message.warning('请填写生产泳道 ID')
     return
   }
   if (form.include_pre_release && !form.validate_lane_id.trim()) {
@@ -940,7 +941,43 @@ onMounted(async () => {
     appsLoading.value = false
   }
   await applySiblingCompletePrefill()
+  await applyHubScopePrefill()
 })
+
+/** Hub「去补单元」：即使不是补齐对端，也带入应用/服务/环境。 */
+const applyHubScopePrefill = async () => {
+  if (siblingCompleteMode.value) return
+  const q = route.query || {}
+  const appId = String(q.app_id || '').trim()
+  const serviceId = String(q.service_id || '').trim()
+  const envId = String(q.environment_id || '').trim()
+  if (!appId && !envId) return
+
+  if (appId) {
+    form.app_id = appId
+    await loadServices(appId)
+    if (serviceId) {
+      form.service_id = serviceId
+      onServiceChange(serviceId)
+    }
+  }
+  if (envId) {
+    form.environment_id = envId
+    let env = envSelectRef.value?.selectedEnv || null
+    if (!env || env.id !== envId) {
+      try {
+        env = await API.cmdb.EnvironmentDetail(envId)
+      } catch {
+        env = { id: envId, name: '' }
+      }
+    }
+    onEnvChange(env)
+    await nextTick()
+    await envSelectRef.value?.reload?.()
+    const hydrated = envSelectRef.value?.selectedEnv
+    if (hydrated?.id === envId) onEnvChange(hydrated)
+  }
+}
 
 /** 从详情/列表补齐入口带入归属与泳道 */
 const applySiblingCompletePrefill = async () => {

@@ -5,7 +5,7 @@
  */
 import { reactive } from 'vue'
 import API from '@/api'
-import { createCatalogLoader, labelOf, replaceArray } from '@/utils/catalogLoader'
+import { createCatalogLoader, labelOf, colorOf, replaceArray } from '@/utils/catalogLoader'
 
 /** @typedef {{
  *   id: string,
@@ -183,8 +183,12 @@ export const DEPLOY_UNIT_CAPACITY_CLASS_OPTIONS = reactive([])
 export const DEPLOY_UNIT_RELEASE_SHAPE_OPTIONS = reactive([])
 /** @type {Array<{ value: string, label: string, hint?: string, detail?: string }>} */
 export const DEPLOY_UNIT_SLOT_ROLE_OPTIONS = reactive([])
-/** @type {Array<{ value: string, label: string, hint?: string, detail?: string }>} */
+/** @type {Array<{ value: string, label: string, hint?: string, color?: string }>} */
 export const DEPLOY_UNIT_TRAFFIC_PROVIDER_OPTIONS = reactive([])
+/** @type {Array<{ value: string, label: string, hint?: string, color?: string }>} */
+export const DEPLOY_UNIT_LAST_RELEASE_OUTCOME_OPTIONS = reactive([])
+/** @type {Array<{ value: string, label: string, hint?: string, color?: string }>} */
+export const DEPLOY_UNIT_HEALTH_OPTIONS = reactive([])
 
 export let DEPLOY_UNIT_RELEASE_TOOLTIP =
   '发布档案：槽位角色与流量记账；宏观流程由 Pipeline 编排，复杂发布在发布会话内人工操作。'
@@ -203,6 +207,8 @@ const statusLoader = createCatalogLoader(
     replaceArray(DEPLOY_UNIT_RELEASE_SHAPE_OPTIONS, data.release_shapes)
     replaceArray(DEPLOY_UNIT_SLOT_ROLE_OPTIONS, data.slot_roles)
     replaceArray(DEPLOY_UNIT_TRAFFIC_PROVIDER_OPTIONS, data.traffic_providers)
+    replaceArray(DEPLOY_UNIT_LAST_RELEASE_OUTCOME_OPTIONS, data.last_release_outcomes)
+    replaceArray(DEPLOY_UNIT_HEALTH_OPTIONS, data.workload_healths)
     if (data.lifecycle_tooltip) {
       DEPLOY_UNIT_LIFECYCLE_TOOLTIP = data.lifecycle_tooltip
     }
@@ -264,6 +270,85 @@ export function deployUnitSlotRoleLabel(value) {
 
 export function deployUnitTrafficProviderLabel(value) {
   return labelOf(DEPLOY_UNIT_TRAFFIC_PROVIDER_OPTIONS, value, value || '默认')
+}
+
+export function deployUnitLastReleaseLabel(outcome) {
+  if (!outcome) return '尚未发布'
+  return labelOf(DEPLOY_UNIT_LAST_RELEASE_OUTCOME_OPTIONS, outcome, outcome)
+}
+
+export function deployUnitLastReleaseColor(outcome) {
+  if (!outcome) return 'gray'
+  return colorOf(DEPLOY_UNIT_LAST_RELEASE_OUTCOME_OPTIONS, outcome, 'gray')
+}
+
+export function deployUnitHealthLabel(health) {
+  return labelOf(DEPLOY_UNIT_HEALTH_OPTIONS, health || 'unknown', health || '未知')
+}
+
+export function deployUnitHealthColor(health) {
+  return colorOf(DEPLOY_UNIT_HEALTH_OPTIONS, health || 'unknown', 'gray')
+}
+
+/** 服务详情「各环境部署」：按环境分组，承接槽排前 */
+export function groupDeployUnitsByEnvironment(items) {
+  const map = new Map()
+  for (const u of items || []) {
+    const key = String(u.environment_id || u.env_name || '').trim()
+    if (!key) continue
+    if (!map.has(key)) {
+      map.set(key, {
+        environment_id: u.environment_id || '',
+        env_name: u.env_name || '',
+        units: [],
+      })
+    }
+    const g = map.get(key)
+    if (!g.env_name && u.env_name) g.env_name = u.env_name
+    g.units.push(u)
+  }
+  for (const g of map.values()) {
+    g.units.sort((a, b) => {
+      const aa = a.traffic_binding?.is_active ? 0 : 1
+      const bb = b.traffic_binding?.is_active ? 0 : 1
+      if (aa !== bb) return aa - bb
+      return String(a.name || '').localeCompare(String(b.name || ''))
+    })
+  }
+  return [...map.values()].sort((a, b) =>
+    String(a.env_name || a.environment_id).localeCompare(String(b.env_name || b.environment_id)),
+  )
+}
+
+export function lastReleaseListRoute(record) {
+  const lr = record?.last_release
+  if (!lr) return null
+  if (lr.application_release_id) {
+    return { name: 'ApplicationReleaseDetail', params: { id: lr.application_release_id } }
+  }
+  if (lr.release_session_id) {
+    return { name: 'ReleaseSessionDetail', params: { id: lr.release_session_id } }
+  }
+  if (lr.service_deploy_id) {
+    return { name: 'ServiceDeployDetail', params: { id: lr.service_deploy_id } }
+  }
+  return null
+}
+
+export function formatDeployUnitRelativeTime(iso) {
+  if (!iso) return ''
+  const t = new Date(iso)
+  if (Number.isNaN(t.getTime())) return ''
+  const diff = Date.now() - t.getTime()
+  if (diff < 0) return t.toLocaleString()
+  const min = Math.floor(diff / 60000)
+  if (min < 1) return '刚刚'
+  if (min < 60) return `${min} 分钟前`
+  const hour = Math.floor(min / 60)
+  if (hour < 24) return `${hour} 小时前`
+  const day = Math.floor(hour / 24)
+  if (day < 7) return `${day} 天前`
+  return t.toLocaleDateString()
 }
 
 export function deployUnitOptionHint(options, value) {

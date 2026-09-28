@@ -342,7 +342,12 @@
                           :key="item.id"
                           class="param-item"
                         >
-                          <code class="param-name">{{ item.id }}</code>
+                          <a
+                            class="primary-link param-name"
+                            href="javascript:;"
+                            :title="`查看任务 ${item.id}`"
+                            @click.prevent="goTask(item.id)"
+                          >{{ item.id }}</a>
                           <div class="param-value">{{ item.status }} {{ item.name || '' }}</div>
                         </div>
                       </div>
@@ -483,6 +488,11 @@ const formatTime = (time) => {
 
 const goEdit = () => {
   router.push({ name: 'AgentEdit', params: { id: route.params.id } })
+}
+
+const goTask = (id) => {
+  if (!id) return
+  router.push({ name: 'TaskDetail', params: { id } })
 }
 
 const loadRuntime = async () => {
@@ -689,6 +699,25 @@ onUnmounted(() => {
 .param-value {
   margin-top: 6px;
   color: var(--color-text-2);
+}
+
+.primary-link {
+  color: rgb(var(--primary-6));
+  word-break: break-all;
+}
+
+.primary-link:hover {
+  color: rgb(var(--primary-5));
+}
+
+a.param-name {
+  display: inline-block;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+a.param-name:hover {
+  text-decoration: underline;
 }
 
 .mono {

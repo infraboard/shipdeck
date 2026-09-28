@@ -1,4 +1,7 @@
-import { tasksToFlow } from '@/utils/pipelineTemplate'
+import {
+  tasksToFlow,
+  layoutFlowByDependencyRank,
+} from '@/utils/pipelineTemplate'
 import { formatDuration } from '@/utils/pipelineRun'
 import { Position } from '@vue-flow/core'
 
@@ -63,50 +66,70 @@ export function pipelineTasksToFlow(tasks = []) {
     if (key) byNodeName.set(key, item)
   })
 
-  const { nodes, edges: rawEdges } = tasksToFlow(normalized)
-  const nodeIds = new Set(nodes.map((n) => n.id))
+  const { nodes: rawNodes, edges: rawEdges } = tasksToFlow(normalized)
+  const nodeIds = new Set(rawNodes.map((n) => n.id))
 
   // 仅保留两端都存在的边；去掉自环（会画出奇怪的回勾线）
-  const edges = (rawEdges || []).filter(
-    (edge) =>
-      edge?.source &&
-      edge?.target &&
-      edge.source !== edge.target &&
-      nodeIds.has(edge.source) &&
-      nodeIds.has(edge.target),
-  )
+  const edges = (rawEdges || [])
+    .filter(
+      (edge) =>
+        edge?.source &&
+        edge?.target &&
+        edge.source !== edge.target &&
+        nodeIds.has(edge.source) &&
+        nodeIds.has(edge.target),
+    )
+    .map((edge) => ({
+      ...edge,
+      type: 'smoothstep',
+      pathOptions: edge.pathOptions || { borderRadius: 14 },
+    }))
+
+  // 忽略模板 extras.ui_* 散点：按依赖最长路径分层（TB）。
+  // 同层并排 = 并行，层间自上而下 = 串行，读图才清楚。
+  const laid = layoutFlowByDependencyRank(rawNodes, edges, {
+    direction: 'TB',
+    nodeWidth: 248,
+    nodeHeight: 92,
+    rankGap: 72,
+    nodeGap: 28,
+  })
 
   const incoming = new Set(edges.map((e) => e.target))
   const outgoing = new Set(edges.map((e) => e.source))
 
-  nodes.forEach((node) => {
+  const nodes = laid.map((node) => {
     const src = byNodeName.get(node.id)
     const hasIn = incoming.has(node.id)
     const hasOut = outgoing.has(node.id)
-    node.type = 'pipelineRun'
-    node.sourcePosition = Position.Right
-    node.targetPosition = Position.Left
-    // 供 CSS 兜底隐藏起终外侧 Handle
-    node.class = [!hasIn ? 'dag-node-root' : '', !hasOut ? 'dag-node-leaf' : '']
-      .filter(Boolean)
-      .join(' ')
-    node.data = {
-      ...(node.data || {}),
-      run_status: src?.run_status || 'pending',
-      task_id: src?.task_id || '',
-      start_at: src?.start_at || '',
-      end_at: src?.end_at || '',
-      duration_text: src?.duration_text || '',
-      raw_status: src?.raw_status || '',
-      progress: src?.progress || '',
-      wake_at: src?.wake_at || '',
-      attempt: src?.attempt || '',
-      audit_reason: src?.audit_reason || '',
-      escalation_hint: src?.escalation_hint || '',
-      env_name: src?.env_name || node.data?.env_name || '',
-      // 起点无入边、终点无出边：不渲染对应 Handle
-      show_target: hasIn,
-      show_source: hasOut,
+    return {
+      ...node,
+      type: 'pipelineRun',
+      sourcePosition: Position.Bottom,
+      targetPosition: Position.Top,
+      // 供 CSS 兜底隐藏起终外侧 Handle
+      class: [!hasIn ? 'dag-node-root' : '', !hasOut ? 'dag-node-leaf' : '']
+        .filter(Boolean)
+        .join(' '),
+      data: {
+        ...(node.data || {}),
+        handle_orientation: 'tb',
+        run_status: src?.run_status || 'pending',
+        task_id: src?.task_id || '',
+        start_at: src?.start_at || '',
+        end_at: src?.end_at || '',
+        duration_text: src?.duration_text || '',
+        raw_status: src?.raw_status || '',
+        progress: src?.progress || '',
+        wake_at: src?.wake_at || '',
+        attempt: src?.attempt || '',
+        audit_reason: src?.audit_reason || '',
+        escalation_hint: src?.escalation_hint || '',
+        env_name: src?.env_name || node.data?.env_name || '',
+        // 起点无入边、终点无出边：不渲染对应 Handle
+        show_target: hasIn,
+        show_source: hasOut,
+      },
     }
   })
   return { nodes, edges }

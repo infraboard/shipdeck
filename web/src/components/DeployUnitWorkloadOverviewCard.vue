@@ -42,6 +42,85 @@
               {{ statusLine?.message || l3Fallback }}
             </span>
           </div>
+
+          <div v-if="unit" class="du-cd-handover">
+            <a-tag
+              v-if="showTrafficTag"
+              size="small"
+              :color="isServingTraffic ? 'green' : 'gray'"
+            >
+              {{ isServingTraffic ? '承接流量' : '未承接' }}
+            </a-tag>
+            <a
+              v-if="peerUnitId && servingLine"
+              class="du-cd-link"
+              href="javascript:;"
+              @click.prevent="goPeer"
+            >
+              {{ servingLine }}
+            </a>
+            <span v-else-if="servingLine" class="du-cd-reason">{{ servingLine }}</span>
+            <a-tag size="small" :color="lastReleaseColor">{{ lastReleaseLabel }}</a-tag>
+            <span v-if="lastReleaseReason" class="du-cd-reason" :title="lastReleaseReason">
+              {{ lastReleaseReason }}
+            </span>
+            <span v-if="trafficWeightText" class="du-cd-reason" :title="trafficWeightText">
+              {{ trafficWeightText }}
+            </span>
+            <a
+              v-if="accessUrl"
+              class="du-cd-url"
+              :href="accessUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {{ accessUrl }}
+            </a>
+            <span v-else-if="accessNotApplicable" class="is-muted">无公网入口</span>
+            <a
+              v-else-if="accessNeedsGateway"
+              class="du-cd-url"
+              href="javascript:;"
+              @click.prevent="goAddGateway"
+            >
+              去添加网关
+            </a>
+            <a
+              v-if="gatewayFacilityId"
+              class="du-cd-link"
+              href="javascript:;"
+              @click.prevent="goGateway"
+            >
+              网关
+            </a>
+            <a
+              v-if="lastReleaseReleaseId || lastReleaseDeployId || lastReleaseSessionId"
+              class="du-cd-link"
+              href="javascript:;"
+              @click.prevent="goLastRelease"
+            >
+              看这次发布
+            </a>
+            <a-tooltip v-if="rollbackBlockReason" :content="rollbackBlockReason">
+              <span class="du-cd-link is-disabled">回上一版</span>
+            </a-tooltip>
+            <a
+              v-else-if="unit?.id"
+              class="du-cd-link"
+              href="javascript:;"
+              @click.prevent="goRollbackPrevious"
+            >
+              回上一版
+            </a>
+            <a
+              v-if="showUnhealthyLogs"
+              class="du-cd-link"
+              href="javascript:;"
+              @click.prevent="$emit('open-unhealthy-logs')"
+            >
+              {{ notReadyInstanceId ? '打开未就绪实例日志' : '去运行实例看日志' }}
+            </a>
+          </div>
         </div>
 
         <div v-if="basic" class="du-workload-hero-aside">
@@ -50,6 +129,18 @@
             :desired="runtime?.desired_count ?? 0"
             :health="displayHealth"
           />
+          <PermAction
+            v-if="showScale"
+            code="mdeploy.instance_ops:execute"
+            :disabled="!!scaleBlockReason"
+            :block-reason="scaleBlockReason"
+          >
+            <template #default="{ disabled }">
+              <a-button type="outline" :disabled="disabled" @click="$emit('scale')">
+                调整副本
+              </a-button>
+            </template>
+          </PermAction>
         </div>
       </div>
 
@@ -195,7 +286,8 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   IconArchive,
   IconBook,
@@ -207,19 +299,161 @@ import {
 import WorkloadOverviewFact from '@/components/deploy-workload-config/shared/WorkloadOverviewFact.vue'
 import WorkloadReadinessRing from '@/components/deploy-workload-config/shared/WorkloadReadinessRing.vue'
 import DeployUnitWorkloadOverviewSkeleton from '@/components/DeployUnitWorkloadOverviewSkeleton.vue'
-import { deployUnitPhaseColor, deployUnitPhaseLabel } from '@/utils/deployUnit'
+import PermAction from '@/components/PermAction.vue'
+import {
+  deployUnitHealthColor,
+  deployUnitHealthLabel,
+  deployUnitLastReleaseColor,
+  deployUnitLastReleaseLabel,
+  deployUnitPhaseColor,
+  deployUnitPhaseLabel,
+  deployUnitSlotRoleLabel,
+  ensureDeployUnitCatalog,
+} from '@/utils/deployUnit'
 
 const props = defineProps({
   observe: { type: Object, default: null },
+  unit: { type: Object, default: null },
   loading: { type: Boolean, default: false },
+  trafficWeightText: { type: String, default: '' },
+  showScale: { type: Boolean, default: false },
+  scaleBlockReason: { type: String, default: '' },
+  rollbackBlockReason: { type: String, default: '' },
+  notReadyInstanceId: { type: String, default: '' },
 })
 
+defineEmits(['scale', 'open-unhealthy-logs'])
+
+const router = useRouter()
 const detailVisible = ref(false)
 
 const basic = computed(() => props.observe?.basic || null)
 const runtime = computed(() => props.observe?.runtime || null)
 const conditions = computed(() => props.observe?.conditions || [])
 const issueList = computed(() => props.observe?.issues || [])
+
+const lastRelease = computed(() => props.unit?.last_release || null)
+const access = computed(() => props.unit?.access || null)
+
+const lastReleaseLabel = computed(() =>
+  deployUnitLastReleaseLabel(lastRelease.value?.outcome),
+)
+
+const lastReleaseColor = computed(() =>
+  deployUnitLastReleaseColor(lastRelease.value?.outcome),
+)
+
+const lastReleaseReason = computed(() => String(lastRelease.value?.reason || '').trim())
+const lastReleaseSessionId = computed(() => lastRelease.value?.release_session_id || '')
+const lastReleaseDeployId = computed(() => lastRelease.value?.service_deploy_id || '')
+const lastReleaseReleaseId = computed(() => lastRelease.value?.application_release_id || '')
+const accessUrl = computed(() => access.value?.url || '')
+const accessNotApplicable = computed(() => access.value?.blocker === 'not_applicable')
+const accessNeedsGateway = computed(
+  () =>
+    access.value?.blocker === 'gateway_missing' || access.value?.blocker === 'exposure_off',
+)
+
+const showTrafficTag = computed(
+  () => Boolean(props.unit?.traffic_binding) || Boolean(props.unit?.lane_id),
+)
+const isServingTraffic = computed(() => Boolean(props.unit?.traffic_binding?.is_active))
+const peerSibling = computed(() => {
+  const self = String(props.unit?.id || '')
+  const list = (props.unit?.lane_integrity?.siblings || []).filter((s) => s?.id && s.id !== self)
+  if (list.length === 1) return list[0]
+  return null
+})
+const peerUnitId = computed(() => {
+  if (peerSibling.value?.id) return peerSibling.value.id
+  const self = String(props.unit?.id || '')
+  const ids = (props.unit?.lane_integrity?.sibling_ids || []).filter((id) => id && id !== self)
+  return ids.length === 1 ? ids[0] : ''
+})
+const servingLine = computed(() => {
+  if (!showTrafficTag.value) return ''
+  const peer = peerSibling.value
+  const peerName = String(peer?.name || '').trim()
+  const peerRole = deployUnitSlotRoleLabel(peer?.slot_role)
+  const peerLabel = peerName
+    ? peerRole && peerRole !== '-'
+      ? `${peerName}（${peerRole}）`
+      : peerName
+    : ''
+  if (isServingTraffic.value) {
+    return peerLabel ? `本槽承接 · 对端 ${peerLabel}` : '本槽承接流量'
+  }
+  if (peer?.is_active && peerLabel) return `当前由 ${peerLabel} 承接`
+  return peerLabel ? `本槽未承接 · 对端 ${peerLabel}` : '本槽未承接'
+})
+const trafficWeightText = computed(() => String(props.trafficWeightText || '').trim())
+const gatewayFacilityId = computed(
+  () =>
+    String(
+      props.unit?.traffic_binding?.gateway_facility_ref ||
+        props.unit?.access?.gateway_facility_id ||
+        '',
+    ).trim(),
+)
+const showUnhealthyLogs = computed(() => {
+  const h = displayHealth.value
+  if (h === 'degraded' || h === 'failed') return true
+  const rt = runtime.value
+  if (rt && Number(rt.desired_count) > 0 && Number(rt.ready_count) < Number(rt.desired_count)) {
+    return true
+  }
+  const u = props.unit
+  if (u && Number(u.desired_replicas) > 0 && Number(u.ready_replicas) < Number(u.desired_replicas)) {
+    return true
+  }
+  return issueList.value.some((i) => i?.level === 'error')
+})
+
+const goAddGateway = () => {
+  const envId = props.unit?.environment_id
+  router.push({
+    name: 'GatewayCreate',
+    query: envId ? { environment_id: envId } : {},
+  })
+}
+
+const goGateway = () => {
+  if (!gatewayFacilityId.value) return
+  router.push({
+    name: 'GatewayDetail',
+    params: { id: gatewayFacilityId.value },
+    query: { tab: 'metrics' },
+  })
+}
+
+const goPeer = () => {
+  if (!peerUnitId.value) return
+  router.push({ name: 'DeployUnitDetail', params: { id: peerUnitId.value } })
+}
+
+const goLastRelease = () => {
+  if (lastReleaseReleaseId.value) {
+    router.push({ name: 'ApplicationReleaseDetail', params: { id: lastReleaseReleaseId.value } })
+    return
+  }
+  if (lastReleaseSessionId.value) {
+    router.push({ name: 'ReleaseSessionDetail', params: { id: lastReleaseSessionId.value } })
+    return
+  }
+  if (lastReleaseDeployId.value) {
+    router.push({ name: 'ServiceDeployDetail', params: { id: lastReleaseDeployId.value } })
+  }
+}
+
+const goRollbackPrevious = () => {
+  const id = String(props.unit?.id || '').trim()
+  if (!id) return
+  router.push({ name: 'DeployUnitRollback', params: { id }, query: { focus: 'previous' } })
+}
+
+onMounted(() => {
+  ensureDeployUnitCatalog()
+})
 
 const diagnosticCount = computed(() => issueList.value.length + conditions.value.length)
 const hasDiagnostics = computed(() => diagnosticCount.value > 0)
@@ -254,29 +488,9 @@ const displayHealth = computed(() => {
   return rt?.health || 'unknown'
 })
 
-const healthLabel = (health) => {
-  const map = {
-    healthy: '健康',
-    degraded: '降级',
-    failed: '失败',
-    progressing: '发布中',
-    absent: '未创建',
-    unknown: '未知',
-  }
-  return map[health] || health || '未知'
-}
+const healthLabel = (health) => deployUnitHealthLabel(health)
 
-const healthColor = (health) => {
-  const map = {
-    healthy: 'green',
-    degraded: 'orangered',
-    failed: 'red',
-    progressing: 'arcoblue',
-    absent: 'gray',
-    unknown: 'gray',
-  }
-  return map[health] || 'gray'
-}
+const healthColor = (health) => deployUnitHealthColor(health)
 
 const issueCategoryLabel = (cat) => {
   const map = {
@@ -410,7 +624,9 @@ const conditionColumns = [
 .du-workload-hero-aside {
   display: flex;
   flex-shrink: 0;
+  flex-direction: column;
   align-items: center;
+  gap: 8px;
 }
 
 .du-workload-facts {
@@ -483,6 +699,44 @@ const conditionColumns = [
 
 .du-workload-l3.is-warn .du-workload-status-text {
   color: rgb(var(--orange-7));
+}
+
+.du-cd-handover {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.du-cd-reason {
+  color: var(--color-text-2);
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.du-cd-url,
+.du-cd-link {
+  color: rgb(var(--primary-6));
+  text-decoration: none;
+}
+
+.du-cd-url:hover,
+.du-cd-link:hover {
+  text-decoration: underline;
+}
+
+.du-cd-link.is-disabled {
+  color: var(--color-text-3);
+  cursor: not-allowed;
+  text-decoration: none;
+}
+
+.du-cd-link.is-disabled:hover {
+  text-decoration: none;
 }
 
 .du-workload-card-title {

@@ -7,7 +7,7 @@
           <a-tag color="orangered" size="medium">{{ pagination.total }}</a-tag>
         </div>
         <p class="detail-hero-desc">
-          需要审批才能「开执行」的环境会出现在这里。站内审批可直接通过/驳回；走外部系统的须到外部完成。处理完后回发版单详情继续发布。
+          需要审批才能「去发布」的环境会出现在这里。站内审批可直接通过/驳回；走外部系统的须到外部完成。处理完后回发版单详情继续「去发布」。
         </p>
       </div>
       <div class="detail-hero-actions">

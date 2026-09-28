@@ -52,6 +52,9 @@ func (e *GitHubExtractor) Extract(ctx context.Context, headers map[string][]stri
 			}
 		}
 		ev.ChangedPaths = collectGitHubPushChangedPaths(raw)
+		if before := strAny(raw["before"]); before != "" && before != "0000000000000000000000000000000000000000" {
+			ev.BeforeCommit = before
+		}
 	case "pull_request":
 		ev.EventType = trigger.EVENT_TYPE_MERGE_REQUEST
 		pr, _ := raw["pull_request"].(map[string]any)
@@ -66,6 +69,7 @@ func (e *GitHubExtractor) Extract(ctx context.Context, headers map[string][]stri
 		}
 		if base, ok := pr["base"].(map[string]any); ok {
 			ev.MRTargetBranch = strAny(base["ref"])
+			ev.MRTargetCommit = strAny(base["sha"])
 		}
 		ev.PullRequestTitle = strAny(pr["title"])
 		if n, ok := pr["number"].(float64); ok {

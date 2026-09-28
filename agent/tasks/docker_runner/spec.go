@@ -37,7 +37,7 @@ type DockerRunnerSpec struct {
 	// MountBuildCache bind-mounts agent cache/buildkit → /var/lib/buildkit so daemonless BuildKit
 	// keeps layer + RUN --mount=type=cache across jobs. See plugins/container/image_build/BUILD_CACHE_DESIGN.md.
 	MountBuildCache bool `json:"mount_build_cache,omitempty"`
-	// CacheLangs is a comma list: go,maven,pip,npm,gradle — mounts durable lang dirs for shell Jobs
+	// CacheLangs is a comma list: go,maven,pip,npm,gradle,cargo,composer — mounts durable lang dirs for shell Jobs
 	// (not required for Dockerfile builds that use BuildKit cache mounts).
 	CacheLangs string `json:"cache_langs,omitempty"`
 	// ContainerCommand is one shell line run in the container after the image (e.g. "ls", "ls -la /work").

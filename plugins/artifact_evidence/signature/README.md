@@ -8,8 +8,12 @@
 
 1. `report_path` → 解析校验结果 JSON  
 2. 否则：`cosign verify`（可选 `--key` / keyless identity）对 `target_image`  
-3. 度量：`scheme`, `identity`, `verified`  
-4. 校验失败仍上报 `verified=false` 且 Job 默认成功；档位可开 `require_gate_passed` 要求 verified
+4. 度量：`scheme`, `identity`, `verified`  
+5. **两层结果要分开看**：  
+   - **上报**：`status=succeeded` = 插件跑完并写入证据（含报告日志）  
+   - **校验**：`metrics.verified` = cosign 是否验签通过；失败仍上报 `verified=false`  
+6. Job 默认不因验签失败而失败；档位可开 `require_verified` / `require_gate_passed` 卡发布  
+7. 本地 demo 未配置 `cosign_key` / `certificate_identity` 时，keyless 会报错并记为「未验证」——属预期，不是「没对接上报」
 
 ## 本地调试
 

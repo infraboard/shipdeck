@@ -97,7 +97,7 @@
               </span>
             </div>
             <p class="detail-hero-desc">
-              {{ unit.description || '服务在该环境下的运行载体：配置、实例与部署记录' }}
+              {{ unit.description || '服务在该环境下的运行载体：是否承接流量、访问地址、配置与实例' }}
             </p>
           </div>
           <div class="detail-hero-actions">
@@ -113,10 +113,9 @@
                 </a-button>
               </template>
             </PermAction>
-            <PermAction code="mdeploy.deploy:write">
+            <PermAction v-if="primaryActiveSession" code="mdeploy.deploy:write">
               <template #default="{ disabled }">
                 <a-button
-                  v-if="primaryActiveSession"
                   type="primary"
                   status="warning"
                   :disabled="disabled"
@@ -124,8 +123,31 @@
                 >
                   继续发布会话
                 </a-button>
+              </template>
+            </PermAction>
+            <template v-else-if="preferPavedRelease">
+              <a-button v-if="canOpenLastRelease" type="primary" @click="goLastRelease">
+                看这次发布
+              </a-button>
+              <PermAction
+                code="mdeploy.release:write"
+                :disabled="!!createReleaseBlockReason"
+                :block-reason="createReleaseBlockReason"
+              >
+                <template #default="{ disabled }">
+                  <a-button
+                    :type="canOpenLastRelease ? 'outline' : 'primary'"
+                    :disabled="disabled"
+                    @click="goCreateRelease"
+                  >
+                    去发版
+                  </a-button>
+                </template>
+              </PermAction>
+            </template>
+            <PermAction v-else code="mdeploy.deploy:write">
+              <template #default="{ disabled }">
                 <a-button
-                  v-else
                   type="primary"
                   :disabled="disabled"
                   :loading="deploying"
@@ -215,7 +237,15 @@
         <section class="detail-runtime-panel">
           <DeployUnitWorkloadOverviewCard
             :observe="workloadObserve"
+            :unit="unit"
             :loading="workloadObserveLoading"
+            :traffic-weight-text="trafficObserveWeightText"
+            :show-scale="showScaleCta"
+            :scale-block-reason="scaleBlockReason"
+            :rollback-block-reason="rollbackPreviousBlockReason"
+            :not-ready-instance-id="notReadyInstance?.id || ''"
+            @scale="openScaleModal"
+            @open-unhealthy-logs="openUnhealthyLogs"
           />
         </section>
 
@@ -285,14 +315,15 @@
                 <div class="detail-field-label">网关</div>
                 <div class="detail-field-value">
                   <router-link
-                    v-if="unit.traffic_binding?.gateway_facility_ref"
+                    v-if="resolvedGatewayId"
                     class="primary-link"
                     :to="{
                       name: 'GatewayDetail',
-                      params: { id: unit.traffic_binding.gateway_facility_ref },
+                      params: { id: resolvedGatewayId },
+                      query: { tab: 'metrics' },
                     }"
                   >
-                    {{ gatewayName || shortId(unit.traffic_binding.gateway_facility_ref) }}
+                    {{ gatewayName || shortId(resolvedGatewayId) }}
                   </router-link>
                   <span v-else class="is-muted">自动挑选公共网关</span>
                 </div>
@@ -353,9 +384,11 @@
                         :config-meta="configMeta"
                         :drift="configDrift"
                         :loading="configLoading"
+                        :allow-quick-deploy="!preferPavedRelease"
                         @refresh="loadConfig"
                         @deploy="openDeployModal"
                         @manage="goConfigManage"
+                        @release="goCreateRelease"
                       />
 
                       <div class="detail-blocks">
@@ -565,8 +598,14 @@
                     :deploys="deploys"
                     :loading="deploysLoading"
                     :syncing="syncingDeploys"
+                    :subtitle="deploysTabSubtitle"
+                    :show-remediation-cta="true"
+                    :can-go-remediation="!rollbackPreviousBlockReason"
+                    remediation-cta-label="回滚到某版"
+                    :remediation-block-reason="rollbackPreviousBlockReason"
                     @refresh="loadDeploys"
                     @sync-all="syncAllRunningDeploys"
+                    @go-remediation="goUnitRollbackPrevious"
                   />
 
                   <section class="detail-block du-tab-table-block">
@@ -586,7 +625,9 @@
                         </a-tag>
                       </template>
                       <template #artifact="{ record }">
-                        {{ record.artifact_ref || '-' }}:{{ record.artifact_tag || '-' }}
+                        <span class="is-mono" :title="deployArtifactText(record)">
+                          {{ deployArtifactText(record) }}
+                        </span>
                       </template>
                       <template #progress="{ record }">
                         <span class="is-muted">
@@ -637,14 +678,15 @@
                           >
                             取消
                           </a-button>
-                          <a-button
-                            v-if="record.status === 'success'"
-                            type="text"
-                            size="small"
-                            @click="rollbackDeploy(record)"
-                          >
-                            回滚
-                          </a-button>
+                          <template v-if="canRollbackTo(record)">
+                            <a-button
+                              type="text"
+                              size="small"
+                              @click="goUnitRollback(record.id)"
+                            >
+                              回滚到此版
+                            </a-button>
+                          </template>
                           <a-button
                             v-if="canSyncOne(record)"
                             type="text"
@@ -817,6 +859,42 @@
       </template>
     </a-modal>
 
+    <a-modal
+      v-model:visible="scaleModal.visible"
+      title="调整副本"
+      unmount-on-close
+      :width="440"
+      @cancel="scaleModal.visible = false"
+    >
+      <p class="scale-modal-hint">
+        改的是这份载体现在要跑几台。不换制品、不开发版单。缩到 0 请用「停止」。
+      </p>
+      <a-form layout="vertical">
+        <a-form-item label="当前">
+          <span class="is-muted">
+            就绪 {{ scaleModal.ready }} / 当前 {{ scaleModal.currentDesired }}
+          </span>
+        </a-form-item>
+        <a-form-item label="期望副本" required>
+          <a-input-number
+            v-model="scaleModal.replicas"
+            :min="1"
+            :max="999"
+            :precision="0"
+            style="width: 160px"
+          />
+        </a-form-item>
+      </a-form>
+      <template #footer>
+        <ModalSubmitFooter
+          ok-text="应用"
+          :block-reason="scaleSubmitBlockReason"
+          :loading="scaleModal.loading"
+          @cancel="scaleModal.visible = false"
+          @ok="submitScale"
+        />
+      </template>
+    </a-modal>
     <ConfigReleasePreviewModal
       v-model:visible="releasePreviewVisible"
       :deploy-unit-id="unit?.id || ''"
@@ -842,6 +920,7 @@ import {
   IconPause,
   IconQuestionCircle,
   IconRefresh,
+  IconSend,
 } from '@arco-design/web-vue/es/icon'
 import API from '@/api'
 import DetailHeroMoreMenu from '@/components/DetailHeroMoreMenu.vue'
@@ -857,6 +936,7 @@ import ModalSubmitFooter from '@/components/ModalSubmitFooter.vue'
 import OperationLogPanel from '@/components/OperationLogPanel.vue'
 import { useFootprintBack } from '@/composables/useFootprintBack'
 import { useTabAnchor } from '@/composables/useTabAnchor'
+import { hasPerm } from '@/utils/perm'
 import {
   configReleaseSourceLabel,
   configReleaseStatusColor,
@@ -904,9 +984,11 @@ import { formatTrafficWeights } from '@/utils/traffic'
 import {
   canAdvanceDeploy,
   canSyncDeploy,
+  deployArtifactText,
   deployAttentionMessage,
   deployStatusColor,
   deployStatusLabel,
+  ensureServiceDeployCatalog,
   isTerminalDeployStatus,
   serviceDeployDetailRoute,
 } from '@/utils/serviceDeploy'
@@ -928,6 +1010,11 @@ const deleting = ref(false)
 const unit = ref(null)
 const gatewayName = ref('')
 const registryName = ref('')
+const resolvedGatewayId = computed(() =>
+  String(
+    unit.value?.traffic_binding?.gateway_facility_ref || unit.value?.access?.gateway_facility_id || '',
+  ).trim(),
+)
 const trafficObserve = ref(null)
 const trafficObserveLoading = ref(false)
 const trafficObserveError = ref('')
@@ -969,6 +1056,46 @@ const instanceOpLoading = ref('')
 const activeReleaseSessions = ref([])
 const activeSessionsLoading = ref(false)
 
+const envIsProduction = ref(false)
+const directDeployDenied = ref(false)
+const preferPavedRelease = computed(
+  () => envIsProduction.value || directDeployDenied.value,
+)
+
+const lastRelease = computed(() => unit.value?.last_release || null)
+const lastReleaseReleaseId = computed(() => lastRelease.value?.application_release_id || '')
+const lastReleaseSessionId = computed(() => lastRelease.value?.release_session_id || '')
+const lastReleaseDeployId = computed(() => lastRelease.value?.service_deploy_id || '')
+const canOpenLastRelease = computed(
+  () =>
+    Boolean(
+      lastReleaseReleaseId.value || lastReleaseSessionId.value || lastReleaseDeployId.value,
+    ),
+)
+const createReleaseBlockReason = computed(() => {
+  const u = unit.value
+  if (!u?.app_id && !u?.service_id) return '缺少应用或服务，无法开出发版单'
+  return ''
+})
+
+const goLastRelease = () => {
+  if (lastReleaseReleaseId.value) {
+    router.push({ name: 'ApplicationReleaseDetail', params: { id: lastReleaseReleaseId.value } })
+    return
+  }
+  if (lastReleaseSessionId.value) {
+    router.push({ name: 'ReleaseSessionDetail', params: { id: lastReleaseSessionId.value } })
+    return
+  }
+  if (lastReleaseDeployId.value) {
+    router.push({ name: 'ServiceDeployDetail', params: { id: lastReleaseDeployId.value } })
+  }
+}
+
+const deploysTabSubtitle = computed(
+  () => '本单元的制品发布与回滚历史。回滚到某版请走对照页，不要在行上直接提交。',
+)
+
 /** awaiting_user 优先，便于用户先处理卡住的会话 */
 const primaryActiveSession = computed(() => {
   const list = activeReleaseSessions.value || []
@@ -979,6 +1106,26 @@ const primaryActiveSession = computed(() => {
     list[0]
   )
 })
+
+/** 运行面 / 部署 Tab 入口阻断（权威仍以对照页 blockers 为准） */
+const rollbackPreviousBlockReason = computed(() => {
+  if (primaryActiveSession.value) return '请先办结或取消发布会话'
+  const ok = (deploys.value || []).filter(
+    (d) => d?.status === 'success' || d?.status === 'rollback_success',
+  )
+  if (ok.length < 2) return '还没有可回的上一版'
+  return ''
+})
+
+const goUnitRollback = (toId) => {
+  const q = toId ? { to: toId } : { focus: 'previous' }
+  router.push({ name: 'DeployUnitRollback', params: { id: route.params.id }, query: q })
+}
+
+const goUnitRollbackPrevious = () => {
+  if (rollbackPreviousBlockReason.value) return
+  goUnitRollback()
+}
 
 const deploysLoading = ref(false)
 const syncingDeploys = ref(false)
@@ -1234,6 +1381,19 @@ const unitActionMap = computed(() => {
 
 const unitOpDisabled = (action) => Boolean(unitActionMap.value[action]?.disabled)
 
+const unitOpPresent = (action) => {
+  if ((unitOpsActions.value || []).length) {
+    return Boolean(unitActionMap.value[action])
+  }
+  return unitOpVisible(action)
+}
+
+const unitOpDisabledReason = (action) => {
+  const item = unitActionMap.value[action]
+  if (item?.disabled) return item.reason || '当前不能执行该操作'
+  return ''
+}
+
 /** 按运行态状态机展示按钮：不可用则不渲染（非 disabled 隐藏） */
 const unitOpVisible = (action) => {
   if (!unit.value || unit.value.status === 'deleting') return false
@@ -1247,31 +1407,136 @@ const unitOpVisible = (action) => {
     case 'release':
     case 'restart':
     case 'stop':
+    case 'scale':
       return phase !== 'released' && phase !== 'pending'
     default:
       return false
   }
 }
 
+const showScaleCta = computed(() => {
+  const u = unit.value
+  if (!u || u.platform !== 'k8s' || u.status === 'deleting') return false
+  if ((unitOpsActions.value || []).length) {
+    return Boolean(unitActionMap.value.scale)
+  }
+  return unitOpVisible('scale')
+})
+
+const scaleBlockReason = computed(() => {
+  const item = unitActionMap.value.scale
+  if (item?.disabled) return item.reason || '当前不能调整副本'
+  if (primaryActiveSession.value) return '有进行中发布会话，请在会话里放量，或等办结后再改副本'
+  return ''
+})
+
+const scaleModal = reactive({
+  visible: false,
+  loading: false,
+  replicas: 1,
+  ready: 0,
+  currentDesired: 0,
+})
+
+const scaleSubmitBlockReason = computed(() => {
+  if (scaleBlockReason.value) return scaleBlockReason.value
+  const n = Number(scaleModal.replicas)
+  if (!Number.isInteger(n) || n < 1) return '期望副本至少为 1；缩到 0 请用「停止」'
+  if (n > 999) return '期望副本不能超过 999'
+  if (n === Number(scaleModal.currentDesired)) return '与当前运行副本相同'
+  return ''
+})
+
+const openScaleModal = () => {
+  if (!showScaleCta.value) return
+  const u = unit.value
+  const ready = workloadObserve.value?.runtime?.ready_count ?? u?.ready_replicas ?? 0
+  const liveDesired = workloadObserve.value?.runtime?.desired_count ?? ready
+  const configured =
+    (u?.desired_replicas > 0 ? u.desired_replicas : 0) ||
+    u?.workload_spec?.replicas ||
+    (liveDesired > 0 ? liveDesired : 1)
+  scaleModal.ready = ready
+  scaleModal.currentDesired = liveDesired
+  scaleModal.replicas = configured > 0 ? configured : 1
+  scaleModal.visible = true
+}
+
+const submitScale = async () => {
+  if (scaleSubmitBlockReason.value) {
+    Message.warning(scaleSubmitBlockReason.value)
+    return
+  }
+  scaleModal.loading = true
+  try {
+    const resp = await API.instanceOps.ExecuteUnitOp(unit.value.id, 'scale', {
+      replicas: Number(scaleModal.replicas),
+    })
+    Message.success(resp?.message || '已调整副本')
+    scaleModal.visible = false
+    await loadUnit()
+    await loadInstances()
+    await loadWorkloadObserve()
+    await loadUnitOpsActions()
+  } catch (e) {
+    Message.error(e?.message || '调整副本失败')
+  } finally {
+    scaleModal.loading = false
+  }
+}
+
+const heroMoreHasQuickDeploy = computed(
+  () =>
+    preferPavedRelease.value &&
+    !primaryActiveSession.value &&
+    hasPerm('mdeploy.deploy:write'),
+)
 const heroMoreHasRuntimeOps = computed(
-  () => unitOpVisible('restart') || unitOpVisible('stop'),
+  () => unitOpPresent('restart') || unitOpPresent('stop'),
 )
 const heroMoreHasDestructiveOps = computed(
   () => unitOpVisible('release') || unitOpVisible('delete'),
 )
-const heroMoreMenuVisible = computed(() => heroMoreHasRuntimeOps.value || heroMoreHasDestructiveOps.value)
+const heroMoreMenuVisible = computed(
+  () =>
+    heroMoreHasQuickDeploy.value ||
+    heroMoreHasRuntimeOps.value ||
+    heroMoreHasDestructiveOps.value,
+)
 const heroMoreMenuLoading = computed(() => Boolean(unitOpLoading.value) || deleting.value)
 
 const heroMoreMenuItems = computed(() => {
   const busy = Boolean(unitOpLoading.value)
   const items = []
-  if (unitOpVisible('restart')) {
-    items.push({ key: 'restart', label: '重启', icon: IconRefresh, disabled: busy })
+  if (heroMoreHasQuickDeploy.value) {
+    items.push({
+      key: 'quick_deploy',
+      label: '快速部署',
+      icon: IconSend,
+      disabled: busy || deploying.value,
+    })
   }
-  if (unitOpVisible('stop')) {
-    items.push({ key: 'stop', label: '停止', icon: IconPause, disabled: busy })
+  if (unitOpPresent('restart')) {
+    const reason = unitOpDisabledReason('restart')
+    items.push({
+      key: 'restart',
+      label: '重启',
+      icon: IconRefresh,
+      disabled: busy || Boolean(reason),
+      disabledReason: reason,
+    })
   }
-  if (heroMoreHasRuntimeOps.value && heroMoreHasDestructiveOps.value) {
+  if (unitOpPresent('stop')) {
+    const reason = unitOpDisabledReason('stop')
+    items.push({
+      key: 'stop',
+      label: '停止',
+      icon: IconPause,
+      disabled: busy || Boolean(reason),
+      disabledReason: reason,
+    })
+  }
+  if (items.length && heroMoreHasDestructiveOps.value) {
     items.push({ key: '__divider__', divider: true })
   }
   if (unitOpVisible('release')) {
@@ -1290,6 +1555,10 @@ const heroMoreMenuItems = computed(() => {
 })
 
 const onHeroMoreSelect = (key) => {
+  if (key === 'quick_deploy') {
+    openDeployModal()
+    return
+  }
   if (key === 'delete') {
     confirmDelete()
     return
@@ -1310,7 +1579,12 @@ const loadUnitOpsActions = async () => {
 }
 
 const runUnitOp = (action) => {
-  if (!unit.value || !unitOpVisible(action)) return
+  if (!unit.value || !unitOpPresent(action)) return
+  const gated = unitOpDisabledReason(action)
+  if (gated) {
+    Message.warning(gated)
+    return
+  }
   const labels = { restart: '重启', stop: '停止', release: '释放' }
   Modal.confirm({
     title: `${labels[action] || action}部署单元`,
@@ -1343,6 +1617,24 @@ const openInstanceTerminal = (record, mode) => {
   router.push({
     name: mode === 'shell' ? 'DeployUnitInstanceShell' : 'DeployUnitInstanceLogs',
     params: { id: route.params.id, instanceId: record.id },
+  })
+}
+
+const notReadyInstance = computed(
+  () => (instances.value || []).find((row) => row && row.ready === false) || null,
+)
+
+const openUnhealthyLogs = () => {
+  const inst = notReadyInstance.value
+  if (inst?.id) {
+    openInstanceTerminal(inst, 'logs')
+    return
+  }
+  if (!unit.value?.id) return
+  router.replace({
+    name: 'DeployUnitDetail',
+    params: { id: unit.value.id },
+    query: { ...route.query, tab: 'instances' },
   })
 }
 
@@ -1384,7 +1676,7 @@ const deployColumns = [
   { title: '制品', slotName: 'artifact', ellipsis: true, tooltip: true },
   { title: '进度', slotName: 'progress', width: 160 },
   { title: '说明', slotName: 'message', ellipsis: true },
-  { title: '操作', slotName: 'ops', width: 220, fixed: 'right' },
+  { title: '操作', slotName: 'ops', width: 260, fixed: 'right' },
 ]
 
 const isTerminalDeploy = (status) => isTerminalDeployStatus(status)
@@ -1404,6 +1696,9 @@ const canAdvance = (record) => canAdvanceDeploy(record)
 const canSyncOne = (record) => canSyncDeploy(record)
 
 const canCancel = (record) => !isTerminalDeploy(record.status)
+
+const canRollbackTo = (record) =>
+  record && (record.status === 'success' || record.status === 'rollback_success')
 
 const goEdit = () => {
   router.push({ name: 'DeployUnitEdit', params: { id: route.params.id } })
@@ -1445,6 +1740,8 @@ const loadUnit = async () => {
       loadRegistryName(),
       loadTrafficObserve(),
       loadActiveReleaseSessions(),
+      loadEnvAndPolicy(),
+      loadDeploys(),
     ])
   } catch {
     unit.value = null
@@ -1453,6 +1750,8 @@ const loadUnit = async () => {
     registryName.value = ''
     trafficObserve.value = null
     activeReleaseSessions.value = []
+    envIsProduction.value = false
+    directDeployDenied.value = false
   } finally {
     loading.value = false
   }
@@ -1571,6 +1870,36 @@ const goConfigManage = () => {
   router.push({ name: 'DeployUnitConfigManage', params: { id: unit.value.id } })
 }
 
+const goCreateRelease = () => {
+  const u = unit.value
+  if (!u) return
+  if (createReleaseBlockReason.value) return
+  const query = {}
+  if (u.app_id) query.application_id = u.app_id
+  if (u.service_id) query.service_id = u.service_id
+  router.push({ name: 'ApplicationReleaseCreate', query })
+}
+
+const loadEnvAndPolicy = async () => {
+  const envId = unit.value?.environment_id
+  if (!envId) {
+    envIsProduction.value = false
+    directDeployDenied.value = false
+    return
+  }
+  const [env, policy] = await Promise.all([
+    API.cmdb.EnvironmentDetail(envId).catch(() => null),
+    API.mdeploy
+      .DeployPolicyEffective({
+        environment_id: envId,
+        namespace: unit.value?.namespace || undefined,
+      })
+      .catch(() => null),
+  ])
+  envIsProduction.value = Boolean(env?.is_production)
+  directDeployDenied.value = String(policy?.direct_deploy || '').toLowerCase() === 'deny'
+}
+
 const releasePreviewVisible = ref(false)
 const releasePreviewRecord = ref(null)
 const openReleasePreview = (record) => {
@@ -1649,7 +1978,7 @@ const loadWorkloadObserve = async () => {
 
 const loadGatewayName = async () => {
   gatewayName.value = ''
-  const ref = unit.value?.traffic_binding?.gateway_facility_ref
+  const ref = resolvedGatewayId.value
   if (!ref) return
   try {
     const gw = await API.mdeploy.GatewayDetail(ref)
@@ -1833,22 +2162,6 @@ const cancelDeploy = async (record) => {
   }
 }
 
-const rollbackDeploy = async (record) => {
-  try {
-    const created = await API.mdeploy.RollbackServiceDeploy({
-      from_service_deploy_id: record.id,
-    })
-    if (created?.status === 'failed') {
-      Message.warning(created.message || '回滚记录已创建但 Pipeline 失败')
-    } else {
-      Message.success('已发起回滚')
-    }
-    await loadDeploys()
-  } catch (e) {
-    Message.error(e?.message || '回滚失败')
-  }
-}
-
 const onTabChange = (key) => {
   if (key === 'config') loadConfig()
   if (key === 'instances') {
@@ -2006,17 +2319,16 @@ onMounted(async () => {
     ensureDeployConfigCatalog(),
     ensureInstanceOpsCatalog(),
     ensureReleaseSessionCatalog(),
+    ensureServiceDeployCatalog(),
   ])
   await loadUnit()
+  await loadInstances()
 
   // 无显式 ?tab= 且已有运行实例 → 默认落到「运行实例」（仍写回 URL，刷新可还原）
   const hasExplicitTab = Boolean(route.query.tab)
-  if (!hasExplicitTab && unit.value?.id) {
-    await loadInstances()
-    if (instances.value.length > 0) {
-      activeTab.value = 'instances'
-      return
-    }
+  if (!hasExplicitTab && instances.value.length > 0) {
+    activeTab.value = 'instances'
+    return
   }
   onTabChange(activeTab.value)
 })
@@ -2138,6 +2450,10 @@ onMounted(async () => {
 .is-muted {
   color: var(--color-text-3);
 }
+.is-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+}
 .quick-deploy-lead {
   margin: 0 0 16px;
   color: var(--color-text-2);
@@ -2231,6 +2547,13 @@ onMounted(async () => {
   color: rgb(var(--orange-6));
   background: rgba(var(--orange-1), 0.45);
   border: 1px solid rgba(var(--orange-6), 0.28);
+}
+
+.scale-modal-hint {
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--color-text-2);
 }
 </style>
 
@@ -2356,5 +2679,9 @@ onMounted(async () => {
 .instance-image {
   font-size: 12px;
   word-break: break-all;
+}
+
+.disabled-btn-wrap {
+  display: inline-flex;
 }
 </style>

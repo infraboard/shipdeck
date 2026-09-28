@@ -40,7 +40,7 @@ function withExitOptions(guide, { includeCancel = false } = {}) {
  * 已结束的发布会话顶部指引。
  * 规则：有可行动作（流水线回跳）或非空结论摘要才展示；纯「已办结」空横幅不展示（Hero + 过程 Tab 已覆盖）。
  */
-export function resolveSessionEndedGuide(session) {
+export function resolveSessionEndedGuide(session, extras = {}) {
   if (!session || isReleaseSessionActive(session.status)) return null
   const status = session.status
   const msg = String(session.message || '').trim()
@@ -48,20 +48,33 @@ export function resolveSessionEndedGuide(session) {
   const summary = buildSessionEndedSummary(session)
   const hasVisibility = Boolean(summary)
   const genericCompletedMsg = !msg || msg === '已办结' || msg === 'completed'
+  const fromRelease = Boolean(session.application_release_id)
+  const unitId = extras.unitId || session.deploy_unit_id || ''
 
   if (status === 'completed') {
-    // 无流水线、无账本摘要、描述也只是「已办结」→ 不占版面（Hero / 过程 Tab 已够）
-    if (!hasPipeline && !hasVisibility && genericCompletedMsg) return null
+    // 无发版单、无流水线、无账本、描述也只是「已办结」→ 不占版面
+    if (!hasPipeline && !hasVisibility && genericCompletedMsg && !fromRelease && !unitId) return null
+    const fromReleaseDesc =
+      '本场发布已结束。请回发版单标记验证 / 通过并推进；再打开部署单元看「这次发布」和访问地址。'
     return {
       type: 'success',
-      title: hasPipeline ? '发布已办结，可回到流水线' : '发布会话已办结',
-      description:
-        [summary, !genericCompletedMsg ? msg : ''].filter(Boolean).join('。') ||
-        summary ||
-        (hasPipeline ? '本场发布已成功结束，可回到流水线继续后续步骤。' : msg),
+      title: fromRelease
+        ? '会话已办结，回发版单继续验证'
+        : hasPipeline
+          ? '发布已办结，可回到流水线'
+          : '发布会话已办结',
+      description: fromRelease
+        ? [summary, !genericCompletedMsg ? msg : '', fromReleaseDesc].filter(Boolean).join('。')
+        : [summary, !genericCompletedMsg ? msg : ''].filter(Boolean).join('。') ||
+          summary ||
+          (hasPipeline ? '本场发布已成功结束，可回到流水线继续后续步骤。' : msg),
       showPipelineLink: hasPipeline,
       showTimelineLink: hasVisibility,
-      showBackLink: false,
+      showBackLink: !fromRelease,
+      showReleaseLink: fromRelease,
+      showUnitLink: Boolean(unitId),
+      unitId,
+      applicationReleaseId: session.application_release_id || '',
     }
   }
   if (status === 'failed') {
@@ -74,6 +87,10 @@ export function resolveSessionEndedGuide(session) {
       showPipelineLink: hasPipeline,
       showTimelineLink: hasVisibility,
       showBackLink: true,
+      showReleaseLink: fromRelease,
+      showUnitLink: Boolean(unitId),
+      unitId,
+      applicationReleaseId: session.application_release_id || '',
     }
   }
   if (status === 'cancelled') {
@@ -86,6 +103,10 @@ export function resolveSessionEndedGuide(session) {
       showPipelineLink: hasPipeline,
       showTimelineLink: hasVisibility,
       showBackLink: true,
+      showReleaseLink: fromRelease,
+      showUnitLink: Boolean(unitId),
+      unitId,
+      applicationReleaseId: session.application_release_id || '',
     }
   }
   return null

@@ -1,8 +1,12 @@
 # 本地调试 APISIX Admin API（etcd 传统模式，不是 STAND_ALONE）。
 # 用法：make apisix-up
+#
+# 镜像：etcd 走 Docker Hub 名（本机常已有）；APISIX 默认 DaoCloud 加速，避免 Hub 被系统代理拖死。
+# 覆盖：APISIX_IMAGE / APISIX_ETCD_IMAGE
 services:
   etcd:
-    image: bitnamilegacy/etcd:3.5.11
+    image: ${APISIX_ETCD_IMAGE:-bitnamilegacy/etcd:3.5.11}
+    pull_policy: missing
     container_name: mdeploy-apisix-etcd
     restart: unless-stopped
     environment:
@@ -13,13 +17,16 @@ services:
       - apisix
 
   apisix:
-    image: apache/apisix:3.18.0-debian
+    image: ${APISIX_IMAGE:-docker.m.daocloud.io/apache/apisix:3.18.0-debian}
+    pull_policy: missing
     container_name: mdeploy-apisix
     restart: unless-stopped
     depends_on:
       - etcd
     volumes:
       - ./config.yaml:/usr/local/apisix/conf/config.yaml:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "9180:9180"
       - "9080:9080"

@@ -26,6 +26,9 @@ func collectUnitMetrics(workspace, reportPath, packages string) (unitMetrics, st
 		}
 		defer f.Close()
 		m, err := parseGoTestJSON(f)
+		if err == nil {
+			attachTestLocations(&m, workspace)
+		}
 		return m, reportPath, err
 	}
 
@@ -50,6 +53,7 @@ func collectUnitMetrics(workspace, reportPath, packages string) (unitMetrics, st
 	if parseErr != nil {
 		return m, outPath, parseErr
 	}
+	attachTestLocations(&m, workspace)
 	if runErr != nil && m.Failed == 0 && m.Total == 0 {
 		// 编译失败等：无测试事件
 		return m, outPath, fmt.Errorf("go test failed: %w; stderr=%s", runErr, strings.TrimSpace(stderr.String()))

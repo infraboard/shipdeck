@@ -37,6 +37,7 @@
 
 ```go
 Metadata(middleware.RequiredApproval(true))  // 或 ApprovalChannel("human")
+Metadata(middleware.ApprovalActions("switch_traffic", "promote_weight", "apply_whitelist")) // 可选：同一路由按 JSON action 子集拦截
 Metadata(middleware.RequiredAudit(true))
 Metadata(middleware.OpenAPI(true))           // 若允许 Key 调用
 ```
@@ -44,6 +45,7 @@ Metadata(middleware.OpenAPI(true))           // 若允许 Key 调用
 | 字段（建议） | 说明 |
 |--------------|------|
 | `required_approval` | bool；true = 须执行审批后才落地 |
+| `approval_actions` | 可选；逗号分隔 JSON `action`。有则 **仅这些动作** 202，同路由其它 action（如 `deploy.roll`）直接执行 |
 | `approval_ttl_sec` | 可选；pending 超时（默认 3600） |
 | `agent_risk` | 可选；授权 UI 用 low/medium/high（可与 Permission 对齐） |
 

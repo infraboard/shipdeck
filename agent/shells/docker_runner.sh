@@ -41,12 +41,16 @@ git_clone_into_shared() {
 		return 1
 	fi
 
-	local clone_args=(clone --depth 1)
+	local clone_args=(clone --depth "${DOCKER_RUNNER_GIT_DEPTH:-50}")
 	if [ -n "$branch" ]; then
 		clone_args+=(-b "$branch")
 	fi
 	clone_args+=("$url" "$target")
 	git "${clone_args[@]}"
+	# 浅仓也尽量加深，便于 coverage base_ref=HEAD~N
+	if [ -d "${target}/.git" ]; then
+		git -C "$target" fetch --deepen=20 "origin" "$branch" 2>/dev/null || true
+	fi
 }
 
 run_docker() {
@@ -193,8 +197,21 @@ run_docker() {
 				args+=(-v "${lang_root}/npm:/root/.npm")
 				log_info "mounting npm cache -> /root/.npm"
 				;;
+			cargo | rust)
+				mkdir -p "${lang_root}/cargo/registry" "${lang_root}/cargo/git"
+				# 只挂载 registry/git；勿覆盖整棵 CARGO_HOME，否则会遮住镜像内 /usr/local/cargo/bin（cargo/rustc）
+				args+=(-v "${lang_root}/cargo/registry:/usr/local/cargo/registry")
+				args+=(-v "${lang_root}/cargo/git:/usr/local/cargo/git")
+				log_info "mounting cargo registry/git cache under /usr/local/cargo"
+				;;
+			composer | php)
+				mkdir -p "${lang_root}/composer"
+				args+=(-v "${lang_root}/composer:/tmp/composer-cache")
+				args+=(-e "COMPOSER_CACHE_DIR=/tmp/composer-cache")
+				log_info "mounting composer cache -> /tmp/composer-cache"
+				;;
 			*)
-				log_error "unknown cache_langs entry: ${lang} (want go,maven,gradle,pip,npm)"
+				log_error "unknown cache_langs entry: ${lang} (want go,maven,gradle,pip,npm,cargo,composer)"
 				return 1
 				;;
 			esac
@@ -203,7 +220,51 @@ run_docker() {
 
 	if [ -n "${SCRIPT_WORKSPACE_ENV_FILE:-}" ] && [ -s "$SCRIPT_WORKSPACE_ENV_FILE" ]; then
 		args+=(--env-file "$SCRIPT_WORKSPACE_ENV_FILE")
+		# Agent SetEnv 会把 key 写成大写；插件仍读 git_url / context_path 等小写名。
+		# 为兼容性再注入一份小写别名（docker -e 覆盖同名 env-file 项）。
+		while IFS= read -r line || [ -n "$line" ]; do
+			case "$line" in
+			'' | \#*) continue ;;
+			esac
+			k="${line%%=*}"
+			v="${line#*=}"
+			[ -n "$k" ] || continue
+			# 去掉可能的引号外壳
+			v="${v#\"}"
+			v="${v%\"}"
+			lk=$(printf '%s' "$k" | tr '[:upper:]' '[:lower:]')
+			if [ "$lk" != "$k" ]; then
+				args+=(-e "${lk}=${v}")
+			fi
+		done <"$SCRIPT_WORKSPACE_ENV_FILE"
 	fi
+	# Secret 故意不写 intput.env（仅进程 env）。docker --env-file 看不到它们，需显式 -e 进容器。
+	_secret_keys_raw="${DOCKER_RUNNER_SECRET_ENV_KEYS:-}"
+	# 兼容旧 Agent：未下发 SECRET_ENV_KEYS 时，仍转发常见密钥变量（若进程 env 有值）。
+	if [ -z "${_secret_keys_raw}" ]; then
+		_secret_keys_raw="API_TOKEN,REGISTRY_PASSWORD,REGISTRY_USERNAME,COSIGN_KEY"
+	fi
+	if [ -n "${_secret_keys_raw}" ]; then
+		IFS=',' read -r -a _secret_keys <<<"${_secret_keys_raw}"
+		for k in "${_secret_keys[@]}"; do
+			k=$(printf '%s' "$k" | tr -d '[:space:]')
+			[ -n "$k" ] || continue
+			uk=$(printf '%s' "$k" | tr '[:lower:]' '[:upper:]')
+			val=
+			eval "val=\${${uk}-}"
+			if [ -z "$val" ]; then
+				eval "val=\${${k}-}"
+			fi
+			[ -n "$val" ] || continue
+			args+=(-e "${uk}=${val}")
+			lk=$(printf '%s' "$uk" | tr '[:upper:]' '[:lower:]')
+			if [ "$lk" != "$uk" ]; then
+				args+=(-e "${lk}=${val}")
+			fi
+		done
+		unset _secret_keys k uk lk val
+	fi
+	unset _secret_keys_raw
 	# env-file 里的 OUTPUT_ENV_* 是宿主机路径，容器内应写挂载点
 	args+=(-e "OUTPUT_ENV_FILE=${out_in}" -e "OUTPUT_ENV_ABS=${out_in}")
 	if [ "${DOCKER_RUNNER_MOUNT_BUILD_CACHE:-0}" = "1" ]; then
@@ -228,6 +289,23 @@ main() {
 		exit 1
 	fi
 
+	# Job 入参常为 GIT_URL（大写）；宿主机 git 有凭证，容器内常无。
+	# 仅对 git_clone 插件：未显式配置 DOCKER_RUNNER_GIT_* 时，回落用 Job 的 GIT_* 在宿主机 clone。
+	case "${DOCKER_RUNNER_IMAGE}" in
+	*plugin_git_clone*)
+		if [ -z "${DOCKER_RUNNER_GIT_URL:-}" ] && [ -n "${GIT_URL:-}" ]; then
+			DOCKER_RUNNER_GIT_URL="$GIT_URL"
+			DOCKER_RUNNER_GIT_BRANCH="${GIT_REF:-${GIT_BRANCH:-main}}"
+			DOCKER_RUNNER_GIT_REPO_NAME="${REPO_NAME:-${DOCKER_RUNNER_GIT_REPO_NAME:-}}"
+			if [ -z "${DOCKER_RUNNER_GIT_REPO_NAME:-}" ]; then
+				DOCKER_RUNNER_GIT_REPO_NAME=$(basename "${GIT_URL%.git}")
+			fi
+			export DOCKER_RUNNER_GIT_URL DOCKER_RUNNER_GIT_BRANCH DOCKER_RUNNER_GIT_REPO_NAME
+			log_info "host clone from job GIT_URL=${DOCKER_RUNNER_GIT_URL} repo=${DOCKER_RUNNER_GIT_REPO_NAME}"
+		fi
+		;;
+	esac
+
 	# 仅当配置了 git 地址时才 clone；未配置则直接进入 docker run
 	if [ -n "${DOCKER_RUNNER_GIT_URL:-}" ]; then
 		if [ -z "${SHARED_DIR_ABS:-}" ]; then
@@ -235,6 +313,29 @@ main() {
 			exit 1
 		fi
 		git_clone_into_shared
+
+		# git_clone 插件镜像在容器内再 clone 常因无 GitHub 凭证失败；宿主机已 clone 则直接写 output.env。
+		case "${DOCKER_RUNNER_IMAGE}" in
+		*plugin_git_clone*)
+			repo_dir="${SHARED_DIR_ABS}/${DOCKER_RUNNER_GIT_REPO_NAME}"
+			out="${OUTPUT_ENV_ABS:-${OUTPUT_ENV_FILE:-}}"
+			if [ -z "$out" ]; then
+				log_error "OUTPUT_ENV_ABS is empty after host clone"
+				exit 1
+			fi
+			{
+				echo "git_url=${DOCKER_RUNNER_GIT_URL}"
+				echo "repo_name=${DOCKER_RUNNER_GIT_REPO_NAME}"
+				echo "git_ref=${DOCKER_RUNNER_GIT_BRANCH}"
+				if [ -d "${repo_dir}/.git" ]; then
+					echo "commit_sha=$(git -C "$repo_dir" rev-parse HEAD 2>/dev/null || true)"
+					echo "git_branch=$(git -C "$repo_dir" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "${DOCKER_RUNNER_GIT_BRANCH}")"
+				fi
+			} >"$out"
+			log_success "host git_clone finished -> ${repo_dir} (skipped container)"
+			return 0
+			;;
+		esac
 	fi
 
 	run_docker

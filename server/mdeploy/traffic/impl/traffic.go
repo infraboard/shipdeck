@@ -465,6 +465,72 @@ func (i *TrafficServiceImpl) DescribeTrafficOp(ctx context.Context, in *traffic.
 	return out, nil
 }
 
+func (i *TrafficServiceImpl) RestoreBaselineServing(ctx context.Context, in *traffic.RestoreServingRequest) (*traffic.TrafficOp, error) {
+	if in == nil {
+		return nil, exception.NewBadRequest("request is required")
+	}
+	in.Normalize()
+	if err := in.Validate(); err != nil {
+		return nil, err
+	}
+	units, err := i.listServiceEnvUnits(ctx, in.Namespace, in.ServiceId, in.EnvironmentId)
+	if err != nil {
+		return nil, err
+	}
+	if lid := strings.TrimSpace(in.LaneId); lid != "" {
+		filtered := make([]*deployunit.DeployUnit, 0, len(units))
+		for _, u := range units {
+			if u != nil && strings.TrimSpace(u.LaneId) == lid {
+				filtered = append(filtered, u)
+			}
+		}
+		if len(filtered) > 0 {
+			units = filtered
+		}
+	}
+	plan := traffic.PlanRestoreServing(units, in.BaselineSlotRole)
+	switch plan.Kind {
+	case traffic.RestorePromoteZero:
+		return i.PromoteWeight(ctx, &traffic.PromoteWeightRequest{
+			Namespace:     in.Namespace,
+			ServiceId:     in.ServiceId,
+			EnvironmentId: in.EnvironmentId,
+			LaneId:         plan.LaneId,
+			WeightPercent:  0,
+			Operator:       in.Operator,
+			Remark:         in.Remark,
+		})
+	case traffic.RestoreSwitchSlot:
+		return i.SwitchTraffic(ctx, &traffic.SwitchTrafficRequest{
+			Namespace:     in.Namespace,
+			ServiceId:     in.ServiceId,
+			EnvironmentId: in.EnvironmentId,
+			LaneId:         plan.LaneId,
+			ToSlotRole:    plan.ToSlotRole,
+			Operator:       in.Operator,
+			Remark:         in.Remark,
+		})
+	default:
+		return nil, nil
+	}
+}
+
+func (i *TrafficServiceImpl) listServiceEnvUnits(ctx context.Context, namespace, serviceID, envID string) ([]*deployunit.DeployUnit, error) {
+	req := deployunit.NewQueryDeployUnitRequest()
+	req.Namespace = namespace
+	req.ServiceId = serviceID
+	req.EnvironmentId = envID
+	req.PageSize = 100
+	set, err := deployunit.GetService().QueryDeployUnit(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	if set == nil {
+		return nil, nil
+	}
+	return set.Items, nil
+}
+
 func wrapAdapterErr(op string, err error) error {
 	if err == nil {
 		return nil

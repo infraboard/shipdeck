@@ -43,7 +43,7 @@ import { IconClockCircle, IconEdit } from '@arco-design/web-vue/es/icon'
 
 defineProps({
   title: { type: String, default: '期望运行规格' },
-  subtitle: { type: String, default: '声明服务如何运行；变更后需通过「快速部署」才会生效到环境' },
+  subtitle: { type: String, default: '声明服务如何运行；保存后不会自动进容器，请去发版（测试直发也可用快速部署）' },
   updatedAt: { type: String, default: '' },
   detailRows: { type: Array, default: () => [] },
 })

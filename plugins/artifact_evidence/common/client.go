@@ -109,7 +109,7 @@ func UploadReportFile(cfg ReportConfig, kind, localPath, contentType string) (ra
 		return "", nil
 	}
 	if cfg.EnvironmentID == "" {
-		fmt.Println("[artifact] skip upload: environment_id empty")
+		fmt.Println("[artifact] skip upload: environment_id empty（增量覆盖 HTML 无法入库；请在 Job 注入 environment_id，且环境登记 object_storage）")
 		return "", nil
 	}
 	info, err := os.Stat(localPath)
@@ -186,6 +186,9 @@ func AttachReport(cfg ReportConfig, p *EvidencePayload, localPaths ...string) {
 	if path == "" {
 		return
 	}
+	if cfg.EnvironmentID == "" {
+		fmt.Printf("[artifact] report ready at %s but environment_id empty → has_report 将为 false；请配置 Job environment_id + 环境 object_storage\n", path)
+	}
 	rawRef, err := UploadReportFile(cfg, p.Kind, path, "")
 	if err != nil {
 		fmt.Printf("[artifact] upload report warn: %v\n", err)
@@ -194,6 +197,8 @@ func AttachReport(cfg ReportConfig, p *EvidencePayload, localPaths ...string) {
 	if rawRef != "" {
 		p.RawRef = rawRef
 		fmt.Printf("[artifact] raw_ref=%s\n", rawRef)
+	} else if cfg.EnvironmentID != "" {
+		fmt.Printf("[artifact] report not uploaded (no object_storage or dry-run skip): %s\n", path)
 	}
 }
 
@@ -232,22 +237,46 @@ func guessContentType(filename string) string {
 }
 
 func putFile(uploadURL, localPath, contentType string, headers map[string]string) error {
-	f, err := os.Open(localPath)
+	data, err := os.ReadFile(localPath)
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	req, err := http.NewRequest(http.MethodPut, uploadURL, f)
+	req, err := http.NewRequest(http.MethodPut, uploadURL, nil)
 	if err != nil {
 		return err
 	}
 	for k, v := range headers {
+		lk := strings.ToLower(strings.TrimSpace(k))
+		// 预签名响应里的 Content-Length/Transfer-Encoding 会导致 MinIO 411。
+		if lk == "content-length" || lk == "transfer-encoding" || lk == "content-encoding" {
+			continue
+		}
 		req.Header.Set(k, v)
 	}
-	if req.Header.Get("Content-Type") == "" && contentType != "" {
+	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
-	client := &http.Client{Timeout: 5 * time.Minute}
+	// MinIO/S3 预签名 PUT 拒绝 chunked：固定 ContentLength + 可重放 Body。
+	req.ContentLength = int64(len(data))
+	req.Body = io.NopCloser(bytes.NewReader(data))
+	req.GetBody = func() (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(data)), nil
+	}
+	req.TransferEncoding = nil
+	req.Header.Del("Transfer-Encoding")
+	req.Header.Set("Content-Length", fmt.Sprintf("%d", len(data)))
+	client := &http.Client{
+		Timeout: 5 * time.Minute,
+		Transport: &http.Transport{
+			Proxy:                 nil, // 对象存储直连，避免代理改写 PUT
+			ForceAttemptHTTP2:     false,
+			DisableCompression:    true,
+			MaxIdleConns:          4,
+			IdleConnTimeout:       30 * time.Second,
+			TLSHandshakeTimeout:   10 * time.Second,
+			ExpectContinueTimeout: 0,
+		},
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return err
@@ -257,7 +286,7 @@ func putFile(uploadURL, localPath, contentType string, headers map[string]string
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("PUT object => %s: %s", resp.Status, strings.TrimSpace(string(respBody)))
 	}
-	fmt.Printf("[artifact] uploaded report status=%s\n", resp.Status)
+	fmt.Printf("[artifact] uploaded report status=%s bytes=%d\n", resp.Status, len(data))
 	return nil
 }
 

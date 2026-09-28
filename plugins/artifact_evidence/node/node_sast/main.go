@@ -21,7 +21,15 @@ func main() {
 	if err != nil {
 		// 无预置报告且无法现场跑 semgrep：记 skipped（模板默认 continue，避免流水线红灯）。
 		status, summary = "skipped", truncate(err.Error(), 480)
-		_ = common.PostEvidence(cfg, cfg.BasePayload("sast", status, summary, extra))
+		payload := cfg.BasePayload("sast", status, summary, extra)
+		productPath := ""
+		if p, werr := common.WriteSastProductReport(common.SastProductReport{
+			Tool: cfg.Tool, RepoURL: cfg.RepoURL, GitSHA: cfg.GitSHA, GitRef: cfg.GitRef,
+		}); werr == nil {
+			productPath = p
+		}
+		common.AttachReport(cfg, &payload, productPath, cfg.ReportPath)
+		_ = common.PostEvidence(cfg, payload)
 		_ = common.WriteOutputEnv(outputKV(cfg, status, summary))
 		fmt.Printf("[node_sast] skipped: %s\n", summary)
 		return
@@ -31,7 +39,15 @@ func main() {
 		fmt.Printf("[node_sast] %s\n", hint)
 	}
 	payload := cfg.BasePayload("sast", status, summary, extra)
-	common.AttachReport(cfg, &payload, cfg.ReportPath, common.PathFromCollectHint(hint))
+	productPath := ""
+	if p, err := common.WriteSastProductReport(common.SastProductReport{
+		Tool: cfg.Tool, RepoURL: cfg.RepoURL, GitSHA: cfg.GitSHA, GitRef: cfg.GitRef,
+		Critical: m.Critical, High: m.High, Medium: m.Medium, Low: m.Low,
+		Findings: m.Findings,
+	}); err == nil {
+		productPath = p
+	}
+	common.AttachReport(cfg, &payload, productPath, cfg.ReportPath, common.PathFromCollectHint(hint))
 	if err := common.PostEvidence(cfg, payload); err != nil {
 		fatal(err)
 	}

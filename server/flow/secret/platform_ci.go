@@ -3,6 +3,8 @@ package secret
 import (
 	"strings"
 
+	"github.com/infraboard/shipdeck/server/mcenter/namespace"
+
 	"github.com/infraboard/mcube/v2/exception"
 )
 
@@ -68,12 +70,14 @@ func EnsureManagedPlatformCILabels(labels map[string]string) map[string]string {
 }
 
 // RejectUnauthorizedPlatformCICreate 普通 Create 禁止占用约定名 / 伪造托管标签。
+// 系统空间可直接创建约定名密文（再 Share）；业务空间只能走「开通平台 CI」引用。
 func RejectUnauthorizedPlatformCICreate(spec *CreateSecretSpec) error {
 	if spec == nil {
 		return nil
 	}
 	name := strings.TrimSpace(spec.SecretName)
-	if IsPlatformCISecretName(name) {
+	ns := strings.TrimSpace(spec.Namespace)
+	if IsPlatformCISecretName(name) && ns != namespace.SYSTEM_NS_CODE {
 		return exception.NewBadRequest(
 			"secret_name %q 为平台 CI 保留名，请使用「开通平台 CI」接口创建托管引用", name,
 		)

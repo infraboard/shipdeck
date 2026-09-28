@@ -8,10 +8,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/infraboard/shipdeck/plugins/artifact_evidence/common"
 )
 
 type sevMetrics struct {
 	Critical, High, Medium, Low, FindingsCount int
+	Findings                                   []common.SastFinding
 }
 
 func parseSastReport(r io.Reader) (sevMetrics, error) {
@@ -31,8 +34,21 @@ func parseSastReport(r io.Reader) (sevMetrics, error) {
 func parseSemgrepJSON(raw []byte) (sevMetrics, error) {
 	var report struct {
 		Results []struct {
+			CheckID string `json:"check_id"`
+			Path    string `json:"path"`
+			Start   struct {
+				Line   int `json:"line"`
+				Col    int `json:"col"`
+				Offset int `json:"offset"`
+			} `json:"start"`
 			Extra struct {
 				Severity string `json:"severity"`
+				Message  string `json:"message"`
+				Metadata struct {
+					CWE  any    `json:"cwe"`
+					OWASP any   `json:"owasp"`
+					Category string `json:"category"`
+				} `json:"metadata"`
 			} `json:"extra"`
 		} `json:"results"`
 	}
@@ -41,17 +57,83 @@ func parseSemgrepJSON(raw []byte) (sevMetrics, error) {
 	}
 	var m sevMetrics
 	for _, r := range report.Results {
-		bumpSev(&m, r.Extra.Severity)
+		sev := normalizeSemgrepSev(r.Extra.Severity)
+		bumpSev(&m, sev)
 		m.FindingsCount++
+		rule := strings.TrimSpace(r.CheckID)
+		title := strings.TrimSpace(r.Extra.Message)
+		if title == "" {
+			title = rule
+		}
+		file := strings.TrimSpace(r.Path)
+		line := r.Start.Line
+		hint := "按 Semgrep 规则修复"
+		if rule != "" {
+			hint = "修复规则 " + rule
+		}
+		if file != "" {
+			hint += " @ " + file
+			if line > 0 {
+				hint += fmt.Sprintf(":%d", line)
+			}
+		}
+		m.Findings = append(m.Findings, common.SastFinding{
+			Severity: sev,
+			RuleID:   rule,
+			Title:    title,
+			File:     file,
+			Line:     line,
+			Column:   r.Start.Col,
+			CWE:      stringifyAny(r.Extra.Metadata.CWE),
+			FixHint:  hint,
+		})
 	}
 	return m, nil
 }
 
+func normalizeSemgrepSev(s string) string {
+	switch strings.ToUpper(strings.TrimSpace(s)) {
+	case "ERROR", "HIGH":
+		return "HIGH"
+	case "WARNING", "WARN", "MEDIUM":
+		return "MEDIUM"
+	case "CRITICAL", "CRIT":
+		return "CRITICAL"
+	case "INFO", "LOW":
+		return "LOW"
+	default:
+		return "MEDIUM"
+	}
+}
+
+func stringifyAny(v any) string {
+	switch t := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return strings.TrimSpace(t)
+	case []any:
+		parts := make([]string, 0, len(t))
+		for _, x := range t {
+			if s := stringifyAny(x); s != "" {
+				parts = append(parts, s)
+			}
+		}
+		return strings.Join(parts, ",")
+	default:
+		return strings.TrimSpace(fmt.Sprint(t))
+	}
+}
+
 func parseESLintSevJSON(raw []byte) (sevMetrics, error) {
 	var files []struct {
+		FilePath string `json:"filePath"`
 		Messages []struct {
 			Severity int    `json:"severity"`
 			RuleID   string `json:"ruleId"`
+			Message  string `json:"message"`
+			Line     int    `json:"line"`
+			Column   int    `json:"column"`
 		} `json:"messages"`
 	}
 	if err := json.Unmarshal(raw, &files); err != nil {
@@ -59,14 +141,38 @@ func parseESLintSevJSON(raw []byte) (sevMetrics, error) {
 	}
 	var m sevMetrics
 	for _, f := range files {
+		file := strings.TrimSpace(f.FilePath)
 		for _, msg := range f.Messages {
-			switch msg.Severity {
-			case 2:
-				bumpSev(&m, "HIGH")
-			default:
-				bumpSev(&m, "MEDIUM")
+			sev := "MEDIUM"
+			if msg.Severity == 2 {
+				sev = "HIGH"
 			}
+			bumpSev(&m, sev)
 			m.FindingsCount++
+			rule := strings.TrimSpace(msg.RuleID)
+			title := strings.TrimSpace(msg.Message)
+			if title == "" {
+				title = rule
+			}
+			hint := "按 ESLint 安全规则修复"
+			if rule != "" {
+				hint = "修复 " + rule
+			}
+			if file != "" {
+				hint += " @ " + file
+				if msg.Line > 0 {
+					hint += fmt.Sprintf(":%d", msg.Line)
+				}
+			}
+			m.Findings = append(m.Findings, common.SastFinding{
+				Severity: sev,
+				RuleID:   rule,
+				Title:    title,
+				File:     file,
+				Line:     msg.Line,
+				Column:   msg.Column,
+				FixHint:  hint,
+			})
 		}
 	}
 	return m, nil

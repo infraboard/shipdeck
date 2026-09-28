@@ -614,11 +614,15 @@ func (i *TriggerServiceImpl) dispatchPipeline(ctx context.Context, rec *trigger.
 	}
 	rec.PipelineTaskId = pt.Id
 	rec.Status = trigger.TRIGGER_RECORD_STATUS_DISPATCHED
-	rec.Message = ""
+	rec.Message = pipeline.AdmissionWaitingDispatchMessage(pt)
 	if err := datasource.DBFromCtx(ctx).Save(rec).Error; err != nil {
 		return err
 	}
-	recordTriggerRecordEvent(ctx, event.TypeTriggerRecordDispatched, "触发已派发流水线", rec)
+	evtMsg := "触发已派发流水线"
+	if pipeline.IsAdmissionWaiting(pt) {
+		evtMsg = "触发已派发：等待资源组"
+	}
+	recordTriggerRecordEvent(ctx, event.TypeTriggerRecordDispatched, evtMsg, rec)
 	return nil
 }
 

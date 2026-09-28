@@ -60,3 +60,17 @@
 # [trigger]
 # webhook_secret = "change-me"
 # allow_insecure_webhook = false
+
+# 平台 AI Debug（Ld / ai_debug）。默认关；生产务必保持 false 或不配。
+# 打开后仍须系统管理员绑定角色；Secret / 自管 SA / 页内 chat 仍硬禁。
+[ai_agent]
+  debug = false
+
+# 部署记录体积：失败 90 天清 JSON 后删行；成功按单元留最近 30 条且不少于 90 天（只剥 snapshot）
+# [service_deploy]
+#   retention_failed_days = 90
+#   retention_failed_delete = true
+#   retention_success_keep = 30
+#   retention_success_min_days = 90
+#   retention_batch_size = 500
+#   retention_cron = "0 20 4 * * *"

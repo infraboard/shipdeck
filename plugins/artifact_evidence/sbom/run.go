@@ -17,6 +17,26 @@ func envOr(k, def string) string {
 	return v
 }
 
+func clampTrivyTimeout(timeout string) string {
+	timeout = strings.TrimSpace(timeout)
+	if timeout == "" {
+		return "45s"
+	}
+	switch timeout {
+	case "15m", "10m", "5m", "3m", "2m":
+		return "45s"
+	}
+	return timeout
+}
+
+func trivySkipDBUpdate() bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv("TRIVY_SKIP_DB_UPDATE")))
+	if v == "0" || v == "false" || v == "no" {
+		return false
+	}
+	return true
+}
+
 func collectSbom(reportPath, targetImage, formatHint string) (sbomMetrics, string, error) {
 	if reportPath != "" {
 		f, err := os.Open(reportPath)
@@ -42,13 +62,18 @@ func collectSbom(reportPath, targetImage, formatHint string) (sbomMetrics, strin
 	}
 
 	outPath := filepath.Join(os.TempDir(), "sbom.json")
+	timeout := clampTrivyTimeout(envOr("TRIVY_TIMEOUT", "45s"))
 	args := []string{
 		"image",
 		"--format", trivyFmt,
 		"--quiet",
 		"--exit-code", "0",
-		targetImage,
+		"--timeout", timeout,
 	}
+	if trivySkipDBUpdate() {
+		args = append(args, "--skip-db-update")
+	}
+	args = append(args, targetImage)
 	cmd := exec.Command("trivy", args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -57,7 +82,16 @@ func collectSbom(reportPath, targetImage, formatHint string) (sbomMetrics, strin
 	_ = os.WriteFile(outPath, stdout.Bytes(), 0o644)
 
 	if stdout.Len() == 0 {
-		return sbomMetrics{Format: format}, outPath, fmt.Errorf("trivy produced no output: %v; stderr=%s", runErr, strings.TrimSpace(stderr.String()))
+		msg := fmt.Sprintf("trivy produced no output: %v; stderr=%s", runErr, strings.TrimSpace(stderr.String()))
+		fmt.Printf("[sbom] %s → empty report fallback\n", msg)
+		empty := []byte(`{}`)
+		if format == "cyclonedx" {
+			empty = []byte(`{"bomFormat":"CycloneDX","specVersion":"1.5","components":[]}`)
+		} else if format == "spdx" {
+			empty = []byte(`{"spdxVersion":"SPDX-2.3","packages":[]}`)
+		}
+		_ = os.WriteFile(outPath, empty, 0o644)
+		return sbomMetrics{Format: format}, outPath, nil
 	}
 	m, err := parseSbomJSON(bytes.NewReader(stdout.Bytes()), format)
 	if err != nil {

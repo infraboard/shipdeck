@@ -81,6 +81,7 @@ make apisix-down
 ```
 
 环境变量（可选）：`APISIX_ADMIN_URL`（默认 `http://127.0.0.1:9180`）、`APISIX_ADMIN_KEY`（默认 example 密钥）。
+`make apisix-up` 默认 APISIX 镜像为 DaoCloud `docker.m.daocloud.io/apache/apisix:3.18.0-debian`；etcd 用本机已有的 `bitnamilegacy/etcd:3.5.11`（`--pull missing`）。覆盖：`APISIX_IMAGE` / `APISIX_ETCD_IMAGE`。
 
 本地端口：Admin `9180`，数据面 `9080`，Prometheus 导出 `9091`（`/apisix/prometheus/metrics`）。
 

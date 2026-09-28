@@ -28,8 +28,8 @@ type ApplicationReleaseSet struct {
 }
 
 type ApprovalTicketSet struct {
-	Total int64                         `json:"total"`
-	Items []*apprelease.ApprovalTicket  `json:"items"`
+	Total int64                        `json:"total"`
+	Items []*apprelease.ApprovalTicket `json:"items"`
 }
 
 func (h *ApplicationReleaseRestfulApiHandler) Init() error {
@@ -56,6 +56,27 @@ func (h *ApplicationReleaseRestfulApiHandler) Init() error {
 		Writes(apprelease.SuggestTargetPathResult{}).
 		Returns(200, "OK", apprelease.SuggestTargetPathResult{}))
 
+	ws.Route(ws.GET("/visible-environments").To(h.VisibleEnvironments).
+		Doc("发版可见环境列表").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Writes(apprelease.VisibleEnvironmentSet{}).
+		Returns(200, "OK", apprelease.VisibleEnvironmentSet{}))
+
+	ws.Route(ws.GET("/cd-readiness").To(h.CDReadiness).
+		Doc("CD 就绪（Hub 与 AI 同源）").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(ws.QueryParameter("application_id", "应用 Id").DataType("string").Required(true)).
+		Param(ws.QueryParameter("environment_id", "环境 Id（可选）").DataType("string")).
+		Param(ws.QueryParameter("service_id", "服务 Id（可选）").DataType("string")).
+		Writes(apprelease.CDReadinessSet{}).
+		Returns(200, "OK", apprelease.CDReadinessSet{}))
+
 	ws.Route(ws.GET("").To(h.Query).
 		Doc("发版单列表").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
@@ -70,6 +91,8 @@ func (h *ApplicationReleaseRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Reads(apprelease.CreateApplicationReleaseRequest{}).
 		Writes(apprelease.ApplicationRelease{}).
 		Returns(200, "OK", apprelease.ApplicationRelease{}))
@@ -89,6 +112,8 @@ func (h *ApplicationReleaseRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Param(restful.PathParameter("id", "发版单 Id")).
 		Reads(apprelease.UpdateApplicationReleaseRequest{}).
 		Writes(apprelease.ApplicationRelease{}).
@@ -99,6 +124,8 @@ func (h *ApplicationReleaseRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Param(restful.PathParameter("id", "发版单 Id")).
 		Writes(apprelease.ApplicationRelease{}).
 		Returns(200, "OK", apprelease.ApplicationRelease{}))
@@ -108,6 +135,8 @@ func (h *ApplicationReleaseRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Param(restful.PathParameter("id", "发版单 Id")).
 		Param(restful.PathParameter("stage_key", "阶段键")).
 		Reads(apprelease.BindStageArtifactsRequest{}).
@@ -119,6 +148,8 @@ func (h *ApplicationReleaseRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Param(restful.PathParameter("id", "发版单 Id")).
 		Param(restful.PathParameter("stage_key", "阶段键")).
 		Reads(apprelease.CaptureBaselineRequest{}).
@@ -130,6 +161,8 @@ func (h *ApplicationReleaseRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Param(restful.PathParameter("id", "发版单 Id")).
 		Param(restful.PathParameter("stage_key", "阶段键")).
 		Reads(apprelease.OpenExecutionRequest{}).
@@ -141,6 +174,8 @@ func (h *ApplicationReleaseRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Param(restful.PathParameter("id", "发版单 Id")).
 		Param(restful.PathParameter("stage_key", "源阶段键")).
 		Reads(apprelease.RequestPromoteRequest{}).
@@ -152,6 +187,8 @@ func (h *ApplicationReleaseRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Param(restful.PathParameter("id", "发版单 Id")).
 		Param(restful.PathParameter("stage_key", "阶段键")).
 		Reads(apprelease.AdvanceStageRequest{}).
@@ -163,6 +200,8 @@ func (h *ApplicationReleaseRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Param(restful.PathParameter("id", "发版单 Id")).
 		Param(restful.PathParameter("stage_key", "阶段键")).
 		Reads(apprelease.RetreatStageRequest{}).
@@ -174,6 +213,8 @@ func (h *ApplicationReleaseRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Param(restful.PathParameter("id", "发版单 Id")).
 		Param(restful.PathParameter("stage_key", "阶段键")).
 		Reads(apprelease.SetStageTracksRequest{}).
@@ -185,6 +226,8 @@ func (h *ApplicationReleaseRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Param(restful.PathParameter("id", "发版单 Id")).
 		Param(restful.PathParameter("stage_key", "阶段键")).
 		Param(restful.PathParameter("track_key", "验证轨 key")).
@@ -197,6 +240,7 @@ func (h *ApplicationReleaseRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.RequiredAudit(true)).
 		Param(restful.PathParameter("id", "发版单 Id")).
 		Param(restful.PathParameter("stage_key", "阶段键")).
 		Reads(apprelease.AdmitStageRequest{}).
@@ -208,6 +252,7 @@ func (h *ApplicationReleaseRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.RequiredAudit(true)).
 		Param(restful.PathParameter("id", "发版单 Id")).
 		Param(restful.PathParameter("stage_key", "阶段键")).
 		Reads(apprelease.RejectStageAdmissionRequest{}).
@@ -219,6 +264,8 @@ func (h *ApplicationReleaseRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Param(restful.PathParameter("id", "发版单 Id")).
 		Param(restful.PathParameter("stage_key", "阶段键")).
 		Writes(apprelease.ApplicationRelease{}).
@@ -240,6 +287,7 @@ func (h *ApplicationReleaseRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.RequiredAudit(true)).
 		Param(restful.PathParameter("ticket_id", "审批单 Id")).
 		Reads(apprelease.DecideApprovalTicketRequest{}).
 		Writes(apprelease.ApplicationRelease{}).
@@ -250,6 +298,7 @@ func (h *ApplicationReleaseRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.RequiredAudit(true)).
 		Param(restful.PathParameter("ticket_id", "审批单 Id")).
 		Reads(apprelease.DecideApprovalTicketRequest{}).
 		Writes(apprelease.ApplicationRelease{}).
@@ -270,6 +319,8 @@ func (h *ApplicationReleaseRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Param(restful.PathParameter("id", "发版单 Id")).
 		Reads(apprelease.CloseApplicationReleaseRequest{}).
 		Writes(apprelease.ApplicationRelease{}).
@@ -280,6 +331,8 @@ func (h *ApplicationReleaseRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Param(restful.PathParameter("id", "发版单 Id")).
 		Param(restful.PathParameter("stage_key", "阶段键")).
 		Reads(apprelease.CreateRemediationRequest{}).
@@ -298,9 +351,12 @@ func (h *ApplicationReleaseRestfulApiHandler) Init() error {
 
 	ws.Route(ws.POST("/remediations/{rid}/members/{service_id}/rollback").To(h.RollbackMember).
 		Doc("回滚补救成员").
+		Notes("有制品/配置 Diff 时进程内调 RollbackDeployUnit；无 Diff 只恢复切流。须 mdeploy.deploy:rollback，不再第二张执行审批票。").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
-		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployDeployRollback)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Param(restful.PathParameter("rid", "补救单 Id")).
 		Param(restful.PathParameter("service_id", "服务 Id")).
 		Writes(apprelease.ReleaseRemediation{}).
@@ -311,6 +367,8 @@ func (h *ApplicationReleaseRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Param(restful.PathParameter("rid", "补救单 Id")).
 		Writes(apprelease.ReleaseRemediation{}).
 		Returns(200, "OK", apprelease.ReleaseRemediation{}))

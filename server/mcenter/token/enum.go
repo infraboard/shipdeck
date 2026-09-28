@@ -50,6 +50,8 @@ const (
 	EXTRA_LINKED_SECRET_NAME     = "linked_secret_name"
 	EXTRA_LINKED_OPS_SECRET_ID   = "linked_ops_secret_id"
 	EXTRA_LINKED_OPS_SECRET_NAME = "linked_ops_secret_name"
+	// EXTRA_AUDIT_READS 自 SA Extras 同步：API Key 对 OpenAPI 读请求也记审计（W2）。
+	EXTRA_AUDIT_READS = "audit_reads"
 )
 
 type LOCK_TYPE int

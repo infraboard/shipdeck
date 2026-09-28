@@ -18,7 +18,7 @@
             </div>
             <p class="detail-hero-desc">
               {{ unit.name }} · 期望 release #{{ configMeta?.current_release_no || 0 }} · 线上 release
-              #{{ configMeta?.live_release_no || 0 }}
+              #{{ configMeta?.live_release_no || 0 }}。发布配置只升期望版本，进容器还要去发版。
             </p>
           </div>
           <div class="detail-hero-actions">
@@ -26,6 +26,12 @@
               <template #icon><icon-refresh /></template>
               刷新
             </a-button>
+            <a-tooltip v-if="configDrift && createReleaseBlockReason" :content="createReleaseBlockReason">
+              <span class="disabled-btn-wrap">
+                <a-button type="outline" disabled>去发版</a-button>
+              </span>
+            </a-tooltip>
+            <a-button v-else-if="configDrift" type="outline" @click="goCreateRelease">去发版</a-button>
             <a-button
               type="primary"
               :loading="publishing"
@@ -346,11 +352,32 @@ import {
 const route = useRoute()
 const router = useRouter()
 const unitId = computed(() => String(route.params.id || ''))
-const { goBack } = useFootprintBack({
+const goBack = useFootprintBack({
   name: 'DeployUnitDetail',
   params: { id: unitId.value },
   query: { tab: 'config' },
+}).goBack
+
+const configDrift = computed(() => {
+  const cur = Number(configMeta.value?.current_release_no || 0)
+  const live = Number(configMeta.value?.live_release_no || 0)
+  return cur !== live
 })
+
+const createReleaseBlockReason = computed(() => {
+  const u = unit.value
+  if (!u?.app_id && !u?.service_id) return '缺少应用或服务，无法开出发版单'
+  return ''
+})
+
+const goCreateRelease = () => {
+  const u = unit.value
+  if (!u || createReleaseBlockReason.value) return
+  const query = {}
+  if (u.app_id) query.application_id = u.app_id
+  if (u.service_id) query.service_id = u.service_id
+  router.push({ name: 'ApplicationReleaseCreate', query })
+}
 
 const loading = ref(false)
 const unit = ref(null)
@@ -777,7 +804,7 @@ const doPublish = async () => {
   publishing.value = true
   try {
     await API.mdeploy.PublishConfig({ deploy_unit_id: unit.value.id })
-    Message.success('配置已发布')
+    Message.success('配置已升为期望版本，尚未进容器')
     await loadConfig()
   } catch (e) {
     Message.error(e?.message || '发布失败')
@@ -852,5 +879,8 @@ onMounted(async () => {
 }
 .pin-hint.is-warn {
   color: rgb(var(--warning-6));
+}
+.disabled-btn-wrap {
+  display: inline-flex;
 }
 </style>

@@ -1,67 +1,71 @@
-# 开通空间「AI 只读」服务账号
+# 开通「项目智能体」
 
 > 设计：[AI_INTEGRATION_DESIGN.md](../../docs/AI_INTEGRATION_DESIGN.md) §3  
-> 角色：内置 `ai_reader`（展示名「AI 只读」）  
-> **扩权（P4 设计）**：[AI_AGENT_AUTHZ_DESIGN.md](./AI_AGENT_AUTHZ_DESIGN.md) — 默认仍用本文；授权后可调 OpenAPI 写面
+> 扩权：[AI_AGENT_AUTHZ_DESIGN.md](./AI_AGENT_AUTHZ_DESIGN.md)  
+> 空间资源：[TEAM_AI_PROFILE_DESIGN.md](./TEAM_AI_PROFILE_DESIGN.md)（空间 AI 资源中心，待落地）  
+> 默认起步角色：内置 `ai_reader`（「AI 只读」）
 
-用于 **Cursor / MCP / 告警入站 / ChatOps Bot** 等外部工具的 **默认起步身份**（只读拉语境）。  
+用于 **Cursor / GitHub Copilot / Codex / Claude Desktop / 告警入站 / ChatOps** 等 **Agent 客户端** 的项目机器身份。  
 **不要**把该 API Key 写进浏览器或页内助手；页内助手走用户会话。
 
-> 若需要 Agent **创建知识 / 应用 / 调写 API**：不要改本文默认包去「变相全开」；走用途档位升级（设计见上），并依赖操作审计回溯。
+> 升档：**不要**整包绑 `biz_dev` / `biz_test` / `biz_ops`（含 chat / Secret / 自管 SA，平台硬禁）。  
+> 在创建页 **多选 AI curated 角色** 即可；同权主备再发多把 Key。
 
-## L1 升档：写空间知识（摘要）
+## 能力阶梯（内置角色）
+
+| 档位 | 角色 | 典型用途 |
+|------|------|----------|
+| L0 | `ai_reader` | 只读拉语境 / MCP（**默认推荐**） |
+| L1 | `ai_knowledge_writer` | 写运维知识 |
+| L2 | `ai_dev_definer` | 应用 / 流水线 / Job **定义写**（无 run） |
+| L2r | `ai_dev_runner` | L2 + 触发跑批 |
+| Lt | `ai_tester` | 测试向只读 + 可跑批核验（无发布写） |
+| L3 | `ai_ops` | 发布 / 部署 / 实例 / 网关 / 流量写（高危） |
+| Ld | `ai_debug` | **默认关**。`[ai_agent] debug=true` 后由系统管理员绑定。CI+CD 写包 + 环境/设施只读；未标 OpenAPI 的非硬禁路由可调。高危仍走审批票。 |
+
+硬禁能力见 catalog `agent_hard_ban_perms`（Secret / 自管 SA / `ai.assistant:chat` / `*`）。
+
+本地联调打开 Debug：
+
+```toml
+[ai_agent]
+  debug = true
+```
+
+生产部署不要配此项，或显式 `debug = false`。重启后 `GET /assistant/catalog` 的 `agent_debug_enabled` 为 false，残留 `ai_debug` 角色不生效。
+
+## L1：写空间知识（摘要）
 
 | 步骤 | 说明 |
 |------|------|
-| 1 | AI Tab → 编辑机器人 / 「再开一类」→ 用途选 **AI 知识写手（L1）**（角色 `ai_knowledge_writer`） |
-| 2 | 签发 API Key（scopes ⊆ SA 权限，须含 `ai.knowledge:manage`） |
-| 3 | MCP 配置可不变；用 `search_openapi` 确认 knowledge 写接口 `granted` |
-| 4 | Cursor / 脚本 **直调** `POST /knowledge`、`DELETE /knowledge/{id}`（已对 Key 开放 + 审计） |
+| 1 | AI Tab → 开通 / 编辑智能体 → 勾选 **AI 知识写手**（`ai_knowledge_writer`） |
+| 2 | 签发 API Key（scopes ⊆ SA，须含 `ai.knowledge:manage`） |
+| 3 | MCP 配置可不变；`search_openapi` 确认 knowledge 写接口 `granted` |
+| 4 | Agent 客户端 / 脚本直调 `POST /ai_knowledge`、`DELETE /ai_knowledge/{id}`（已对 Key 开放 + 审计） |
 
-详见 [mcp/MCP.md](./mcp/MCP.md)「L1：Cursor 写空间知识」。
-
-## 权限边界
-
-`ai_reader` 包（摘要）：
-
-| 有 | 无 |
-|----|----|
-| `flow.pipeline/task/task_log/job/application/artifact/template/event:read` | 一切 `*:run` / `*:manage` / 流量写 |
-| `mdeploy.release/deploy/discovery:read` | `flow.secret:*` |
-| `ai.assistant:read`（可调 `POST /assistant/context-pack`） | `ai.assistant:chat`（页内对话仅用户会话） |
-| （可选另授）`cmdb.facility:read` 等全局读 — 不在默认包 | |
-
-模型密钥在 **客户端**（IDE）；ShipDeck 只供 Context Pack / 只读 API。
+详见 [mcp/MCP.md](./mcp/MCP.md)。
 
 ## 步骤（控制台）
 
 1. 以 **空间管理员**（`ns_admin`）或具备 `mcenter.service_account:manage` 的身份进入目标空间。  
-2. **创建服务账号**：`primary_namespace` = 本空间；名称建议如 `cursor-ai-reader`。  
-3. **绑定角色**：给该 SA 绑定内置角色 **`ai_reader`**（不要绑 `biz_dev` / `biz_ops`）。  
-4. **创建 API Key**：归属该 SA；`scopes[]` 可再缩小，但须 ⊆ SA 有效权限。  
-5. 将 Key 仅配置到 IDE MCP / 自动化密钥库；轮换与吊销走现有 API Key 流程。
+2. **AI / 助手** → **开通智能体**（或「再开一类」）。  
+3. **绑定角色**：默认预选 `ai_reader`；按需多选 L1～L3 / Lt。**AI Debug（Ld）**：先开 `[ai_agent] debug=true`，再由系统管理员勾选；空间档位策略管不到它。  
+4. 有写/跑能力时按提示输入空间 code 确认。  
+5. **进入智能体工作台 → 签发 API Key**（名称/开放只读 scopes 已预填）。Debug 模式下运行时忽略 Key scopes 裁剪，不必为走 CD 重签。  
+6. 按该智能体 **目标客户端**（创建时选定）的定制引导写入本机 MCP（工作台只展示一篇文档）；Key 勿提交仓库。  
+   本地 Vite 开发时 `SHIPDECK_BASE_URL` 用后端地址（默认 `http://127.0.0.1:8080`）。
 
 ## 调用约定
 
 - Base：`/api/devops-server/v1`  
-- 鉴权：`Authorization: Bearer <api_key>`（与现有 OpenAPI Key 一致）  
-- **自检能力**：`GET /assistant/catalog` → `credential.scopes` / `roles`；`search_openapi` 每条带 `granted`  
-- 组装语境：`POST /assistant/context-pack`（需 `ai.assistant:read`）  
-- **禁止**：`POST /assistant/chat` 对 API Key 开放（服务端持 LLM 钥；外部模型自备）  
-- **IDE**：见 [mcp/MCP.md](./mcp/MCP.md)（`shipdeck-mcp` + Cursor 配置）
-
-示例 Body（失败步骤）：
-
-```json
-{
-  "surface": "pipeline_task_failed",
-  "namespace": "<space>",
-  "resource_id": "<failed_step_task_id>"
-}
-```
+- 鉴权：`Authorization: Bearer <api_key>`  
+- **自检**：`GET /assistant/catalog`；`search_openapi` 带 `granted` / `required_approval`  
+- 组装语境：`POST /assistant/context-pack`  
+- **禁止**：`POST /assistant/chat` 对 API Key 开放  
+- **MCP**：见 [mcp/MCP.md](./mcp/MCP.md)
 
 ## 运维注意
 
-- 重启服务后内置角色 / 权限包由 Ensure 同步；已有空间若未见 `ai_reader`，确认后端版本已含该角色并完成启动 Ensure。  
-- 审计：`assistant.context_pack` / `assistant.chat` 写入操作日志（chat 仅会话路径）。  
-- 过渡方案（旧环境未升级角色时）：可用 `member` 绑 SA，但语义不清且易误扩权；**升级后请改绑 `ai_reader`**。
+- 重启服务后内置角色 / 权限包由 Ensure 同步。  
+- 高危写若标了 `required_approval`，调用先进执行审批，再带 ticket 重放。  
+- 审计：SA + Key；`via=mcp` / OpenAPI 直调均可回溯。

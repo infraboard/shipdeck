@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "shipdeck": {
+      "command": "/ABSOLUTE/PATH/TO/shipdeck/dist/shipdeck-mcp",
+      "env": {
+        "SHIPDECK_BASE_URL": "http://127.0.0.1:8080",
+        "SHIPDECK_API_KEY": "<space-ai-agent-key>",
+        "SHIPDECK_NAMESPACE": "<空间 code>"
+      }
+    }
+  }
+}

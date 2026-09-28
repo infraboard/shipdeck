@@ -23,6 +23,7 @@ description: >-
 | `members` | 成员与准入申请 |
 | `credentials` | 身份 + 密钥 Hub |
 | `delivery` | CI/CD **策略** Hub |
+| `deploy-stats` | 部署**观察**（次数/成功率/应用排行）；权威 [DEPLOY_STATS.md](../../../docs/DEPLOY_STATS.md)。不是策略 |
 | `ai` | 助手 / 智能体 / 知识 |
 | `events` | 操作记录 |
 
@@ -56,3 +57,5 @@ DetailTabOverviewShell（指标：构建 / 发版 / 质量或准入 / 完整度�
 ## 何时才考虑拆 Tab
 
 仅当交付域出现 **第二套完全不同的用户任务**（例如「策略」vs「运行中的流水线实例列表」），且后者内容密度足够独立成 Overview+列表。策略类配置继续留在 `delivery` Hub。
+
+**部署统计**（`docs/DEPLOY_STATS.md`）：运行评估，不是策略；走 `?tab=deploy-stats`，禁止塞进 `delivery` Hub。Hub 顶栏只留一颗跳转芯片「最近 7 天部署 N · 去统计」（`window=7d`）。

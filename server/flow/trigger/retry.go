@@ -41,6 +41,15 @@ func EventFromRecord(rec *TriggerRecord) *ExtractedEvent {
 		if v, ok := params["mr_target_branch"].(string); ok {
 			ev.MRTargetBranch = v
 		}
+		if v, ok := params["mr_source_commit"].(string); ok {
+			ev.MRSourceCommit = v
+		}
+		if v, ok := params["mr_target_commit"].(string); ok {
+			ev.MRTargetCommit = v
+		}
+		if v, ok := params["before_commit"].(string); ok {
+			ev.BeforeCommit = v
+		}
 		if v, ok := params["service_language"].(string); ok && strings.TrimSpace(ev.ServiceLanguage) == "" {
 			ev.ServiceLanguage = v
 		}

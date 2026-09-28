@@ -52,6 +52,10 @@ func (i *ReleaseProgramServiceImpl) CreateReleaseProgram(ctx context.Context, in
 			if artifactTag == "" {
 				artifactTag = in.ArtifactTag
 			}
+			artifactID := strings.TrimSpace(spec.ArtifactId)
+			if artifactID == "" {
+				artifactID = in.ArtifactId
+			}
 			sessReq := &releasesession.CreateReleaseSessionRequest{
 				CreateReleaseSessionSpec: releasesession.CreateReleaseSessionSpec{
 					Namespace:            in.Namespace,
@@ -60,7 +64,7 @@ func (i *ReleaseProgramServiceImpl) CreateReleaseProgram(ctx context.Context, in
 					EnvironmentId:        in.EnvironmentId,
 					SessionType:          in.SessionType,
 					LaneId:               spec.LaneId,
-					ArtifactId:           in.ArtifactId,
+					ArtifactId:           artifactID,
 					ArtifactRef:          in.ArtifactRef,
 					ArtifactTag:          artifactTag,
 					Remark:               in.Remark,
@@ -173,6 +177,27 @@ func (i *ReleaseProgramServiceImpl) CompleteReleaseProgram(ctx context.Context, 
 	detail, err := i.loadDetail(ctx, program)
 	if err != nil {
 		return nil, err
+	}
+	if !in.Force &&
+		strings.TrimSpace(program.EntryServiceId) != "" &&
+		releaseprogram.EntrySessionActive(program, detail.Members) &&
+		!releaseprogram.EntryGatewaySynced(program, detail.Members) {
+		if _, err := i.SyncEntryGateway(ctx, &releaseprogram.SyncEntryGatewayRequest{
+			ReleaseProgramId: program.Id,
+			Namespace:        in.Namespace,
+			Operator:         in.Operator,
+			Remark:           in.Remark,
+		}); err != nil {
+			return nil, err
+		}
+		program, err = i.getByID(ctx, in.ReleaseProgramId, in.Namespace)
+		if err != nil {
+			return nil, err
+		}
+		detail, err = i.loadDetail(ctx, program)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if err := i.validateMembersForProgramComplete(ctx, program, detail.Members, in.Force); err != nil {
 		return nil, err
@@ -381,12 +406,9 @@ func (i *ReleaseProgramServiceImpl) buildDetail(program *releaseprogram.ReleaseP
 		members[i].NextHint = releaseprogram.ComputeMemberNextHint(members[i], isEntry)
 	}
 	summary.EntryGatewaySynced = releaseprogram.EntryGatewaySynced(program, members)
-	entryConfigured := program != nil && strings.TrimSpace(program.EntryServiceId) != ""
 	// 办结门禁只对进行中的 Program 有意义；办结后会清理入口染色，再算 block_reason 会误导前端。
 	if program != nil && program.Status == releaseprogram.PROGRAM_STATUS_RUNNING {
-		summary.CompleteBlockReason = releaseprogram.ComputeCompleteBlockReason(
-			members, false, entryConfigured, summary.EntryGatewaySynced,
-		)
+		summary.CompleteBlockReason = releaseprogram.ComputeCompleteBlockReason(members, false)
 	}
 	return &releaseprogram.ReleaseProgramDetail{
 		ReleaseProgram: program,

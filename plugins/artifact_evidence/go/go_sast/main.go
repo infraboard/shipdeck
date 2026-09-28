@@ -44,8 +44,18 @@ func main() {
 		fmt.Printf("[go_sast] local report: %s\n", local)
 	}
 
+	productHTML := ""
+	rep := buildSastProductReport(cfg.Tool, m, cfg)
+	if path, werr := WriteSastProductReport(rep); werr != nil {
+		fmt.Printf("[go_sast] write product report warn: %v\n", werr)
+	} else {
+		productHTML = path
+		fmt.Printf("[go_sast] product report: %s (findings=%d rule_fixes=%d)\n", path, len(rep.Findings), len(rep.RuleFixes))
+	}
+
 	payload := cfg.BasePayload("sast", status, summary, extra)
-	common.AttachReport(cfg, &payload, cfg.ReportPath, local)
+	// 优先上传产品 HTML（含规则修复建议）；否则回落原始 gosec.json
+	common.AttachReport(cfg, &payload, productHTML, cfg.ReportPath, local)
 	if err := common.PostEvidence(cfg, payload); err != nil {
 		fatal(err)
 	}

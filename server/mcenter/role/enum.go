@@ -27,6 +27,8 @@ const (
 	ROLE_AI_TESTER = "ai_tester"
 	// ROLE_AI_OPS L3：运维写子集（发布/部署/流量/实例）；无 Secret / 无自管 SA / 无 chat
 	ROLE_AI_OPS = "ai_ops"
+	// ROLE_AI_DEBUG Ld：平台 Debug。CI+CD 写包 + 运行时注入环境/设施只读；仅系统管理员可绑定。
+	ROLE_AI_DEBUG = "ai_debug"
 
 	// 全局角色（SCOPE_GLOBAL）
 	// platform_ops = Platform Ops（平台运维）：负责环境、公共设施与资源目录等平台侧运维
@@ -108,7 +110,7 @@ func BuiltinRoles() []BuiltinRoleSpec {
 		{
 			Name:        ROLE_AI_READER,
 			DisplayName: "AI 只读",
-			Description: "L0 推荐。MCP / Cursor 拉流水线、发布、门禁等只读语境；模型在客户端。勿绑给人类日常账号。",
+			Description: "L0 推荐。MCP / OpenAPI 拉流水线、发布、门禁等只读语境；模型在 Cursor / Copilot / Codex 等客户端。勿绑给人类日常账号。",
 			Scope:       SCOPE_NAMESPACE,
 		},
 		{
@@ -141,6 +143,12 @@ func BuiltinRoles() []BuiltinRoleSpec {
 			Description: "L3 高危。发布/部署/实例/网关/流量写子集；无 Secret、无自管 SA、无成员治理、无 chat。项目方自担。",
 			Scope:       SCOPE_NAMESPACE,
 		},
+		{
+			Name:        ROLE_AI_DEBUG,
+			DisplayName: "AI Debug",
+			Description: "Ld 平台 Debug。仅系统管理员可绑定。CI+CD 写包全开（仍无 Secret / 自管 SA / chat）；未标 OpenAPI 的非硬禁路由在 Debug 模式下可调；环境/设施目录只读运行时注入。",
+			Scope:       SCOPE_NAMESPACE,
+		},
 	}
 }
 
@@ -150,7 +158,7 @@ func IsBuiltinRoleName(name string) bool {
 	case ROLE_ADMIN, ROLE_USER, ROLE_GUEST, ROLE_PLATFORM_OPS,
 		ROLE_MEMBER, ROLE_NS_ADMIN, ROLE_BIZ_DEV, ROLE_BIZ_OPS, ROLE_BIZ_TEST,
 		ROLE_AI_READER, ROLE_AI_KNOWLEDGE_WRITER, ROLE_AI_DEV_DEFINER, ROLE_AI_DEV_RUNNER,
-		ROLE_AI_TESTER, ROLE_AI_OPS:
+		ROLE_AI_TESTER, ROLE_AI_OPS, ROLE_AI_DEBUG:
 		return true
 	default:
 		return false
@@ -182,6 +190,8 @@ func NamespaceRoleSortKey(name string) int {
 		return 64
 	case ROLE_AI_OPS:
 		return 65
+	case ROLE_AI_DEBUG:
+		return 66
 	default:
 		return 100
 	}

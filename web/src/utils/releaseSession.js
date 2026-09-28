@@ -1,10 +1,12 @@
 import { reactive } from 'vue'
 import API from '@/api'
 import { deployUnitSlotRoleLabel } from '@/utils/deployUnit'
-import { createCatalogLoader, labelOf, replaceArray } from '@/utils/catalogLoader'
+import { colorOf, createCatalogLoader, labelOf, replaceArray } from '@/utils/catalogLoader'
 
-/** @type {Array<{ value: string, label: string, hint?: string, description?: string }>} */
+/** @type {Array<{ value: string, label: string, hint?: string, description?: string, color?: string }>} */
 export const RELEASE_SESSION_TYPE_OPTIONS = reactive([])
+/** @type {Array<{ value: string, label: string, hint?: string, color?: string }>} */
+export const RELEASE_SESSION_STATUS_OPTIONS = reactive([])
 /** @type {Array<{ value: string, label: string, hint?: string }>} */
 export const RELEASE_SESSION_ACTION_OPTIONS = reactive([])
 /** @type {import('vue').Reactive<Array<Record<string, unknown>>>} */
@@ -16,26 +18,11 @@ export let RELEASE_SESSION_TOOLTIP =
 export let RELEASE_SESSION_SCOPE =
   '作用域：服务 + 环境 + 泳道（直发可绑单单元）。'
 
-const SESSION_STATUS_LABEL = {
-  open: '进行中',
-  awaiting_user: '等待操作',
-  completed: '已办结',
-  failed: '失败',
-  cancelled: '已取消',
-}
-
-const SESSION_STATUS_COLOR = {
-  open: 'arcoblue',
-  awaiting_user: 'gold',
-  completed: 'green',
-  failed: 'red',
-  cancelled: 'gray',
-}
-
 const loader = createCatalogLoader(
   () => API.mdeploy.ReleaseSessionCatalog(),
   (data) => {
     replaceArray(RELEASE_SESSION_TYPE_OPTIONS, data.session_types)
+    replaceArray(RELEASE_SESSION_STATUS_OPTIONS, data.session_statuses)
     replaceArray(RELEASE_SESSION_ACTION_OPTIONS, data.session_actions)
     replaceArray(RELEASE_SESSION_TYPE_GUIDES, data.session_type_guides || [])
     if (data.session_tooltip) {
@@ -60,20 +47,12 @@ export function releaseSessionActionLabel(action) {
 }
 
 export function releaseSessionStatusLabel(status) {
-  return SESSION_STATUS_LABEL[status] || status || '-'
+  return labelOf(RELEASE_SESSION_STATUS_OPTIONS, status, status || '-')
 }
 
 export function releaseSessionStatusColor(status) {
-  return SESSION_STATUS_COLOR[status] || 'gray'
+  return colorOf(RELEASE_SESSION_STATUS_OPTIONS, status, 'gray')
 }
-
-export const RELEASE_SESSION_STATUS_OPTIONS = [
-  { value: 'awaiting_user', label: '等待操作' },
-  { value: 'open', label: '进行中' },
-  { value: 'completed', label: '已办结' },
-  { value: 'failed', label: '失败' },
-  { value: 'cancelled', label: '已取消' },
-]
 
 const SESSION_MESSAGE_LABEL = {
   'awaiting user actions': '等待人工推进下一步',

@@ -43,7 +43,8 @@ func TestGitLabExtractor_MR(t *testing.T) {
 			"title":"Add feat",
 			"iid":12,
 			"action":"open",
-			"last_commit":{"id":"def456"}
+			"last_commit":{"id":"def456"},
+			"diff_refs":{"base_sha":"aaa111","head_sha":"def456"}
 		},
 		"project":{"path_with_namespace":"g/p"}
 	}`)
@@ -56,6 +57,9 @@ func TestGitLabExtractor_MR(t *testing.T) {
 	}
 	if ev.PullRequestID != 12 || ev.Commit != "def456" || ev.MRTargetBranch != "main" {
 		t.Fatalf("%+v", ev)
+	}
+	if ev.MRTargetCommit != "aaa111" {
+		t.Fatalf("want base_sha, got %+v", ev)
 	}
 }
 

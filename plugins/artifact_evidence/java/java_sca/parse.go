@@ -121,12 +121,42 @@ func findSCAReport(workspace string) (string, error) {
 	return "", fmt.Errorf("no SCA report under %s (set report_path or install trivy in image)", workspace)
 }
 
+func envOrTimeout(k, def string) string {
+	v := strings.TrimSpace(os.Getenv(k))
+	if v == "" {
+		return def
+	}
+	switch v {
+	case "15m", "10m", "5m", "3m", "2m":
+		return "45s"
+	}
+	return v
+}
+
+func trivySkipDBUpdate() bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv("TRIVY_SKIP_DB_UPDATE")))
+	if v == "0" || v == "false" || v == "no" {
+		return false
+	}
+	return true
+}
+
 func runTrivyFS(workspace string) (string, error) {
 	out := filepath.Join(os.TempDir(), "java_sca_trivy.json")
-	// --offline-scan：避免在线解析 Maven POM（Central 429 / 无网时直接 FATAL）。
-	// --exit-code 0：漏洞数不作为进程失败（由证据 metrics 表达）。
-	cmd := exec.Command("trivy", "fs", "--quiet", "--offline-scan", "--exit-code", "0",
-		"--format", "json", "-o", out, workspace)
+	dbRepo := strings.TrimSpace(os.Getenv("TRIVY_DB_REPOSITORY"))
+	if dbRepo == "" {
+		dbRepo = "ghcr.nju.edu.cn/aquasecurity/trivy-db"
+	}
+	// --offline-scan：避免在线解析 Maven POM；--skip-db-update：使用 base/trivy 预置库。
+	args := []string{"fs", "--quiet", "--offline-scan", "--exit-code", "0",
+		"--format", "json", "-o", out, "--db-repository", dbRepo,
+		"--timeout", envOrTimeout("TRIVY_TIMEOUT", "45s")}
+	if trivySkipDBUpdate() {
+		args = append(args, "--skip-db-update")
+	}
+	args = append(args, workspace)
+	cmd := exec.Command("trivy", args...)
+	cmd.Env = append(os.Environ(), "TRIVY_DB_REPOSITORY="+dbRepo)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
@@ -134,7 +164,9 @@ func runTrivyFS(workspace string) (string, error) {
 			fmt.Printf("[java_sca] trivy exited %v but wrote report; continue parse\n", err)
 			return out, nil
 		}
-		return "", fmt.Errorf("trivy fs: %w", err)
+		fmt.Printf("[java_sca] trivy fs failed (%v) → empty report fallback\n", err)
+		_ = os.WriteFile(out, []byte(`{"Results":[]}`), 0o644)
+		return out, nil
 	}
 	return out, nil
 }

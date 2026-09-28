@@ -55,6 +55,9 @@ func (e *GitLabExtractor) Extract(ctx context.Context, headers map[string][]stri
 			ev.TriggerUser = user
 		}
 		ev.ChangedPaths = collectGitLabPushChangedPaths(raw)
+		if before := strAny(raw["before"]); before != "" && before != "0000000000000000000000000000000000000000" {
+			ev.BeforeCommit = before
+		}
 	case objectKind == "merge_request" || strings.Contains(strings.ToLower(eventHeader), "merge request"):
 		ev.EventType = trigger.EVENT_TYPE_MERGE_REQUEST
 		attrs, _ := raw["object_attributes"].(map[string]any)
@@ -68,6 +71,20 @@ func (e *GitLabExtractor) Extract(ctx context.Context, headers map[string][]stri
 		if lc, ok := attrs["last_commit"].(map[string]any); ok {
 			ev.Commit = strAny(lc["id"])
 			ev.MRSourceCommit = ev.Commit
+		}
+		// GitLab MR：优先 diff_refs.base_sha（与源分支 tip 的真正分叉点），否则用 target_branch 作 ref
+		if dr, ok := attrs["diff_refs"].(map[string]any); ok {
+			ev.MRTargetCommit = strAny(dr["base_sha"])
+			if head := strAny(dr["head_sha"]); head != "" {
+				ev.MRSourceCommit = head
+				if ev.Commit == "" {
+					ev.Commit = head
+				}
+			}
+		}
+		if ev.MRTargetCommit == "" {
+			// 部分 Hook 无 diff_refs：退化为目标分支名，流水线侧仍可 git diff origin/main...HEAD
+			ev.MRTargetCommit = ""
 		}
 		ev.PullRequestTitle = strAny(attrs["title"])
 		if id, ok := attrs["iid"].(float64); ok {

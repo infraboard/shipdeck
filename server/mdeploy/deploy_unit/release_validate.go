@@ -161,6 +161,20 @@ func ValidateReleaseProfile(spec *CreateDeployUnitSpec) error {
 	}
 	if spec.ReleaseShape == SHAPE_SINGLE {
 		spec.LaneId = ""
+		spec.IntendedSessionType = ""
+	}
+	if spec.ReleaseShape == SHAPE_BLUE_GREEN || spec.ReleaseShape == SHAPE_PRE_RELEASE {
+		spec.IntendedSessionType = ""
+	}
+	if spec.ReleaseShape == SHAPE_GRAY && spec.IntendedSessionType == "" {
+		spec.IntendedSessionType = "gray"
+	}
+	if spec.ReleaseShape == SHAPE_MULTI_SLOT {
+		switch spec.IntendedSessionType {
+		case "canary", "gray":
+		default:
+			return exception.NewBadRequest("intended_session_type must be canary or gray for multi_slot")
+		}
 	}
 	return nil
 }

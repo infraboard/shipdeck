@@ -1,6 +1,7 @@
 package servicedeploy
 
 import (
+	"strconv"
 	"strings"
 	"time"
 
@@ -49,10 +50,75 @@ type ServiceDeploy struct {
 func (s *ServiceDeploy) TableName() string { return "mdeploy_service_deploys" }
 func (s *ServiceDeploy) String() string    { return pretty.ToJSON(s) }
 
+func (s *ServiceDeploy) EffectiveIntent() DEPLOY_INTENT {
+	if s == nil {
+		return DEPLOY_INTENT_FORWARD
+	}
+	if s.DeployIntent == DEPLOY_INTENT_ROLLBACK || strings.TrimSpace(s.RollbackFromDeployId) != "" {
+		return DEPLOY_INTENT_ROLLBACK
+	}
+	return DEPLOY_INTENT_FORWARD
+}
+
+func (s *ServiceDeploy) ApplyCanonicalStatus(canonical DEPLOY_STATUS) {
+	if s == nil {
+		return
+	}
+	s.Status = StatusForIntent(s.EffectiveIntent(), canonical)
+}
+
+func (s *ServiceDeploy) SnapshotDigest() string {
+	if s == nil || s.SpecSnapshot == nil {
+		return ""
+	}
+	if v, ok := s.SpecSnapshot["artifact_digest"].(string); ok {
+		return strings.TrimSpace(v)
+	}
+	return ""
+}
+
+func SnapshotDiffers(a, b *ServiceDeploy) bool {
+	if a == nil || b == nil {
+		return true
+	}
+	if strings.TrimSpace(a.ArtifactId) != strings.TrimSpace(b.ArtifactId) {
+		return true
+	}
+	if a.SnapshotDigest() != "" && b.SnapshotDigest() != "" && a.SnapshotDigest() != b.SnapshotDigest() {
+		return true
+	}
+	if strings.TrimSpace(a.ArtifactTag) != strings.TrimSpace(b.ArtifactTag) {
+		return true
+	}
+	return configReleaseKey(a) != configReleaseKey(b)
+}
+
+func configReleaseKey(d *ServiceDeploy) string {
+	if d == nil {
+		return ""
+	}
+	if d.ConfigReleaseNo != nil {
+		return strconv.FormatUint(*d.ConfigReleaseNo, 10)
+	}
+	if d.ConfigRevision != nil {
+		return strconv.FormatUint(*d.ConfigRevision, 10)
+	}
+	return ""
+}
+
 type CreateServiceDeploySpec struct {
-	Namespace    string `json:"namespace" gorm:"column:namespace;type:varchar(100);index" validate:"required" description:"所属空间 code"`
+	Namespace    string `json:"namespace" gorm:"column:namespace;type:varchar(100);index;index:idx_sd_ns_app_finished,priority:1;index:idx_sd_ns_intent_status_finished,priority:1;index:idx_sd_env_ns_finished,priority:2" validate:"required" description:"所属空间 code"`
 	DeployUnitId string `json:"deploy_unit_id" gorm:"column:deploy_unit_id;type:varchar(64);index" validate:"required" description:"部署单元 Id"`
 	CreateBy     string `json:"create_by" gorm:"column:create_by;type:varchar(60)" description:"创建人"`
+
+	// 统计/排行用维度：创建时从单元拷贝，禁止查询时 JOIN 单元。
+	EnvironmentId string `json:"environment_id,omitempty" gorm:"column:environment_id;type:varchar(64);index:idx_sd_env_finished,priority:1;index:idx_sd_env_ns_finished,priority:1" description:"环境 Id（从单元拷贝）"`
+	AppId         string `json:"app_id,omitempty" gorm:"column:app_id;type:varchar(64);index:idx_sd_ns_app_finished,priority:2" description:"应用 Id（从单元拷贝）"`
+	ServiceId     string `json:"service_id,omitempty" gorm:"column:service_id;type:varchar(64)" description:"服务 Id（从单元拷贝）"`
+	EnvName       string `json:"env_name,omitempty" gorm:"column:env_name;type:varchar(64)" description:"环境名冗余"`
+	Platform      string `json:"platform,omitempty" gorm:"column:platform;type:varchar(32)" description:"平台（从单元拷贝）"`
+	Kind          string `json:"kind,omitempty" gorm:"column:kind;type:varchar(64)" description:"形态（从单元拷贝）"`
+	ReleaseShape  string `json:"release_shape,omitempty" gorm:"column:release_shape;type:varchar(32)" description:"发布形态（从单元拷贝）"`
 
 	ArtifactRef string `json:"artifact_ref" gorm:"column:artifact_ref;type:varchar(512)" description:"制品引用（仓库/镜像路径）"`
 	ArtifactTag string `json:"artifact_tag" gorm:"column:artifact_tag;type:varchar(128)" description:"制品 Tag"`
@@ -64,11 +130,13 @@ type CreateServiceDeploySpec struct {
 	Strategy     DEPLOY_STRATEGY `json:"strategy" gorm:"column:strategy;type:varchar(32);index" validate:"required" description:"部署策略"`
 	StrategySpec StrategySpec    `json:"strategy_spec" gorm:"column:strategy_spec;serializer:json;type:json" description:"策略参数"`
 
-	Remark               string `json:"remark" gorm:"column:remark;type:varchar(512)" description:"备注"`
-	PipelineId           string `json:"pipeline_id" gorm:"column:pipeline_id;type:varchar(64);index" description:"关联流水线模板/定义 Id"`
-	RollbackFromDeployId string `json:"rollback_from_deploy_id" gorm:"column:rollback_from_deploy_id;type:varchar(64);index" description:"回滚来源部署记录 Id"`
+	Remark                  string        `json:"remark" gorm:"column:remark;type:varchar(512)" description:"备注"`
+	PipelineId              string        `json:"pipeline_id" gorm:"column:pipeline_id;type:varchar(64);index" description:"关联流水线模板/定义 Id"`
+	RollbackFromDeployId    string        `json:"rollback_from_deploy_id" gorm:"column:rollback_from_deploy_id;type:varchar(64);index" description:"回滚目标：回到哪条成功记录"`
+	ReplacedServiceDeployId string        `json:"replaced_service_deploy_id" gorm:"column:replaced_service_deploy_id;type:varchar(64);index" description:"被本次回滚撤掉的线上成功记录"`
+	DeployIntent            DEPLOY_INTENT `json:"deploy_intent" gorm:"column:deploy_intent;type:varchar(32);index;index:idx_sd_ns_intent_status_finished,priority:2" description:"升级 forward / 回滚 rollback"`
 
-	DeploySource     string `json:"deploy_source" gorm:"column:deploy_source;type:varchar(32);index" description:"来源：direct|blueprint|breakglass"`
+	DeploySource     string `json:"deploy_source" gorm:"column:deploy_source;type:varchar(32);index" description:"来源：direct|blueprint|breakglass|rollback"`
 	BlueprintRunId   string `json:"blueprint_run_id" gorm:"column:blueprint_run_id;type:varchar(64);index" description:"蓝图运行 Id"`
 	BreakglassReason string `json:"breakglass_reason" gorm:"column:breakglass_reason;type:varchar(512)" description:"破窗原因"`
 	ReleaseSessionId string `json:"release_session_id,omitempty" gorm:"column:release_session_id;type:varchar(64);index" description:"发布会话 Id"`
@@ -110,6 +178,11 @@ func (r *CreateServiceDeploySpec) Normalize() {
 	r.Remark = strings.TrimSpace(r.Remark)
 	r.PipelineId = strings.TrimSpace(r.PipelineId)
 	r.RollbackFromDeployId = strings.TrimSpace(r.RollbackFromDeployId)
+	r.ReplacedServiceDeployId = strings.TrimSpace(r.ReplacedServiceDeployId)
+	r.DeployIntent = DEPLOY_INTENT(strings.TrimSpace(string(r.DeployIntent))).Normalize()
+	if r.RollbackFromDeployId != "" {
+		r.DeployIntent = DEPLOY_INTENT_ROLLBACK
+	}
 	r.DeploySource = strings.TrimSpace(r.DeploySource)
 	if r.DeploySource == "" {
 		r.DeploySource = "direct"
@@ -178,10 +251,10 @@ type CanaryStep struct {
 
 // ServiceDeployStatus 状态与快照
 type ServiceDeployStatus struct {
-	Status     DEPLOY_STATUS `json:"status" gorm:"column:status;type:varchar(32);index" description:"部署状态"`
+	Status     DEPLOY_STATUS `json:"status" gorm:"column:status;type:varchar(32);index;index:idx_sd_ns_intent_status_finished,priority:3;index:idx_sd_status_finished,priority:1" description:"部署状态"`
 	Message    string        `json:"message" gorm:"column:message;type:text" description:"状态说明"`
 	StartedAt  *time.Time    `json:"started_at" gorm:"column:started_at" description:"开始时间"`
-	FinishedAt *time.Time    `json:"finished_at" gorm:"column:finished_at" description:"结束时间"`
+	FinishedAt *time.Time    `json:"finished_at" gorm:"column:finished_at;index:idx_sd_env_finished,priority:2;index:idx_sd_ns_app_finished,priority:3;index:idx_sd_env_ns_finished,priority:3;index:idx_sd_ns_intent_status_finished,priority:4;index:idx_sd_status_finished,priority:2" description:"结束时间"`
 
 	PipelineTaskId string         `json:"pipeline_task_id" gorm:"column:pipeline_task_id;type:varchar(64);index" description:"关联流水线运行 Id"`
 	Progress       DeployProgress `json:"progress" gorm:"column:progress;serializer:json;type:json" description:"部署进度"`

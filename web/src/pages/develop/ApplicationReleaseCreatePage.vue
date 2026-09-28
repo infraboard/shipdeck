@@ -40,7 +40,7 @@
               {{
                 isEditMode
                   ? '草稿可改成员服务、环境路径与路径档。启动发版后不可再改路径/成员；绑定制品与执行仍在详情页完成。'
-                  : '本页只登记「发谁、走哪条环境路」。标准 / 热修是同一套发版系统：热修只缩短环境站、须填原因，不豁免生产质量门。绑定制品与「开执行」在详情页完成。'
+                  : '本页只登记「发谁、走哪条环境路」。标准 / 热修是同一套发版系统：热修只缩短环境站、须填原因，不豁免生产质量门。创建后进入详情：启动发版 → 绑定制品 → 去发布。'
               }}
             </a-alert>
 
@@ -56,13 +56,13 @@
                   label="名称"
                   field="name"
                   class="is-full"
-                  tooltip="列表与详情的标题，建议带版本或业务含义，方便同事识别。"
-                  :rules="[{ required: true, message: '请输入名称' }]"
+                  tooltip="默认为「应用名 + 日期」，可改。"
                 >
-                  <a-input v-model="form.name" placeholder="如 v2.3.0 发版 / 支付热点修复" allow-clear />
+                  <a-input v-model="form.name" placeholder="可自动生成，允许修改" allow-clear />
                 </a-form-item>
 
                 <a-form-item
+                  v-if="showAppFilter"
                   label="按应用筛选"
                   field="filter_application_id"
                   class="is-full"
@@ -83,6 +83,12 @@
                     />
                   </a-select>
                 </a-form-item>
+                <p v-else-if="fromAppTab" class="is-full app-filter-reveal">
+                  已按当前应用预选服务。
+                  <a-button type="text" size="small" @click="appFilterRevealed = true">
+                    跨应用发版
+                  </a-button>
+                </p>
 
                 <a-form-item
                   label="服务"
@@ -231,9 +237,28 @@
 
               <div class="form-section-head">
                 <div class="form-section-title">3. 补充信息（可选）</div>
-                <p class="form-section-desc">便于追溯与协作，创建后仍可在草稿中编辑。</p>
+                <p class="form-section-desc">备注随时可填。变更类型默认代码，仅纯配置发版时展开。</p>
               </div>
               <div class="form-grid">
+                <a-form-item
+                  label="备注"
+                  field="remark"
+                  class="is-full"
+                  tooltip="热修时若未填事故单号，备注也可作为原因说明。"
+                >
+                  <a-textarea
+                    v-model="form.remark"
+                    placeholder="发布说明、风险点、值班联系人等"
+                    :auto-size="{ minRows: 2, maxRows: 4 }"
+                    allow-clear
+                  />
+                </a-form-item>
+                <a-form-item class="is-full">
+                  <a-button type="text" size="small" @click="showExtraFields = !showExtraFields">
+                    {{ showExtraFields ? '收起更多' : '更多（变更类型 / 引用）' }}
+                  </a-button>
+                </a-form-item>
+                <template v-if="showExtraFields || form.change_kind !== 'code'">
                 <a-form-item
                   label="变更类型"
                   field="change_kind"
@@ -257,17 +282,24 @@
                   field="config_release_no"
                   :rules="
                     form.change_kind === 'config_only'
-                      ? [{ required: true, message: '纯配置发版须填写配置发布号' }]
+                      ? [{ required: true, message: '纯配置发版须选择已发布配置' }]
                       : []
                   "
-                  tooltip="写入全部成员；启动纯配置发版时后端会校验。"
+                  tooltip="从已发布配置中选择，禁止手填数字。"
                 >
-                  <a-input-number
+                  <a-select
                     v-model="form.config_release_no"
-                    :min="1"
-                    placeholder="config_release_no"
-                    style="width: 100%"
-                  />
+                    placeholder="选择已发布配置"
+                    allow-search
+                    :loading="configReleasesLoading"
+                  >
+                    <a-option
+                      v-for="opt in configReleaseOptions"
+                      :key="opt.value"
+                      :value="opt.value"
+                      :label="opt.label"
+                    />
+                  </a-select>
                 </a-form-item>
                 <a-form-item
                   label="变更引用"
@@ -281,19 +313,7 @@
                     allow-clear
                   />
                 </a-form-item>
-                <a-form-item
-                  label="备注"
-                  field="remark"
-                  class="is-full"
-                  tooltip="热修时若未填事故单号，备注也可作为原因说明。"
-                >
-                  <a-textarea
-                    v-model="form.remark"
-                    placeholder="发布说明、风险点、值班联系人等"
-                    :auto-size="{ minRows: 2, maxRows: 4 }"
-                    allow-clear
-                  />
-                </a-form-item>
+                </template>
               </div>
             </a-form>
           </div>
@@ -419,7 +439,7 @@ const PATH_PROFILE_GUIDES = {
     ],
     afterCreate: [
       '创建草稿 → 详情页点「启动发版」',
-      '在焦点环境：绑定制品 → 采基线 →（如需）准入审批 → 开执行',
+      '在焦点环境：绑定制品 →（如需）准入审批 → 去发布',
       '验证通过后点「通过并推进」，焦点进入下一环境，直到路径走完再关单',
     ],
   },
@@ -441,7 +461,7 @@ const PATH_PROFILE_GUIDES = {
     ],
     afterCreate: [
       '创建时校验：必须事故单号或备注原因',
-      '启动后在短路径上同样：绑定 → 基线 → 准入 → 开执行',
+      '启动后在短路径上同样：绑定 → 准入 → 去发布',
       '生产仍受制品质量门约束；失败按基线补救回滚',
     ],
   },
@@ -463,7 +483,7 @@ const pageTitle = computed(() => (isEditMode.value ? '编辑发版草稿' : '新
 const pageDesc = computed(() =>
   isEditMode.value
     ? '可调整成员服务、环境路径与路径档。保存后返回详情；启动发版后路径与成员将锁定。'
-    : '选定服务与环境路径后创建草稿。标准走完整主轴建议，热修走缩短路径并填原因；绑定制品与执行在详情页完成。',
+    : '选定服务与环境路径后创建草稿，成功后进入详情启动发版。标准走完整主轴建议，热修走缩短路径并填原因。',
 )
 
 const formRef = ref(null)
@@ -473,6 +493,15 @@ const appsLoading = ref(false)
 const servicesLoading = ref(false)
 const envsLoading = ref(false)
 const suggestingPath = ref(false)
+const showExtraFields = ref(false)
+const appFilterRevealed = ref(false)
+
+const fromAppTab = computed(() =>
+  !isEditMode.value && Boolean(String(route.query.application_id || '').trim()),
+)
+const showAppFilter = computed(() => isEditMode.value || !fromAppTab.value || appFilterRevealed.value)
+const configReleasesLoading = ref(false)
+const configReleaseOptions = ref([])
 
 const appOptions = ref([])
 const serviceOptions = ref([])
@@ -574,7 +603,7 @@ const afterGuideSteps = computed(() => {
     return [
       '保存草稿 → 返回详情确认成员与路径',
       '点「启动发版」后不可再改路径/成员',
-      '之后在焦点环境：绑定制品 → 采基线 →（如需）准入 → 开执行',
+      '之后在焦点环境：绑定制品 →（如需）准入 → 去发布',
     ]
   }
   return activePathGuide.value.afterCreate || []
@@ -615,14 +644,13 @@ const pathGuideHint = computed(() => {
 })
 
 const submitBlockReason = computed(() => {
-  if (!form.name?.trim()) return '请填写发版单名称'
   if (!form.service_ids?.length) return '请至少选择一个服务'
   if (!form.environment_ids?.length) return '请至少选择一个环境'
   if (form.path_profile === 'hotfix' && !form.incident_ref?.trim() && !form.remark?.trim()) {
     return '热修需填写事故单号或备注原因'
   }
   if (form.change_kind === 'config_only' && !form.config_release_no) {
-    return '纯配置发版须填写配置发布号'
+    return '纯配置发版须选择已发布配置'
   }
   return ''
 })
@@ -692,12 +720,15 @@ const loadAllServices = async () => {
 const loadEnvs = async () => {
   envsLoading.value = true
   try {
-    const resp = await API.cmdb.EnvironmentList({
-      page_number: 1,
-      page_size: 200,
-      status: 'active',
-    })
-    envOptions.value = (resp?.items || []).filter((e) => e?.id)
+    const resp = await API.mdeploy.ApplicationReleaseVisibleEnvironments()
+    envOptions.value = (resp?.items || [])
+      .filter((e) => e?.id)
+      .map((e) => ({
+        id: e.id,
+        name: e.name,
+        display_name: e.display_name || e.name,
+        type: e.env_type,
+      }))
   } catch (e) {
     Message.error(e?.message || '加载环境失败')
   } finally {
@@ -705,7 +736,14 @@ const loadEnvs = async () => {
   }
 }
 
-const applySuggestedPath = async () => {
+const defaultReleaseName = (app) => {
+  const d = new Date()
+  const ds = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const title = app?.display_name || app?.name || '发版'
+  return `${title} ${ds}`
+}
+
+const applySuggestedPath = async (opts = {}) => {
   suggestingPath.value = true
   try {
     const resp = await API.mdeploy.ApplicationReleaseSuggestPath({
@@ -713,17 +751,59 @@ const applySuggestedPath = async () => {
     })
     const items = resp?.items || []
     if (!items.length) {
-      Message.warning(resp?.hint || '暂无建议路径，请手工勾选环境')
+      if (!opts.silent) Message.warning(resp?.hint || '暂无建议路径，请手工勾选环境')
       return
     }
     const ids = items.map((it) => it.environment_id).filter(Boolean)
     ensureEnvOptionsForIds(ids)
     form.environment_ids = ids
-    Message.success(resp?.hint || `已套用 ${ids.length} 站建议路径（可继续改）`)
+    if (!opts.silent) Message.success(resp?.hint || `已套用 ${ids.length} 站建议路径（可继续改）`)
   } catch (e) {
-    Message.error(e?.message || '获取建议路径失败')
+    if (!opts.silent) Message.error(e?.message || '获取建议路径失败')
   } finally {
     suggestingPath.value = false
+  }
+}
+
+const loadConfigReleases = async () => {
+  if (form.change_kind !== 'config_only' && form.change_kind !== 'mixed') {
+    configReleaseOptions.value = []
+    return
+  }
+  const sid = form.service_ids?.[0]
+  if (!sid) {
+    configReleaseOptions.value = []
+    return
+  }
+  configReleasesLoading.value = true
+  try {
+    const unitResp = await API.mdeploy.DeployUnitList({
+      service_id: sid,
+      page_number: 1,
+      page_size: 20,
+    })
+    const units = unitResp?.items || []
+    const seen = new Set()
+    const opts = []
+    for (const u of units) {
+      if (!u?.id) continue
+      const resp = await API.mdeploy.ConfigReleaseList({
+        deploy_unit_id: u.id,
+        page_size: 50,
+        page_number: 1,
+      })
+      for (const rel of resp?.items || []) {
+        const no = rel.release_no
+        if (!no || seen.has(no)) continue
+        seen.add(no)
+        opts.push({ value: no, label: `#${no}` })
+      }
+    }
+    configReleaseOptions.value = opts
+  } catch {
+    configReleaseOptions.value = []
+  } finally {
+    configReleasesLoading.value = false
   }
 }
 
@@ -778,6 +858,10 @@ const handleSubmit = async () => {
 
   submitting.value = true
   try {
+    if (!form.name?.trim()) {
+      const app = appOptions.value.find((a) => a.id === form.filter_application_id)
+      form.name = defaultReleaseName(app)
+    }
     const members = buildMembersPayload()
     const primaryApp = members[0]?.application_id
     if (isEditMode.value) {
@@ -815,9 +899,11 @@ const handleSubmit = async () => {
         order: idx + 1,
       })),
     }
-    await API.mdeploy.ApplicationReleaseCreate(payload)
-    Message.success('发版单已创建，可在列表进入详情继续推进')
-    router.replace({ name: 'ApplicationReleaseList' })
+    const created = await API.mdeploy.ApplicationReleaseCreate(payload)
+    const id = created?.id
+    if (!id) throw new Error('发版单已创建，但未返回 Id')
+    Message.success('发版单已创建，请启动发版')
+    await router.replace({ name: 'ApplicationReleaseDetail', params: { id } })
   } catch (e) {
     Message.error(e?.message || (isEditMode.value ? '保存失败' : '创建失败'))
   } finally {
@@ -835,8 +921,22 @@ onMounted(async () => {
       await loadDraft()
     } else {
       const qApp = String(route.query.application_id || '').trim()
+      const qSvc = String(route.query.service_id || '').trim()
       if (qApp) {
         form.filter_application_id = qApp
+        const ofApp = serviceOptions.value.filter((s) => s.application_id === qApp)
+        const app = appOptions.value.find((a) => a.id === qApp)
+        if (!form.name?.trim()) form.name = defaultReleaseName(app)
+        if (qSvc && ofApp.some((s) => s.id === qSvc)) {
+          form.service_ids = [qSvc]
+        } else {
+          form.service_ids = ofApp.map((s) => s.id).filter(Boolean)
+        }
+      } else if (qSvc) {
+        form.service_ids = [qSvc]
+        if (!form.name?.trim()) form.name = defaultReleaseName(null)
+      } else if (!form.name?.trim()) {
+        form.name = defaultReleaseName(null)
       }
       const ns = String(token.value?.namespace_name || '').trim()
       if (ns) {
@@ -850,6 +950,7 @@ onMounted(async () => {
           /* keep default standard */
         }
       }
+      await applySuggestedPath({ silent: true })
     }
   } catch (e) {
     Message.error(e?.message || '加载失败')
@@ -867,12 +968,20 @@ watch(
     }
   },
 )
+
+watch(
+  () => [form.change_kind, (form.service_ids || []).join(',')],
+  () => {
+    loadConfigReleases()
+  },
+)
 </script>
 
 <style scoped>
-.option-muted {
-  color: var(--color-text-3);
-  font-size: 12px;
+.app-filter-reveal {
+  margin: 0 0 12px;
+  color: var(--color-text-2);
+  font-size: 13px;
 }
 .form-spin {
   width: 100%;

@@ -58,7 +58,21 @@ type TemplateSpec struct {
 	// WorkspaceObjectURI 对象存储 http(s) 前缀。
 	WorkspaceObjectURI string `gorm:"column:workspace_object_uri;type:varchar(512);default:''" json:"workspace_object_uri,omitempty" yaml:"workspace_object_uri,omitempty" description:"对象存储 URI 前缀"`
 	// ConcurrencyGroup 并发组；空则按本模板串行，非空则同空间同组只允许一条未终态运行。
-	ConcurrencyGroup string            `gorm:"column:concurrency_group;type:varchar(100);index" json:"concurrency_group,omitempty" yaml:"concurrency_group,omitempty" description:"ConcurrencyGroup 并发组；空则按本模板串行"`
+	ConcurrencyGroup string `gorm:"column:concurrency_group;type:varchar(100);index" json:"concurrency_group,omitempty" yaml:"concurrency_group,omitempty" description:"ConcurrencyGroup 并发组；空则按本模板串行"`
+	// LockScope 准入锁作用域 template|group|template_app；空则按 concurrency_group 推导。
+	LockScope pipeline.LOCK_SCOPE `gorm:"column:lock_scope;type:varchar(32);not null;default:''" json:"lock_scope,omitempty" yaml:"lock_scope,omitempty" description:"LockScope 准入锁作用域"`
+	// OverlapPolicy 撞锁策略 forbid|queue|allow|replace；默认 forbid。
+	OverlapPolicy pipeline.OVERLAP_POLICY `gorm:"column:overlap_policy;type:varchar(32);not null;default:'forbid'" json:"overlap_policy,omitempty" yaml:"overlap_policy,omitempty" description:"OverlapPolicy 撞锁策略"`
+	// CoalescePolicy 准入等待合并策略（A2）；默认 none。
+	CoalescePolicy pipeline.COALESCE_POLICY `gorm:"column:coalesce_policy;type:varchar(32);not null;default:'none'" json:"coalesce_policy,omitempty" yaml:"coalesce_policy,omitempty" description:"CoalescePolicy 等待合并策略"`
+	// CoalesceDims 合并指纹维度。
+	CoalesceDims []string `gorm:"column:coalesce_dims;type:json;serializer:json" json:"coalesce_dims,omitempty" yaml:"coalesce_dims,omitempty" description:"CoalesceDims 合并指纹维度"`
+	// MaxAdmissionWaiting 同锁等待上限；0=全局默认。
+	MaxAdmissionWaiting int `gorm:"column:max_admission_waiting;type:int;not null;default:0" json:"max_admission_waiting,omitempty" yaml:"max_admission_waiting,omitempty" description:"MaxAdmissionWaiting 同锁等待上限；0=默认"`
+	// AdmissionWaitSec 准入等待秒数；0=全局默认。
+	AdmissionWaitSec int `gorm:"column:admission_wait_sec;type:int;not null;default:0" json:"admission_wait_sec,omitempty" yaml:"admission_wait_sec,omitempty" description:"AdmissionWaitSec 准入等待秒数；0=默认"`
+	// ReplaceAfterGate 持锁方待审核时是否仍允许 replace；nil/true=允许，false=降级为 queue。
+	ReplaceAfterGate *bool `gorm:"column:replace_after_gate;type:boolean;default:true" json:"replace_after_gate,omitempty" yaml:"replace_after_gate,omitempty" description:"ReplaceAfterGate 门禁后是否仍允许 replace"`
 	Catalog          string            `gorm:"column:catalog;type:varchar(100)" json:"catalog" yaml:"catalog" description:"目录"`
 	SubCatalog       []string          `gorm:"column:sub_catalog;type:json;serializer:json" json:"sub_catalog,omitempty" yaml:"sub_catalog,omitempty" description:"子目录"`
 	Name             string            `gorm:"column:name;type:varchar(255)" json:"name,omitempty" yaml:"name,omitempty" description:"名称"`
@@ -169,6 +183,14 @@ func (d *TemplateSpec) InitDefaults() {
 	}
 	if d.AuditRoles == nil {
 		d.AuditRoles = []string{}
+	}
+	if d.CoalesceDims == nil {
+		d.CoalesceDims = []string{}
+	}
+	d.OverlapPolicy = pipeline.NormalizeOverlapPolicy(d.OverlapPolicy)
+	d.CoalescePolicy = pipeline.NormalizeCoalescePolicy(d.CoalescePolicy)
+	if strings.TrimSpace(string(d.LockScope)) != "" {
+		d.LockScope = pipeline.NormalizeLockScope(d.LockScope)
 	}
 }
 

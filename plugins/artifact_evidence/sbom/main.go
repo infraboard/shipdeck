@@ -33,6 +33,13 @@ func main() {
 	if err != nil {
 		summary = truncate(err.Error(), 480)
 		payload := cfg.BasePayload("sbom", status, summary, extra)
+		productHTML := ""
+		m.TargetImage = targetImage
+		rep := buildSbomProductReport(cfg.Tool, m)
+		if path, werr := WriteSbomProductReport(rep); werr == nil {
+			productHTML = path
+		}
+		common.AttachReport(cfg, &payload, productHTML, cfg.ReportPath, local)
 		_ = common.PostEvidence(cfg, payload)
 		_ = common.WriteOutputEnv(outputKV(cfg, status, summary))
 		fatal(err)
@@ -43,9 +50,19 @@ func main() {
 	if local != "" && cfg.ReportPath == "" {
 		fmt.Printf("[sbom] local report: %s\n", local)
 	}
+	m.TargetImage = targetImage
+
+	productHTML := ""
+	rep := buildSbomProductReport(cfg.Tool, m)
+	if path, werr := WriteSbomProductReport(rep); werr != nil {
+		fmt.Printf("[sbom] write product report warn: %v\n", werr)
+	} else {
+		productHTML = path
+		fmt.Printf("[sbom] product report: %s (components=%d)\n", path, rep.ComponentCount)
+	}
 
 	payload := cfg.BasePayload("sbom", status, summary, extra)
-	common.AttachReport(cfg, &payload, cfg.ReportPath, local)
+	common.AttachReport(cfg, &payload, productHTML, cfg.ReportPath, local)
 	if err := common.PostEvidence(cfg, payload); err != nil {
 		fatal(err)
 	}

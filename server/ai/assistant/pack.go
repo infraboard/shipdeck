@@ -8,6 +8,7 @@ import (
 
 	"github.com/infraboard/mcube/v2/exception"
 	"github.com/infraboard/mcube/v2/http/request"
+	"github.com/infraboard/shipdeck/server/ai/airesource"
 	"github.com/infraboard/shipdeck/server/ai/correlate"
 	"github.com/infraboard/shipdeck/server/ai/knowledge"
 	"github.com/infraboard/shipdeck/server/flow/artifact"
@@ -69,6 +70,7 @@ func BuildPack(ctx context.Context, ref *ContextRef, subject *Subject) (*Context
 		pack.Notes = append(pack.Notes, fmt.Sprintf("surface %s 尚未实现", surface))
 	}
 	attachKnowledge(ctx, pack)
+	attachLivePlaybooks(ctx, pack, ref)
 	enforcePackSizeLimit(pack)
 	return pack, nil
 }
@@ -148,6 +150,89 @@ func attachKnowledge(ctx context.Context, pack *ContextPack) {
 			"uri":   e.URI,
 		})
 	}
+}
+
+// attachLivePlaybooks 页内助手按登录者作业角色现取提问手册（不暴露安装计划）。
+func attachLivePlaybooks(ctx context.Context, pack *ContextPack, ref *ContextRef) {
+	if pack == nil || strings.TrimSpace(pack.Namespace) == "" {
+		return
+	}
+	svc := airesource.TryService()
+	if svc == nil {
+		return
+	}
+	hint := liveAudienceHint(ref)
+	var roles []string
+	if cred := BuildCatalogCredential(ctx); cred != nil {
+		roles = cred.Roles
+	}
+	q := ResolveLivePlaybookQuery(roles, hint)
+	set, err := svc.Search(ctx, &airesource.SearchRequest{
+		Namespace:   pack.Namespace,
+		Audience:    q.SearchAudience,
+		Kind:        airesource.KindPlaybook,
+		IncludeBody: true,
+	})
+	if err != nil {
+		pack.Notes = append(pack.Notes, "作业手册挂载跳过："+err.Error())
+		return
+	}
+	var items []any
+	if set != nil {
+		set.ForEach(func(h *airesource.Hit) {
+			if h == nil {
+				return
+			}
+			elidePlaybookIfNeeded(h, q.KeepBodies)
+			items = append(items, map[string]any{
+				"id":          h.ID,
+				"title":       h.Title,
+				"audience":    h.Audience,
+				"body":        h.Body,
+				"body_elided": h.BodyElided,
+			})
+		})
+	}
+	if len(items) == 0 {
+		return
+	}
+	if pack.Resources == nil {
+		pack.Resources = map[string]any{}
+	}
+	pack.Resources["space_ai_playbooks"] = items
+	if q.Note != "" {
+		pack.Notes = append(pack.Notes, q.Note)
+	}
+}
+
+func liveAudienceHint(ref *ContextRef) string {
+	if ref == nil {
+		return ""
+	}
+	if ref.Hints != nil {
+		if a := strings.TrimSpace(ref.Hints["audience"]); a != "" {
+			return a
+		}
+		if a := strings.TrimSpace(ref.Hints["ai_audience"]); a != "" {
+			return a
+		}
+	}
+	return ref.PresetPrompt
+}
+
+func elidePlaybookIfNeeded(h *airesource.Hit, keep []string) {
+	if h == nil || len(keep) == 0 {
+		return
+	}
+	allow := map[string]struct{}{}
+	for _, a := range keep {
+		allow[a] = struct{}{}
+	}
+	if _, ok := allow[h.Audience]; ok {
+		return
+	}
+	h.Body = ""
+	h.BodyElided = true
 }
 
 func fillPipelineTaskFailed(ctx context.Context, pack *ContextPack, ref *ContextRef) error {

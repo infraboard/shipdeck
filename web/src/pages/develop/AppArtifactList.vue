@@ -7,10 +7,14 @@
           <a-tag color="arcoblue" size="medium">{{ pagination.total }}</a-tag>
         </div>
         <p class="detail-hero-desc">
-          查看当前空间下可发布的构建产物；可按应用、服务、环境筛选，便于发布人员核对版本与登记
+          查看当前空间可发布的构建产物。按应用、环境、门禁结论和缺检筛出版本；图表走质量分析。
         </p>
       </div>
       <div class="detail-hero-actions">
+        <a-button @click="goAnalytics">
+          <template #icon><icon-dashboard /></template>
+          质量分析
+        </a-button>
         <a-button type="primary" @click="openCreate">
           <template #icon><icon-plus /></template>
           登记可用版本
@@ -80,16 +84,94 @@
               />
             </a-select>
             <a-select
+              v-model="filterWindow"
+              placeholder="全部时间"
+              allow-clear
+              style="width: 140px"
+              @change="handleSearch"
+            >
+              <a-option
+                v-for="opt in ARTIFACT_DURATION_WINDOW_OPTIONS"
+                :key="opt.value"
+                :value="opt.value"
+              >
+                {{ opt.label }}
+              </a-option>
+            </a-select>
+            <a-select
               v-model="filterStatus"
               placeholder="状态"
               allow-clear
               style="width: 120px"
               @change="handleSearch"
             >
-              <a-option value="available" label="可用" />
-              <a-option value="pending" label="待就绪" />
-              <a-option value="deprecated" label="已弃用" />
-              <a-option value="yanked" label="已下架" />
+              <a-option
+                v-for="opt in ARTIFACT_STATUS_OPTIONS"
+                :key="opt.value"
+                :value="opt.value"
+              >
+                {{ opt.label }}
+              </a-option>
+            </a-select>
+            <a-select
+              v-model="filterEval"
+              placeholder="门禁结论"
+              allow-clear
+              style="width: 140px"
+              @change="handleSearch"
+            >
+              <a-option
+                v-for="opt in ARTIFACT_EVAL_RESULT_OPTIONS"
+                :key="opt.value"
+                :value="opt.value"
+              >
+                {{ opt.label }}
+              </a-option>
+            </a-select>
+            <a-select
+              v-model="filterMissing"
+              placeholder="缺检类型"
+              allow-clear
+              style="width: 150px"
+              @change="handleSearch"
+            >
+              <a-option
+                v-for="opt in missingKindOptions"
+                :key="opt.value"
+                :value="opt.value"
+              >
+                {{ opt.label }}
+              </a-option>
+            </a-select>
+            <a-select
+              v-model="filterCriticality"
+              placeholder="服务关键级"
+              allow-clear
+              style="width: 140px"
+              @change="handleSearch"
+            >
+              <a-option
+                v-for="opt in ARTIFACT_CRITICALITY_OPTIONS"
+                :key="opt.value"
+                :value="opt.value"
+              >
+                {{ opt.label }}
+              </a-option>
+            </a-select>
+            <a-select
+              v-model="filterMinCritical"
+              placeholder="严重漏洞"
+              allow-clear
+              style="width: 140px"
+              @change="handleSearch"
+            >
+              <a-option
+                v-for="opt in ARTIFACT_VULN_FILTER_OPTIONS"
+                :key="opt.value"
+                :value="opt.value"
+              >
+                {{ opt.label }}
+              </a-option>
             </a-select>
             <a-button @click="resetFilters">
               <template #icon><icon-refresh /></template>
@@ -254,7 +336,7 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { Message, Modal } from '@arco-design/web-vue'
 import {
   IconPlus,
@@ -262,16 +344,28 @@ import {
   IconMoreVertical,
   IconDelete,
   IconPushpin,
+  IconDashboard,
 } from '@arco-design/web-vue/es/icon'
 import API from '@/api'
 import {
+  ARTIFACT_CRITICALITY_OPTIONS,
+  ARTIFACT_DURATION_WINDOW_OPTIONS,
+  ARTIFACT_EVAL_RESULT_OPTIONS,
+  ARTIFACT_STATUS_OPTIONS,
+  ARTIFACT_VULN_FILTER_OPTIONS,
+  ARTIFACT_CORE_EVIDENCE_KIND_OPTIONS,
+  ARTIFACT_EVIDENCE_KIND_OPTIONS,
   artifactSelectLabel,
+  artifactStatusColor,
+  artifactStatusLabel,
+  ensureArtifactCatalog,
   loadQualityEvalMap,
   qualityEvalColor,
   qualityEvalLabel,
 } from '@/utils/artifact'
 
 const router = useRouter()
+const route = useRoute()
 const loading = ref(false)
 const metaLoading = ref(false)
 const items = ref([])
@@ -281,6 +375,11 @@ const filterAppId = ref(undefined)
 const filterServiceId = ref(undefined)
 const filterEnvId = ref(undefined)
 const filterStatus = ref('available')
+const filterWindow = ref(undefined)
+const filterEval = ref(undefined)
+const filterMissing = ref(undefined)
+const filterCriticality = ref(undefined)
+const filterMinCritical = ref(undefined)
 
 const appOptions = ref([])
 const envOptions = ref([])
@@ -293,6 +392,12 @@ const pagination = reactive({
   total: 0,
 })
 
+const missingKindOptions = computed(() =>
+  ARTIFACT_CORE_EVIDENCE_KIND_OPTIONS.length
+    ? ARTIFACT_CORE_EVIDENCE_KIND_OPTIONS
+    : ARTIFACT_EVIDENCE_KIND_OPTIONS,
+)
+
 const columns = [
   { title: '名称 / 坐标', slotName: 'name', width: 220, ellipsis: true },
   { title: '应用 / 服务', slotName: 'scope', width: 160, ellipsis: true },
@@ -300,7 +405,7 @@ const columns = [
   { title: '变体', dataIndex: 'variant', width: 88 },
   { title: '架构', dataIndex: 'platform', width: 110 },
   { title: 'Digest', slotName: 'digest', width: 120 },
-  { title: '状态', slotName: 'status', width: 120 },
+  { title: '状态', slotName: 'status', width: 168 },
   { title: '登记时间', slotName: 'create_at', width: 160 },
   { title: '操作', slotName: 'actions', width: 148, align: 'center' },
 ]
@@ -334,15 +439,11 @@ const serviceMap = computed(() => {
 })
 
 function statusLabel(s) {
-  return (
-    { available: '可用', deprecated: '已弃用', pending: '待就绪', yanked: '已下架' }[s] || s || '-'
-  )
+  return artifactStatusLabel(s)
 }
 
 function statusColor(s) {
-  return (
-    { available: 'green', deprecated: 'orange', pending: 'gray', yanked: 'red' }[s] || 'gray'
-  )
+  return artifactStatusColor(s)
 }
 
 function shortDigest(d) {
@@ -417,6 +518,11 @@ async function loadList() {
     if (filterServiceId.value) params.service_id = filterServiceId.value
     if (filterEnvId.value) params.environment_id = filterEnvId.value
     if (filterStatus.value) params.status = filterStatus.value
+    if (filterWindow.value) params.window = filterWindow.value
+    if (filterEval.value) params.eval = filterEval.value
+    if (filterMissing.value) params.missing = filterMissing.value
+    if (filterCriticality.value) params.criticality = filterCriticality.value
+    if (filterMinCritical.value) params.min_critical = Number(filterMinCritical.value)
     const data = await API.flow.ArtifactList(params)
     items.value = data?.items || []
     pagination.total = Number(data?.total || 0)
@@ -434,8 +540,45 @@ async function loadList() {
   }
 }
 
+function hydrateFromQuery() {
+  const q = route.query || {}
+  keywords.value = String(q.keywords || '')
+  filterAppId.value = String(q.application_id || '').trim() || undefined
+  filterServiceId.value = String(q.service_id || '').trim() || undefined
+  filterEnvId.value = String(q.environment_id || '').trim() || undefined
+  filterStatus.value = q.status != null && String(q.status) !== '' ? String(q.status) : 'available'
+  const win = String(q.window || '').trim()
+  filterWindow.value = ARTIFACT_DURATION_WINDOW_OPTIONS.some((opt) => opt.value === win)
+    ? win
+    : undefined
+  filterEval.value = String(q.eval || '').trim() || undefined
+  filterMissing.value = String(q.missing || '').trim() || undefined
+  filterCriticality.value = String(q.criticality || '').trim() || undefined
+  filterMinCritical.value = String(q.min_critical || '').trim() || undefined
+  const page = Number(q.page_number || 1)
+  pagination.current = Number.isFinite(page) && page > 0 ? page : 1
+}
+
+function persistQuery() {
+  const next = {}
+  const kw = keywords.value.trim()
+  if (kw) next.keywords = kw
+  if (filterAppId.value) next.application_id = filterAppId.value
+  if (filterServiceId.value) next.service_id = filterServiceId.value
+  if (filterEnvId.value) next.environment_id = filterEnvId.value
+  if (filterStatus.value && filterStatus.value !== 'available') next.status = filterStatus.value
+  if (filterWindow.value) next.window = String(filterWindow.value)
+  if (filterEval.value) next.eval = filterEval.value
+  if (filterMissing.value) next.missing = filterMissing.value
+  if (filterCriticality.value) next.criticality = filterCriticality.value
+  if (filterMinCritical.value) next.min_critical = String(filterMinCritical.value)
+  if (pagination.current > 1) next.page_number = String(pagination.current)
+  router.replace({ query: next })
+}
+
 function handleSearch() {
   pagination.current = 1
+  persistQuery()
   loadList()
 }
 
@@ -450,11 +593,17 @@ function resetFilters() {
   filterServiceId.value = undefined
   filterEnvId.value = undefined
   filterStatus.value = 'available'
+  filterWindow.value = undefined
+  filterEval.value = undefined
+  filterMissing.value = undefined
+  filterCriticality.value = undefined
+  filterMinCritical.value = undefined
   handleSearch()
 }
 
 function handlePageChange(page) {
   pagination.current = page
+  persistQuery()
   loadList()
 }
 
@@ -541,8 +690,25 @@ function onYank(record) {
   })
 }
 
+function goAnalytics() {
+  router.push({ name: 'ArtifactAnalytics' })
+}
+
+function syncAppFromService() {
+  if (!filterServiceId.value || filterAppId.value) return
+  for (const app of appOptions.value) {
+    if ((app.services || []).some((s) => s.id === filterServiceId.value)) {
+      filterAppId.value = app.id
+      return
+    }
+  }
+}
+
 onMounted(async () => {
+  await ensureArtifactCatalog(true)
+  hydrateFromQuery()
   await loadMeta()
+  syncAppFromService()
   await loadList()
 })
 </script>

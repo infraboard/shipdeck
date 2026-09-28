@@ -263,6 +263,13 @@ func (i *TaskServiceImpl) wakeOne(ctx context.Context, taskID string) error {
 	keepAt := fresh.WaitQueuedAt
 	keepDeadline := fresh.QueueDeadline
 	keepReason := fresh.WaitReason
+	// occupancy 落库前会把 InputParams 还原为模板（含 ${image} 等）；唤醒时须重新注入，
+	// 与 ResumeWaitingTaskID / ReRunTask 一致，否则 Agent 收到未展开字面量。
+	if fresh.PipelineTaskId != "" {
+		if injErr := i.injectPipelineOutputParams(ctx, fresh); injErr != nil && i.log != nil {
+			i.log.Warn().Str("task_id", fresh.Id).Err(injErr).Msg("WakeQueued inject pipeline output failed")
+		}
+	}
 	_, err = i.RunTask(ctx, fresh)
 	if err == nil {
 		return nil

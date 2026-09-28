@@ -39,6 +39,18 @@ func (h *AssistantRestfulApiHandler) Init() error {
 		Writes(assistant.AICatalog{}).
 		Returns(200, "OK", assistant.AICatalog{}))
 
+	ws.Route(ws.GET("/mcp-binary").To(h.DownloadMCPBinary).
+		Doc("下载 shipdeck-mcp 预编译二进制（可选）").
+		Notes("从 SHIPDECK_MCP_BIN_DIR（默认 dist/）按 ?os=&arch= 查找；无产物时 404。须 ai.assistant:read；OpenAPI。").
+		Param(ws.QueryParameter("os", "目标 GOOS，如 darwin/linux/windows").DataType("string")).
+		Param(ws.QueryParameter("arch", "目标 GOARCH，如 amd64/arm64").DataType("string")).
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermAiAssistantRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Returns(200, "OK", nil).
+		Returns(404, "未放置二进制", nil))
+
 	ws.Route(ws.POST("/context-pack").To(h.BuildContextPack).
 		Doc("组装 Context Pack（脱敏只读上下文）").
 		Notes("body 为 Context Ref。用户会话或 AI API Key（open_to_api_key）均可；须具备 ai.assistant:read。").
@@ -82,6 +94,50 @@ func (h *AssistantRestfulApiHandler) Init() error {
 		Writes(assistant.ReportExcerptResponse{}).
 		Returns(200, "OK", assistant.ReportExcerptResponse{}))
 
+	ws.Route(ws.POST("/uncovered-lines").To(h.ListUncoveredLines).
+		Doc("增量覆盖未覆盖行清单（结构化）").
+		Notes("解析 coverage 报告内嵌 diff-coverage-data，返回按未覆盖行数排序的文件/行号，供 AI 补测。须 ai.assistant:read；OpenAPI。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermAiAssistantRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Reads(assistant.ListUncoveredLinesRequest{}).
+		Writes(assistant.ListUncoveredLinesResponse{}).
+		Returns(200, "OK", assistant.ListUncoveredLinesResponse{}))
+
+	ws.Route(ws.POST("/image-findings").To(h.ListImageFindings).
+		Doc("镜像扫描漏洞明细（结构化）").
+		Notes("解析 image_scan 产品报告内嵌 image-scan-data，返回 package_fixes + findings（CVE/包/修复版本），供指导修复。须 ai.assistant:read；OpenAPI。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermAiAssistantRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Reads(assistant.ListImageFindingsRequest{}).
+		Writes(assistant.ListImageFindingsResponse{}).
+		Returns(200, "OK", assistant.ListImageFindingsResponse{}))
+
+	ws.Route(ws.POST("/sast-findings").To(h.ListSastFindings).
+		Doc("SAST 问题明细（结构化）").
+		Notes("解析 sast 产品报告内嵌 sast-findings-data，返回 rule_fixes + findings（规则/file:line/修复建议），供指导修复。须 ai.assistant:read；OpenAPI。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermAiAssistantRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Reads(assistant.ListSastFindingsRequest{}).
+		Writes(assistant.ListSastFindingsResponse{}).
+		Returns(200, "OK", assistant.ListSastFindingsResponse{}))
+
+	ws.Route(ws.POST("/sca-findings").To(h.ListScaFindings).
+		Doc("SCA 依赖漏洞明细（结构化）").
+		Notes("解析 sca 产品报告内嵌 sca-findings-data，返回 module_fixes + findings（OSV/模块/修复版本），供指导升级。须 ai.assistant:read；OpenAPI。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermAiAssistantRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Reads(assistant.ListScaFindingsRequest{}).
+		Writes(assistant.ListScaFindingsResponse{}).
+		Returns(200, "OK", assistant.ListScaFindingsResponse{}))
+
 	ws.Route(ws.POST("/openapi-search").To(h.SearchOpenAPI).
 		Doc("检索 HTTP API 文档（OpenAPI 精简摘要）").
 		Notes("不返回整份 openapi.json；每条含 open_to_api_key / perm。MCP 建议 open_to_api_key_only=true。须 ai.assistant:read；OpenAPI。").
@@ -114,6 +170,35 @@ func (h *AssistantRestfulApiHandler) Init() error {
 		Reads(assistant.ChatOpsIngressRequest{}).
 		Writes(assistant.ChatOpsIngressResponse{}).
 		Returns(200, "OK", assistant.ChatOpsIngressResponse{}))
+
+	ws.Route(ws.GET("/agent-policy").To(h.GetAgentPolicy).
+		Doc("空间智能体允许档位").
+		Notes("空策略表示不限制。需 ai.assistant:read。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermAiAssistantRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(ws.QueryParameter("namespace", "空间编码").DataType("string").Required(true)).
+		Writes(assistant.SpaceAgentPolicyView{}).
+		Returns(200, "OK", assistant.SpaceAgentPolicyView{}))
+
+	ws.Route(ws.PUT("/agent-policy").To(h.PutAgentPolicy).
+		Doc("设置空间允许的智能体档位").
+		Notes("可禁 L3 等。必须保留 L0。不对 API Key 开放。需 mcenter.service_account:manage。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMcenterServiceAccountManage)).
+		Reads(assistant.PutSpaceAgentPolicyRequest{}).
+		Writes(assistant.SpaceAgentPolicyView{}).
+		Returns(200, "OK", assistant.SpaceAgentPolicyView{}))
+
+	ws.Route(ws.DELETE("/agent-policy").To(h.DeleteAgentPolicy).
+		Doc("清除档位限制（恢复全部允许）").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMcenterServiceAccountManage)).
+		Param(ws.QueryParameter("namespace", "空间编码").DataType("string").Required(true)).
+		Returns(200, "OK", assistant.SpaceAgentPolicyView{}))
 
 	return nil
 }

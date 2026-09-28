@@ -7,38 +7,84 @@
         </a-button>
         <div class="detail-hero-main">
           <div class="detail-hero-title-row">
-            <h1 class="detail-hero-title">API Key</h1>
+            <h1 class="detail-hero-title">
+              {{ isAgentSa ? '智能体工作台' : 'API Key' }}
+            </h1>
             <a-tag color="arcoblue" size="medium">{{ apiKeys.length }}</a-tag>
             <a-tag v-if="saName" color="purple" size="medium">{{ saName }}</a-tag>
+            <a-tag v-if="isAgentSa" color="arcoblue" size="medium">项目智能体</a-tag>
+            <a-tag v-if="isAgentSa && agentClientLabel(sa?.agent_client)" color="purple" size="medium">
+              {{ agentClientLabel(sa?.agent_client) }}
+            </a-tag>
             <a-tag v-if="sa && sa.enabled === false" color="red" size="medium">账号已禁用</a-tag>
           </div>
           <p class="detail-hero-desc">
-            服务账号机器凭证：创建时勾选 scopes（⊆ 账号角色能力），仅可调用 open_to_api_key
-            开放接口；明文只展示一次。建议设置过期并定期轮换。创建时可分别同步为交付 / 运维密钥。
+            <template v-if="isAgentSa">
+              签发 Key → 本机 MCP 接入 → Agent 对话用自然语言问空间数据。明文只展示一次；高危 API 走执行审批。
+            </template>
+            <template v-else>
+              服务账号机器凭证：创建时勾选 scopes（⊆ 账号角色能力），仅可调用 open_to_api_key
+              开放接口；明文只展示一次。建议设置过期并定期轮换。创建时可分别同步为交付 / 运维密钥。
+            </template>
           </p>
         </div>
         <div class="detail-hero-actions">
+          <a-button
+            type="outline"
+            :loading="refreshing"
+            aria-label="刷新"
+            @click="refreshPage"
+          >
+            <template #icon><icon-refresh /></template>
+            刷新
+          </a-button>
           <a-tooltip :content="createBlockReason" :disabled="!createBlockReason">
             <span class="hero-action-wrap">
               <a-button type="primary" :disabled="!!createBlockReason" @click="goCreate">
                 <template #icon><icon-plus /></template>
-                创建 Key
+                {{ isAgentSa ? '签发 Key' : '创建 Key' }}
               </a-button>
             </span>
           </a-tooltip>
-          <a-tooltip :content="createBlockReason || '签发短时 Token（默认 30 分钟）'">
+          <a-tooltip v-if="!isAgentSa" :content="createBlockReason || '签发短时 Token（默认 30 分钟）'">
             <span class="hero-action-wrap">
               <a-button :disabled="!!createBlockReason" @click="issueRuntimeToken">
                 Runtime Token
               </a-button>
             </span>
           </a-tooltip>
+          <a-button v-if="isAgentSa" type="outline" @click="goAiTab">返回 AI</a-button>
         </div>
       </section>
 
       <div class="list-body">
         <div class="list-panel page-panel">
-          <a-alert type="info" show-icon class="cred-alert">
+          <div v-if="isAgentSa" class="agent-path">
+            <div
+              class="agent-path-step"
+              :class="{ 'is-done': true }"
+            >
+              <span class="agent-path-no">1</span>
+              <span>账号已就绪</span>
+            </div>
+            <span class="agent-path-sep" />
+            <div
+              class="agent-path-step"
+              :class="{ 'is-done': activeCount > 0, 'is-current': activeCount === 0 }"
+            >
+              <span class="agent-path-no">2</span>
+              <span>{{ activeCount > 0 ? `已有 ${activeCount} 把有效 Key` : '签发 API Key' }}</span>
+            </div>
+            <span class="agent-path-sep" />
+            <div
+              class="agent-path-step"
+              :class="{ 'is-current': activeCount > 0 }"
+            >
+              <span class="agent-path-no">3</span>
+              <span>本机 {{ agentClientLabel(sa?.agent_client) || '客户端' }} 接入</span>
+            </div>
+          </div>
+          <a-alert v-else type="info" show-icon class="cred-alert">
             推荐最小权限起步（研发/部署只读）。吊销立即生效；禁用服务账号会吊销其全部 Key。流水线临时调开放
             API 请用「Runtime Token」；长期脚本注入请在创建 Key 时勾选「同步为交付密钥」并授权 Job；部署配置侧请勾选「同步为运维密钥」并授权对应资源。勿把长期 Key
             直接塞进 Agent。本页属于项目
@@ -46,7 +92,7 @@
             的身份凭证段。
           </a-alert>
 
-          <div class="cred-summary">
+          <div class="cred-summary" :class="{ 'is-agent': isAgentSa }">
             <div class="cred-metric">
               <div class="cred-metric-label">有效</div>
               <div class="cred-metric-value">{{ activeCount }}</div>
@@ -55,14 +101,28 @@
               <div class="cred-metric-label">从未使用</div>
               <div class="cred-metric-value">{{ neverUsedCount }}</div>
             </div>
-            <div class="cred-metric">
-              <div class="cred-metric-label">闲置 ≥90 天</div>
-              <div class="cred-metric-value">{{ staleCount }}</div>
+            <div v-if="isAgentSa" class="cred-metric cred-metric-audit">
+              <div class="cred-metric-label">读也记审计</div>
+              <div class="cred-metric-value cred-metric-switch">
+                <a-switch
+                  :model-value="!!sa?.audit_reads"
+                  :loading="auditReadsSaving"
+                  size="small"
+                  @change="onAuditReadsChange"
+                />
+              </div>
+              <div class="cred-metric-hint">排障时开；默认关</div>
             </div>
-            <div class="cred-metric">
-              <div class="cred-metric-label">应用层加密</div>
-              <div class="cred-metric-value">{{ encryptedCount }}</div>
-            </div>
+            <template v-if="!isAgentSa">
+              <div class="cred-metric">
+                <div class="cred-metric-label">闲置 ≥90 天</div>
+                <div class="cred-metric-value">{{ staleCount }}</div>
+              </div>
+              <div class="cred-metric">
+                <div class="cred-metric-label">应用层加密</div>
+                <div class="cred-metric-value">{{ encryptedCount }}</div>
+              </div>
+            </template>
             <div class="cred-metric">
               <div class="cred-metric-label">已过期</div>
               <div class="cred-metric-value">{{ expiredCount }}</div>
@@ -73,7 +133,7 @@
             </div>
           </div>
 
-          <div class="list-toolbar">
+          <div v-if="!isAgentSa" class="list-toolbar">
             <a-radio-group v-model="encFilter" type="button" size="small">
               <a-radio value="all">全部</a-radio>
               <a-radio value="enabled">已启用加密</a-radio>
@@ -84,9 +144,15 @@
 
           <a-spin :loading="loading">
             <div class="list-table-wrap">
-              <a-table :data="filteredApiKeys" :pagination="false" row-key="id" :bordered="false">
+              <a-table
+                :data="filteredApiKeys"
+                :pagination="false"
+                :table-layout-fixed="true"
+                row-key="id"
+                :bordered="false"
+              >
                 <template #columns>
-                  <a-table-column title="名称" :width="150" :ellipsis="true">
+                  <a-table-column title="名称" :width="120" :ellipsis="true">
                     <template #cell="{ record }">
                       <div class="name-cell">
                         <a
@@ -102,37 +168,28 @@
                   <a-table-column
                     title="令牌"
                     data-index="access_token_masked"
-                    :width="120"
+                    :width="100"
                     :ellipsis="true"
                   />
-                  <a-table-column title="Scopes" :ellipsis="true">
+                  <a-table-column :title="isAgentSa ? '可用能力' : 'Scopes'">
                     <template #cell="{ record }">
-                      <div v-if="record.scopes?.length" class="scope-tags">
-                        <a-tooltip
-                          v-for="s in visibleScopes(record.scopes)"
-                          :key="s"
-                          :content="s"
-                        >
-                          <a-tag size="small">{{ permLabel(s) }}</a-tag>
-                        </a-tooltip>
-                        <a-tooltip
-                          v-if="record.scopes.length > 3"
-                          :content="record.scopes.slice(3).join('\n')"
-                        >
-                          <a-tag size="small">+{{ record.scopes.length - 3 }}</a-tag>
-                        </a-tooltip>
-                      </div>
-                      <span v-else class="is-muted">-</span>
+                      <ApiKeyCapabilitySummary
+                        compact
+                        :agent-mode="isAgentSa"
+                        :scopes="record.scopes || []"
+                        :meta-by-code="scopeMetaByCode"
+                        :preview-limit="isAgentSa ? 2 : 3"
+                      />
                     </template>
                   </a-table-column>
-                  <a-table-column title="开放 API" :width="88">
+                  <a-table-column v-if="!isAgentSa" title="开放 API" :width="80">
                     <template #cell="{ record }">
                       <a-tooltip :content="openApiCoverageTip(record)">
                         <span class="openapi-cov">{{ openApiCoverageLabel(record) }}</span>
                       </a-tooltip>
                     </template>
                   </a-table-column>
-                  <a-table-column title="最近使用" :width="128">
+                  <a-table-column title="最近使用" :width="100">
                     <template #cell="{ record }">
                       <div class="usage-cell">
                         <a-tooltip
@@ -152,12 +209,18 @@
                       </div>
                     </template>
                   </a-table-column>
-                  <a-table-column title="过期" :width="100">
+                  <a-table-column title="过期" :width="108" :ellipsis="true">
                     <template #cell="{ record }">
-                      {{ formatExpire(record) }}
+                      <a-tooltip
+                        v-if="record?.expired_at"
+                        :content="formatTime(record.expired_at)"
+                      >
+                        <span>{{ formatExpire(record) }}</span>
+                      </a-tooltip>
+                      <span v-else>{{ formatExpire(record) }}</span>
                     </template>
                   </a-table-column>
-                  <a-table-column title="状态" :width="72">
+                  <a-table-column title="状态" :width="64">
                     <template #cell="{ record }">
                       <a-badge
                         :status="statusOf(record).status"
@@ -165,7 +228,7 @@
                       />
                     </template>
                   </a-table-column>
-                  <a-table-column title="加密" :width="100">
+                  <a-table-column v-if="!isAgentSa" title="加密" :width="88">
                     <template #cell="{ record }">
                       <a-tooltip :content="encTip(record)">
                         <a-tag
@@ -177,7 +240,7 @@
                       </a-tooltip>
                     </template>
                   </a-table-column>
-                  <a-table-column title="联动 Secret" :width="140" :ellipsis="true">
+                  <a-table-column v-if="!isAgentSa" title="联动 Secret" :width="120" :ellipsis="true">
                     <template #cell="{ record }">
                       <div class="linked-secrets">
                         <a-link
@@ -199,9 +262,28 @@
                       </div>
                     </template>
                   </a-table-column>
-                  <a-table-column title="操作" :width="112" align="center">
+                  <a-table-column title="操作" :width="208" align="center">
                     <template #cell="{ record }">
                       <div class="actions-cell">
+                        <a-tooltip
+                          :content="
+                            record.locked || record.expired
+                              ? '已失效，无法调整'
+                              : '调整 scopes（明文不变）'
+                          "
+                        >
+                          <span>
+                            <a-button
+                              type="text"
+                              size="small"
+                              :disabled="record.locked || record.expired"
+                              @click="goEdit(record)"
+                            >
+                              <template #icon><icon-edit /></template>
+                              调整能力
+                            </a-button>
+                          </span>
+                        </a-tooltip>
                         <a-tooltip :content="rotateTip(record)">
                           <span>
                             <a-button
@@ -238,12 +320,12 @@
                   </a-table-column>
                 </template>
                 <template #empty>
-                  <a-empty description="暂无 API Key">
+                  <a-empty :description="isAgentSa ? '还没有 Key，先签发一把再接入客户端' : '暂无 API Key'">
                     <a-tooltip :content="createBlockReason" :disabled="!createBlockReason">
                       <span class="hero-action-wrap">
                         <a-button type="primary" :disabled="!!createBlockReason" @click="goCreate">
                           <template #icon><icon-plus /></template>
-                          创建第一个 Key
+                          {{ isAgentSa ? '签发第一把 Key' : '创建第一个 Key' }}
                         </a-button>
                       </span>
                     </a-tooltip>
@@ -252,6 +334,20 @@
               </a-table>
             </div>
           </a-spin>
+
+          <section v-if="isAgentSa" class="agent-setup-section" aria-labelledby="agent-setup-title">
+            <header class="agent-setup-head">
+              <h2 id="agent-setup-title" class="agent-setup-title">{{ mcpSetupTitle }}</h2>
+              <p class="agent-setup-desc">
+                用户故事：签发 Key → 下载 MCP → 写配置 → 测通并启用（Local=Connected）→ Agent 对话里用自然语言问空间数据（模板 / 事件 / 失败任务等）。
+              </p>
+            </header>
+            <AgentClientSetupPanel
+              :namespace="nsCode"
+              :default-client="sa?.agent_client || 'cursor'"
+              :show-intro="false"
+            />
+          </section>
         </div>
       </div>
     </a-spin>
@@ -262,10 +358,14 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Message, Modal } from '@arco-design/web-vue'
-import { IconLeft, IconPlus, IconDelete, IconRefresh, IconMoreVertical } from '@arco-design/web-vue/es/icon'
+import { IconLeft, IconPlus, IconDelete, IconRefresh, IconMoreVertical, IconEdit } from '@arco-design/web-vue/es/icon'
 import API from '@/api'
+import AgentClientSetupPanel from '@/components/AgentClientSetupPanel.vue'
+import ApiKeyCapabilitySummary from '@/components/ApiKeyCapabilitySummary.vue'
 import { useFootprintBack } from '@/composables/useFootprintBack'
-import { ensurePermissionCatalog, permLabel } from '@/utils/perm'
+import { ensurePermissionCatalog } from '@/utils/perm'
+import { isAiAgentAccount } from '@/utils/agentClientGuides'
+import { agentClientLabel, ensureAiCatalog } from '@/utils/aiCatalog'
 
 const route = useRoute()
 const router = useRouter()
@@ -275,7 +375,11 @@ const saId = computed(() => route.params.saId)
 const { goBack } = useFootprintBack({
   name: 'ProjectDetail',
   params: { id: route.params.id },
-  query: { tab: 'credentials' },
+  query: {
+    tab: ['ai_reader', 'ai_agent'].includes(String(route.query.purpose || ''))
+      ? 'ai'
+      : 'credentials',
+  },
 })
 
 const bootLoading = ref(false)
@@ -285,6 +389,18 @@ const apiKeys = ref([])
 /** @type {import('vue').Ref<Record<string, {has_open_api?:boolean, open_endpoint_count?:number, display_name?:string}>>} */
 const scopeMetaByCode = ref({})
 const encFilter = ref('all')
+const nsCode = ref('')
+const auditReadsSaving = ref(false)
+
+const isAgentSa = computed(() => {
+  if (['ai_reader', 'ai_agent'].includes(String(route.query.purpose || ''))) return true
+  return isAiAgentAccount(sa.value)
+})
+
+const mcpSetupTitle = computed(() => {
+  const label = agentClientLabel(sa.value?.agent_client) || '客户端'
+  return `本机 ${label} 接入`
+})
 
 const filteredApiKeys = computed(() => {
   const list = apiKeys.value || []
@@ -304,6 +420,7 @@ const saName = computed(() => sa.value?.display_name || sa.value?.user_name || '
 const activeCount = computed(
   () => apiKeys.value.filter((k) => !k.locked && !k.expired).length,
 )
+
 const expiredCount = computed(
   () => apiKeys.value.filter((k) => !k.locked && k.expired).length,
 )
@@ -408,7 +525,10 @@ const formatRelative = (time) => {
 
 const formatExpire = (record) => {
   if (!record?.expired_at) return '永不过期'
-  return formatTime(record.expired_at)
+  const d = new Date(record.expired_at)
+  if (Number.isNaN(d.getTime())) return '—'
+  // 列表只显示日期，完整时间放 Tooltip，避免撑出横向滚动
+  return d.toLocaleDateString('zh-CN')
 }
 
 const goDetail = (record) => {
@@ -419,13 +539,19 @@ const goDetail = (record) => {
   })
 }
 
+const goEdit = (record) => {
+  if (!record?.id || record.locked || record.expired) return
+  router.push({
+    name: 'ServiceAccountApiKeyEdit',
+    params: { id: nsId.value, saId: saId.value, keyId: record.id },
+  })
+}
+
 const statusOf = (record) => {
   if (record.locked) return { status: 'danger', text: '已吊销' }
   if (record.expired) return { status: 'warning', text: '已过期' }
   return { status: 'success', text: '有效' }
 }
-
-const visibleScopes = (scopes = []) => scopes.slice(0, 3)
 
 const goCreate = () => {
   if (createBlockReason.value) {
@@ -435,6 +561,7 @@ const goCreate = () => {
   router.push({
     name: 'ServiceAccountApiKeyCreate',
     params: { id: nsId.value, saId: saId.value },
+    query: isAgentSa.value ? { purpose: 'ai_agent' } : {},
   })
 }
 
@@ -446,10 +573,51 @@ const goCredentialsHub = () => {
   })
 }
 
+const goAiTab = () => {
+  router.push({
+    name: 'ProjectDetail',
+    params: { id: nsId.value },
+    query: { tab: 'ai' },
+    hash: '#ai-ide',
+  })
+}
+
+const onAuditReadsChange = async (checked) => {
+  if (!sa.value?.id) return
+  auditReadsSaving.value = true
+  try {
+    const updated = await API.mcenter.UpdateServiceAccount(nsId.value, saId.value, {
+      display_name: sa.value.display_name || '',
+      description: sa.value.description || '',
+      audit_reads: !!checked,
+    })
+    if (updated && typeof updated === 'object') {
+      sa.value = { ...sa.value, ...updated, audit_reads: !!updated.audit_reads }
+    } else {
+      sa.value = { ...sa.value, audit_reads: !!checked }
+    }
+    Message.success(
+      checked
+        ? '已开启读也记审计：该智能体 Key 的 OpenAPI 读请求将写入操作记录'
+        : '已关闭读也记审计',
+    )
+  } catch {
+    /* axios 已 Toast */
+  } finally {
+    auditReadsSaving.value = false
+  }
+}
+
 const loadMeta = async () => {
   try {
     bootLoading.value = true
-    sa.value = await API.mcenter.ServiceAccountDetail(nsId.value, saId.value)
+    const [saView, ns] = await Promise.all([
+      API.mcenter.ServiceAccountDetail(nsId.value, saId.value),
+      API.mcenter.NamespaceDetail(nsId.value).catch(() => null),
+      ensureAiCatalog().catch(() => null),
+    ])
+    sa.value = saView
+    nsCode.value = saView?.primary_namespace || ns?.code || ''
   } catch {
     sa.value = null
   } finally {
@@ -476,6 +644,12 @@ const loadKeys = async () => {
   } finally {
     loading.value = false
   }
+}
+
+const refreshing = computed(() => bootLoading.value || loading.value)
+
+const refreshPage = async () => {
+  await Promise.all([loadMeta(), loadKeys()])
 }
 
 const linkedHint = (record) => {
@@ -599,6 +773,91 @@ onMounted(async () => {
   margin-bottom: 12px;
 }
 
+.agent-path {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 0;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border-2);
+  background: var(--color-fill-1);
+}
+
+.agent-path-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--color-text-3);
+}
+
+.agent-path-step.is-done,
+.agent-path-step.is-current {
+  color: var(--color-text-1);
+}
+
+.agent-path-step.is-current {
+  font-weight: 600;
+}
+
+.agent-path-no {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-3);
+  background: var(--color-fill-2);
+  border: 1px solid var(--color-border-2);
+}
+
+.agent-path-step.is-done .agent-path-no,
+.agent-path-step.is-current .agent-path-no {
+  color: var(--color-primary-6);
+  border-color: rgb(var(--primary-6));
+  background: var(--color-primary-light-1);
+}
+
+.agent-path-sep {
+  width: 24px;
+  height: 1px;
+  margin: 0 8px;
+  background: var(--color-border-2);
+}
+
+.agent-setup-section {
+  margin-top: 20px;
+  padding: 20px;
+  border: 1px solid var(--color-border-2);
+  background: var(--color-bg-2);
+}
+
+.agent-setup-head {
+  margin-bottom: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--color-border-2);
+}
+
+.agent-setup-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-wrap: balance;
+  color: var(--color-text-1);
+}
+
+.agent-setup-desc {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.55;
+  text-wrap: pretty;
+  color: var(--color-text-3);
+}
+
 .list-toolbar {
   margin: 0 0 12px;
 }
@@ -610,11 +869,28 @@ onMounted(async () => {
   margin-bottom: 16px;
 }
 
+.cred-summary.is-agent {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
 .cred-metric {
   padding: 14px 16px;
   border: 1px solid var(--color-border-2);
   background: var(--color-bg-2);
   min-width: 0;
+}
+
+.cred-metric-switch {
+  margin-top: 8px;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+.cred-metric-hint {
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--color-text-3);
 }
 
 .cred-metric-label {
@@ -635,19 +911,30 @@ onMounted(async () => {
   word-break: break-all;
 }
 
-.scope-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+.list-table-wrap :deep(.arco-table-td) {
+  vertical-align: top;
+}
+
+.list-table-wrap :deep(.arco-table-td .ak-cap) {
+  min-width: 0;
   max-width: 100%;
-  overflow: hidden;
+}
+
+.list-table-wrap :deep(.arco-table-content-scroll-x) {
+  overflow-x: hidden !important;
+}
+
+.list-table-wrap :deep(.arco-scrollbar-track-direction-horizontal) {
+  display: none !important;
 }
 
 .actions-cell {
   display: inline-flex;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: center;
   gap: 0;
+  white-space: nowrap;
 }
 
 .is-muted {

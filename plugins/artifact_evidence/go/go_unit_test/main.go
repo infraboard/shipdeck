@@ -44,12 +44,20 @@ func main() {
 	status = m.status()
 	summary = m.summary()
 	if reportLocal != "" && cfg.ReportPath == "" {
-		// 本地临时报告路径仅作排障提示，不上报为 report_uri（需对象存储）
 		fmt.Printf("[go_unit_test] local report: %s\n", reportLocal)
 	}
 
+	productHTML := ""
+	rep := buildUnitProductReport(cfg, m)
+	if path, werr := common.WriteUnitProductReport(rep); werr != nil {
+		fmt.Printf("[go_unit_test] write product report warn: %v\n", werr)
+	} else {
+		productHTML = path
+		fmt.Printf("[go_unit_test] product report: %s (cases=%d failures=%d)\n", path, len(rep.Cases), len(rep.Failures))
+	}
+
 	payload := cfg.BasePayload("unit_test", status, summary, extra)
-	common.AttachReport(cfg, &payload, cfg.ReportPath, reportLocal)
+	common.AttachReport(cfg, &payload, productHTML, cfg.ReportPath, reportLocal)
 	if err := common.PostEvidence(cfg, payload); err != nil {
 		fatal(err)
 	}

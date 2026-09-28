@@ -163,6 +163,19 @@ claim(next) 成功
 **in-flight**：该 `schedule_id` 存在 `status=received` 的 CronRecord。  
 Manual 同样遵守。
 
+#### 与流水线准入闸（模板 `overlap_policy`）的关系
+
+两层独立，勿混为一谈。矩阵见 [`../pipeline/ADMISSION_DESIGN.md`](../pipeline/ADMISSION_DESIGN.md) §7.6：
+
+| Crontab | 模板 | 说明 |
+|---------|------|------|
+| `forbid` | * | cron 层先挡叠触发 |
+| `allow` | `forbid` | 可 409；cron record 记失败 |
+| `allow` | `queue` | 允许但危险：cron 可 SUCCESS 且 Message 含「等待资源组」；靠 waiting 深度监控 |
+| `allow` | `replace` | 系统触发 **强制降级 queue**（仅 manual 可真正 replace） |
+
+建议：高频 cron 用 crontab `forbid`；避免 `allow + queue + coalesce=none`。
+
 ### 5.2 MisfirePolicy（漏跑）
 
 对齐 Quartz 一类语义：
@@ -309,7 +322,7 @@ history_keep_failed_max
 
 - `job`：`job_id`/`job_name` + `env_name` → `RunTask`  
 - `pipeline_template`：`template_id` + params → `RunPipeline`  
-- 不支持 `trigger_policy`
+- `trigger_policy`：挂已有触发策略 → `FirePolicy`（准入 waiting 时 CronRecord.Message 须含「等待资源组」）
 
 ### 与 Secret 轮转
 

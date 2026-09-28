@@ -21,6 +21,8 @@ export function toPipelineExportPayload(tpl) {
     notify_webhook_url: String(tpl.notify_webhook_url || '').trim(),
     timeout_second: Number(tpl.timeout_second) > 0 ? Number(tpl.timeout_second) : 0,
     concurrency_group: String(tpl.concurrency_group || '').trim(),
+    lock_scope: String(tpl.lock_scope || '').trim(),
+    overlap_policy: String(tpl.overlap_policy || 'forbid').trim() || 'forbid',
     workspace_backend: String(tpl.workspace_backend || 'local').trim() || 'local',
     workspace_gc: String(tpl.workspace_gc || 'on_success').trim() || 'on_success',
     workspace_object_uri: String(tpl.workspace_object_uri || '').trim(),

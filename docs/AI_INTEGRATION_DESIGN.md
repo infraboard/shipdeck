@@ -1,10 +1,18 @@
 # ShipDeck × AI 集成设计
 
 > **状态**：**工程主线已闭合**（2026-09-09）— P0～P3 + MCP + Runbook + 告警握手 + ChatOps ingress + 空间配额/LLM CRUD + 前端「AI / 助手」Tab。  
-> **设计增强（P4）**：**评审结论已冻结** — 见 [`AI_AGENT_AUTHZ_DESIGN.md`](../server/ai/AI_AGENT_AUTHZ_DESIGN.md)；待 P4a 起落地。  
+> **设计增强（P4）**：**评审结论已冻结** — 见 [`AI_AGENT_AUTHZ_DESIGN.md`](../server/ai/AI_AGENT_AUTHZ_DESIGN.md)；P4 主线已落地。  
+> **CD 一等用户**：[AI_CD_FIRST_CLASS.md](./AI_CD_FIRST_CLASS.md) I1–V6 已闭环（C7 环境缺口）。  
 > **状态栏「明确不做」修订**：无审计写仍禁止；**有审计的高危写改由项目授权 + 醒目提醒**，平台不代决策。Bot 长连接托管；现场 A5-3；P5 用户委托。Secret / 自管 Key / chat 对 API Key 仍硬禁。
 > 归属：跨域 — **`server/ai`**（assistant / provider / mcp / …）+ `mcenter` + `flow` + `mdeploy` + `web`。  
-> 相关：[AUTHZ_DESIGN.md](../server/mcenter/AUTHZ_DESIGN.md)、[artifact DESIGN](../server/flow/artifact/DESIGN.md)、[mdeploy DESIGN](../server/mdeploy/DESIGN.md)、[OBJECT_STORAGE_DESIGN.md](../server/cmdb/facility/OBJECT_STORAGE_DESIGN.md)、[AI_AGENT_AUTHZ_DESIGN.md](../server/ai/AI_AGENT_AUTHZ_DESIGN.md)。
+> 相关：[产品说明 §3](./产品说明.md)、[AUTHZ_DESIGN.md](../server/mcenter/AUTHZ_DESIGN.md)、[artifact DESIGN](../server/flow/artifact/DESIGN.md)、[mdeploy DESIGN](../server/mdeploy/DESIGN.md)、[OBJECT_STORAGE_DESIGN.md](../server/cmdb/facility/OBJECT_STORAGE_DESIGN.md)、[AI_AGENT_AUTHZ_DESIGN.md](../server/ai/AI_AGENT_AUTHZ_DESIGN.md)、[TEAM_AI_PROFILE_DESIGN.md](../server/ai/TEAM_AI_PROFILE_DESIGN.md)（空间 AI 资源中心，已拍板，待落地）。
+
+## 产品定调（上位，不在本文另起叙事）
+
+ShipDeck 是 **人和 AI 一起交付** 的平台：日常在 IDE 跟 AI 完成交付；要人点头时，再打开控制台。  
+控制台给人审批、开钥匙、值班；面向 AI 的能力目录才是日常主路径。页面可以按问题来展示，权限和上线规则不能随聊天改写。
+
+本文只回答工程问题：身份怎么分、Pack 怎么裁、MCP/OpenAPI 怎么开、写怎么审计。产品「为什么」见 [产品说明 §3](./产品说明.md)。
 
 ## 一句话
 
@@ -12,7 +20,7 @@
 客户用 Agent 编排这些能力形成 AIOps 式闭环——**允许**；风险由项目方在授权时看到醒目提醒后自行决定。详见 [AI_AGENT_AUTHZ_DESIGN.md](../server/ai/AI_AGENT_AUTHZ_DESIGN.md) §0 / §5。  
 两条一等消费路径并列：  
 1. **页内助手**（运维现场：失败页 / 发布页）→ **当前用户会话**；  
-2. **IDE / MCP / OpenAPI**（Cursor 等）→ 空间 **SA + API Key**；**模型在客户端**；**默认 `ai_reader` 只读**，项目方可授权扩写（见 P4）。  
+2. **项目智能体 / MCP / OpenAPI**（Cursor、GitHub Copilot、Codex、Claude Desktop 等）→ 空间 **SA + API Key**；**模型在客户端**；**默认 `ai_reader` 只读**，项目方可授权扩写（见 P4）。  
 大模型（仅页内路径）：**OpenAI 兼容出口 + 可选网关（如 LiteLLM）+ Secret 持钥 + 规则降级**；P0 可无上游模型。  
 共享 **Context Pack**（含 **SCM 字段**、可选 **空间 Runbook**）；页内靠 Context Ref，IDE 靠 MCP / 直调 OpenAPI；P2 与外部 AIOps 做 **告警→变更握手**，可选 **ChatOps 只读入口**。
 
@@ -825,7 +833,7 @@ assistant:
 
 ### 工程闭合（前端 / 运维面）
 
-- [x] 空间详情 Tab「AI / 助手」：配额、大模型、Runbook、**IDE / Cursor 接入引导**（身份仍在项目凭证）  
+- [x] 空间详情 Tab「AI / 助手」：配额、大模型、Runbook、**项目智能体接入引导**（Cursor / Copilot / Codex 等；身份仍在项目凭证）  
 - [x] **AI 集成工程主线闭合**：边界外项见状态栏「明确不做」  
 
 ### P4（设计已冻结 — 按阶段闸落地）
@@ -837,7 +845,7 @@ assistant:
 - [x] **A0**：`required_approval` 字段 + 流量写样板 Metadata + Diff「需审批」  
 - [x] P4a-risk-catalog：`agent_risk` + 高危 Key 强制 TTL  
 - [x] P4a-audit：事件 actor/credential 标签（SA/Key）；**阶段末**：`RequiredAudit` 中间件落 `api.audit` + `via`  
-- [x] P4b：L1/L2/L2r/Lt/L3 curated 内置角色（`ai_knowledge_writer` / `ai_dev_*` / `ai_tester` / `ai_ops`）  
+- [x] P4b：L1/L2/L2r/Lt/L3 curated 内置角色（`ai_knowledge_writer` / `ai_dev_*` / `ai_tester` / `ai_ops`）；Ld `ai_debug` 仅系统管理员  
 - [x] **P4c**：知识写对 API Key 开放 + 审计；MCP/L1 文档；IDE 卡档位；`call_openapi`（via=mcp）  
 - [x] **P4d / A1**：pending + Web 审批页 + `X-Execution-Approval` 重放（ticket 脱敏 / 原子消费 / Query 匹配）  
 - [x] A2：站内审批待办（铃铛 / 工作台 / AI Tab）  

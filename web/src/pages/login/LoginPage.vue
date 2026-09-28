@@ -16,16 +16,16 @@
               <h1 class="brand-name">
                 <span class="brand-name-accent">研发交付</span>平台
               </h1>
-              <p class="brand-slogan">DevOps Delivery Platform</p>
+              <p class="brand-slogan">先进，强大，始终可控</p>
             </div>
           </div>
 
           <h2 class="brand-headline">
-            统一研发交付入口
-            <span>安全 · 高效 · 可观测</span>
+            让软件交付，进入 AI 时代
+            <span>先进，强大，始终可控</span>
           </h2>
           <p class="brand-desc">
-            登录后即可管理流水线、部署任务与团队协作，让每一次发布都稳定可控。
+            从开发到上线，AI 在你熟悉的工作方式里推进。关键决策仍由人确认。
           </p>
 
           <ul class="brand-features">
@@ -117,7 +117,7 @@
           </a-form>
         </div>
 
-        <p class="login-footer">© 2026 研发交付平台 · 让软件交付更高效</p>
+        <p class="login-footer">© 2026 研发交付平台 · 人和 AI 一起交付</p>
       </section>
     </div>
   </div>
@@ -159,9 +159,9 @@ const form = ref({
 })
 
 const highlights = [
-  { icon: IconSync, title: '流水线一目了然', desc: '构建、测试、部署状态实时可见' },
-  { icon: IconSafe, title: '企业级安全', desc: '统一身份认证与权限管控' },
-  { icon: IconDashboard, title: '交付数据驱动', desc: '发布效率与质量指标一屏掌握' },
+  { icon: IconDashboard, title: '先进', desc: '交付进入 AI 时代，日常在你熟悉的工作方式里完成' },
+  { icon: IconSync, title: '强大', desc: '从开发、验证到上线，一次迭代可以被真正推下去' },
+  { icon: IconSafe, title: '可控', desc: '关键决策由人确认。先稳妥接入，再按需要放开能力' },
 ]
 
 const oauthProviders = [
@@ -320,8 +320,7 @@ const handleSubmit = async (data) => {
       margin: 4px 0 0;
       font-size: 12px;
       opacity: 0.78;
-      letter-spacing: 0.6px;
-      text-transform: uppercase;
+      letter-spacing: 0.02em;
     }
   }
 

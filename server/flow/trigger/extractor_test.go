@@ -9,6 +9,8 @@ func TestDefaultEventParams(t *testing.T) {
 		Commit:         "abc",
 		PullRequestID:  9,
 		MRTargetBranch: "develop",
+		MRTargetCommit: "baseSHA",
+		MRSourceCommit: "headSHA",
 	}
 	m := DefaultEventParams(ev)
 	if m["app_id"] != "app-1" || m["git_branch"] != "main" || m["git_commit"] != "abc" {
@@ -16,6 +18,21 @@ func TestDefaultEventParams(t *testing.T) {
 	}
 	if m["pr_id"] != 9 || m["mr_target_branch"] != "develop" {
 		t.Fatalf("%v", m)
+	}
+	if m["base_ref"] != "baseSHA" || m["compare_ref"] != "headSHA" {
+		t.Fatalf("want base/compare from MR commits, got %v", m)
+	}
+
+	push := &ExtractedEvent{Commit: "after1", BeforeCommit: "before1"}
+	pm := DefaultEventParams(push)
+	if pm["base_ref"] != "before1" || pm["compare_ref"] != "after1" {
+		t.Fatalf("push base/compare: %v", pm)
+	}
+
+	branchOnly := &ExtractedEvent{MRTargetBranch: "main", Commit: "c1"}
+	bm := DefaultEventParams(branchOnly)
+	if bm["base_ref"] != "origin/main" {
+		t.Fatalf("want origin/main fallback, got %v", bm)
 	}
 }
 

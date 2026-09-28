@@ -1,7 +1,10 @@
 package api
 
 import (
+	"net/http"
+
 	"github.com/infraboard/shipdeck/server/flow/blueprint"
+	"github.com/infraboard/shipdeck/server/flow/pipeline"
 	"github.com/infraboard/shipdeck/server/mcenter/namespace"
 	"github.com/infraboard/shipdeck/server/mcenter/token"
 
@@ -172,6 +175,9 @@ func (h *BlueprintRestfulApiHandler) RunBlueprintPipeline(r *restful.Request, w 
 	if err != nil {
 		response.Failed(w, err)
 		return
+	}
+	if pt != nil && pipeline.NormalizeAdmissionState(pt.AdmissionState) == pipeline.ADMISSION_STATE_WAITING {
+		w.WriteHeader(http.StatusAccepted)
 	}
 	response.Success(w, pt)
 }

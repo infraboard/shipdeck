@@ -44,3 +44,8 @@ export function labelOf(options, value, fallback = '-') {
   const hit = (options || []).find((o) => o.value === value)
   return hit?.label || value || fallback
 }
+
+export function colorOf(options, value, fallback = 'gray') {
+  const hit = (options || []).find((o) => o.value === value)
+  return hit?.color || fallback
+}

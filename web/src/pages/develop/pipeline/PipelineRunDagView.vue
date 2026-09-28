@@ -1,7 +1,11 @@
 <template>
   <div
     class="pipeline-run-dag-view"
-    :class="{ 'is-primary': primary, 'is-locked': interactionLocked }"
+    :class="{
+      'is-primary': primary,
+      'is-fullscreen': fullscreen,
+      'is-locked': interactionLocked,
+    }"
   >
     <VueFlow
       v-if="nodes.length"
@@ -72,6 +76,8 @@ const props = defineProps({
   clearSelectionOnPaneClick: { type: Boolean, default: true },
   /** 主视野模式：全宽 + 自适应高度，用于运行详情页 */
   primary: { type: Boolean, default: false },
+  /** 父级全屏时铺满剩余高度 */
+  fullscreen: { type: Boolean, default: false },
   height: { type: String, default: '' },
   fitTrigger: { type: Number, default: 0 },
   focusNodeId: { type: String, default: '' },
@@ -192,6 +198,11 @@ const onPaneClick = () => {
   border: none;
 }
 
+.pipeline-run-dag-view.is-primary.is-fullscreen {
+  height: 100%;
+  min-height: 0;
+}
+
 .pipeline-run-dag-view.is-locked {
   cursor: default;
 }
@@ -201,8 +212,10 @@ const onPaneClick = () => {
   height: 100%;
 }
 
-/* 起点左侧 / 终点右侧：彻底隐藏外侧连接点（v-if + CSS 双保险） */
+/* 起点无入 / 终点无出：隐藏外侧连接点（TB：顶/底；兼容旧 LR：左/右） */
+.pipeline-run-dag-view :deep(.vue-flow__node.dag-node-root .vue-flow__handle-top),
 .pipeline-run-dag-view :deep(.vue-flow__node.dag-node-root .vue-flow__handle-left),
+.pipeline-run-dag-view :deep(.vue-flow__node.dag-node-leaf .vue-flow__handle-bottom),
 .pipeline-run-dag-view :deep(.vue-flow__node.dag-node-leaf .vue-flow__handle-right) {
   display: none !important;
   opacity: 0 !important;

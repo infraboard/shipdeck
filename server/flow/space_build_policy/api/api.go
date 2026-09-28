@@ -46,7 +46,6 @@ func (h *SpaceBuildPolicyRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMcenterNamespaceManage)).
-		Metadata(middleware.OpenAPI(true)).
 		Reads(spacebuildpolicy.UpsertSpaceBuildPolicyRequest{}).
 		Writes(spacebuildpolicy.SpaceBuildPolicy{}).
 		Returns(200, "OK", spacebuildpolicy.SpaceBuildPolicy{}))

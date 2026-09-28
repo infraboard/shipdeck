@@ -11,7 +11,7 @@
             <a-tag color="purple" size="medium">全链路</a-tag>
           </div>
           <p class="detail-hero-desc">
-            一次为多个服务开发布会话，共用同一个发布标记。创建后到工作台：各成员会话部署 / 切流 / 验证 →（如有入口）同步染色 → 办结。
+            一次为多个服务开发布会话，共用同一个发布标记。创建后到工作台：各成员会话部署 / 切流 / 验证 → 办结（入口会话仍在时自动写入 x-release-tag）。
           </p>
         </div>
         <div class="detail-hero-actions">
@@ -38,7 +38,7 @@
               <ol class="wizard-tip-steps">
                 <li>选环境与会话类型（金丝雀 / 灰度 / 蓝绿）</li>
                 <li>至少加 2 个「服务 + 泳道」成员；可选模板预填顺序与阶段</li>
-                <li>建议指定一个入口成员，办结前要给它同步网关染色</li>
+                <li>建议指定一个入口成员；办结时若会话仍在会自动写入 x-release-tag</li>
                 <li>创建后进入工作台，按成员「看会话」推进，全部验证后再办结</li>
               </ol>
             </a-alert>
@@ -194,7 +194,7 @@
             <div class="form-section-head">
               <div class="form-section-title">3. 入口网关（建议配置）</div>
               <p class="form-section-desc">
-                指定流量先进来的成员。办结前需在工作台点「同步入口染色」，把发布标记写入入口网关；办结后会清理。
+                指定流量先进来的成员。会话仍进行时可同步 x-release-tag；办结时若还能注入会自动写入，办结后清理。灰度 Header 白名单在各成员会话内操作。
               </p>
             </div>
             <div class="form-grid">

@@ -445,7 +445,13 @@ func ExplainArtifactQuality(pack *ContextPack, presetPrompt string) *RuleAnswer 
 			}
 			if hasReport {
 				if kind == "coverage" {
-					line += "（有增量/覆盖报告：用 get_report_excerpt 读文末「待补测行 / AI digest」指导补测）"
+					line += "（有增量/覆盖报告：用 list_uncovered_lines 取未覆盖清单指导补测）"
+				} else if kind == "image_scan" {
+					line += "（有漏洞明细：用 list_image_findings 取 CVE/包/修复版本；页内点「查看漏洞明细」）"
+				} else if kind == "sast" {
+					line += "（有 SAST 明细：用 list_sast_findings 取规则/file:line/修复建议；页内点「查看 SAST 明细」）"
+				} else if kind == "sca" {
+					line += "（有 SCA 明细：用 list_sca_findings 取 OSV/模块/修复版本；页内点「查看 SCA 明细」）"
 				} else {
 					line += "（有全文报告，可用 get_report_excerpt）"
 				}
@@ -527,6 +533,30 @@ func ExplainGeneric(pack *ContextPack, presetPrompt string) *RuleAnswer {
 		if kind != "" || id != "" {
 			b.WriteString(fmt.Sprintf("- 当前可选绑定：`%s` / `%s`\n\n", firstNonEmpty(kind, "-"), firstNonEmpty(id, "-")))
 		}
+	}
+
+	if raw, ok := pack.Resources["space_ai_playbooks"].([]any); ok && len(raw) > 0 {
+		b.WriteString("### 作业提问手册\n")
+		for _, item := range raw {
+			kb, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			title, _ := kb["title"].(string)
+			id, _ := kb["id"].(string)
+			aud, _ := kb["audience"].(string)
+			body, _ := kb["body"].(string)
+			b.WriteString(fmt.Sprintf("- **%s**", firstNonEmpty(title, id)))
+			if aud != "" {
+				b.WriteString("（" + aud + "）")
+			}
+			b.WriteString("\n")
+			if body != "" {
+				b.WriteString(truncateRunes(body, 400))
+				b.WriteString("\n")
+			}
+		}
+		b.WriteString("\n")
 	}
 
 	if len(pack.Knowledge) > 0 {
@@ -818,11 +848,11 @@ func coverageImproveHint(pack *ContextPack) string {
 			b.WriteString("- 已有 coverage 证据。")
 		}
 		if hasReport && eid != "" {
-			b.WriteString(fmt.Sprintf(" 在制品页点「查看增量覆盖」看绿/红行；或对证据 `%s` 调用 **get_report_excerpt** 读文末 **待补测行 / AI digest**。\n", eid))
+			b.WriteString(fmt.Sprintf(" 在制品页点「查看增量覆盖」看绿/红行；或对证据 `%s` 调用 **list_uncovered_lines** 取结构化未覆盖清单（优先于 get_report_excerpt）。\n", eid))
 		} else if hasReport {
-			b.WriteString(" 在制品页打开「查看增量覆盖」，或用 **get_report_excerpt** 读取未覆盖行。\n")
+			b.WriteString(" 在制品页打开「查看增量覆盖」，或用 **list_uncovered_lines** 读取未覆盖行。\n")
 		} else {
-			b.WriteString(" 流水线需配置 `base_ref` 并重新上报，才会生成增量报告。\n")
+			b.WriteString(" 流水线需配置 `base_ref`（MR 事件会自动注入）并重新上报，才会生成增量报告。\n")
 		}
 		return b.String()
 	}

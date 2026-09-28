@@ -1,13 +1,15 @@
 # Agent 授权与可写 API（方案 F 增强）
 
 > **状态**：**P4 主线已落地**（2026-09-10）；阶段末 Review 后已补强硬禁服务端 Enforce、ticket 脱敏/原子消费、RequiredAudit 中间件、`required_approval` OpenAPI 扩展。  
+> **进行中**：无。CD 一等用户走 CD + Demo 全覆盖见 [AI_CD_FIRST_CLASS.md](../../docs/AI_CD_FIRST_CLASS.md)（I1–V6 已闭环；C7 环境缺口）。Ld / Debug / CD OpenAPI **以该文为准**；A4 / AUTHZ / mdeploy 指针已回写。  
 > **上位**：[AI_INTEGRATION_DESIGN.md](../../docs/AI_INTEGRATION_DESIGN.md) §2 / §3 / §8 / §11  
 > **依赖**：[AUTHZ_DESIGN.md](../mcenter/AUTHZ_DESIGN.md)（SA / API Key / scopes / `open_to_api_key`）、[AI_READER_SETUP.md](./AI_READER_SETUP.md)、[MCP.md](./mcp/MCP.md)、[API_EXECUTION_APPROVAL.md](../mcenter/API_EXECUTION_APPROVAL.md)
 
 ## 一句话
 
-**产品主推且唯一 Agent 路径：项目（空间）机器身份** — SA + API Key 开放本项目能力；默认 `ai_reader`，项目方可授权扩写（危险能力授权时醒目提醒、不代决策）。  
-**不做个人 Agent** — 项目侧多 SA / 多 Key / 档位已覆盖「多人、主备、异权」；个人 PAT 只保留脚本/API，**不**作为 Cursor/Agent 产品路径（无 `allow_personal_agent`、无并列入口）。  
+**产品主推且唯一 Agent 路径：项目智能体（空间机器身份）** — SA + API Key 开放本项目能力；默认 `ai_reader`，项目方可授权扩写（危险能力授权时醒目提醒、不代决策）。  
+接入面为 **MCP / OpenAPI**，不绑定单一 IDE：Cursor、GitHub Copilot、Codex、Claude Desktop 等凡支持 MCP 或直调 HTTP 的客户端均可。  
+**不做个人 Agent** — 项目侧多 SA / 多 Key / 档位已覆盖「多人、主备、异权」；个人 PAT 只保留脚本/API，**不**作为产品路径（无 `allow_personal_agent`、无并列入口）。  
 平台硬禁：Secret 明文、自管 Key、刷 chat、鉴权旁路。
 
 ---
@@ -148,7 +150,7 @@ IDE / n8n / 自建 Agent ── 空间 SA + API Key ── 权限 = SA 角色 �
 | A1 | **不**把空间 API Key 放进浏览器 / 页内助手 |
 | A2 | Agent **不**走 `/assistant/chat`（模型仍在客户端；平台不代付） |
 | A3 | 扩权 = **改 SA 绑定角色 / Key scopes**，不发明第二套 ACL |
-| A4 | 路由级门禁不变：`RequiredPerm` + `open_to_api_key`；Key **永不旁路** |
+| A4 | 路由级门禁不变：`RequiredPerm` + `open_to_api_key`；Key **永不旁路 RequiredPerm**。**例外**：`[ai_agent] debug=true` 且绑了 **Ld `ai_debug`**（仅系统管理员）时可越过 `open_to_api_key` 并忽略 scopes 裁剪；硬禁与 `required_approval` 仍生效。CD 铺路白名单与「关」列见 [AI_CD_FIRST_CLASS.md](../../docs/AI_CD_FIRST_CLASS.md) §4.1 / §7.1（admit / 单元写 / 网关写 / 策略 PUT / Program 直连 / 单元页直发 / deploy_control **不对 Key 开**；L3 包仍保留 `deploy:write` / `gateway:manage`）。 |
 
 > **本期不做「用户委托 / 代真人行事」**（OAuth 设备码、权限=某用户）。标记为 **P5 候选**（§9），避免与现网 SA 模型纠缠。
 
@@ -166,6 +168,7 @@ IDE / n8n / 自建 Agent ── 空间 SA + API Key ── 权限 = SA 角色 �
 | L2r | **AI 研发助手 + 可跑** | `ai_dev_runner` | L2 + run | **单独档**；中～高危 |
 | Lt | **AI 测试助手** | `ai_tester` | 测试向只读 + 可跑批核验；**无发布/流量写** | 中危 Diff + 确认 |
 | L3 | **AI 运维助手** | `ai_ops` | 发布/部署/实例/网关/流量写子集 | **高危红色确认**；项目方自担 |
+| Ld | **AI Debug** | `ai_debug` | L2r ∪ L3 写包 + 运行时注入 `cmdb.*:read`；非硬禁路由 Debug 表面全开 | **须** `application.toml` `[ai_agent] debug=true`（默认关）**且**系统管理员绑定。空间策略管不到。生产保持关闭。 |
 | Lx | **自定义** | 任意无硬禁空间角色组合 | ⊆ 管理员勾选 | Diff + 按风险级提醒 |
 
 > **冻结（原开放问题 2）**：禁止「一键绑完整 `biz_dev` / `biz_test` / `biz_ops`」——人类业务角色常含 chat / Secret / 自管 SA。测试用 `ai_tester`，运维用 `ai_ops`；自定义仍可精细勾选无硬禁角色。
@@ -178,6 +181,7 @@ IDE / n8n / 自建 Agent ── 空间 SA + API Key ── 权限 = SA 角色 �
 | L2 / L2r | **不**整包 `biz_dev`；用 `ai_dev_*`；run 必须 L2r |
 | Lt | **不**整包 `biz_test`；用 `ai_tester`（可 run，无发布写） |
 | L3 | **不**整包 `biz_ops`；用 `ai_ops`（无 Secret / SA / 成员治理 / chat） |
+| Ld | **平台 Debug**：Ensure `ai_debug`；**默认关**（`[ai_agent] debug=false`）。打开后仍仅 `admin` 可绑定；ns_admin 不能开。配置关闭时残留角色不生效（不注入、不越过 OpenAPI）。 |
 | `ns_admin` / Owner 级能力 | **不提供一键档位**；仅 Lx 自定义，且凡含高危走 §5.4 |
 
 ### 4.2 与「完整所有 API」的关系
@@ -186,11 +190,13 @@ IDE / n8n / 自建 Agent ── 空间 SA + API Key ── 权限 = SA 角色 �
 
 ```text
 Agent 可见面 = { endpoint | open_to_api_key } ∩ { perm ∈ Key.scopes ⊆ SA.effective }
+
+Debug 可见面（Ld）= { endpoint | perm 非硬禁 } ∩ { perm ∈ SA.effective ∪ cmdb.env/facility/resource:read }
 ```
 
-- 未 `OpenAPI` 的人机会话接口：Agent **永远调不到**（正确）。  
-- 要扩大结合力：优先把「合理机器可调」的写接口补 `OpenAPI(true)` + `RequiredAudit`，而不是给 Key 旁路。  
-- 发现入口：已有 `GET /assistant/catalog` + `search_openapi`（`granted` / `grant_blocker`）。
+- 未 `OpenAPI` 的人机会话接口：普通 Agent **调不到**。Ld Debug 作为平台例外可调（仍须 `RequiredPerm`，硬禁除外）。  
+- 要扩大 L3 结合力：优先把「合理机器可调」的写接口补 `OpenAPI(true)` + `RequiredAudit`（发版单 / 发布会话 / 流量直调已按此开放；切流等仍 `required_approval`）。  
+- 发现入口：已有 `GET /assistant/catalog` + `search_openapi`（`granted` / `grant_blocker`）；Debug 时 `credential.debug_surface=true`。
 
 ---
 
@@ -238,7 +244,7 @@ Agent 可见面 = { endpoint | open_to_api_key } ∩ { perm ∈ Key.scopes ⊆ S
 
 | 规则 | 决策 |
 |------|------|
-| H1 | 含 **high** 风险能力的升档 / 自定义保存：须持 `mcenter.service_account:manage`（通常 ns_admin / 被授权者）。**不**限制为仅 Owner——避免单点；Owner 可通过成员治理收回 ns_admin。 |
+| H1 | 含 **high** 风险能力的升档 / 自定义保存：须持 `mcenter.service_account:manage`（通常 ns_admin / 被授权者）。**不**限制为仅 Owner——避免单点；Owner 可通过成员治理收回 ns_admin。**例外**：Ld `ai_debug` 须平台 `[ai_agent] debug=true` **且**系统管理员新绑。 |
 | H2 | **P4a 不做双人审批**（成本高）；高危用 **红色确认 + 打字确认**（如输入空间 code）代替。P4+ 若合规需要再加 SoD。 |
 | H3 | 该 SA **有效权限含任一 high** 时：新签 API Key **必须设过期**（建议默认 90 天，上限 180 天）；禁止「永不过期」。 |
 | H4 | 仅 L0/L1（无 high）的 Key：过期策略跟现网 API Key（可永不过期或可选 TTL）。 |
@@ -320,7 +326,7 @@ Agent 只是调用方之一（与脚本、误操作、CI 同源契约）。
 | 规则 | 说明 |
 |------|------|
 | W1 | 凡 **写类** OpenAPI（`*:manage` / `*:run` / 创建删除）对 API Key 调用：**必须** `RequiredAudit=true` |
-| W2 | AI 档位 ≥ L1 的 SA：可选「读也记审计」开关（默认关；排障时开） |
+| W2 | AI 档位 ≥ L1 的 SA：可选「读也记审计」开关（默认关；排障时开）→ SA `extras.audit_reads` + Key extras；中间件 `RecordOptInReadAudit`（`audit_mode=read_opt_in`） |
 | W3 | 操作记录支持筛选：`主体=服务账号` / `凭证=API Key` / 关键字 `Agent` |
 | W4 | 空间 AI Tab 增加「最近 Agent 操作」摘要（链到操作记录，不另造审计库） |
 
@@ -417,7 +423,7 @@ Agent 只是调用方之一（与脚本、误操作、CI 同源契约）。
 | 1b | **A0** | ✅ Endpoint `required_approval` + 样板流量写 API + Diff「需审批」标 | 字段可查；授权展示有标；**仍无** pending 执行 | ∥ P4a |
 | 2 | **P4a-risk-catalog** | ✅ Permission.`agent_risk` Ensure + 高危 Key 强制 TTL | catalog 可查；含 high 的 Key 不可永不过期 | 紧随 P4a |
 | 3 | **P4a-audit** | ✅ 事件 `actor_kind`/`credential_*` 标签（SA/Key 路径） | 可按 token_id / 服务账号筛 | 可与 2 交错 |
-| 4 | **P4b** | ✅ L1/L2/L2r/Lt/L3 curated 角色 Ensure（含 `ai_tester` / `ai_ops`） | 少绑整包 biz_* | 依赖档位 UX |
+| 4 | **P4b** | ✅ L1/L2/L2r/Lt/L3 curated 角色 Ensure（含 `ai_tester` / `ai_ops`）；Ld `ai_debug` 仅超管可绑 + Debug 表面 | 少绑整包 biz_*；CD 写面 OpenAPI；Debug 不破硬禁 | 依赖档位 UX |
 | 5 | **P4c** | ✅ 知识写 OpenAPI+Audit；MCP/L1 文档；IDE 卡；`call_openapi` | Cursor 可写知识；via=mcp | 依赖 L1+ |
 | 6 | **P4d / A1** | ✅ pending_executions + 中间件 202 + approve/reject + `X-Execution-Approval` 重放 | Key/人调样板均走审批；禁止 Key 自批 | 依赖 A0 |
 | 7 | **A2** | ✅ 站内待办：铃铛 / 账户菜单 / 工作台 / AI Tab 角标 | 审批人可见待办并可深链进执行审批 | 依赖 A1 |
@@ -432,9 +438,9 @@ Agent 只是调用方之一（与脚本、误操作、CI 同源契约）。
 |---|------|------|
 | G1 | 默认档位 | **L0 `ai_reader`**；一键开通不变 |
 | G2 | 扩权方式 | SA 角色 + Key scopes；产品用「用途档位」包装 |
-| G3 | 能力上限 | `OpenAPI ∩ scopes`；要增强结合力就开放更多 OpenAPI 写面 |
+| G3 | 能力上限 | 默认 `OpenAPI ∩ scopes`；Ld Debug 仅当 `[ai_agent] debug=true`（非硬禁 ∩ SA.effective ∪ cmdb 只读；忽略 Key scopes） |
 | G4 | 平台硬禁 | Secret、自管 SA/Key、平台 chat、旁路鉴权、跨空间；**服务端 Enforce**（绑 `ai_*` 角色时拒绝硬禁 perm）；UI/catalog 仅为镜像 |
-| G5 | 审计 | 写必审（`RequiredAudit` 中间件落 `api.audit`）；主体区分 SA/API Key（`actor_kind`/`credential_*`）；`via=mcp` 可读 Header `X-ShipDeck-Via` |
+| G5 | 审计 | 写必审（`RequiredAudit` 中间件落 `api.audit`）；主体区分 SA/API Key（`actor_kind`/`credential_*`）；`via=mcp` 可读 Header `X-ShipDeck-Via`；**W2** SA「读也记」→ Key extras `audit_reads` |
 | G6 | MCP | 直调 OpenAPI 为主；不为每个写 API 堆 Tool |
 | G7 | 用户委托 | **P5 另场**；本期不做 |
 | G8 | 危险 / 高危写 | **项目方可授**；授权时风险分级 + 醒目确认；**平台不代决策** |
@@ -490,6 +496,9 @@ Agent 只是调用方之一（与脚本、误操作、CI 同源契约）。
 | R7 | 样板流量写未对 Key 开放 | **澄清**：样板验证以**会话**为主；Key/Agent 路径以「已 OpenAPI 且标审批」的接口为准（如后续知识破坏性 API），不强制 traffic OpenAPI |
 | R8 | 审批人 = SA manage | **产品确认**：执行审批人 = 持 `service_account:manage`（或空间负责人/admin）；**不**逐条校验 `ins.Perm`（代批合法）；飞书回调仍须共享 token，不冒充 Key 自批 |
 | R9 | A3 LIVE | stub + 回调闭环为退出标准；`LIVE=1` 真建单为增强，模板/验签可继续打磨 |
+| R10 | W2 读也记 | SA `audit_reads` + Key extras；OpenAPI 成功响应 `RecordOptInReadAudit`（`audit_mode=read_opt_in`）；工作台开关 |
 
 **P5 仍另场**（用户委托）。
+
+**I1（2026-09-13）**：CD 铺路 OpenAPI 与 Ld Debug 例外以 [AI_CD_FIRST_CLASS.md](../../docs/AI_CD_FIRST_CLASS.md) §4.1 / §7.1 为关单；`call_openapi.headers` 仅放行 `X-Execution-Approval`。
 

@@ -61,19 +61,49 @@ type DeployUnit struct {
 	DesiredReplicas    int   `json:"desired_replicas" gorm:"column:desired_replicas" description:"期望副本数"`
 	ObservedGeneration int64 `json:"observed_generation" gorm:"column:observed_generation" description:"观测代数"`
 
+	// 最近一次部署终态（统计闲置 / 占用，写路径回写，禁止按单元 max(finished_at)）
+	LastDeployFinishedAt  *time.Time `json:"last_deploy_finished_at,omitempty" gorm:"column:last_deploy_finished_at" description:"最近一次部署终态时间"`
+	LastDeployIntent      string     `json:"last_deploy_intent,omitempty" gorm:"column:last_deploy_intent;type:varchar(32)" description:"最近一次部署意图"`
+	LastDeployStatus      string     `json:"last_deploy_status,omitempty" gorm:"column:last_deploy_status;type:varchar(32)" description:"最近一次部署状态"`
+	LastSuccessFinishedAt *time.Time `json:"last_success_finished_at,omitempty" gorm:"column:last_success_finished_at;index:idx_du_env_last_success,priority:2" description:"最近一次升级或回滚成功时间"`
+
 	// LaneIntegrity Describe 时按同泳道单元计算（不落库）；无泳道或 single 时为空
 	LaneIntegrity *LaneIntegrityView `json:"lane_integrity,omitempty" gorm:"-" description:"泳道完整性提示"`
+	LastRelease   *LastReleaseView   `json:"last_release,omitempty" gorm:"-" description:"最近一次发布结果"`
+	Access        *AccessView        `json:"access,omitempty" gorm:"-" description:"访问入口"`
+	// Health 列表摘要健康（由运行态推导，不落库；详情 live 观测仍走 Observe）
+	Health WorkloadHealth `json:"health,omitempty" gorm:"-" description:"列表摘要健康"`
+}
+
+// LastReleaseView 这次发布成败（Describe 水合）
+type LastReleaseView struct {
+	Outcome              string `json:"outcome"`
+	ApplicationReleaseId string `json:"application_release_id,omitempty"`
+	ReleaseSessionId     string `json:"release_session_id,omitempty"`
+	ServiceDeployId      string `json:"service_deploy_id,omitempty"`
+	ArtifactRef          string `json:"artifact_ref,omitempty"`
+	Reason               string `json:"reason,omitempty"`
+	CompletedAt          string `json:"completed_at,omitempty"`
+}
+
+// LaneSiblingView 同泳道槽位摘要（运行面「现在谁承接」）。
+type LaneSiblingView struct {
+	Id       string    `json:"id"`
+	Name     string    `json:"name"`
+	SlotRole SLOT_ROLE `json:"slot_role,omitempty"`
+	IsActive bool      `json:"is_active"`
 }
 
 // LaneIntegrityView 泳道槽位完整性（详情页引导补齐对端，会话创建仍强校验）
 type LaneIntegrityView struct {
-	Complete   bool     `json:"complete"`
-	Shape      string   `json:"shape,omitempty"`
-	LaneId     string   `json:"lane_id,omitempty"`
-	UnitCount  int      `json:"unit_count"`
-	Missing    []string `json:"missing,omitempty"`
-	Message    string   `json:"message,omitempty"`
-	SiblingIds []string `json:"sibling_ids,omitempty"`
+	Complete   bool               `json:"complete"`
+	Shape      string             `json:"shape,omitempty"`
+	LaneId     string             `json:"lane_id,omitempty"`
+	UnitCount  int                `json:"unit_count"`
+	Missing    []string           `json:"missing,omitempty"`
+	Message    string             `json:"message,omitempty"`
+	SiblingIds []string           `json:"sibling_ids,omitempty"`
+	Siblings   []*LaneSiblingView `json:"siblings,omitempty"`
 }
 
 func (d *DeployUnit) TableName() string { return "mdeploy_deploy_units" }
@@ -86,7 +116,7 @@ type CreateDeployUnitSpec struct {
 	CreateBy      string `json:"create_by" gorm:"column:create_by;type:varchar(60)" description:"创建人"`
 	AppId         string `json:"app_id" gorm:"column:app_id;type:varchar(64);index" validate:"required" description:"应用 Id"`
 	ServiceId     string `json:"service_id" gorm:"column:service_id;type:varchar(64);uniqueIndex:idx_du_ns_svc_env_plat_kind_name" validate:"required" description:"服务 Id"`
-	EnvironmentId string `json:"environment_id" gorm:"column:environment_id;type:varchar(64);uniqueIndex:idx_du_ns_svc_env_plat_kind_name" validate:"required" description:"环境 Id"`
+	EnvironmentId string `json:"environment_id" gorm:"column:environment_id;type:varchar(64);uniqueIndex:idx_du_ns_svc_env_plat_kind_name;index:idx_du_env_last_success,priority:1" validate:"required" description:"环境 Id"`
 	// 冗余，对齐 Agent env_name
 	EnvName string `json:"env_name" gorm:"column:env_name;type:varchar(64);index" description:"冗余，对齐 Agent env_name"`
 
@@ -96,7 +126,7 @@ type CreateDeployUnitSpec struct {
 	// SpecProfile 资源画像：general|cpu|memory|io|custom，固定落在部署单元属性上
 	SpecProfile string `json:"spec_profile" gorm:"column:spec_profile;type:varchar(32);index" description:"SpecProfile 资源画像：general|cpu|memory|io|custom，固定落在部署单元属性上"`
 	// DeploySpecId 选用的环境规格 Id（可选）
-	DeploySpecId string `json:"deploy_spec_id,omitempty" gorm:"column:deploy_spec_id;type:varchar(64);index" description:"DeploySpecId 选用的环境规格 Id（可选）"`
+	DeploySpecId string       `json:"deploy_spec_id,omitempty" gorm:"column:deploy_spec_id;type:varchar(64);index" description:"DeploySpecId 选用的环境规格 Id（可选）"`
 	Target       DeployTarget `json:"target" gorm:"column:target;serializer:json;type:json" description:"投放目标"`
 	// 展示名，空间内与唯一键组合唯一
 	Name string `json:"name" gorm:"column:name;type:varchar(128);uniqueIndex:idx_du_ns_svc_env_plat_kind_name" validate:"required" description:"展示名，空间内与唯一键组合唯一"`
@@ -106,12 +136,14 @@ type CreateDeployUnitSpec struct {
 	Exposure ExposureSpec `json:"exposure" gorm:"column:exposure;serializer:json;type:json" description:"Exposure 访问暴露期望（Service/Ingress/端口等声明，执行由 Pipeline 落实）"`
 
 	// 发布档案（Release Profile，见 DESIGN.md §3）
-	LaneId         string           `json:"lane_id,omitempty" gorm:"column:lane_id;type:varchar(128);index" description:"发布档案（Release Profile，见 DESIGN.md §3）"`
-	CapacityClass  CAPACITY_CLASS   `json:"capacity_class,omitempty" gorm:"column:capacity_class;type:varchar(32);index" description:"容量档位"`
-	ReleaseShape   RELEASE_SHAPE    `json:"release_shape,omitempty" gorm:"column:release_shape;type:varchar(32);index" description:"发布形态"`
-	SlotRole       SLOT_ROLE        `json:"slot_role,omitempty" gorm:"column:slot_role;type:varchar(32);index" description:"槽位角色"`
-	TrafficBinding *TrafficBinding  `json:"traffic_binding,omitempty" gorm:"column:traffic_binding;serializer:json;type:json" description:"流量绑定"`
-	RegistryBinding *RegistryBinding `json:"registry_binding,omitempty" gorm:"column:registry_binding;serializer:json;type:json" description:"注册中心绑定"`
+	LaneId        string         `json:"lane_id,omitempty" gorm:"column:lane_id;type:varchar(128);index" description:"发布档案（Release Profile，见 DESIGN.md §3）"`
+	CapacityClass CAPACITY_CLASS `json:"capacity_class,omitempty" gorm:"column:capacity_class;type:varchar(32);index" description:"容量档位"`
+	ReleaseShape  RELEASE_SHAPE  `json:"release_shape,omitempty" gorm:"column:release_shape;type:varchar(32);index" description:"发布形态"`
+	SlotRole      SLOT_ROLE      `json:"slot_role,omitempty" gorm:"column:slot_role;type:varchar(32);index" description:"槽位角色"`
+	// IntendedSessionType multi_slot 一次钉死：canary | gray（蓝绿/单槽留空由形态推断）
+	IntendedSessionType string           `json:"intended_session_type,omitempty" gorm:"column:intended_session_type;type:varchar(32)" description:"multi_slot 放量方式：canary|gray"`
+	TrafficBinding      *TrafficBinding  `json:"traffic_binding,omitempty" gorm:"column:traffic_binding;serializer:json;type:json" description:"流量绑定"`
+	RegistryBinding     *RegistryBinding `json:"registry_binding,omitempty" gorm:"column:registry_binding;serializer:json;type:json" description:"注册中心绑定"`
 
 	UpdateDeployUnitSpec
 }
@@ -195,6 +227,7 @@ func (r *CreateDeployUnitSpec) normalizeReleaseProfile() {
 	if r.SlotRole != "" {
 		r.SlotRole = SLOT_ROLE(strings.ToLower(string(r.SlotRole)))
 	}
+	r.IntendedSessionType = strings.ToLower(strings.TrimSpace(r.IntendedSessionType))
 	if r.TrafficBinding != nil {
 		r.TrafficBinding.Normalize()
 	}
@@ -237,11 +270,11 @@ type DeployTarget struct {
 	// ClusterPool 兼容旧字段，等同 FacilityPool
 	ClusterPool string `json:"cluster_pool,omitempty" description:"ClusterPool 兼容旧字段，等同 FacilityPool"`
 
-	Region       string            `json:"region,omitempty" description:"region"`
-	K8sNamespace string            `json:"k8s_namespace,omitempty" description:"k8s namespace"`
-	HostGroupId  string            `json:"host_group_id,omitempty" description:"host group id"`
-	AccountRef   string            `json:"account_ref,omitempty" description:"account ref"`
-	StackName    string            `json:"stack_name,omitempty" description:"stack name"`
+	Region       string `json:"region,omitempty" description:"region"`
+	K8sNamespace string `json:"k8s_namespace,omitempty" description:"k8s namespace"`
+	HostGroupId  string `json:"host_group_id,omitempty" description:"host group id"`
+	AccountRef   string `json:"account_ref,omitempty" description:"account ref"`
+	StackName    string `json:"stack_name,omitempty" description:"stack name"`
 	// CpuArch 目标 CPU/OCI 架构，如 linux/amd64；vm 部署选制品必填可解析
 	CpuArch string            `json:"cpu_arch,omitempty" description:"CpuArch 目标 CPU/OCI 架构，如 linux/amd64；vm 部署选制品必填可解析"`
 	Extras  map[string]string `json:"extras,omitempty" description:"extras"`
@@ -319,13 +352,13 @@ type EXPOSURE_TYPE string
 func (t EXPOSURE_TYPE) String() string { return string(t) }
 
 const (
-	EXPOSURE_NONE           EXPOSURE_TYPE = "none"
-	EXPOSURE_CLUSTER_IP     EXPOSURE_TYPE = "cluster_ip"
-	EXPOSURE_NODE_PORT      EXPOSURE_TYPE = "node_port"
-	EXPOSURE_LOAD_BALANCER  EXPOSURE_TYPE = "load_balancer"
-	EXPOSURE_INGRESS        EXPOSURE_TYPE = "ingress"
-	EXPOSURE_HOST_PORT      EXPOSURE_TYPE = "host_port"
-	EXPOSURE_EXTERNAL_NAME  EXPOSURE_TYPE = "external_name"
+	EXPOSURE_NONE          EXPOSURE_TYPE = "none"
+	EXPOSURE_CLUSTER_IP    EXPOSURE_TYPE = "cluster_ip"
+	EXPOSURE_NODE_PORT     EXPOSURE_TYPE = "node_port"
+	EXPOSURE_LOAD_BALANCER EXPOSURE_TYPE = "load_balancer"
+	EXPOSURE_INGRESS       EXPOSURE_TYPE = "ingress"
+	EXPOSURE_HOST_PORT     EXPOSURE_TYPE = "host_port"
+	EXPOSURE_EXTERNAL_NAME EXPOSURE_TYPE = "external_name"
 )
 
 // ExposureSpec 服务如何被访问（期望声明）

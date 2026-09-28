@@ -12,6 +12,7 @@ import (
 )
 
 const maxUncoveredLinesListed = 400
+const maxAutoOpenFiles = 3 // 大改动默认只展开少量有未覆盖的文件，避免百文件铺开源码
 
 // WriteDiffCoverageReport 写 IDE 风格 HTML（主报告）+ 同目录 JSON。
 // HTML：绿/红行号 gutter（对齐 Codecov / GitLab / IDE 覆盖条认知）；
@@ -21,6 +22,9 @@ func WriteDiffCoverageReport(res DiffResult) (string, error) {
 	dir := os.TempDir()
 	htmlPath := filepath.Join(dir, "diff_coverage_report.html")
 	jsonPath := filepath.Join(dir, "diff_coverage_report.json")
+
+	// 未覆盖多的文件靠前，供抽屉/HTML 同一顺序扫读
+	res.Files = sortDiffFilesByMiss(res.Files)
 
 	payload, err := json.MarshalIndent(res, "", "  ")
 	if err != nil {
@@ -74,16 +78,19 @@ h1 { font-size: 20px; font-weight: 600; margin: 0 0 8px; }
 .file-head:hover { background: #f2f3f5; }
 .file-path { font-family: var(--mono); font-size: 13px; word-break: break-all; }
 .file-stat { font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.lines { font-family: var(--mono); font-size: 12px; }
-.line { display: grid; grid-template-columns: 10px 56px 1fr; align-items: stretch; min-height: 22px; }
+.lines { font-family: var(--mono); font-size: 12px; overflow-x: auto; }
+.line { display: grid; grid-template-columns: 10px 52px minmax(0, 1fr); align-items: stretch; min-height: 22px; }
 .line .gutter { width: 10px; }
 .line.covered .gutter { background: var(--covered-gutter); }
 .line.missed .gutter { background: var(--missed-gutter); }
 .line.covered { background: var(--covered-bg); }
 .line.missed { background: var(--missed-bg); }
+.line.context { background: var(--surface); }
+.line.gap { background: #fafafa; color: var(--muted); }
 .line .nr { text-align: right; padding: 2px 10px 2px 4px; color: var(--muted);
   border-right: 1px solid var(--border); font-variant-numeric: tabular-nums; user-select: none; }
-.line .label { padding: 2px 12px; }
+.line .code { padding: 2px 12px; white-space: pre; overflow-wrap: normal; color: var(--text); }
+.line.gap .code { font-style: italic; }
 .hint { font-size: 12px; color: var(--muted); margin-top: 8px; }
 pre.ai { margin-top: 24px; padding: 12px; background: #1d2129; color: #e5e6eb; font-size: 11px;
   overflow: auto; white-space: pre-wrap; border-radius: 0; }
@@ -101,6 +108,15 @@ pre.ai { margin-top: 24px; padding: 12px; background: #1d2129; color: #e5e6eb; f
 	} else if res.Total == 0 {
 		rateClass = ""
 	}
+	statusNote := ""
+	if res.Status != "" && res.Status != DiffStatusOK {
+		msg := res.Message
+		if msg == "" {
+			msg = res.Status
+		}
+		statusNote = fmt.Sprintf(`<p class="hint" style="color:#d46b08">增量状态 <code>%s</code>：%s（勿将下方 0%% 视为已达标）</p>`,
+			html.EscapeString(res.Status), html.EscapeString(msg))
+	}
 	fmt.Fprintf(w, `<div class="card">
 <div class="kpi">
   <div class="rate %s">%.0f%%</div>
@@ -110,16 +126,21 @@ pre.ai { margin-top: 24px; padding: 12px; background: #1d2129; color: #e5e6eb; f
     <div class="meta">base <code>%s</code> → <code>%s</code></div>
   </div>
 </div>
+%s
 <div class="legend"><span class="c">已覆盖（covered）</span><span class="m">未覆盖（missed）</span></div>
 <p class="hint">%s</p>
 </div>
 `, rateClass, res.Rate*100, res.Covered, res.Total, res.Uncovered,
 		html.EscapeString(res.BaseRef), html.EscapeString(res.CompareRef),
+		statusNote,
 		html.EscapeString(res.Method))
 
-	fmt.Fprintf(w, `<div class="card"><strong>按文件</strong><p class="hint">点击文件展开行级对照（仅展示 diff 中可度量行）</p>`)
+	fmt.Fprintf(w, `<div class="card"><strong>按文件</strong><p class="hint">先扫清单再展开：未覆盖多的文件靠前；默认只展开前 %d 个有未覆盖的文件（与 Codecov / MR 同一交互）</p>`, maxAutoOpenFiles)
 
-	for _, file := range res.Files {
+	opened := 0
+	files := res.Files
+
+	for _, file := range files {
 		if len(file.CoveredLines) == 0 && len(file.UncoveredLines) == 0 {
 			continue
 		}
@@ -136,41 +157,43 @@ pre.ai { margin-top: 24px; padding: 12px; background: #1d2129; color: #e5e6eb; f
 			}
 			return '-'
 		}, file.Path)
+		openAttr := ""
+		if missN > 0 && opened < maxAutoOpenFiles {
+			openAttr = " open"
+			opened++
+		}
 		fmt.Fprintf(w, `<div class="file">
-<details open>
+<details%s>
 <summary class="file-head">
   <span class="file-path">%s</span>
   <span class="file-stat">%.0f%% · %d 覆盖 / %d 未覆盖</span>
 </summary>
 <div class="lines" id="%s">
-`, html.EscapeString(file.Path), pct, covN, missN, html.EscapeString(id))
+`, openAttr, html.EscapeString(file.Path), pct, covN, missN, html.EscapeString(id))
 
-		type row struct {
-			line    int
-			covered bool
-		}
-		var rows []row
-		for _, ln := range file.CoveredLines {
-			rows = append(rows, row{ln, true})
-		}
-		for _, ln := range file.UncoveredLines {
-			rows = append(rows, row{ln, false})
-		}
-		sort.Slice(rows, func(i, j int) bool { return rows[i].line < rows[j].line })
+		rows := fileLineViews(file)
 		listed := 0
 		for _, r := range rows {
 			if listed >= maxUncoveredLinesListed+200 {
-				fmt.Fprintf(w, `<div class="line"><div class="gutter"></div><div class="nr">…</div><div class="label">其余行已省略</div></div>`)
+				fmt.Fprintf(w, `<div class="line gap"><div class="gutter"></div><div class="nr">…</div><div class="code">其余行已省略</div></div>`)
 				break
 			}
-			cls := "missed"
-			lab := "未覆盖 · 建议补测"
-			if r.covered {
-				cls = "covered"
-				lab = "已覆盖"
+			if r.Status == "gap" {
+				fmt.Fprintf(w, `<div class="line gap"><div class="gutter"></div><div class="nr">…</div><div class="code"></div></div>
+`)
+				listed++
+				continue
 			}
-			fmt.Fprintf(w, `<div class="line %s"><div class="gutter"></div><div class="nr">%d</div><div class="label">%s</div></div>
-`, cls, r.line, lab)
+			cls := r.Status
+			if cls != "covered" && cls != "missed" {
+				cls = "context"
+			}
+			nr := ""
+			if r.Line > 0 {
+				nr = fmt.Sprintf("%d", r.Line)
+			}
+			fmt.Fprintf(w, `<div class="line %s"><div class="gutter"></div><div class="nr">%s</div><div class="code">%s</div></div>
+`, cls, nr, html.EscapeString(r.Text))
 			listed++
 		}
 		fmt.Fprintf(w, `</div></details></div>`)
@@ -253,6 +276,8 @@ func mustDiffAIDigestJSON(res DiffResult) string {
 	}
 	type digest struct {
 		DiffRate            float64      `json:"diff_rate"`
+		DiffStatus          string       `json:"diff_status,omitempty"`
+		DiffMessage         string       `json:"diff_message,omitempty"`
 		InstrumentedChanged int          `json:"instrumented_changed"`
 		CoveredChanged      int          `json:"covered_changed"`
 		UncoveredChanged    int          `json:"uncovered_changed"`
@@ -261,14 +286,20 @@ func mustDiffAIDigestJSON(res DiffResult) string {
 		UncoveredFiles      []fileDigest `json:"uncovered_files"`
 		Hint                string       `json:"hint"`
 	}
+	hint := "为 uncovered_files 中的行补充测试以提高 diff_rate"
+	if res.Status != "" && res.Status != DiffStatusOK {
+		hint = "增量覆盖不可用或无可度量改动行：先确认 clone depth=0 与 base_ref，勿把 diff_rate=0 当成已达标"
+	}
 	d := digest{
 		DiffRate:            res.Rate,
+		DiffStatus:          res.Status,
+		DiffMessage:         res.Message,
 		InstrumentedChanged: res.Total,
 		CoveredChanged:      res.Covered,
 		UncoveredChanged:    res.Uncovered,
 		BaseRef:             res.BaseRef,
 		CompareRef:          res.CompareRef,
-		Hint:                "为 uncovered_files 中的行补充测试以提高 diff_rate",
+		Hint:                hint,
 	}
 	n := 0
 	for _, f := range res.Files {
@@ -290,4 +321,48 @@ func mustDiffAIDigestJSON(res DiffResult) string {
 		return `{"error":"marshal"}`
 	}
 	return string(b)
+}
+
+func fileLineViews(file DiffFileDetail) []DiffLineView {
+	if len(file.Lines) > 0 {
+		return file.Lines
+	}
+	type row struct {
+		line    int
+		covered bool
+	}
+	var rows []row
+	for _, ln := range file.CoveredLines {
+		rows = append(rows, row{ln, true})
+	}
+	for _, ln := range file.UncoveredLines {
+		rows = append(rows, row{ln, false})
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].line < rows[j].line })
+	out := make([]DiffLineView, 0, len(rows))
+	for _, r := range rows {
+		st := "missed"
+		if r.covered {
+			st = "covered"
+		}
+		out = append(out, DiffLineView{Line: r.line, Status: st, Text: ""})
+	}
+	return out
+}
+
+func sortDiffFilesByMiss(in []DiffFileDetail) []DiffFileDetail {
+	files := append([]DiffFileDetail(nil), in...)
+	sort.SliceStable(files, func(i, j int) bool {
+		mi, mj := len(files[i].UncoveredLines), len(files[j].UncoveredLines)
+		if mi != mj {
+			return mi > mj
+		}
+		ti := len(files[i].CoveredLines) + mi
+		tj := len(files[j].CoveredLines) + mj
+		if ti != tj {
+			return ti > tj
+		}
+		return files[i].Path < files[j].Path
+	})
+	return files
 }

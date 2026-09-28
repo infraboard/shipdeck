@@ -10,7 +10,7 @@
             <div class="detail-hero-title-row">
               <h1 class="detail-hero-title">流水线运行</h1>
               <a-tag :color="statusTagColor" size="medium">
-                {{ pipelineRunStatusLabel(detail, catalog.statusMap) }}
+                {{ pipelineRunStatusLabel(detail, catalog.statusMap, catalog.admissionStateMap) }}
               </a-tag>
               <a-tag v-if="detail.template_name" color="arcoblue" size="medium">
                 {{ detail.template_name }}
@@ -114,8 +114,13 @@
                     <template #metrics>
                       <DetailTabMetricChip
                         label="状态"
-                        :value="pipelineRunStatusLabel(detail, catalog.statusMap)"
+                        :value="pipelineRunStatusLabel(detail, catalog.statusMap, catalog.admissionStateMap)"
                         highlight
+                      />
+                      <DetailTabMetricChip
+                        v-if="admissionWaitText"
+                        label="准入等待"
+                        :value="admissionWaitText"
                       />
                       <DetailTabMetricChip
                         label="步骤进度"
@@ -155,7 +160,10 @@
                   />
 
                   <section class="run-workbench">
-                    <div class="run-dag-stage detail-block">
+                    <div
+                      class="run-dag-stage detail-block"
+                      :class="{ 'is-fullscreen': dagFullscreen }"
+                    >
                       <header class="run-dag-toolbar">
                         <div class="run-dag-toolbar-main">
                           <h3 class="detail-block-title">执行 DAG</h3>
@@ -171,8 +179,20 @@
                             />
                           </span>
                           <a-button size="small" @click="refitDagCanvas">
-                            <template #icon><icon-fullscreen /></template>
+                            <template #icon><icon-expand /></template>
                             适应画布
+                          </a-button>
+                          <a-button
+                            size="small"
+                            :type="dagFullscreen ? 'primary' : 'outline'"
+                            :title="dagFullscreen ? '退出全屏（Esc）' : '全屏查看 DAG'"
+                            @click="toggleDagFullscreen"
+                          >
+                            <template #icon>
+                              <icon-fullscreen-exit v-if="dagFullscreen" />
+                              <icon-fullscreen v-else />
+                            </template>
+                            {{ dagFullscreen ? '退出全屏' : '全屏' }}
                           </a-button>
                           <a-button size="small" :disabled="!hasPrevStep" @click="goPrevStep">
                             <template #icon><icon-left /></template>
@@ -230,16 +250,19 @@
                       />
 
                       <PipelineRunStepStrip
+                        v-show="!dagFullscreen"
                         :tasks="detail.tasks || []"
                         :selected-task-id="selectedDagTaskId"
                         @select="selectStepManual"
                       />
 
                       <PipelineRunDagView
+                        class="run-dag-canvas"
                         v-model:selected-task-id="selectedDagTaskId"
                         :tasks="detail.tasks || []"
                         :clear-selection-on-pane-click="false"
                         primary
+                        :fullscreen="dagFullscreen"
                         :fit-trigger="dagFitTrigger"
                         :focus-node-id="focusDagNodeName"
                         :search-query="dagSearchQuery"
@@ -564,7 +587,15 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Message, Modal } from '@arco-design/web-vue'
-import { IconBulb, IconFullscreen, IconLeft, IconPlayArrow, IconRefresh } from '@arco-design/web-vue/es/icon'
+import {
+  IconBulb,
+  IconExpand,
+  IconFullscreen,
+  IconFullscreenExit,
+  IconLeft,
+  IconPlayArrow,
+  IconRefresh,
+} from '@arco-design/web-vue/es/icon'
 import API from '@/api'
 import DetailTabMetricChip from '@/components/shared/DetailTabMetricChip.vue'
 import DetailTabOverviewShell from '@/components/shared/DetailTabOverviewShell.vue'
@@ -656,10 +687,12 @@ const suppressStepQuerySync = ref(false)
 const autoFollowRunning = ref(true)
 const liveNow = ref(Date.now())
 const dagFitTrigger = ref(0)
+const dagFullscreen = ref(false)
 const dagSearchQuery = ref('')
 const dagStatusFilter = ref('')
 const stepLogSearch = ref('')
 const dagSearchInputRef = ref(null)
+let dagFullscreenFitTimers = []
 let liveTimer = null
 const checkpointForm = reactive({
   failedTaskId: '',
@@ -671,6 +704,7 @@ const catalog = reactive({
   triggerMap: {},
   workspaceGcMap: {},
   workspaceBackendMap: {},
+  admissionStateMap: {},
 })
 
 const { activeTab } = useTabAnchor(['run', 'steps', 'params'], {
@@ -800,6 +834,33 @@ const refitDagCanvas = () => {
   dagFitTrigger.value += 1
 }
 
+const clearDagFullscreenFitTimers = () => {
+  dagFullscreenFitTimers.forEach((id) => window.clearTimeout(id))
+  dagFullscreenFitTimers = []
+}
+
+const scheduleDagFitAfterFullscreen = () => {
+  clearDagFullscreenFitTimers()
+  // 等 fixed 布局尺寸稳定后再 fit，避免仍按旧高度缩放
+  ;[60, 180, 360].forEach((ms) => {
+    dagFullscreenFitTimers.push(window.setTimeout(() => {
+      refitDagCanvas()
+    }, ms))
+  })
+}
+
+const setDagFullscreen = (active) => {
+  if (dagFullscreen.value === active) return
+  dagFullscreen.value = active
+  document.body.classList.toggle('pipeline-editor-fullscreen', active)
+  document.body.style.overflow = active ? 'hidden' : ''
+  scheduleDagFitAfterFullscreen()
+}
+
+const toggleDagFullscreen = () => {
+  setDagFullscreen(!dagFullscreen.value)
+}
+
 const jumpToFirstFailed = () => {
   const id = findFirstFailedTaskId(detail.value?.tasks || [])
   if (!id) {
@@ -904,8 +965,37 @@ const progressText = computed(() => {
   return `${done} / ${total}`
 })
 
+const admissionWaitText = computed(() => {
+  const d = detail.value
+  if (!d || String(d.admission_state || '').toLowerCase() !== 'waiting') return ''
+  const parts = []
+  const pos = Number(d.admission_queue_position || 0)
+  if (pos > 0) parts.push(`第 ${pos} 位`)
+  if (d.admission_waits_on) parts.push(`持锁 ${String(d.admission_waits_on).slice(0, 8)}…`)
+  if (d.admission_deadline) {
+    try {
+      parts.push(`截止 ${new Date(d.admission_deadline).toLocaleString('zh-CN')}`)
+    } catch {
+      /* ignore */
+    }
+  }
+  return parts.length ? parts.join(' · ') : '排队等待资源组'
+})
+
 /** 设计 §10：等待中 / 待审核 Hero 提示 */
 const parkedHeroHint = computed(() => {
+  const d = detail.value
+  if (d && String(d.admission_state || '').toLowerCase() === 'waiting') {
+    const pos = Number(d.admission_queue_position || 0)
+    const rank = pos > 0 ? `第 ${pos} 位` : '排队中'
+    const holder = d.admission_waits_on
+      ? ` · 持锁运行 ${String(d.admission_waits_on).slice(0, 8)}…`
+      : ''
+    return `等待资源组（准入闸）${rank}${holder} · 未占用 Agent 槽`
+  }
+  if (d && String(d.admission_state || '').toLowerCase() === 'materializing') {
+    return '已获锁，正在落步骤（materializing）· 尚未领取 Agent 槽'
+  }
   const tasks = detail.value?.tasks || []
   const audit = tasks.find((t) => isTaskAuditStatus(t?.status))
   if (audit) {
@@ -930,13 +1020,12 @@ const parkedHeroHint = computed(() => {
         when = ''
       }
     }
-    const parts = [`等待外部/下批 · 步骤 ${dagNodeName(waiting)}`]
-    if (when) parts.push(`下次检查 ${when}`)
-    if (progress) parts.push(`进度 ${progress}`)
-    parts.push('可立即唤醒或凭 Callback Token 回调')
+    const bits = [`等执行节点 · 步骤 ${dagNodeName(waiting)}`]
+    if (progress) bits.push(progress)
+    if (when) bits.push(`预计 ${when}`)
     const esc = taskEscalationHint(waiting)
-    if (esc) parts.push(esc)
-    return parts.join(' · ')
+    const base = bits.join(' · ')
+    return esc ? `${base} · ${esc}` : base
   }
   return ''
 })
@@ -994,6 +1083,11 @@ const goRunAgain = () => {
 
 const handleGlobalKeydown = (ev) => {
   if (activeTab.value !== 'run') return
+  if (ev.key === 'Escape' && dagFullscreen.value) {
+    ev.preventDefault()
+    setDagFullscreen(false)
+    return
+  }
   const tag = String(ev.target?.tagName || '').toLowerCase()
   const inInput = tag === 'input' || tag === 'textarea' || ev.target?.isContentEditable
   if (inInput) return
@@ -1420,6 +1514,7 @@ onMounted(async () => {
   await ensureTaskCatalog()
   catalog.statusMap = cat.statusMap
   catalog.triggerMap = cat.triggerMap
+  catalog.admissionStateMap = cat.admissionStateMap || {}
   catalog.workspaceGcMap = cat.workspaceGcMap || {}
   catalog.workspaceBackendMap = cat.workspaceBackendMap || {}
   await loadDetail()
@@ -1429,6 +1524,9 @@ onMounted(async () => {
 onUnmounted(() => {
   window.removeEventListener('keydown', handleGlobalKeydown)
   stopLiveTimer()
+  clearDagFullscreenFitTimers()
+  document.body.classList.remove('pipeline-editor-fullscreen')
+  document.body.style.overflow = ''
 })
 </script>
 
@@ -1492,6 +1590,33 @@ onUnmounted(() => {
 .run-dag-stage {
   margin-bottom: 0;
   padding: 12px 16px 16px;
+}
+
+.run-dag-stage.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 12px 16px 16px;
+  border: none;
+  border-radius: 0;
+  background: #fff;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.run-dag-stage.is-fullscreen .run-dag-toolbar,
+.run-dag-stage.is-fullscreen .run-dag-filter-row,
+.run-dag-stage.is-fullscreen .run-dag-progress {
+  flex-shrink: 0;
+}
+
+.run-dag-stage.is-fullscreen :deep(.run-dag-canvas) {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto !important;
 }
 
 .run-dag-toolbar {

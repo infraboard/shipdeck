@@ -23,9 +23,53 @@ func (i *ArtifactServiceImpl) ensureQualityProfiles(ctx context.Context) error {
 			if err := db.Create(p).Error; err != nil {
 				return err
 			}
+			continue
+		}
+		// 已有档位：仅回填缺失的 min_diff_rate（不覆盖用户已设阈值）
+		if err := i.backfillMinDiffRate(ctx, p); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// backfillMinDiffRate 对 critical/high 的 coverage 规则，在 MinDiffRate 为空时写入默认值。
+func (i *ArtifactServiceImpl) backfillMinDiffRate(ctx context.Context, def *artifact.ArtifactQualityProfile) error {
+	if def == nil {
+		return nil
+	}
+	var want *float64
+	for _, r := range def.Rules {
+		if r.Kind == artifact.EVIDENCE_COVERAGE && r.MinDiffRate != nil {
+			want = r.MinDiffRate
+			break
+		}
+	}
+	if want == nil {
+		return nil
+	}
+	db := datasource.DBFromCtx(ctx)
+	var p artifact.ArtifactQualityProfile
+	if err := db.Where("criticality = ?", def.Criticality).First(&p).Error; err != nil {
+		return err
+	}
+	changed := false
+	for i := range p.Rules {
+		if p.Rules[i].Kind != artifact.EVIDENCE_COVERAGE {
+			continue
+		}
+		if p.Rules[i].MinDiffRate == nil {
+			v := *want
+			p.Rules[i].MinDiffRate = &v
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	now := time.Now()
+	p.UpdateAt = &now
+	return db.Where("id = ?", p.Id).Save(&p).Error
 }
 
 func (i *ArtifactServiceImpl) ListQualityProfiles(ctx context.Context) ([]*artifact.ArtifactQualityProfile, error) {

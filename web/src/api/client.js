@@ -2,6 +2,7 @@ import axios from 'axios'
 import { Message } from '@arco-design/web-vue'
 import token from '@/stores/token'
 import { getRedirectFromRoute, isSafeRedirectPath } from '@/utils/authRedirect'
+import { extractExecutionApproval } from '@/utils/executionApproval'
 
 const client = axios.create({
   timeout: 5000,
@@ -68,8 +69,30 @@ client.interceptors.request.use((config) => {
 })
 
 client.interceptors.response.use(
-  (data) => data.data,
+  (response) => {
+    if (response.status === 202) {
+      const pending = extractExecutionApproval(response.data)
+      if (pending?.approval_id) {
+        const err = new Error(pending.message || '该操作须执行审批')
+        err.executionApproval = pending
+        err.response = response
+        err.config = response.config
+        // 从 success 拦截器 reject 不会再进 error 拦截器，须在此提示
+        if (!response.config?.skipErrorMessage) {
+          Message.warning(pending.message || '该操作须执行审批：请到「执行审批」批准后再重试')
+        }
+        return Promise.reject(err)
+      }
+    }
+    return response.data
+  },
   (error) => {
+    if (error?.executionApproval) {
+      if (!error?.config?.skipErrorMessage) {
+        Message.warning(error.executionApproval.message || '该操作须执行审批：请到「执行审批」批准后再重试')
+      }
+      return Promise.reject(error)
+    }
     if (isSessionExpiredError(error)) {
       redirectToSessionExpired()
       return Promise.reject(error)

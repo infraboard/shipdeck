@@ -1,5 +1,6 @@
 <template>
   <div class="pipeline-run-dag-legend">
+    <span class="legend-hint">同层并排=并行 · 上下=串行</span>
     <span v-for="item in items" :key="item.key" class="legend-item">
       <i class="legend-dot" :class="`is-${item.key}`" />
       {{ item.label }}
@@ -32,6 +33,11 @@ const items = [
   font-size: 11px;
   color: var(--color-text-2);
   pointer-events: none;
+}
+
+.legend-hint {
+  color: var(--color-text-3);
+  margin-right: 4px;
 }
 
 .legend-item {

@@ -26,6 +26,13 @@ func main() {
 		status = "skipped"
 		summary = truncate(err.Error(), 480)
 		payload := cfg.BasePayload("sast", status, summary, extra)
+		productPath := ""
+		if p, werr := common.WriteSastProductReport(common.SastProductReport{
+			Tool: cfg.Tool, RepoURL: cfg.RepoURL, GitSHA: cfg.GitSHA, GitRef: cfg.GitRef,
+		}); werr == nil {
+			productPath = p
+		}
+		common.AttachReport(cfg, &payload, productPath, cfg.ReportPath)
 		_ = common.PostEvidence(cfg, payload)
 		_ = common.WriteOutputEnv(outputKV(cfg, status, summary))
 		fmt.Printf("[java_sast] skipped: %s\n", summary)
@@ -37,7 +44,22 @@ func main() {
 		fmt.Printf("[java_sast] %s\n", hint)
 	}
 	payload := cfg.BasePayload("sast", status, summary, extra)
-	common.AttachReport(cfg, &payload, cfg.ReportPath, common.PathFromCollectHint(hint))
+	productPath := ""
+	if p, err := common.WriteSastProductReport(common.SastProductReport{
+		Tool:     cfg.Tool,
+		RepoURL:  cfg.RepoURL,
+		GitSHA:   cfg.GitSHA,
+		GitRef:   cfg.GitRef,
+		Critical: m.Critical,
+		High:     m.High,
+		Medium:   m.Medium,
+		Low:      m.Low,
+		Findings: m.Findings,
+	}); err == nil {
+		productPath = p
+		fmt.Printf("[java_sast] product report: %s\n", p)
+	}
+	common.AttachReport(cfg, &payload, productPath, cfg.ReportPath, common.PathFromCollectHint(hint))
 	if err := common.PostEvidence(cfg, payload); err != nil {
 		fatal(err)
 	}

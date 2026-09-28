@@ -384,7 +384,7 @@ func (i *ReleaseSessionServiceImpl) actionDeployRoll(ctx context.Context, sess *
 		ArtifactId:       firstNonEmpty(in.ArtifactId, sess.ArtifactId),
 		ArtifactRef:      firstNonEmpty(in.ArtifactRef, sess.ArtifactRef),
 		ArtifactTag:      firstNonEmpty(in.ArtifactTag, sess.ArtifactTag),
-		ConfigReleaseNo:  sess.ConfigReleaseNo,
+		ConfigReleaseNo:  firstConfigReleaseNo(in.ConfigReleaseNo, sess.ConfigReleaseNo),
 		Strategy:         in.Strategy,
 		StrategySpec:     in.StrategySpec,
 		Remark:           in.Remark,
@@ -884,4 +884,13 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+func firstConfigReleaseNo(vals ...*uint64) *uint64 {
+	for _, v := range vals {
+		if v != nil && *v > 0 {
+			return v
+		}
+	}
+	return nil
 }

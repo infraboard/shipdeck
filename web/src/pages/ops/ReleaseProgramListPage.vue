@@ -7,7 +7,7 @@
           <a-tag color="arcoblue" size="medium">{{ pagination.total }}</a-tag>
         </div>
         <p class="detail-hero-desc">
-          同一环境多服务一起发：共用发布标记，各成员在发布会话里部署 / 切流 / 验证；详情页顶部会提示「下一步」（含入口染色与办结）。
+          同一环境多服务一起发：共用发布标记，各成员在发布会话里部署 / 切流 / 验证；详情页顶部会提示「下一步」（办结；入口 x-release-tag 可选）。
         </p>
       </div>
       <div class="detail-hero-actions">

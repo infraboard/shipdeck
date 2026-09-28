@@ -17,8 +17,8 @@
       "value_type": "text",
       "required": true,
       "is_hidden": false,
-      "example": "registry.cn-hangzhou.aliyuncs.com/infraboard/plugin_go_sast:latest",
-      "value": "registry.cn-hangzhou.aliyuncs.com/infraboard/plugin_go_sast:latest",
+      "example": "registry.cn-hangzhou.aliyuncs.com/godev/plugin_go_sast:latest",
+      "value": "registry.cn-hangzhou.aliyuncs.com/godev/plugin_go_sast:latest",
       "value_desc": "阿里云 ACR 插件镜像"
     },
     {
@@ -212,6 +212,17 @@
     },
     {
       "number": 12,
+      "name": "repo_url",
+      "name_desc": "仓库地址",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "https://github.com/org/repo.git",
+      "value_desc": "应用 clone URL；写入报告供「打开源码」深链（也可用 git_url）"
+    },
+    {
+      "number": 13,
       "name": "workspace",
       "name_desc": "源码目录",
       "value_type": "text",
@@ -222,7 +233,7 @@
       "value_desc": "容器内工程根"
     },
     {
-      "number": 13,
+      "number": 14,
       "name": "report_path",
       "name_desc": "报告路径",
       "value_type": "text",
@@ -233,7 +244,7 @@
       "value_desc": "已有 gosec JSON 时填写；空则自行跑 gosec"
     },
     {
-      "number": 14,
+      "number": 15,
       "name": "packages",
       "name_desc": "扫描包路径",
       "value_type": "text",
@@ -244,7 +255,7 @@
       "value_desc": "传给 gosec，默认 ./..."
     },
     {
-      "number": 15,
+      "number": 16,
       "name": "dry_run",
       "name_desc": "Dry Run",
       "value_type": "boolean",

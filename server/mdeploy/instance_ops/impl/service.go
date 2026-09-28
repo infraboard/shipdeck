@@ -45,10 +45,16 @@ func (i *InstanceOpsServiceImpl) ListUnitActions(ctx context.Context, in *instan
 	switch unit.Platform {
 	case deployunit.PLATFORM_K8S:
 		state, err := k8sops.ObserveUnitRuntime(ctx, unit, count)
+		var items []instanceops.ActionItem
 		if err != nil {
-			return &instanceops.ActionSet{Items: k8sops.ListUnitActions(nil, unit)}, nil
+			items = k8sops.ListUnitActions(nil, unit)
+		} else {
+			items = k8sops.ListUnitActions(state, unit)
 		}
-		return &instanceops.ActionSet{Items: k8sops.ListUnitActions(state, unit)}, nil
+		active, _ := unitHasActiveReleaseSession(ctx, unit)
+		items = disableScaleDuringActiveSession(items, active)
+		blocked, reason := unitChangeBlockedByWindow(ctx, unit)
+		return &instanceops.ActionSet{Items: applyChangeWindowGuard(items, blocked, reason)}, nil
 	default:
 		return &instanceops.ActionSet{Items: []instanceops.ActionItem{}}, nil
 	}
@@ -89,6 +95,38 @@ func (i *InstanceOpsServiceImpl) ExecuteUnitAction(ctx context.Context, in *inst
 		return nil, err
 	}
 
+	if isWindowGuardedAction(in.Action) {
+		if blocked, reason := unitChangeBlockedByWindow(ctx, unit); blocked {
+			return nil, exception.NewBadRequest("%s", reason)
+		}
+	}
+
+	if in.Action == instanceops.ActionScale {
+		count, err := i.countInstances(ctx, unit.Id, unit.Namespace)
+		if err != nil {
+			return nil, err
+		}
+		runtime := instanceops.RuntimeWorkload{InstanceCount: count}
+		if unit.Platform == deployunit.PLATFORM_K8S {
+			state, err := k8sops.ObserveUnitRuntime(ctx, unit, count)
+			if err != nil {
+				return nil, err
+			}
+			runtime.HasDeployment = state.HasDeployment
+			runtime.InstanceCount = state.InstanceCount
+		}
+		if ok, reason := instanceops.EvaluateUnitScale(unit, runtime); !ok {
+			return nil, exception.NewBadRequest("%s", reason)
+		}
+		active, err := unitHasActiveReleaseSession(ctx, unit)
+		if err != nil {
+			return nil, err
+		}
+		if active {
+			return nil, exception.NewBadRequest("%s", scaleBlockedByActiveSession)
+		}
+	}
+
 	if in.Action == instanceops.ActionDelete {
 		count, err := i.countInstances(ctx, unit.Id, unit.Namespace)
 		if err != nil {
@@ -120,7 +158,7 @@ func (i *InstanceOpsServiceImpl) ExecuteUnitAction(ctx context.Context, in *inst
 	var msg string
 	switch unit.Platform {
 	case deployunit.PLATFORM_K8S:
-		msg, err = k8sops.ExecuteUnit(ctx, unit, in.Action)
+		msg, err = k8sops.ExecuteUnit(ctx, unit, in.Action, in.Replicas)
 	default:
 		return nil, exception.NewBadRequest("platform %s does not support unit ops yet", unit.Platform)
 	}
@@ -128,7 +166,22 @@ func (i *InstanceOpsServiceImpl) ExecuteUnitAction(ctx context.Context, in *inst
 		return nil, err
 	}
 
-	if in.Action == instanceops.ActionRelease {
+	if in.Action == instanceops.ActionScale {
+		_, persistErr := i.deployUnit.SetDesiredReplicas(ctx, &deployunit.SetDesiredReplicasRequest{
+			DeployUnitId: unit.Id,
+			Namespace:    unit.Namespace,
+			Replicas:     in.Replicas,
+			UpdateBy:     in.Operator,
+		})
+		if persistErr != nil {
+			return nil, exception.NewInternalServerError("已调整集群副本，但写入期望态失败: %s", persistErr.Error())
+		}
+		_, _ = i.serviceInstance.SyncServiceInstances(ctx, &serviceinstance.SyncServiceInstancesRequest{
+			DeployUnitId: unit.Id,
+			Namespace:    unit.Namespace,
+			Operator:     in.Operator,
+		})
+	} else if in.Action == instanceops.ActionRelease {
 		_, _ = i.serviceInstance.SyncServiceInstances(ctx, &serviceinstance.SyncServiceInstancesRequest{
 			DeployUnitId: unit.Id,
 			Namespace:    unit.Namespace,

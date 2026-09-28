@@ -25,7 +25,10 @@ func (i *ServiceDeployServiceImpl) RetryServiceDeploy(ctx context.Context, in *s
 	if err != nil {
 		return nil, err
 	}
-	if ins.Status != servicedeploy.DEPLOY_STATUS_FAILED {
+	if ins.EffectiveIntent() == servicedeploy.DEPLOY_INTENT_ROLLBACK {
+		return nil, exception.NewBadRequest("回滚失败请重新发起回滚，不能改写本条记录")
+	}
+	if servicedeploy.CanonicalStatus(ins.Status) != servicedeploy.DEPLOY_STATUS_FAILED {
 		return nil, exception.NewBadRequest("only failed deploy can be retried, current status: %s", ins.Status)
 	}
 	if strings.TrimSpace(ins.PipelineTaskId) != "" {
@@ -41,7 +44,7 @@ func (i *ServiceDeployServiceImpl) RetryServiceDeploy(ctx context.Context, in *s
 	}
 
 	now := time.Now()
-	ins.Status = servicedeploy.DEPLOY_STATUS_PENDING
+	ins.ApplyCanonicalStatus(servicedeploy.DEPLOY_STATUS_PENDING)
 	ins.Message = "retrying native executor"
 	ins.FinishedAt = nil
 	ins.UpdateAt = &now

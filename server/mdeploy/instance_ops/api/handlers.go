@@ -1,10 +1,10 @@
 package api
 
 import (
-	instanceops "github.com/infraboard/shipdeck/server/mdeploy/instance_ops"
 	"github.com/infraboard/shipdeck/server/mcenter/permission"
 	"github.com/infraboard/shipdeck/server/mcenter/token"
 	"github.com/infraboard/shipdeck/server/mcenter/token/middleware"
+	instanceops "github.com/infraboard/shipdeck/server/mdeploy/instance_ops"
 
 	restfulspec "github.com/emicklei/go-restful-openapi/v2"
 	"github.com/emicklei/go-restful/v3"
@@ -68,6 +68,9 @@ func (h *InstanceOpsRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployInstanceOpsExecute)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
+		Metadata(middleware.RequiredApproval(true)).
 		Param(restful.PathParameter("deploy_unit_id", "部署单元 Id")).
 		Reads(executeUnitBody{}).
 		Writes(instanceops.ExecuteResult{}).
@@ -79,6 +82,9 @@ func (h *InstanceOpsRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployInstanceOpsExecute)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
+		Metadata(middleware.RequiredApproval(true)).
 		Param(restful.PathParameter("id", "服务实例 Id")).
 		Reads(executeInstanceBody{}).
 		Writes(instanceops.ExecuteResult{}).
@@ -88,7 +94,8 @@ func (h *InstanceOpsRestfulApiHandler) Init() error {
 }
 
 type executeUnitBody struct {
-	Action instanceops.Action `json:"action" description:"动作"`
+	Action   instanceops.Action `json:"action" description:"动作"`
+	Replicas int                `json:"replicas,omitempty" description:"调整副本时的期望副本数"`
 }
 
 type executeInstanceBody struct {
@@ -134,6 +141,7 @@ func (h *InstanceOpsRestfulApiHandler) ExecuteUnitAction(r *restful.Request, w *
 	req := &instanceops.ExecuteUnitActionRequest{
 		DeployUnitId: r.PathParameter("deploy_unit_id"),
 		Action:       body.Action,
+		Replicas:     body.Replicas,
 	}
 	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
 		req.Namespace = tk.CurrentNamespace()

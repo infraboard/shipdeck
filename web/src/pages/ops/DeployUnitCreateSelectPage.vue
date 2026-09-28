@@ -55,7 +55,7 @@
 </template>
 
 <script setup>
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
   IconCloud,
   IconCode,
@@ -71,6 +71,7 @@ import {
 } from '@/utils/deployUnit'
 
 const router = useRouter()
+const route = useRoute()
 const { goBack } = useFootprintBack({ name: 'DeployManage' })
 
 const ICON_MAP = {
@@ -88,7 +89,12 @@ const CREATE_TYPES = DEPLOY_UNIT_CREATE_TYPES.map((item) => ({
 
 const goType = (item) => {
   if (item.disabled || !item.routeName) return
-  router.push({ name: item.routeName })
+  const q = {}
+  for (const k of ['app_id', 'service_id', 'environment_id', 'session_type', 'lane_id', 'slot_role']) {
+    const v = String(route.query[k] || '').trim()
+    if (v) q[k] = v
+  }
+  router.push({ name: item.routeName, query: Object.keys(q).length ? q : undefined })
 }
 </script>
 

@@ -96,3 +96,26 @@ func TestAssertLaneConsistentTrafficBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLaneSiblingsFromUnits(t *testing.T) {
+	got := LaneSiblingsFromUnits([]*DeployUnit{
+		{
+			Id: "u-blue",
+			CreateDeployUnitSpec: CreateDeployUnitSpec{
+				Name:           "shop-blue",
+				SlotRole:       SLOT_BLUE,
+				TrafficBinding: &TrafficBinding{IsActive: true},
+			},
+		},
+		{
+			Id: "u-green",
+			CreateDeployUnitSpec: CreateDeployUnitSpec{
+				Name:     "shop-green",
+				SlotRole: SLOT_GREEN,
+			},
+		},
+	})
+	if len(got) != 2 || got[0].Name != "shop-blue" || !got[0].IsActive || got[1].IsActive {
+		t.Fatalf("%+v", got)
+	}
+}

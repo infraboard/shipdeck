@@ -38,9 +38,9 @@ func main() {
 	summary := ""
 	extra := m.extra()
 
-	// cosign 校验失败：仍上报 verified=false，Job 默认不失败（门禁看 require_gate_passed）
+	// cosign 校验失败：仍上报 verified=false，Job 默认不失败（门禁看 require_verified）
 	if err != nil && opts.ReportPath == "" {
-		summary = m.summary() + "; " + truncate(err.Error(), 400)
+		summary = "签名校验未通过（证据已上报）；" + truncate(err.Error(), 360)
 		fmt.Printf("[signature] verify failed (will report verified=false): %v\n", err)
 	} else if err != nil {
 		status = "error"

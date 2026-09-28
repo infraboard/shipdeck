@@ -55,6 +55,7 @@
 | 路由 name | Path | 页面 | 说明 |
 |-----------|------|------|------|
 | `PipelineTaskList` | `/develop/pipeline-runs` | `PipelineTaskListPage` | 运行记录列表 |
+| `PipelineTaskAnalytics` | `/develop/pipeline-runs/analytics` | `PipelineTaskAnalyticsPage` | 运行分析大盘（耗时 / 异常） |
 | `PipelineTaskDetail` | `/develop/pipeline-runs/:id` | `PipelineTaskDetailPage` | 运行详情 + DAG |
 | `PipelineRun` | `/develop/pipeline/:templateId/run` | `PipelineRunPage` | 填写参数并运行 |
 | `PipelineTemplateMarket` | `/develop/pipeline/market` | `PipelineTemplateMarketPage` | 选模板（运行中心入口） |
@@ -965,6 +966,8 @@ DAG 着色：排队/调度/下发/运行 → **running 色系**；等待 → pen
 
 | 日期 | 说明 |
 |------|------|
+| 2026-09-13 | 运行分析异常卡片经 catalog `anomaly` 拉回列表（超时 / 即将超时 / 进行中过久） |
+| 2026-09-13 | 运行分析大盘：墙钟耗时、慢模板、失败/准入/审核等异常（见 ANALYTICS.md） |
 | 2026-08-29 | Phase 18：模板 `notify_webhook_url` 按流水线配置 escalation 推送 |
 | 2026-08-29 | Phase 18 P3：`audit_roles` + 超时前 escalation |
 | 2026-08-29 | Phase 18 P3 子集：`parked=audit|waiting` 列表筛选；暂停审核软展示 |

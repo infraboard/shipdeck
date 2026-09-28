@@ -6,6 +6,7 @@ type CatalogOption = catalog.Option
 
 type ReleaseSessionCatalog struct {
 	SessionTypes      []*CatalogOption    `json:"session_types" description:"会话类型"`
+	SessionStatuses   []*CatalogOption    `json:"session_statuses" description:"会话状态"`
 	SessionActions    []*CatalogOption    `json:"session_actions" description:"会话动作"`
 	SessionTypeGuides []*SessionTypeGuide `json:"session_type_guides,omitempty" description:"会话类型指引"`
 	SessionTooltip    string              `json:"session_tooltip,omitempty" description:"会话提示"`
@@ -27,6 +28,18 @@ func DefaultReleaseSessionCatalog() *ReleaseSessionCatalog {
 				catalog.Desc("克隆主流量槽先验→A/B 升版→切流→缩旧；灰度槽随会话创建/释放")),
 			catalog.Opt(string(SESSION_SEQUENTIAL), "逐台", catalog.Hint("1 个 VM 单元，机内逐台"),
 				catalog.Desc("VM 实例组 sequential 策略")),
+		},
+		SessionStatuses: []*CatalogOption{
+			catalog.Opt(string(SESSION_STATUS_OPEN), "进行中", catalog.Color("arcoblue"),
+				catalog.Hint("部署或流量动作正在执行")),
+			catalog.Opt(string(SESSION_STATUS_AWAITING_USER), "等待操作", catalog.Color("gold"),
+				catalog.Hint("会话已开，放量尚未办结")),
+			catalog.Opt(string(SESSION_STATUS_COMPLETED), "已办结", catalog.Color("green"),
+				catalog.Hint("本服务在本环境已发完")),
+			catalog.Opt(string(SESSION_STATUS_FAILED), "失败", catalog.Color("red"),
+				catalog.Hint("发布失败，需看会话或补救")),
+			catalog.Opt(string(SESSION_STATUS_CANCELLED), "已取消", catalog.Color("gray"),
+				catalog.Hint("会话已取消，不算发完")),
 		},
 		SessionTypeGuides: DefaultSessionTypeGuides(),
 		SessionActions: []*CatalogOption{

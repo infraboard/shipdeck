@@ -85,21 +85,15 @@ func TestComputeCompleteBlockReason(t *testing.T) {
 		{ProgramMember: releaseprogram.ProgramMember{ServiceId: "a", LaneId: "1"}, MemberStatus: releaseprogram.MEMBER_STATUS_ACTIVE},
 		{ProgramMember: releaseprogram.ProgramMember{ServiceId: "b", LaneId: "2"}, Verified: true, MemberStatus: releaseprogram.MEMBER_STATUS_VERIFIED},
 	}
-	if reason := releaseprogram.ComputeCompleteBlockReason(members, false, false, false); reason == "" {
+	if reason := releaseprogram.ComputeCompleteBlockReason(members, false); reason == "" {
 		t.Fatal("expected block reason for unverified member")
 	}
-	if reason := releaseprogram.ComputeCompleteBlockReason(members, true, true, false); reason != "" {
+	if reason := releaseprogram.ComputeCompleteBlockReason(members, true); reason != "" {
 		t.Fatalf("expected no block with force, got %q", reason)
 	}
 	members[0].Verified = true
 	members[0].MemberStatus = releaseprogram.MEMBER_STATUS_VERIFIED
-	if reason := releaseprogram.ComputeCompleteBlockReason(members, false, false, false); reason != "" {
-		t.Fatalf("expected no block when all verified and no entry, got %q", reason)
-	}
-	if reason := releaseprogram.ComputeCompleteBlockReason(members, false, true, false); reason == "" {
-		t.Fatal("expected block when entry not synced")
-	}
-	if reason := releaseprogram.ComputeCompleteBlockReason(members, false, true, true); reason != "" {
-		t.Fatalf("expected no block when entry synced, got %q", reason)
+	if reason := releaseprogram.ComputeCompleteBlockReason(members, false); reason != "" {
+		t.Fatalf("expected no block when all verified, got %q", reason)
 	}
 }

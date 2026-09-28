@@ -17,7 +17,7 @@ VERSION_PATH := "github.com/infraboard/mcube/v2/ioc/config/application"
 OUTPUT_NAME := "shipdeck-server"
 MAIN_FILE ?= ./server
 
-.PHONY: all dep lint vet test test-coverage build clean apisix-up apisix-down test-apisix test-apisix-integration test-traffic-integration test-gateway-metrics-integration
+.PHONY: all dep lint vet test test-coverage build clean deps-up deps-down deps-ps apisix-up apisix-down test-apisix test-apisix-integration test-traffic-integration test-gateway-metrics-integration
 
 all: build
 
@@ -32,6 +32,18 @@ vet: ## Run go vet
 
 init: ## Init the project
 	@$(GOWORK_ENV) go run ./server init -f server/etc/application.toml
+
+DEV_COMPOSE := docs/docker-compose.yml
+DEV_COMPOSE_PROJECT := shipdeck-deps
+
+deps-up: ## Recreate local debug deps (MySQL/Redis/NATS/Vault/MinIO/Registry) and wait until healthy
+	@./docs/dev-up.sh
+
+deps-down: ## Stop local debug deps (keep volumes)
+	docker compose -p ${DEV_COMPOSE_PROJECT} -f ${DEV_COMPOSE} down
+
+deps-ps: ## Show local debug deps status
+	docker compose -p ${DEV_COMPOSE_PROJECT} -f ${DEV_COMPOSE} ps
 
 run-server: ## Run ShipDeck Server
 	@$(GOWORK_ENV) go run ./server start -f server/etc/application.toml
@@ -51,6 +63,8 @@ run-web: ## Run ShipDeck Web
 build-mcp: ## Build shipdeck-mcp (stdio MCP for IDE)
 	@mkdir -p dist
 	@$(GOWORK_ENV) go build -o dist/shipdeck-mcp ./server/ai/mcp/cmd/shipdeck-mcp
+	@cp -f dist/shipdeck-mcp dist/shipdeck-mcp-$$(go env GOOS)-$$(go env GOARCH) 2>/dev/null || true
+	@echo "built dist/shipdeck-mcp (and arch-suffixed copy when possible)"
 
 build: dep ## Build the binary file
 	@$(GOWORK_ENV) go build -a -o dist/${OUTPUT_NAME} -ldflags "-s -w" -ldflags "-X '${VERSION_PATH}.GIT_BRANCH=${BUILD_BRANCH}' -X '${VERSION_PATH}.GIT_COMMIT=${BUILD_COMMIT}' -X '${VERSION_PATH}.BUILD_TIME=${BUILD_TIME}' -X '${VERSION_PATH}.GO_VERSION=${BUILD_GO_VERSION}' -X '${VERSION_PATH}.GIT_TAG=${GIT_TAG}'" ${MAIN_FILE}
@@ -84,9 +98,16 @@ test-coverage: ## Run tests with coverage
 	@cat cover.out >> coverage.txt
 
 APISIX_COMPOSE := server/pkg/apisix/testdata/docker-compose.yml
+# 国内默认 APISIX 走 DaoCloud；etcd 用 Hub 名（本机已有则不再 pull）
+APISIX_IMAGE ?= docker.m.daocloud.io/apache/apisix:3.18.0-debian
+APISIX_ETCD_IMAGE ?= bitnamilegacy/etcd:3.5.11
 
 apisix-up: ## Start local APISIX Admin API (:9180) + metrics (:9091)
-	docker compose -f ${APISIX_COMPOSE} up -d
+	@docker image inspect $(APISIX_IMAGE) >/dev/null 2>&1 || { \
+		echo "missing $(APISIX_IMAGE); pulling via DaoCloud host-side (Docker Desktop proxy 会卡死 docker pull)"; \
+		./server/scripts/docker-pull-daocloud.sh apache/apisix:3.18.0-debian; \
+	}
+	APISIX_IMAGE=$(APISIX_IMAGE) APISIX_ETCD_IMAGE=$(APISIX_ETCD_IMAGE) docker compose -f ${APISIX_COMPOSE} up -d --pull never
 
 apisix-down: ## Stop local APISIX
 	docker compose -f ${APISIX_COMPOSE} down -v

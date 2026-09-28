@@ -1,7 +1,7 @@
 <template>
   <DetailTabOverviewShell
     title="应用配置"
-    subtitle="环境变量与配置文件；变更后需通过「快速部署」才会注入运行实例"
+    :subtitle="subtitle"
   >
     <template #actions>
       <a-space wrap>
@@ -9,7 +9,8 @@
           <template #icon><icon-refresh /></template>
           刷新
         </a-button>
-        <a-button @click="emit('deploy')">快速部署</a-button>
+        <a-button v-if="drift" type="outline" @click="emit('release')">去发版</a-button>
+        <a-button v-if="allowQuickDeploy" @click="emit('deploy')">快速部署</a-button>
         <a-button type="primary" @click="emit('manage')">
           <template #icon><icon-settings /></template>
           配置管理
@@ -61,9 +62,16 @@ const props = defineProps({
   configMeta: { type: Object, default: null },
   drift: { type: Boolean, default: false },
   loading: { type: Boolean, default: false },
+  allowQuickDeploy: { type: Boolean, default: true },
 })
 
-const emit = defineEmits(['refresh', 'deploy', 'manage'])
+const emit = defineEmits(['refresh', 'deploy', 'manage', 'release'])
+
+const subtitle = computed(() =>
+  props.allowQuickDeploy
+    ? '环境变量与配置文件。改完后需发版才会注入运行实例；测试环境也可用快速部署。'
+    : '环境变量与配置文件。改完后需发版才会注入运行实例。',
+)
 
 const currentReleaseNo = computed(() => Number(props.configMeta?.current_release_no || 0))
 const liveReleaseNo = computed(() => Number(props.configMeta?.live_release_no || 0))

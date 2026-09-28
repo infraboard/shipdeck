@@ -1,9 +1,9 @@
 package api
 
 import (
-	servicedeploy "github.com/infraboard/shipdeck/server/mdeploy/service_deploy"
 	"github.com/infraboard/shipdeck/server/mcenter/permission"
 	"github.com/infraboard/shipdeck/server/mcenter/token/middleware"
+	servicedeploy "github.com/infraboard/shipdeck/server/mdeploy/service_deploy"
 
 	restfulspec "github.com/emicklei/go-restful-openapi/v2"
 	"github.com/emicklei/go-restful/v3"
@@ -26,6 +26,16 @@ func (h *ServiceDeployRestfulApiHandler) Init() error {
 	h.svc = servicedeploy.GetService()
 	tags := []string{"服务部署记录"}
 	ws := gorestful.ObjectRouter(h)
+
+	ws.Route(ws.GET("/catalog").To(h.GetServiceDeployCatalog).
+		Doc("部署记录字典（意图/状态/来源）").
+		Notes("部署记录字典。需鉴权。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployDeployRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Writes(servicedeploy.ServiceDeployCatalog{}).
+		Returns(200, "OK", servicedeploy.ServiceDeployCatalog{}))
 
 	ws.Route(ws.GET("").To(h.QueryServiceDeploy).
 		Doc("部署记录列表").
@@ -55,10 +65,11 @@ func (h *ServiceDeployRestfulApiHandler) Init() error {
 
 	ws.Route(ws.POST("").To(h.CreateServiceDeploy).
 		Doc("创建部署记录").
-		Notes("创建部署记录。请求体字段见 Schema；成功返回资源对象。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Notes("单元页直发不对 API Key 开放（须经发版会话）。请使用用户会话或 PAT。").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.RequiredAudit(true)).
 		Reads(servicedeploy.CreateServiceDeployRequest{}).
 		Writes(servicedeploy.ServiceDeploy{}).
 		Returns(200, "OK", servicedeploy.ServiceDeploy{}))
@@ -69,6 +80,8 @@ func (h *ServiceDeployRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Param(restful.PathParameter("id", "部署记录 Id")).
 		Reads(servicedeploy.AdvanceServiceDeployRequest{}).
 		Writes(servicedeploy.ServiceDeploy{}).
@@ -80,6 +93,8 @@ func (h *ServiceDeployRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Param(restful.PathParameter("id", "部署记录 Id")).
 		Reads(servicedeploy.CancelServiceDeployRequest{}).
 		Writes(servicedeploy.ServiceDeploy{}).
@@ -102,25 +117,29 @@ func (h *ServiceDeployRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Param(restful.PathParameter("id", "部署记录 Id")).
 		Reads(servicedeploy.RetryServiceDeployRequest{}).
 		Writes(servicedeploy.ServiceDeploy{}).
 		Returns(200, "OK", servicedeploy.ServiceDeploy{}))
 
 	ws.Route(ws.POST("/rollback").To(h.RollbackServiceDeploy).
-		Doc("回滚部署").
-		Notes("回滚部署。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Doc("回滚部署（已废弃）").
+		Notes("已废弃：请使用 POST /deploy_unit/{id}/rollback。双槽与对照选版不在此接口。").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
-		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployDeployRollback)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Reads(servicedeploy.RollbackServiceDeployRequest{}).
 		Writes(servicedeploy.ServiceDeploy{}).
-		Returns(200, "OK", servicedeploy.ServiceDeploy{}))
+		Returns(400, "已废弃", map[string]string{}))
 
 	return nil
 }
 
 type ServiceDeploySet struct {
-	Total int64                            `json:"total" description:"总数"`
+	Total int64                          `json:"total" description:"总数"`
 	Items []*servicedeploy.ServiceDeploy `json:"items" description:"列表项"`
 }

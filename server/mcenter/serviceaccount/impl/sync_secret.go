@@ -318,10 +318,16 @@ func shortSuffix(id uint64, attempt int) string {
 	return fmt.Sprintf("%x%d", id%0xffff, attempt)
 }
 
-func operatorLabel(operatorId uint64) string {
+func operatorLabel(ctx context.Context, operatorId uint64) string {
+	if tk := token.GetTokenFromCtx(ctx); tk != nil {
+		if name := strings.TrimSpace(tk.UserName); name != "" {
+			return name
+		}
+	}
 	if operatorId == 0 {
 		return "system"
 	}
+	// 无会话上下文时的兜底（脚本/内部调用）；界面优先展示用户名
 	return fmt.Sprintf("uid:%d", operatorId)
 }
 

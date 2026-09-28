@@ -13,6 +13,10 @@ type DeployUnitCatalog struct {
 	ReleaseShapes     []*CatalogOption       `json:"release_shapes,omitempty" description:"发布形态选项"`
 	SlotRoles         []*CatalogOption       `json:"slot_roles,omitempty" description:"槽位角色选项"`
 	TrafficProviders  []*CatalogOption       `json:"traffic_providers,omitempty" description:"流量组件选项"`
+	LastReleaseOutcomes []*CatalogOption     `json:"last_release_outcomes,omitempty" description:"这次发布结果"`
+	WorkloadHealths    []*CatalogOption     `json:"workload_healths,omitempty" description:"列表/摘要健康（由运行态推导，非 live 观测）"`
+	// RollbackSupport value = "platform/kind"；kind 为 * 表示该平台全部已适配形态。未列入 = 尚未适配回滚。
+	RollbackSupport   []*CatalogOption     `json:"rollback_support,omitempty" description:"已适配版本回滚的 platform/kind"`
 	LifecycleTooltip  string                 `json:"lifecycle_tooltip,omitempty" description:"生命周期提示"`
 	PhaseTooltip      string                 `json:"phase_tooltip,omitempty" description:"阶段提示文案"`
 	ReleaseTooltip    string                 `json:"release_tooltip,omitempty" description:"发布提示"`
@@ -109,5 +113,61 @@ func DefaultDeployUnitCatalog() *DeployUnitCatalog {
 		ReleaseShapes:    releaseShapes,
 		SlotRoles:        slotRoles,
 		TrafficProviders: trafficProviders,
+		WorkloadHealths: []*CatalogOption{
+			catalog.Opt(string(WORKLOAD_HEALTH_HEALTHY), "健康",
+				catalog.Color("green"),
+				catalog.Hint("就绪达到期望"),
+			),
+			catalog.Opt(string(WORKLOAD_HEALTH_DEGRADED), "降级",
+				catalog.Color("orangered"),
+				catalog.Hint("仍可服务，但未达期望"),
+			),
+			catalog.Opt(string(WORKLOAD_HEALTH_FAILED), "失败",
+				catalog.Color("red"),
+				catalog.Hint("基本不可用"),
+			),
+			catalog.Opt(string(WORKLOAD_HEALTH_PROGRESSING), "发布中",
+				catalog.Color("arcoblue"),
+				catalog.Hint("滚动或门禁等待"),
+			),
+			catalog.Opt(string(WORKLOAD_HEALTH_ABSENT), "未在跑",
+				catalog.Color("gray"),
+				catalog.Hint("待部署、已停止、已释放或已挂起"),
+			),
+			catalog.Opt(string(WORKLOAD_HEALTH_UNKNOWN), "未知",
+				catalog.Color("gray"),
+			),
+		},
+		RollbackSupport: []*CatalogOption{
+			catalog.Opt("k8s/deployment", "K8s Deployment",
+				catalog.Hint("按目标快照滚动更新"),
+			),
+			catalog.Opt("k8s/statefulset", "K8s StatefulSet",
+				catalog.Hint("有序滚动，不改 recreate"),
+			),
+			catalog.Opt("vm/*", "虚拟机（全部形态）",
+				catalog.Hint("按目标包逐台推进"),
+			),
+		},
+		LastReleaseOutcomes: []*CatalogOption{
+			catalog.Opt(LAST_RELEASE_SUCCEEDED, "发布成功",
+				catalog.Color("green"),
+				catalog.Hint("最近一次发布会话已办结"),
+			),
+			catalog.Opt(LAST_RELEASE_FAILED, "发布失败",
+				catalog.Color("red"),
+				catalog.Hint("最近一次发布未成功"),
+			),
+			catalog.Opt(LAST_RELEASE_CANCELLED, "发布已取消",
+				catalog.Color("orangered"),
+			),
+			catalog.Opt(LAST_RELEASE_IN_PROGRESS, "发布中",
+				catalog.Color("arcoblue"),
+			),
+			catalog.Opt(LAST_RELEASE_ROLLED_BACK, "已回滚到基线",
+				catalog.Color("orangered"),
+				catalog.Hint("最近动作是按发版前基线回滚，不是正向发布成功"),
+			),
+		},
 	}
 }

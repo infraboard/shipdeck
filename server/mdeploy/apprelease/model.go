@@ -216,6 +216,8 @@ type BaselineMemberSnap struct {
 	ArtifactDigest           string `json:"artifact_digest,omitempty"`
 	ConfigReleaseNo          *uint64 `json:"config_release_no,omitempty"`
 	WorkloadArtifactTag      string `json:"workload_artifact_tag,omitempty"`
+	LaneId                   string `json:"lane_id,omitempty"`
+	SlotRole                 string `json:"slot_role,omitempty"`
 	Source                   string `json:"source,omitempty"`
 	Note                     string `json:"note,omitempty"`
 }
@@ -265,4 +267,8 @@ type RemediationMember struct {
 	ServiceDeployId         string                    `json:"service_deploy_id,omitempty"`
 	VerifiedBy              string                    `json:"verified_by,omitempty"`
 	VerifiedAt              *time.Time                `json:"verified_at,omitempty"`
+	// VersionDiff 只读水合：相对基线是否仍有制品/配置 Diff。有 Diff → 版本回滚；无 Diff → 只恢复切流。
+	VersionDiff *bool `json:"version_diff,omitempty" gorm:"-"`
+	// TrafficAligned 只读水合：多槽时基线槽是否已在承接。无 Diff 且已对齐 → 「已与基线一致」可跳过。
+	TrafficAligned *bool `json:"traffic_aligned,omitempty" gorm:"-"`
 }

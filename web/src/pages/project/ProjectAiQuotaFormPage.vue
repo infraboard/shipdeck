@@ -115,7 +115,7 @@
           <div class="aside-block">
             <h4 class="aside-title">说明</h4>
             <p class="aside-text">
-              仅影响页内 `/assistant/chat`。超限回落规则引擎并提示，不 5xx。IDE/MCP 不走此配额。
+              仅影响页内 `/assistant/chat`。超限回落规则引擎并提示，不 5xx。项目智能体（MCP / OpenAPI）不走此配额。
             </p>
           </div>
         </aside>

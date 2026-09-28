@@ -43,7 +43,7 @@ func TestGitHubExtractor_PullRequestMerged(t *testing.T) {
 			"merged":true,
 			"user":{"login":"bob"},
 			"head":{"ref":"feat","sha":"deadbeef"},
-			"base":{"ref":"main"}
+			"base":{"ref":"main","sha":"cafebabe"}
 		}
 	}`)
 	ev, err := (&GitHubExtractor{}).Extract(context.Background(), map[string][]string{
@@ -57,6 +57,9 @@ func TestGitHubExtractor_PullRequestMerged(t *testing.T) {
 	}
 	if ev.PullRequestID != 9 || ev.MRTargetBranch != "main" || ev.Commit != "deadbeef" {
 		t.Fatalf("%+v", ev)
+	}
+	if ev.MRTargetCommit != "cafebabe" {
+		t.Fatalf("want base sha, got %+v", ev)
 	}
 }
 

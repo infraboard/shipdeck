@@ -20,6 +20,13 @@ func TestNormalizeAPIBase(t *testing.T) {
 	}
 }
 
+func TestAgentClient(t *testing.T) {
+	c := &Client{cfg: Config{Client: " cursor "}}
+	if c.AgentClient() != "cursor" {
+		t.Fatalf("got %q", c.AgentClient())
+	}
+}
+
 func TestInjectNamespace(t *testing.T) {
 	c := &Client{cfg: Config{Namespace: "mobile_app"}}
 	body := map[string]any{"surface": "pipeline_task_failed"}

@@ -92,68 +92,94 @@
                 </a-tag>
               </div>
               <a-spin :loading="bellLoading" class="bell-spin">
-                <template v-if="canReview()">
-                  <div class="bell-section-title">权限申请</div>
-                  <div v-if="bellItems.length" class="bell-list">
-                    <div
-                      v-for="item in bellItems"
-                      :key="'ar-' + item.id"
-                      class="bell-item"
-                    >
-                      <button type="button" class="bell-item-body" @click="goAccessInbox">
-                        <div class="bell-item-main">
-                          <span class="bell-item-who">
-                            {{ item.applicant_nick_name || item.applicant_name || '申请人' }}
-                          </span>
-                          <span class="bell-item-role">
-                            申请「{{ item.target_role_display_name || item.target_role_name || '角色' }}」
-                          </span>
+                <p v-if="bellInboxEmpty" class="bell-empty">没有待你处理的审批</p>
+                <template v-else>
+                  <template v-if="canReviewExecution() && bellExecItems.length">
+                    <div class="bell-section-title">
+                      高危 API 执行
+                      <span class="bell-section-count">{{ pendingExecutionCount }}</span>
+                    </div>
+                    <div class="bell-list">
+                      <div
+                        v-for="item in bellExecItems"
+                        :key="'ex-' + item.id"
+                        class="bell-item"
+                      >
+                        <button
+                          type="button"
+                          class="bell-item-body"
+                          @click="goExecutionInbox(item)"
+                        >
+                          <div class="bell-item-main">
+                            <span class="bell-item-who">{{ executionApprovalTitle(item) }}</span>
+                            <span class="bell-item-role">{{ executionApprovalSubtitle(item) }}</span>
+                          </div>
+                        </button>
+                        <div class="bell-item-actions">
+                          <a-button type="text" @click="goExecutionInbox(item)">去处理</a-button>
                         </div>
-                        <div v-if="item.reason" class="bell-item-reason">{{ item.reason }}</div>
-                      </button>
-                      <div class="bell-item-actions">
-                        <a-button type="text" status="success" @click="openBellReview(item, 'approve')">
-                          同意
-                        </a-button>
-                        <a-button type="text" status="danger" @click="openBellReview(item, 'reject')">
-                          拒绝
-                        </a-button>
                       </div>
                     </div>
-                  </div>
-                  <a-empty v-else description="暂无待审权限申请" />
-                </template>
-                <template v-if="canReviewExecution()">
-                  <div class="bell-section-title">高危 API 执行</div>
-                  <div v-if="bellExecItems.length" class="bell-list">
-                    <div
-                      v-for="item in bellExecItems"
-                      :key="'ex-' + item.id"
-                      class="bell-item"
+                    <button
+                      v-if="execOverflowCount > 0"
+                      type="button"
+                      class="bell-overflow"
+                      @click="goExecutionInbox()"
                     >
-                      <button type="button" class="bell-item-body" @click="goExecutionInbox">
-                        <div class="bell-item-main">
-                          <span class="bell-item-who">{{ item.actor_name || '调用方' }}</span>
-                          <span class="bell-item-role">{{ item.method }} {{ item.path }}</span>
+                      还有 {{ execOverflowCount }} 条，查看全部
+                    </button>
+                  </template>
+                  <template v-if="canReview() && bellItems.length">
+                    <div class="bell-section-title">
+                      权限申请
+                      <span class="bell-section-count">{{ pendingAccessCount }}</span>
+                    </div>
+                    <div class="bell-list">
+                      <div
+                        v-for="item in bellItems"
+                        :key="'ar-' + item.id"
+                        class="bell-item"
+                      >
+                        <button type="button" class="bell-item-body" @click="goAccessInbox">
+                          <div class="bell-item-main">
+                            <span class="bell-item-who">
+                              {{ item.applicant_nick_name || item.applicant_name || '申请人' }}
+                            </span>
+                            <span class="bell-item-role">
+                              申请「{{ item.target_role_display_name || item.target_role_name || '角色' }}」
+                            </span>
+                          </div>
+                          <div v-if="item.reason" class="bell-item-reason">{{ item.reason }}</div>
+                        </button>
+                        <div class="bell-item-actions">
+                          <a-button type="text" status="success" @click="openBellReview(item, 'approve')">
+                            同意
+                          </a-button>
+                          <a-button type="text" status="danger" @click="openBellReview(item, 'reject')">
+                            拒绝
+                          </a-button>
                         </div>
-                        <div class="bell-item-reason">
-                          {{ item.credential_kind }} · {{ item.actor_kind }}
-                        </div>
-                      </button>
-                      <div class="bell-item-actions">
-                        <a-button type="text" @click="goExecutionInbox">去处理</a-button>
                       </div>
                     </div>
-                  </div>
-                  <a-empty v-else description="暂无待审执行单" />
+                  </template>
                 </template>
               </a-spin>
-              <div class="bell-panel-foot">
-                <a-button v-if="canReview()" type="text" long @click="goAccessInbox">
-                  权限申请全部
-                </a-button>
-                <a-button v-if="canReviewExecution()" type="text" long @click="goExecutionInbox">
+              <div v-if="showBellFoot" class="bell-panel-foot">
+                <a-button
+                  v-if="canReviewExecution() && pendingExecutionCount > 0"
+                  type="text"
+                  long
+                  @click="goExecutionInbox()"
+                >
                   执行审批全部
+                </a-button>
+                <a-button
+                  v-if="canReview() && pendingAccessCount > 0"
+                  type="text"
+                  long
+                  @click="goAccessInbox"
+                >
+                  权限申请全部
                 </a-button>
               </div>
             </div>
@@ -266,6 +292,11 @@ import { usePendingExecutionApprovals } from '@/composables/usePendingExecutionA
 import AccessReviewModal from '@/components/AccessReviewModal.vue'
 import { goCurrentNamespaceMembers, goCurrentNamespaceExecutionApprovals } from '@/utils/namespaceNav'
 import { useAssistant } from '@/composables/useAssistant'
+import {
+  executionApprovalTitle,
+  executionApprovalSubtitle,
+} from '@/utils/executionApproval'
+import { ensureInstanceOpsCatalog } from '@/utils/instanceOps'
 
 const router = useRouter()
 const assistant = useAssistant()
@@ -313,6 +344,25 @@ const bellOpen = ref(false)
 const bellLoading = ref(false)
 const bellItems = ref([])
 const bellExecItems = ref([])
+const bellInboxEmpty = computed(
+  () =>
+    !bellLoading.value &&
+    !(canReview() && bellItems.value.length) &&
+    !(canReviewExecution() && bellExecItems.value.length),
+)
+const showBellFoot = computed(
+  () =>
+    (canReviewExecution() && Number(pendingExecutionCount.value || 0) > 0) ||
+    (canReview() && Number(pendingAccessCount.value || 0) > 0),
+)
+const BELL_PAGE_SIZE = 8
+
+const execOverflowCount = computed(() => {
+  const shown = bellExecItems.value.length
+  const total = Number(pendingExecutionCount.value || 0)
+  if (shown === 0 || shown < BELL_PAGE_SIZE) return 0
+  return Math.max(0, total - shown)
+})
 const reviewVisible = ref(false)
 const reviewAction = ref('approve')
 const reviewRecord = ref(null)
@@ -332,6 +382,7 @@ const currentNamespace = computed(() => token.value?.namespace_name || 'default'
 const loadBellItems = async () => {
   try {
     bellLoading.value = true
+    await ensureInstanceOpsCatalog()
     const ns = token.value?.namespace_name
     const tasks = []
     if (canReview()) {
@@ -341,7 +392,7 @@ const loadBellItems = async () => {
             status: 'pending',
             namespace: ns,
             page_number: 1,
-            page_size: 5,
+            page_size: BELL_PAGE_SIZE,
           })
           bellItems.value = data?.items || []
         }),
@@ -356,7 +407,7 @@ const loadBellItems = async () => {
             status: 'pending',
             namespace: ns,
             page_number: 1,
-            page_size: 5,
+            page_size: BELL_PAGE_SIZE,
           })
           bellExecItems.value = data?.items || []
         }),
@@ -392,11 +443,13 @@ const goAccessInbox = async () => {
   }
 }
 
-const goExecutionInbox = async () => {
+const goExecutionInbox = async (item) => {
   bellOpen.value = false
   accountOpen.value = false
   try {
-    await goCurrentNamespaceExecutionApprovals(router)
+    const extra = { status: 'pending' }
+    if (item?.id) extra.focus = String(item.id)
+    await goCurrentNamespaceExecutionApprovals(router, extra)
   } catch {
     Message.error('打开执行审批失败')
   }
@@ -820,10 +873,38 @@ const handleMenuClick = (menuItem) => {
 }
 
 .bell-section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   padding: 8px 14px 4px;
   font-size: 12px;
   font-weight: 600;
   color: var(--color-text-3);
+}
+
+.bell-section-count {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.bell-empty {
+  margin: 0;
+  padding: 28px 14px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--color-text-3);
+}
+
+.bell-overflow {
+  display: block;
+  width: 100%;
+  padding: 8px 14px 12px;
+  border: none;
+  background: transparent;
+  color: rgb(var(--primary-6));
+  font-size: 13px;
+  cursor: pointer;
 }
 
 .bell-list {
@@ -871,11 +952,17 @@ const handleMenuClick = (menuItem) => {
 .bell-item-who {
   font-weight: 500;
   color: var(--color-text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .bell-item-role {
   font-size: 12px;
   color: var(--color-text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .bell-item-reason {

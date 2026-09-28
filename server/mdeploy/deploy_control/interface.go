@@ -194,7 +194,7 @@ type EvaluateRequest struct {
 	DeployUnitId     string        `json:"deploy_unit_id" validate:"required" description:"部署单元 Id"`
 	EnvironmentId    string        `json:"environment_id" description:"环境 Id；空则从单元推断"`
 	Strategy         string        `json:"strategy" description:"发布策略提示（可选）"`
-	Source           DEPLOY_SOURCE `json:"source" description:"部署来源，如 direct|blueprint"`
+	Source           DEPLOY_SOURCE `json:"source" description:"来源：direct|blueprint|application_release|breakglass|operate"`
 	BlueprintRunId   string        `json:"blueprint_run_id" description:"蓝图运行 Id（来源为蓝图时）"`
 	BreakglassReason string        `json:"breakglass_reason" description:"破窗原因；封网/窗口外强制放行时填写"`
 	Operator         string        `json:"operator" description:"操作人（可服务端注入）"`

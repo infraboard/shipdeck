@@ -364,9 +364,9 @@ const onPageChange = (page) => {
 const goCreate = () => router.push({ name: 'EnvCreate' })
 const goDetail = (record) => router.push({ name: 'EnvDetail', params: { id: record.id } })
 const goEdit = (record) => router.push({ name: 'EnvEdit', params: { id: record.id } })
-const goDeployUnits = () => router.push({ name: 'DeployUnitList' })
+const goDeployUnits = () => router.push({ name: 'DeployManage' })
 const goDeployUnitsForEnv = (record) =>
-  router.push({ name: 'DeployUnitList', query: { environment_id: String(record.id) } })
+  router.push({ name: 'DeployManage', query: { environment_id: String(record.id) } })
 
 const confirmDelete = (record) => {
   Modal.warning({

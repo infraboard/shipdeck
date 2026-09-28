@@ -8,7 +8,9 @@ import (
 
 	"github.com/infraboard/shipdeck/server/flow/application"
 	"github.com/infraboard/shipdeck/server/mdeploy/apprelease"
+	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 	servicedeploy "github.com/infraboard/shipdeck/server/mdeploy/service_deploy"
+	mtraffic "github.com/infraboard/shipdeck/server/mdeploy/traffic"
 
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
 )
@@ -92,15 +94,61 @@ func (i *ApplicationReleaseServiceImpl) runAutoBatchRemediation(
 			m.Status = apprelease.MEMBER_REMEDIATION_SKIPPED
 			continue
 		}
+		baseline, err := sdSvc.DescribeServiceDeploy(ctx, &servicedeploy.DescribeServiceDeployRequest{
+			ServiceDeployId: m.BaselineServiceDeployId,
+			Namespace:       rem.Namespace,
+		})
+		if err != nil {
+			m.Status = apprelease.MEMBER_REMEDIATION_FAILED
+			anyFailed = true
+			continue
+		}
+		hasDiff, err := remediationHasVersionDiff(ctx, rem.Namespace, baseline)
+		if err != nil {
+			m.Status = apprelease.MEMBER_REMEDIATION_FAILED
+			anyFailed = true
+			continue
+		}
+		if !hasDiff {
+			lane, slot := i.baselineTrafficHint(ctx, rem, m.ServiceId)
+			if remediationTrafficAligned(ctx, rem, baseline, lane, slot) {
+				m.Status = apprelease.MEMBER_REMEDIATION_SKIPPED
+				continue
+			}
+			unit, uerr := deployunit.GetService().DescribeDeployUnit(ctx, &deployunit.DescribeDeployUnitRequest{
+				DeployUnitId: baseline.DeployUnitId,
+				Namespace:    rem.Namespace,
+			})
+			if uerr == nil && deployunit.NeedsLaneRemediation(unit) {
+				if _, rerr := mtraffic.GetService().RestoreBaselineServing(ctx, &mtraffic.RestoreServingRequest{
+					Namespace:        rem.Namespace,
+					ServiceId:        m.ServiceId,
+					EnvironmentId:    rem.EnvironmentId,
+					LaneId:           lane,
+					BaselineSlotRole: slot,
+					Operator:         operator,
+					Remark:           fmt.Sprintf("auto_batch remediation=%s restore_serving", rem.Id),
+				}); rerr != nil {
+					m.Status = apprelease.MEMBER_REMEDIATION_FAILED
+					anyFailed = true
+					continue
+				}
+				m.Status = apprelease.MEMBER_REMEDIATION_VERIFIED
+				continue
+			}
+			m.Status = apprelease.MEMBER_REMEDIATION_SKIPPED
+			continue
+		}
 		m.Status = apprelease.MEMBER_REMEDIATION_ROLLING
-		deploy, err := sdSvc.RollbackServiceDeploy(ctx, &servicedeploy.RollbackServiceDeployRequest{
-			FromServiceDeployId: m.BaselineServiceDeployId,
-			Namespace:           rem.Namespace,
-			CreateBy:            operator,
-			Remark: fmt.Sprintf(
+		deploy, err := sdSvc.RollbackDeployUnit(ctx, &servicedeploy.RollbackDeployUnitRequest{
+			DeployUnitId:      baseline.DeployUnitId,
+			ToServiceDeployId: baseline.Id,
+			Reason: fmt.Sprintf(
 				"auto_batch remediation=%s application_release=%s",
 				rem.Id, rem.ApplicationReleaseId,
 			),
+			Namespace: rem.Namespace,
+			CreateBy:  operator,
 		})
 		if err != nil {
 			m.Status = apprelease.MEMBER_REMEDIATION_FAILED
@@ -116,4 +164,32 @@ func (i *ApplicationReleaseServiceImpl) runAutoBatchRemediation(
 		rem.Status = apprelease.REMEDIATION_STATUS_COMPLETED
 	}
 	return i.saveRemediation(ctx, rem)
+}
+
+func remediationHasVersionDiff(ctx context.Context, namespace string, baseline *servicedeploy.ServiceDeploy) (bool, error) {
+	if baseline == nil {
+		return true, nil
+	}
+	q := servicedeploy.NewQueryServiceDeployRequest()
+	q.Namespace = namespace
+	q.DeployUnitId = baseline.DeployUnitId
+	q.PageSize = 30
+	set, err := servicedeploy.GetService().QueryServiceDeploy(ctx, q)
+	if err != nil {
+		return false, err
+	}
+	var current *servicedeploy.ServiceDeploy
+	for _, item := range set.Items {
+		if item != nil && item.Status.IsSelectableTarget() {
+			current = item
+			break
+		}
+	}
+	if current == nil {
+		return true, nil
+	}
+	if current.Id == baseline.Id {
+		return false, nil
+	}
+	return servicedeploy.SnapshotDiffers(current, baseline), nil
 }

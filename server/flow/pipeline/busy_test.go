@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -31,3 +32,22 @@ func TestAnnotateBusyConflict(t *testing.T) {
 		t.Fatalf("should be idempotent: %q", again.Error())
 	}
 }
+
+func TestNewAdmissionQueueFull(t *testing.T) {
+	err := NewAdmissionQueueFull("%s: full", CodeAdmissionQueueFull)
+	if !IsAdmissionQueueFullError(err) {
+		t.Fatalf("want queue full, got %v", err)
+	}
+	var api *exception.ApiException
+	if !exception.IsConflictError(err) {
+		t.Fatalf("underlying still conflict code")
+	}
+	if errors.As(err, &api) && api.GetHttpCode() != 429 {
+		t.Fatalf("want http 429, got %d", api.GetHttpCode())
+	}
+	ann := AnnotateBusyConflict(err)
+	if !IsAdmissionQueueFullError(ann) {
+		t.Fatalf("annotate must keep 429, got %v", ann)
+	}
+}
+

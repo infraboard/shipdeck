@@ -68,7 +68,7 @@
                 <template #default="{ disabled }">
                   <a-tooltip :content="syncTooltip">
                     <a-button
-                      :type="detail?.summary?.entry_gateway_synced ? 'outline' : 'primary'"
+                      type="outline"
                       :disabled="disabled"
                       :loading="acting"
                       @click="doSyncEntryGateway"
@@ -480,15 +480,15 @@ const FIELD_TIPS = {
   releaseTag:
     '全链路共享的发布标记。各成员会话与入口网关染色都钉在这个 tag 上，用来把流量打到本次旁路。',
   entry:
-    '入口服务：流量先进来的那个。办结前要对它的网关路由注入发布标记（同步入口染色）。',
+    '入口服务：流量先进来的那个。会话仍进行时可同步 x-release-tag；办结时若还能注入会自动写入。灰度观测用的 Header 白名单在各成员会话内操作，与此标记不是同一件事。',
   gatewayDye:
-    '网关染色 = 在 APISIX 入口路由写入 x-release-tag。用户带对应标记才会打到本次全链路旁路。办结后会清理。',
+    'x-release-tag = 在 APISIX 入口路由写入发布标记，带标流量才进本次全链路旁路。灰度 Header 白名单是另一条染色。办结后会清理 tag。',
   matrix:
     '成员矩阵：一行一个服务/泳道。真正的部署与切流在「发布会话」里完成；本页负责看齐进度并办结。',
   phase: '链路阶段角色，如入口 / 核心。来自创建时的成员配置，便于识别依赖。',
   lane: '泳道：同一服务旁路实例的隔离标识。全链路要求相关成员落在约定泳道。',
-  complete: '全部成员验证通过，且（若有入口）已同步网关染色后，可办结并清理染色。',
-  forceComplete: '跳过未验证 / 未染色门禁强制办结，仅作运维兜底，请确认风险。',
+  complete: '全部成员验证通过即可办结。入口会话仍进行时，办结会自动写入 x-release-tag；成员已办结则不再注入。',
+  forceComplete: '跳过未验证门禁强制办结，仅作运维兜底，请确认风险。',
 }
 
 const route = useRoute()
@@ -572,7 +572,7 @@ const gatewayTagColor = computed(() => {
 const syncTooltip = computed(() =>
   detail.value?.summary?.entry_gateway_synced
     ? '可再次同步，覆盖入口路由上的发布标记'
-    : '对入口成员网关注入发布标记（x-release-tag），办结前通常需要这一步',
+    : '对入口成员网关注入 x-release-tag，便于观察带标流量；办结时若会话仍在也会自动写入',
 )
 
 const nextStepGuide = computed(() => {
@@ -593,7 +593,7 @@ const nextStepGuide = computed(() => {
     return {
       alertType: 'warning',
       title: '本全链路已取消',
-      desc: '进行中的成员会话已取消。如需再发，请从发版单重新开执行。',
+      desc: '进行中的成员会话已取消。如需再发，请从发版单重新点「去发布」。',
       steps: [],
       cta: d.application_release_id
         ? { kind: 'release', label: '回发版单' }
@@ -634,26 +634,14 @@ const nextStepGuide = computed(() => {
         : { kind: 'focus_matrix', label: '查看成员矩阵' },
     }
   }
-  if (hasEntry.value && !d.summary?.entry_gateway_synced) {
-    return {
-      title: '同步入口网关染色',
-      desc: '成员都已验证。办结前请给入口服务网关写入本次发布标记，否则带标流量进不了旁路。',
-      steps: [
-        '点「同步入口染色」',
-        '确认入口染色状态变为已注入',
-        '再点「办结全链路」',
-      ],
-      cta: {
-        kind: 'sync',
-        label: '同步入口染色',
-        needsWrite: true,
-      },
-    }
-  }
   return {
     title: '办结全链路',
-    desc: '成员已验证且门禁通过。办结会结束成员会话并清理入口染色。',
-    steps: ['确认矩阵无异常', '点「办结全链路」'],
+    desc: hasEntry.value && !d.summary?.entry_gateway_synced
+      ? '成员已验证。办结会结束成员会话；入口会话仍在时会自动写入 x-release-tag。灰度 Header 白名单请在会话内操作。'
+      : '成员已验证且门禁通过。办结会结束成员会话并清理入口 x-release-tag。',
+    steps: hasEntry.value && !d.summary?.entry_gateway_synced
+      ? ['可选：先点「同步入口染色」观察带标流量', '点「办结全链路」']
+      : ['确认矩阵无异常', '点「办结全链路」'],
     cta: {
       kind: 'complete',
       label: '办结全链路',

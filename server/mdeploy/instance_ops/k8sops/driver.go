@@ -110,6 +110,7 @@ func ListUnitActions(state *UnitRuntimeState, unit *deployunit.DeployUnit) []ins
 	items := []instanceops.ActionItem{
 		{Action: instanceops.ActionRestart, Label: "重启"},
 		{Action: instanceops.ActionStop, Label: "停止"},
+		{Action: instanceops.ActionScale, Label: "调整副本"},
 		{Action: instanceops.ActionRelease, Label: "释放"},
 		{Action: instanceops.ActionDelete, Label: "删除单元"},
 	}
@@ -119,6 +120,8 @@ func ListUnitActions(state *UnitRuntimeState, unit *deployunit.DeployUnit) []ins
 		switch items[i].Action {
 		case instanceops.ActionRestart, instanceops.ActionStop:
 			ok, reason = instanceops.EvaluateUnitRestartStop(unit, runtime)
+		case instanceops.ActionScale:
+			ok, reason = instanceops.EvaluateUnitScale(unit, runtime)
 		case instanceops.ActionRelease:
 			ok, reason = instanceops.EvaluateUnitRelease(unit, runtime)
 		case instanceops.ActionDelete:
@@ -151,7 +154,7 @@ func ListInstanceActions(inst *serviceinstance.ServiceInstance) []instanceops.Ac
 	return items
 }
 
-func ExecuteUnit(ctx context.Context, unit *deployunit.DeployUnit, action instanceops.Action) (string, error) {
+func ExecuteUnit(ctx context.Context, unit *deployunit.DeployUnit, action instanceops.Action, replicas int) (string, error) {
 	cli, err := ResolveClient(ctx, unit)
 	if err != nil {
 		return "", err
@@ -177,6 +180,17 @@ func ExecuteUnit(ctx context.Context, unit *deployunit.DeployUnit, action instan
 			return "", err
 		}
 		return "已将 Deployment 副本缩容至 0", nil
+	case instanceops.ActionScale:
+		if replicas < 1 {
+			return "", fmt.Errorf("缩到 0 请用「停止」")
+		}
+		if err := cli.ScaleDeployment(ctx, ns, name, int32(replicas)); err != nil {
+			if kube.IsDeploymentNotFound(err) {
+				return "", fmt.Errorf("deployment %s/%s 不存在", ns, name)
+			}
+			return "", err
+		}
+		return fmt.Sprintf("已将 Deployment 副本调整为 %d", replicas), nil
 	case instanceops.ActionRelease:
 		if err := cli.DeleteDeployment(ctx, ns, name); err != nil && !kube.IsDeploymentNotFound(err) {
 			return "", err

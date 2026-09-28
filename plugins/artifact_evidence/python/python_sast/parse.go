@@ -7,10 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/infraboard/shipdeck/plugins/artifact_evidence/common"
 )
 
 type sevMetrics struct {
 	Critical, High, Medium, Low, FindingsCount int
+	Findings                                   []common.SastFinding
 }
 
 func parseBanditJSON(r io.Reader) (sevMetrics, error) {
@@ -20,7 +23,15 @@ func parseBanditJSON(r io.Reader) (sevMetrics, error) {
 	}
 	var report struct {
 		Results []struct {
-			IssueSeverity string `json:"issue_severity"`
+			Code            string `json:"code"`
+			Filename        string `json:"filename"`
+			IssueConfidence string `json:"issue_confidence"`
+			IssueSeverity   string `json:"issue_severity"`
+			IssueText       string `json:"issue_text"`
+			LineNumber      int    `json:"line_number"`
+			TestID          string `json:"test_id"`
+			TestName        string `json:"test_name"`
+			MoreInfo        string `json:"more_info"`
 		} `json:"results"`
 	}
 	if err := json.Unmarshal(raw, &report); err != nil {
@@ -28,8 +39,48 @@ func parseBanditJSON(r io.Reader) (sevMetrics, error) {
 	}
 	var m sevMetrics
 	for _, iss := range report.Results {
-		bumpSev(&m, iss.IssueSeverity)
+		sev := strings.ToUpper(strings.TrimSpace(iss.IssueSeverity))
+		if sev == "" {
+			sev = "MEDIUM"
+		}
+		bumpSev(&m, sev)
 		m.FindingsCount++
+		rule := strings.TrimSpace(iss.TestID)
+		if rule == "" {
+			rule = strings.TrimSpace(iss.TestName)
+		}
+		title := strings.TrimSpace(iss.IssueText)
+		if title == "" {
+			title = strings.TrimSpace(iss.TestName)
+		}
+		file := strings.TrimSpace(iss.Filename)
+		hint := "按 Bandit 规则修复"
+		if rule != "" {
+			hint = "修复 " + rule
+		}
+		if file != "" {
+			hint += " @ " + file
+			if iss.LineNumber > 0 {
+				hint += fmt.Sprintf(":%d", iss.LineNumber)
+			}
+		}
+		if u := strings.TrimSpace(iss.MoreInfo); u != "" {
+			hint += "；参考 " + u
+		}
+		code := strings.TrimSpace(iss.Code)
+		if len(code) > 400 {
+			code = code[:400] + "…"
+		}
+		m.Findings = append(m.Findings, common.SastFinding{
+			Severity:   sev,
+			Confidence: strings.TrimSpace(iss.IssueConfidence),
+			RuleID:     rule,
+			Title:      title,
+			File:       file,
+			Line:       iss.LineNumber,
+			Code:       code,
+			FixHint:    hint,
+		})
 	}
 	return m, nil
 }

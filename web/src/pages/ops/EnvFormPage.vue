@@ -638,7 +638,7 @@
                     :show-icon="true"
                   >
                     审批与执行角色有交集：{{ sodRoleOverlap.join('、') }}。
-                    若空间开启「核心服务 SoD 互斥」，含 critical 服务的发版会在启动/准入/开执行时被拦截。
+                    若空间开启「核心服务 SoD 互斥」，含 critical 服务的发版会在启动/准入/去发布时被拦截。
                     建议审批与执行拆到不同角色集。
                   </a-alert>
                   <div class="governance-switch is-nested">

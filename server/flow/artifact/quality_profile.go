@@ -59,7 +59,7 @@ func DefaultQualityProfiles() []*ArtifactQualityProfile {
 	return []*ArtifactQualityProfile{
 		NewQualityProfile(ProfileCriticalityCritical, "核心服务质量门禁", []QualityRule{
 			{Kind: EVIDENCE_UNIT_TEST, Require: true, MaxFailed: intPtr(0), MinPassRate: f64Ptr(0.98)},
-			{Kind: EVIDENCE_COVERAGE, Require: true, MinLineRate: f64Ptr(0.85)},
+			{Kind: EVIDENCE_COVERAGE, Require: true, MinLineRate: f64Ptr(0.85), MinDiffRate: f64Ptr(0.80)},
 			{Kind: EVIDENCE_CODE_QUALITY, Require: true, MinRating: "A", RequireGatePassed: true},
 			{Kind: EVIDENCE_SAST, Require: true, MaxCritical: intPtr(0), MaxHigh: intPtr(0)},
 			{Kind: EVIDENCE_SCA, Require: true, MaxCritical: intPtr(0), MaxHigh: intPtr(0)},
@@ -67,7 +67,7 @@ func DefaultQualityProfiles() []*ArtifactQualityProfile {
 		}),
 		NewQualityProfile(ProfileCriticalityHigh, "高重要服务质量门禁", []QualityRule{
 			{Kind: EVIDENCE_UNIT_TEST, Require: true, MaxFailed: intPtr(0), MinPassRate: f64Ptr(0.95)},
-			{Kind: EVIDENCE_COVERAGE, Require: true, MinLineRate: f64Ptr(0.80)},
+			{Kind: EVIDENCE_COVERAGE, Require: true, MinLineRate: f64Ptr(0.80), MinDiffRate: f64Ptr(0.70)},
 			{Kind: EVIDENCE_CODE_QUALITY, Require: true, MinRating: "B", RequireGatePassed: true},
 			{Kind: EVIDENCE_SAST, Require: true, MaxCritical: intPtr(0), MaxHigh: intPtr(3)},
 			{Kind: EVIDENCE_SCA, Require: true, MaxCritical: intPtr(0), MaxHigh: intPtr(5)},

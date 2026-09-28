@@ -50,7 +50,38 @@ func TestComputeCompleteBlockReasonFailedMember(t *testing.T) {
 	members := []releaseprogram.ProgramMemberProgress{
 		{ProgramMember: releaseprogram.ProgramMember{ServiceId: "a", LaneId: "1"}, MemberStatus: releaseprogram.MEMBER_STATUS_FAILED},
 	}
-	if reason := releaseprogram.ComputeCompleteBlockReason(members, false, false, false); reason == "" {
+	if reason := releaseprogram.ComputeCompleteBlockReason(members, false); reason == "" {
 		t.Fatal("expected block reason for failed member")
+	}
+}
+
+func TestEntrySessionActive(t *testing.T) {
+	program := &releaseprogram.ReleaseProgram{
+		CreateReleaseProgramSpec: releaseprogram.CreateReleaseProgramSpec{
+			EntryServiceId: "gw",
+			EntryLaneId:    "lane",
+		},
+	}
+	verified := []releaseprogram.ProgramMemberProgress{
+		{
+			ProgramMember: releaseprogram.ProgramMember{ServiceId: "gw", LaneId: "lane"},
+			MemberStatus:  releaseprogram.MEMBER_STATUS_VERIFIED,
+		},
+	}
+	if !releaseprogram.EntrySessionActive(program, verified) {
+		t.Fatal("verified entry session is still injectable")
+	}
+	done := []releaseprogram.ProgramMemberProgress{
+		{
+			ProgramMember: releaseprogram.ProgramMember{ServiceId: "gw", LaneId: "lane"},
+			MemberStatus:  releaseprogram.MEMBER_STATUS_COMPLETED,
+			Verified:      true,
+		},
+	}
+	if releaseprogram.EntrySessionActive(program, done) {
+		t.Fatal("completed entry session cannot sync x-release-tag")
+	}
+	if reason := releaseprogram.ComputeCompleteBlockReason(done, false); reason != "" {
+		t.Fatalf("completed members must not block complete on missing tag, got %q", reason)
 	}
 }

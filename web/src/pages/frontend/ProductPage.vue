@@ -1,129 +1,113 @@
 <template>
   <div class="product-page">
-    <!-- Hero -->
     <section class="hero">
-      <div class="hero-content">
-        <a-tag color="arcoblue" size="large" class="hero-badge">
-          <template #icon><icon-thunderbolt /></template>
-          企业级 DevOps 解决方案
-        </a-tag>
-        <h1 class="hero-title">
-          让研发交付
-          <span class="hero-highlight">更快、更稳、更可控</span>
-        </h1>
-        <p class="hero-desc">
-          研发交付平台覆盖 CI/CD 全流程，帮助团队缩短发布周期、降低变更风险，
-          在保障质量的前提下持续加速业务迭代。
-        </p>
-        <a-space :size="16" wrap class="hero-actions">
-          <a-button type="primary" size="large">
-            <template #icon><icon-launch /></template>
-            免费试用
-          </a-button>
-          <a-button size="large">
-            <template #icon><icon-play-circle /></template>
-            观看演示
-          </a-button>
-        </a-space>
-      </div>
-
-      <div class="hero-stats">
-        <div v-for="stat in stats" :key="stat.label" class="stat-item">
-          <div class="stat-value">{{ stat.value }}</div>
-          <div class="stat-label">{{ stat.label }}</div>
-        </div>
+      <span class="eyebrow">
+        <icon-thunderbolt aria-hidden="true" />
+        AI 软件研发交付平台
+      </span>
+      <h1 class="hero-title">
+        让软件交付，进入 AI 时代
+        <span class="hero-highlight">先进，强大，始终可控</span>
+      </h1>
+      <p class="hero-desc">
+        从开发到上线，AI 在你熟悉的工作方式里推进。<br />
+        关键决策仍由人确认。能力很强，节奏由你掌握。
+      </p>
+      <div class="hero-actions">
+        <a-button type="primary" size="large" @click="goLogin">开始使用</a-button>
+        <a-button size="large" @click="goDocs">了解更多</a-button>
       </div>
     </section>
 
-    <!-- Core Values -->
     <section class="section">
       <div class="section-header">
-        <span class="section-tag">核心价值</span>
-        <h2 class="section-title">覆盖研发交付全链路</h2>
-        <p class="section-desc">从代码提交到生产发布，每个环节都有自动化与质量保障</p>
+        <span class="eyebrow">变革</span>
+        <h2 class="section-title">软件交付，正在换一种工作方式</h2>
+        <p class="section-desc">优秀的团队已经用 AI 写代码。下一步，是让交付本身同样先进、同样可控。</p>
       </div>
+      <div class="card-grid cols-3">
+        <article v-for="(shift, index) in shifts" :key="shift.title" class="surface">
+          <span class="index">{{ String(index + 1).padStart(2, '0') }}</span>
+          <h3>{{ shift.title }}</h3>
+          <p>{{ shift.body }}</p>
+        </article>
+      </div>
+    </section>
 
-      <a-row :gutter="[24, 24]" class="value-cards">
-        <a-col :xs="24" :sm="12" :md="8" v-for="(value, index) in values" :key="index">
-          <div class="value-card">
-            <div class="value-card-icon" :style="{ background: value.bg }">
-              <component :is="value.icon" :size="28" />
-            </div>
-            <h3 class="value-card-title">{{ value.title }}</h3>
-            <p class="value-card-desc">{{ value.description }}</p>
-            <ul class="value-card-points">
-              <li v-for="point in value.points" :key="point">{{ point }}</li>
+    <section class="section">
+      <div class="section-header">
+        <span class="eyebrow">为什么是它</span>
+        <h2 class="section-title">先进，强大，始终可控</h2>
+        <p class="section-desc">真正拉开差距的不是更多页面，而是 AI 能推进交付，并且始终在团队掌控之中。</p>
+      </div>
+      <div class="card-grid cols-3">
+        <article v-for="feature in features" :key="feature.title" class="surface">
+          <h3>{{ feature.title }}</h3>
+          <p>{{ feature.description }}</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-header">
+        <span class="eyebrow">真实场景</span>
+        <h2 class="section-title">一次迭代，不必离开正在写代码的地方</h2>
+        <p class="section-desc">研发、测试、运维要的是把版本推下去。下面是他们真正会遇到的一天。</p>
+      </div>
+      <div class="card-grid cols-3">
+        <article v-for="story in stories" :key="story.role" class="surface story">
+          <span class="story-role">{{ story.role }}</span>
+          <h3>{{ story.title }}</h3>
+          <p class="story-scene">{{ story.scene }}</p>
+          <div class="story-block">
+            <span class="story-label">这一天里</span>
+            <ul>
+              <li v-for="item in story.inIde" :key="item">{{ item }}</li>
             </ul>
           </div>
-        </a-col>
-      </a-row>
-    </section>
-
-    <!-- Features -->
-    <section class="section section-alt">
-      <div class="section-header">
-        <span class="section-tag">功能特性</span>
-        <h2 class="section-title">开箱即用的交付能力</h2>
-        <p class="section-desc">灵活配置流水线，适配多种技术栈与部署场景</p>
+          <p class="story-web">才打开控制台：{{ story.goWeb }}</p>
+        </article>
       </div>
-
-      <a-row :gutter="[20, 20]">
-        <a-col :xs="24" :sm="12" v-for="(feature, index) in features" :key="index">
-          <div class="feature-card">
-            <div class="feature-index">{{ String(index + 1).padStart(2, '0') }}</div>
-            <div class="feature-body">
-              <h3 class="feature-title">{{ feature.title }}</h3>
-              <p class="feature-desc">{{ feature.description }}</p>
-              <div class="feature-tags">
-                <a-tag v-for="tag in feature.tags" :key="tag" size="small" color="gray">{{ tag }}</a-tag>
-              </div>
-            </div>
-          </div>
-        </a-col>
-      </a-row>
+      <p class="section-note">授权、审批、值班仍在控制台完成。人把关键点守住，AI 才能进入真实交付。</p>
     </section>
 
-    <!-- Customer Cases -->
     <section class="section">
       <div class="section-header">
-        <span class="section-tag">客户案例</span>
-        <h2 class="section-title">已被众多团队验证</h2>
-        <p class="section-desc">不同规模的企业都在用平台提升交付效率</p>
+        <span class="eyebrow">两种用法</span>
+        <h2 class="section-title">日常与 AI 协作，关键时刻由人确认</h2>
+        <p class="section-desc">先进的交付，不靠人整天守着页面；可控的交付，也不把决策交给模型。</p>
       </div>
-
-      <a-row :gutter="[24, 24]">
-        <a-col :xs="24" :md="8" v-for="caseItem in cases" :key="caseItem.id">
-          <div class="case-card">
-            <div class="case-header">
-              <a-avatar :size="40" :style="{ backgroundColor: caseItem.color }">
-                {{ caseItem.company.charAt(0) }}
-              </a-avatar>
-              <div>
-                <div class="case-company">{{ caseItem.company }}</div>
-                <div class="case-industry">{{ caseItem.industry }}</div>
-              </div>
-            </div>
-            <p class="case-content">"{{ caseItem.content }}"</p>
-            <div class="case-metric">
-              <span class="case-metric-value">{{ caseItem.metric }}</span>
-              <span class="case-metric-label">{{ caseItem.metricLabel }}</span>
-            </div>
+      <div class="card-grid cols-2">
+        <article
+          v-for="path in paths"
+          :key="path.title"
+          class="surface path"
+          :class="{ 'is-highlight': path.highlight }"
+        >
+          <div class="path-top">
+            <span class="path-icon">
+              <component :is="path.icon" :size="20" aria-hidden="true" />
+            </span>
+            <span class="eyebrow">{{ path.badge }}</span>
           </div>
-        </a-col>
-      </a-row>
+          <h3>{{ path.title }}</h3>
+          <p>{{ path.description }}</p>
+          <ul>
+            <li v-for="point in path.points" :key="point">{{ point }}</li>
+          </ul>
+        </article>
+      </div>
     </section>
 
-    <!-- CTA -->
-    <section class="cta-section">
-      <div class="cta-inner">
-        <h2 class="cta-title">准备好提升研发效能了吗？</h2>
-        <p class="cta-desc">
-          14 天免费试用，无需信用卡。专属顾问将在 1 个工作日内与您联系。
-        </p>
-        <a-space :size="16" wrap>
-          <a-button type="primary" size="large">立即开始免费试用</a-button>
-          <a-button size="large" type="outline">联系销售</a-button>
-        </a-space>
+    <section class="cta surface">
+      <h2>开始为团队启用</h2>
+      <p>
+        先以稳妥的方式接入，再按需要放开能力。<br />
+        日常在开发环境里推进，需要人负责时再回到这里。
+      </p>
+      <div class="hero-actions">
+        <a-button type="primary" size="large" @click="goLogin">开始使用</a-button>
+        <a-button size="large" @click="goDocs">了解更多</a-button>
       </div>
     </section>
   </div>
@@ -131,120 +115,113 @@
 
 <script setup lang="ts">
 import type { Component } from 'vue'
-import {
-  IconSync,
-  IconBranch,
-  IconUserGroup,
-  IconThunderbolt,
-  IconLaunch,
-  IconPlayCircle,
-} from '@arco-design/web-vue/es/icon'
+import { useRouter } from 'vue-router'
+import { IconSafe, IconThunderbolt } from '@arco-design/web-vue/es/icon'
 
-interface ValueItem {
+const router = useRouter()
+const goLogin = () => {
+  router.push({ name: 'LoginPage' })
+}
+const goDocs = () => {
+  router.push({ name: 'DocsPage' })
+}
+
+interface PathItem {
   icon: Component
+  badge: string
+  highlight?: boolean
   title: string
   description: string
   points: string[]
-  bg: string
 }
 
 interface FeatureItem {
   title: string
   description: string
-  tags: string[]
 }
 
-interface CaseItem {
-  id: number
-  company: string
-  industry: string
-  content: string
-  metric: string
-  metricLabel: string
-  color: string
+interface ShiftItem {
+  title: string
+  body: string
 }
 
-const stats = [
-  { value: '300%', label: '部署频率提升' },
-  { value: '60%', label: '故障率降低' },
-  { value: '2 天', label: '平均发布周期' },
-  { value: '99.9%', label: '流水线可用性' },
-]
+interface StoryItem {
+  role: string
+  title: string
+  scene: string
+  inIde: string[]
+  goWeb: string
+}
 
-const values: ValueItem[] = [
+const shifts: ShiftItem[] = [
   {
-    icon: IconSync,
-    title: '持续集成',
-    description: '代码提交即触发构建与测试，问题早发现、早修复',
-    points: ['多语言构建支持', '并行测试加速', '实时质量反馈'],
-    bg: 'linear-gradient(135deg, #e8f3ff 0%, #bedaff 100%)',
+    title: '过去',
+    body: '交付靠人一步步往前推。盯进度、切页面、等确认，占去了本该花在产品上的时间。',
   },
   {
-    icon: IconBranch,
-    title: '持续交付',
-    description: '标准化发布流程，让软件随时处于可发布状态',
-    points: ['多环境一键部署', '灰度与回滚', '发布审批流'],
-    bg: 'linear-gradient(135deg, #e8ffea 0%, #aff0b5 100%)',
+    title: '现在',
+    body: 'AI 已经能写出很好的代码。但一进入交付，团队仍要来回切换、到处确认，先进停在了编辑器里。',
   },
   {
-    icon: IconUserGroup,
-    title: '高效协作',
-    description: '跨角色、跨团队透明协作，交付过程可追溯',
-    points: ['可视化流水线', '变更关联追踪', '统一通知中心'],
-    bg: 'linear-gradient(135deg, #fff7e8 0%, #ffcf8b 100%)',
+    title: '下一跳',
+    body: 'AI 推进日常交付，人把握关键决策。工作方式更先进，节奏和边界始终由团队掌握。',
   },
 ]
 
 const features: FeatureItem[] = [
   {
-    title: '自动化构建与测试',
-    description: '支持 Java、Go、Node.js 等主流技术栈，集成单元测试、集成测试与代码扫描',
-    tags: ['Maven', 'Docker', 'SonarQube'],
+    title: '先进',
+    description: '交付的主路径，转到你已经在用的工作方式。研发、测试、运维不必为了推进版本，再学一套后台。',
   },
   {
-    title: '多环境部署',
-    description: '开发、测试、预发、生产环境隔离管理，配置模板复用，降低运维成本',
-    tags: ['K8s', 'Helm', '配置中心'],
+    title: '强大',
+    description: '从开发、验证到上线，能力是完整的。AI 看得见全局，一次迭代才能真正被推下去。',
   },
   {
-    title: '可视化流水线',
-    description: '拖拽式编排构建阶段，实时展示各环节状态，异常节点一键定位',
-    tags: ['DAG 编排', '实时日志', '告警通知'],
-  },
-  {
-    title: '质量门禁',
-    description: '代码规范、测试覆盖率、安全漏洞等多维度卡点，不达标自动阻断发布',
-    tags: ['代码审查', '覆盖率', '安全扫描'],
+    title: '可控',
+    description: '强大不等于失控。能做的事由你授权，上线和回退必须人确认，做过的事可以回头看。',
   },
 ]
 
-const cases: CaseItem[] = [
+const stories: StoryItem[] = [
   {
-    id: 1,
-    company: '某大型互联网公司',
-    industry: '互联网 · 5000+ 研发',
-    content: '使用平台后，部署频率提升了 300%，故障率降低了 60%，研发团队可以更专注于业务创新。',
-    metric: '3×',
-    metricLabel: '部署频率',
-    color: '#165DFF',
+    role: '研发',
+    title: '构建挂了，人还在写代码',
+    scene: '不必切到网页翻日志。在 Cursor 里问一句「这次为什么挂」，对着结论改完再跑，一次迭代跟到可发布。',
+    inIde: ['看到失败步骤和门禁差在哪', '改完代码，授权后重新跑起来', '提交后一直跟到可发布，不用盯着页面'],
+    goWeb: '发生产需要审批，或要给 AI 加上跑构建的权限',
   },
   {
-    id: 2,
-    company: '某金融机构',
-    industry: '金融 · 合规要求高',
-    content: '多环境管理和质量门禁功能帮助我们实现了合规要求，同时大幅提升了交付效率。',
-    metric: '100%',
-    metricLabel: '合规通过率',
-    color: '#0FC6C2',
+    role: '测试',
+    title: '这个版本能不能往下走',
+    scene: '关心的不是整份报告，而是这次改了哪些行没覆盖到、失败用例拦不拦得住。',
+    inIde: ['在 IDE 里问哪些用例挂了、覆盖差在哪', '对照这次改动看差异覆盖', '授权后重跑，确认版本可以往下'],
+    goWeb: '质量卡点要人确认，或要放宽标准',
   },
   {
-    id: 3,
-    company: '某电商企业',
-    industry: '电商 · 高频迭代',
-    content: '可视化流水线和团队协作功能让跨部门协作更加顺畅，版本发布时间从 2 周缩短到 2 天。',
-    metric: '85%',
-    metricLabel: '周期缩短',
-    color: '#F77234',
+    role: '运维',
+    title: '灰度要不要继续加',
+    scene: '发到哪个环境、现在是 10% 还是 50%，在 IDE 里问清楚。真正切流量，你确认一次就够。',
+    inIde: ['问当前发到哪了、灰度比例是多少', '让 AI 给出是否继续推进的建议', '回滚路径事先看清，而不是出事再翻记录'],
+    goWeb: '切流量、回滚，或给 AI 放开发布权限',
+  },
+]
+
+const paths: PathItem[] = [
+  {
+    icon: IconThunderbolt,
+    badge: '日常',
+    highlight: true,
+    title: '与 AI 协作',
+    description: '在你熟悉的开发环境里提问、推进、看进展。这是每天使用的方式。',
+    points: ['问进展、看结果、继续下一步', '一次迭代尽量不打断', '模型和对话留在你自己的工具里'],
+  },
+  {
+    icon: IconSafe,
+    badge: '关键时刻',
+    title: '由人确认',
+    description: '授权、审批、值班。需要人对结果负责时，再打开控制台。',
+    points: ['上线与回退由人确认', '按需要为 AI 放开能力', '值班时对账、回头查看'],
   },
 ]
 </script>
@@ -255,334 +232,258 @@ const cases: CaseItem[] = [
   margin: 0 auto;
 }
 
-/* Hero */
-.hero {
-  padding: 48px 32px 40px;
-  text-align: center;
-  background: linear-gradient(180deg, #fff 0%, rgba(232, 243, 255, 0.4) 100%);
-  border-radius: 16px;
-  border: 1px solid var(--color-border-2);
-  margin-bottom: 64px;
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: rgb(var(--primary-6));
+  background: rgb(var(--primary-1));
 }
 
-.hero-badge {
+.hero {
+  padding: 64px 48px 56px;
+  text-align: center;
+  background: #fff;
+  border: 1px solid var(--color-border-2);
+  margin-bottom: 72px;
+}
+
+.hero .eyebrow {
   margin-bottom: 20px;
 }
 
 .hero-title {
-  font-size: 40px;
+  font-size: 36px;
   font-weight: 700;
-  line-height: 1.3;
+  line-height: 1.35;
   color: var(--color-text-1);
   margin: 0 0 16px;
-  letter-spacing: -0.5px;
+  text-wrap: balance;
 }
 
 .hero-highlight {
   display: block;
-  background: linear-gradient(90deg, rgb(var(--primary-6)) 0%, rgb(var(--primary-4)) 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  color: rgb(var(--primary-6));
 }
 
 .hero-desc {
   max-width: 560px;
   margin: 0 auto 28px;
-  font-size: 16px;
-  line-height: 1.7;
+  font-size: 15px;
+  line-height: 1.75;
   color: var(--color-text-2);
+  text-wrap: pretty;
 }
 
 .hero-actions {
+  display: flex;
   justify-content: center;
-  margin-bottom: 40px;
+  flex-wrap: wrap;
+  gap: 12px;
 }
 
-.hero-stats {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 1px;
-  background: var(--color-border-2);
-  border-radius: 12px;
-  overflow: hidden;
-  border: 1px solid var(--color-border-2);
-}
-
-.stat-item {
-  background: #fff;
-  padding: 20px 16px;
-  text-align: center;
-}
-
-.stat-value {
-  font-size: 28px;
-  font-weight: 700;
-  color: rgb(var(--primary-6));
-  line-height: 1.2;
-}
-
-.stat-label {
-  margin-top: 6px;
-  font-size: 13px;
-  color: var(--color-text-3);
-}
-
-/* Section common */
 .section {
-  margin-bottom: 64px;
-}
-
-.section-alt {
-  background: var(--color-fill-1);
-  margin-left: -24px;
-  margin-right: -24px;
-  padding: 48px 24px;
-  border-radius: 16px;
+  margin-bottom: 72px;
 }
 
 .section-header {
   text-align: center;
-  margin-bottom: 40px;
+  margin-bottom: 28px;
 }
 
-.section-tag {
-  display: inline-block;
-  padding: 4px 12px;
+.section-header .eyebrow {
   margin-bottom: 12px;
-  font-size: 12px;
-  font-weight: 500;
-  color: rgb(var(--primary-6));
-  background: rgb(var(--primary-1));
-  border-radius: 20px;
 }
 
 .section-title {
-  font-size: 28px;
+  font-size: 24px;
   font-weight: 600;
+  line-height: 1.4;
   color: var(--color-text-1);
   margin: 0 0 8px;
+  text-wrap: balance;
 }
 
 .section-desc {
-  font-size: 15px;
+  font-size: 14px;
+  line-height: 1.7;
   color: var(--color-text-3);
-  margin: 0;
+  margin: 0 auto;
+  max-width: 520px;
+  text-wrap: pretty;
 }
 
-/* Value cards */
-.value-card {
-  height: 100%;
-  padding: 28px 24px;
+.card-grid {
+  display: grid;
+  gap: 16px;
+}
+
+.card-grid.cols-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.card-grid.cols-2 {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.surface {
   background: #fff;
   border: 1px solid var(--color-border-2);
-  border-radius: 12px;
-  transition: box-shadow 0.25s, transform 0.25s;
+  padding: 24px;
+  min-width: 0;
 }
 
-.value-card:hover {
-  box-shadow: 0 8px 24px rgba(var(--primary-6), 0.1);
-  transform: translateY(-4px);
+.surface h3 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--color-text-1);
 }
 
-.value-card-icon {
-  width: 52px;
-  height: 52px;
-  border-radius: 12px;
+.surface p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--color-text-2);
+}
+
+.index {
+  display: block;
+  margin-bottom: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.story {
   display: flex;
-  align-items: center;
-  justify-content: center;
+  flex-direction: column;
+}
+
+.story-role {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 600;
   color: rgb(var(--primary-6));
+}
+
+.story-scene {
   margin-bottom: 16px;
 }
 
-.value-card-title {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--color-text-1);
-  margin: 0 0 8px;
+.story-block {
+  flex: 1;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border-2);
 }
 
-.value-card-desc {
-  font-size: 14px;
-  color: var(--color-text-2);
-  line-height: 1.6;
-  margin: 0 0 16px;
+.story-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--color-text-3);
 }
 
-.value-card-points {
+.surface ul {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.value-card-points li {
+.surface li {
   position: relative;
-  padding-left: 16px;
+  padding-left: 14px;
   font-size: 13px;
-  color: var(--color-text-3);
-  line-height: 2;
+  line-height: 1.8;
+  color: var(--color-text-2);
 }
 
-.value-card-points li::before {
+.surface li::before {
   content: '';
   position: absolute;
   left: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
+  top: 0.7em;
+  width: 5px;
+  height: 5px;
   background: rgb(var(--primary-6));
 }
 
-/* Feature cards */
-.feature-card {
-  display: flex;
-  gap: 16px;
-  height: 100%;
-  padding: 24px;
-  background: #fff;
-  border: 1px solid var(--color-border-2);
-  border-radius: 12px;
-  transition: border-color 0.2s;
+.story-web {
+  margin: 16px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border-2);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--color-text-2);
 }
 
-.feature-card:hover {
+.section-note {
+  margin: 16px 0 0;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--color-text-3);
+}
+
+.path-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.path-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  color: rgb(var(--primary-6));
+  background: rgb(var(--primary-1));
+}
+
+.path h3 {
+  margin-bottom: 8px;
+}
+
+.path p {
+  margin-bottom: 16px;
+}
+
+.path.is-highlight {
   border-color: rgb(var(--primary-6));
 }
 
-.feature-index {
-  flex-shrink: 0;
-  font-size: 32px;
-  font-weight: 700;
-  color: var(--color-fill-3);
-  line-height: 1;
+.cta {
+  text-align: center;
+  padding: 48px 32px;
+  margin-bottom: 8px;
 }
 
-.feature-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text-1);
+.cta h2 {
   margin: 0 0 8px;
-}
-
-.feature-desc {
-  font-size: 14px;
-  color: var(--color-text-2);
-  line-height: 1.6;
-  margin: 0 0 12px;
-}
-
-.feature-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-/* Case cards */
-.case-card {
-  height: 100%;
-  padding: 24px;
-  background: #fff;
-  border: 1px solid var(--color-border-2);
-  border-radius: 12px;
-  display: flex;
-  flex-direction: column;
-  transition: box-shadow 0.25s;
-}
-
-.case-card:hover {
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
-}
-
-.case-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 16px;
-}
-
-.case-company {
-  font-size: 15px;
+  font-size: 22px;
   font-weight: 600;
   color: var(--color-text-1);
 }
 
-.case-industry {
-  font-size: 12px;
-  color: var(--color-text-3);
-  margin-top: 2px;
-}
-
-.case-content {
-  flex: 1;
+.cta p {
+  max-width: 480px;
+  margin: 0 auto 24px;
   font-size: 14px;
   line-height: 1.7;
-  color: var(--color-text-2);
-  margin: 0 0 20px;
-}
-
-.case-metric {
-  padding-top: 16px;
-  border-top: 1px solid var(--color-border-2);
-}
-
-.case-metric-value {
-  font-size: 24px;
-  font-weight: 700;
-  color: rgb(var(--primary-6));
-}
-
-.case-metric-label {
-  margin-left: 8px;
-  font-size: 13px;
   color: var(--color-text-3);
 }
 
-/* CTA */
-.cta-section {
-  margin-bottom: 16px;
-}
-
-.cta-inner {
-  text-align: center;
-  padding: 56px 32px;
-  background: linear-gradient(135deg, rgb(var(--primary-6)) 0%, rgb(var(--primary-4)) 100%);
-  border-radius: 16px;
-  color: #fff;
-}
-
-.cta-title {
-  font-size: 28px;
-  font-weight: 600;
-  margin: 0 0 12px;
-}
-
-.cta-desc {
-  font-size: 15px;
-  opacity: 0.9;
-  margin: 0 0 28px;
-  max-width: 480px;
-  margin-left: auto;
-  margin-right: auto;
-}
-
-.cta-inner :deep(.arco-btn-outline) {
-  color: #fff;
-  border-color: rgba(255, 255, 255, 0.6);
-}
-
-.cta-inner :deep(.arco-btn-outline:hover) {
-  background: rgba(255, 255, 255, 0.1);
-  border-color: #fff;
-  color: #fff;
-}
-
-/* Responsive */
 @media (max-width: 768px) {
   .hero {
-    padding: 32px 20px 28px;
+    padding: 40px 20px 36px;
     margin-bottom: 48px;
   }
 
@@ -590,28 +491,21 @@ const cases: CaseItem[] = [
     font-size: 28px;
   }
 
-  .hero-stats {
-    grid-template-columns: repeat(2, 1fr);
-  }
-
-  .stat-value {
-    font-size: 22px;
-  }
-
-  .section-alt {
-    padding: 32px 16px;
+  .section {
+    margin-bottom: 48px;
   }
 
   .section-title {
     font-size: 22px;
   }
 
-  .cta-inner {
-    padding: 40px 20px;
+  .card-grid.cols-3,
+  .card-grid.cols-2 {
+    grid-template-columns: 1fr;
   }
 
-  .cta-title {
-    font-size: 22px;
+  .cta {
+    padding: 36px 20px;
   }
 }
 </style>

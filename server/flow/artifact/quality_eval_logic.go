@@ -30,20 +30,20 @@ func evaluateRule(rule QualityRule, ev *EvidenceSummary) QualityEvalReason {
 		if rule.Require {
 			r.Passed = false
 			if ev == nil {
-				r.Message = "缺少证据"
-				r.Expected = "require=true"
-				r.Actual = "missing"
+				r.Message = "尚未上报该类证据，请先跑通相关流水线步骤"
+				r.Expected = "需要上报"
+				r.Actual = "未上报"
 			} else {
-				r.Message = "证据未成功"
-				r.Expected = "status=succeeded"
-				r.Actual = string(ev.Status)
+				r.Message = "证据上报未成功，请到流水线对应步骤查看失败原因"
+				r.Expected = "上报成功"
+				r.Actual = evidenceStatusLabel(ev.Status)
 			}
 		} else if ev == nil {
-			r.Message = "未上报（非强制）"
-			r.Actual = "missing"
+			r.Message = "未上报（本档位不强制）"
+			r.Actual = "未上报"
 		} else {
-			r.Message = "证据未成功（非强制）"
-			r.Actual = string(ev.Status)
+			r.Message = "证据上报未成功（本档位不强制）"
+			r.Actual = evidenceStatusLabel(ev.Status)
 		}
 		return r
 	}
@@ -58,64 +58,122 @@ func evaluateRule(rule QualityRule, ev *EvidenceSummary) QualityEvalReason {
 		if rule.MaxFailed != nil {
 			failed := metricInt(m, "failed")
 			if failed > *rule.MaxFailed {
-				failReason(&r, "failed 超限", fmt.Sprintf("%d", failed), fmt.Sprintf("<=%d", *rule.MaxFailed))
+				failReason(&r,
+					"失败用例数超标",
+					fmt.Sprintf("%d 个失败", failed),
+					fmt.Sprintf("不超过 %d 个", *rule.MaxFailed),
+				)
 			}
 		}
 		if rule.MinPassRate != nil {
 			rate := metricFloat(m, "pass_rate")
 			if rate < *rule.MinPassRate {
-				failReason(&r, "pass_rate 不足", fmt.Sprintf("%.4f", rate), fmt.Sprintf(">=%.4f", *rule.MinPassRate))
+				failReason(&r,
+					"测试通过率未达标",
+					pctLabel(rate),
+					"至少 "+pctLabel(*rule.MinPassRate),
+				)
 			}
 		}
 	case EVIDENCE_COVERAGE:
 		if rule.MinLineRate != nil {
 			rate := metricFloat(m, "line_rate")
 			if rate < *rule.MinLineRate {
-				failReason(&r, "line_rate 不足", fmt.Sprintf("%.4f", rate), fmt.Sprintf(">=%.4f", *rule.MinLineRate))
+				failReason(&r,
+					"全量行覆盖率未达标",
+					pctLabel(rate),
+					"至少 "+pctLabel(*rule.MinLineRate),
+				)
 			}
 		}
 		if rule.MinBranchRate != nil {
 			rate := metricFloat(m, "branch_rate")
 			if rate < *rule.MinBranchRate {
-				failReason(&r, "branch_rate 不足", fmt.Sprintf("%.4f", rate), fmt.Sprintf(">=%.4f", *rule.MinBranchRate))
+				failReason(&r,
+					"分支覆盖率未达标",
+					pctLabel(rate),
+					"至少 "+pctLabel(*rule.MinBranchRate),
+				)
 			}
 		}
 		if rule.MinDiffRate != nil {
-			rate := metricFloat(m, "diff_rate")
-			if rate < *rule.MinDiffRate {
-				failReason(&r, "diff_rate 不足", fmt.Sprintf("%.4f", rate), fmt.Sprintf(">=%.4f", *rule.MinDiffRate))
+			// 仅当 diff_status=ok（或旧数据：有 base_ref 且 instrumented>0）才按阈值考核；
+			// no_base / git_error / no_overlap 时跳过，避免把「未测到」当成 diff_rate=0 误杀。
+			st := metricString(m, "diff_status")
+			legacyOK := st == "" && metricString(m, "base_ref") != "" && metricInt(m, "diff_instrumented") > 0
+			if st == "ok" || legacyOK {
+				rate := metricFloat(m, "diff_rate")
+				if rate < *rule.MinDiffRate {
+					failReason(&r,
+						"增量覆盖率未达标",
+						pctLabel(rate),
+						"至少 "+pctLabel(*rule.MinDiffRate),
+					)
+				}
 			}
 		}
 	case EVIDENCE_CODE_QUALITY:
 		if rule.MinScore != nil {
 			score := metricFloat(m, "score")
 			if score < *rule.MinScore {
-				failReason(&r, "score 不足", fmt.Sprintf("%.0f", score), fmt.Sprintf(">=%.0f", *rule.MinScore))
+				failReason(&r,
+					"代码质量分未达标",
+					fmt.Sprintf("%.0f 分", score),
+					fmt.Sprintf("至少 %.0f 分", *rule.MinScore),
+				)
 			}
 		}
 		if rule.MinRating != "" {
 			rating := metricString(m, "rating")
 			if ratingRank(rating) < ratingRank(rule.MinRating) {
-				failReason(&r, "rating 不足", rating, ">="+rule.MinRating)
+				cur := strings.ToUpper(strings.TrimSpace(rating))
+				if cur == "" {
+					cur = "无"
+				}
+				failReason(&r,
+					"代码质量评级未达标",
+					cur,
+					"不低于 "+strings.ToUpper(rule.MinRating),
+				)
 			}
 		}
 		if rule.RequireGatePassed {
 			gate := strings.ToLower(metricString(m, "gate_status"))
 			if gate != "passed" && gate != "ok" && gate != "pass" {
-				failReason(&r, "quality gate 未通过", gate, "passed")
+				label := gate
+				if label == "" {
+					label = "未知"
+				}
+				failReason(&r,
+					"工具侧门禁未通过",
+					label,
+					"通过",
+				)
 			}
 		}
 	case EVIDENCE_SAST, EVIDENCE_SCA, EVIDENCE_IMAGE_SCAN:
+		sevNoun := "漏洞"
+		if kind == EVIDENCE_SAST {
+			sevNoun = "问题"
+		}
 		if rule.MaxCritical != nil {
 			v := metricInt(m, "critical")
 			if v > *rule.MaxCritical {
-				failReason(&r, "critical 超限", fmt.Sprintf("%d", v), fmt.Sprintf("<=%d", *rule.MaxCritical))
+				failReason(&r,
+					fmt.Sprintf("严重%s超标", sevNoun),
+					fmt.Sprintf("%d 个严重", v),
+					fmt.Sprintf("不超过 %d 个", *rule.MaxCritical),
+				)
 			}
 		}
 		if rule.MaxHigh != nil {
 			v := metricInt(m, "high")
 			if v > *rule.MaxHigh {
-				failReason(&r, "high 超限", fmt.Sprintf("%d", v), fmt.Sprintf("<=%d", *rule.MaxHigh))
+				failReason(&r,
+					fmt.Sprintf("高危%s超标", sevNoun),
+					fmt.Sprintf("%d 个高危", v),
+					fmt.Sprintf("不超过 %d 个", *rule.MaxHigh),
+				)
 			}
 		}
 	case EVIDENCE_SBOM:
@@ -123,7 +181,7 @@ func evaluateRule(rule QualityRule, ev *EvidenceSummary) QualityEvalReason {
 	case EVIDENCE_SIGNATURE:
 		if rule.RequireGatePassed {
 			if !metricBool(m, "verified") {
-				failReason(&r, "签名未通过校验", "verified=false", "verified=true")
+				failReason(&r, "镜像签名校验未通过", "未通过", "校验通过")
 			}
 		}
 	case EVIDENCE_MISC:
@@ -142,17 +200,47 @@ func failReason(r *QualityEvalReason, msg, actual, expected string) {
 	if r.Message == "" {
 		r.Message = msg
 	} else {
-		r.Message = r.Message + "; " + msg
+		r.Message = r.Message + "；" + msg
 	}
 	if r.Actual == "" {
 		r.Actual = actual
 	} else {
-		r.Actual = r.Actual + ", " + actual
+		r.Actual = r.Actual + "，" + actual
 	}
 	if r.Expected == "" {
 		r.Expected = expected
 	} else {
-		r.Expected = r.Expected + ", " + expected
+		r.Expected = r.Expected + "，" + expected
+	}
+}
+
+func pctLabel(rate float64) string {
+	if rate < 0 {
+		rate = 0
+	}
+	pct := rate * 100
+	if pct == float64(int(pct)) {
+		return fmt.Sprintf("%.0f%%", pct)
+	}
+	return fmt.Sprintf("%.1f%%", pct)
+}
+
+func evidenceStatusLabel(st EVIDENCE_STATUS) string {
+	switch st {
+	case EVIDENCE_STATUS_SUCCEEDED:
+		return "已上报"
+	case EVIDENCE_STATUS_FAILED:
+		return "执行失败"
+	case EVIDENCE_STATUS_ERROR:
+		return "错误"
+	case EVIDENCE_STATUS_SKIPPED:
+		return "跳过"
+	default:
+		s := strings.TrimSpace(string(st))
+		if s == "" {
+			return "未知"
+		}
+		return s
 	}
 }
 

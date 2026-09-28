@@ -34,7 +34,6 @@ func (h *DeployControlRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployDeployRead)).
-		Metadata(middleware.OpenAPI(true)).
 		Reads(deploycontrol.EvaluateRequest{}).
 		Writes(deploycontrol.EvaluateResult{}).
 		Returns(200, "OK", deploycontrol.EvaluateResult{}))
@@ -45,7 +44,6 @@ func (h *DeployControlRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployDeployRead)).
-		Metadata(middleware.OpenAPI(true)).
 		Param(restful.QueryParameter("page_size", "页大小").DataType("integer")).
 		Param(restful.QueryParameter("page_number", "页码").DataType("integer")).
 		Param(restful.QueryParameter("scope_type", "作用域类型：environment|env_type|namespace|global").DataType("string")).
@@ -61,7 +59,6 @@ func (h *DeployControlRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployDeployRead)).
-		Metadata(middleware.OpenAPI(true)).
 		Param(restful.QueryParameter("environment_id", "环境 Id").DataType("string")).
 		Writes(deploycontrol.DeployPolicy{}).
 		Returns(200, "OK", deploycontrol.DeployPolicy{}))
@@ -72,7 +69,6 @@ func (h *DeployControlRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployDeployRead)).
-		Metadata(middleware.OpenAPI(true)).
 		Param(restful.PathParameter("id", "策略 Id")).
 		Writes(deploycontrol.DeployPolicy{}).
 		Returns(200, "OK", deploycontrol.DeployPolicy{}))
@@ -114,7 +110,6 @@ func (h *DeployControlRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployDeployRead)).
-		Metadata(middleware.OpenAPI(true)).
 		Param(restful.QueryParameter("page_size", "页大小").DataType("integer")).
 		Param(restful.QueryParameter("page_number", "页码").DataType("integer")).
 		Param(restful.QueryParameter("kind", "窗口类型：deny|allow").DataType("string")).
@@ -132,7 +127,6 @@ func (h *DeployControlRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployDeployRead)).
-		Metadata(middleware.OpenAPI(true)).
 		Param(restful.PathParameter("id", "窗口 Id")).
 		Writes(deploycontrol.DeployWindow{}).
 		Returns(200, "OK", deploycontrol.DeployWindow{}))
@@ -174,7 +168,6 @@ func (h *DeployControlRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployDeployRead)).
-		Metadata(middleware.OpenAPI(true)).
 		Param(restful.QueryParameter("page_size", "页大小").DataType("integer")).
 		Param(restful.QueryParameter("page_number", "页码").DataType("integer")).
 		Param(restful.QueryParameter("namespace", "所属空间（可选过滤）").DataType("string")).
@@ -189,7 +182,6 @@ func (h *DeployControlRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployDeployRead)).
-		Metadata(middleware.OpenAPI(true)).
 		Param(restful.PathParameter("id", "事件 Id")).
 		Writes(deploycontrol.BreakglassEvent{}).
 		Returns(200, "OK", deploycontrol.BreakglassEvent{}))
@@ -200,7 +192,6 @@ func (h *DeployControlRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployDeployRead)).
-		Metadata(middleware.OpenAPI(true)).
 		Param(restful.PathParameter("id", "事件 Id")).
 		Reads(deploycontrol.ReviewBreakglassEventRequest{}).
 		Writes(deploycontrol.BreakglassEvent{}).

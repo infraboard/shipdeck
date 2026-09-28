@@ -13,14 +13,22 @@ type imgMetrics struct {
 	Medium      int
 	Low         int
 	TargetImage string
+	Findings    []ImageFinding
 }
 
-// parseTrivyJSON 解析 trivy image -f json。
+// parseTrivyJSON 解析 trivy image -f json，产出计数 + 可修 finding。
 func parseTrivyJSON(r io.Reader) (imgMetrics, error) {
 	var report struct {
 		Results []struct {
+			Target          string `json:"Target"`
 			Vulnerabilities []struct {
-				Severity string `json:"Severity"`
+				VulnerabilityID  string `json:"VulnerabilityID"`
+				PkgName          string `json:"PkgName"`
+				InstalledVersion string `json:"InstalledVersion"`
+				FixedVersion     string `json:"FixedVersion"`
+				Severity         string `json:"Severity"`
+				Title            string `json:"Title"`
+				PrimaryURL       string `json:"PrimaryURL"`
 			} `json:"Vulnerabilities"`
 		} `json:"Results"`
 	}
@@ -34,7 +42,22 @@ func parseTrivyJSON(r io.Reader) (imgMetrics, error) {
 	var m imgMetrics
 	for _, res := range report.Results {
 		for _, v := range res.Vulnerabilities {
-			bumpImg(&m, v.Severity)
+			sev := strings.ToUpper(strings.TrimSpace(v.Severity))
+			bumpImg(&m, sev)
+			id := strings.TrimSpace(v.VulnerabilityID)
+			if id == "" {
+				continue
+			}
+			m.Findings = append(m.Findings, ImageFinding{
+				Severity:         sev,
+				VulnerabilityID:  id,
+				Title:            strings.TrimSpace(v.Title),
+				PkgName:          strings.TrimSpace(v.PkgName),
+				InstalledVersion: strings.TrimSpace(v.InstalledVersion),
+				FixedVersion:     strings.TrimSpace(v.FixedVersion),
+				PrimaryURL:       strings.TrimSpace(v.PrimaryURL),
+				Target:           strings.TrimSpace(res.Target),
+			})
 		}
 	}
 	return m, nil

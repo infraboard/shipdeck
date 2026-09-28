@@ -79,17 +79,21 @@ type EventParamDescription struct {
 
 // EventParams 各事件类型默认注入的流水线参数键说明。
 var EventParams = map[EVENT_TYPE][]EventParamDescription{
-	EVENT_TYPE_PUSH_REQUEST: {
-		{Name: "git_branch", Description: "推送分支", Example: "main"},
-		{Name: "git_commit", Description: "提交 SHA", Example: "abc123"},
-		{Name: "repo_path", Description: "仓库路径", Example: "group/proj"},
-		{Name: "app_id", Description: "应用 ID"},
-	},
 	EVENT_TYPE_MERGE_REQUEST: {
 		{Name: "git_branch", Description: "源分支", Example: "feature/x"},
 		{Name: "mr_target_branch", Description: "目标分支", Example: "main"},
 		{Name: "git_commit", Description: "源分支 tip SHA"},
+		{Name: "base_ref", Description: "增量覆盖基线（MR base SHA 或 origin/<target>）", Example: "abc123"},
+		{Name: "compare_ref", Description: "增量覆盖对比 tip", Example: "def456"},
 		{Name: "pr_id", Description: "MR/PR 编号"},
+		{Name: "app_id", Description: "应用 ID"},
+	},
+	EVENT_TYPE_PUSH_REQUEST: {
+		{Name: "git_branch", Description: "推送分支", Example: "main"},
+		{Name: "git_commit", Description: "提交 SHA", Example: "abc123"},
+		{Name: "base_ref", Description: "增量覆盖基线（push before SHA）", Example: "abc000"},
+		{Name: "compare_ref", Description: "增量覆盖对比 tip", Example: "abc123"},
+		{Name: "repo_path", Description: "仓库路径", Example: "group/proj"},
 		{Name: "app_id", Description: "应用 ID"},
 	},
 	EVENT_TYPE_ADD_TAG: {

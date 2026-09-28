@@ -1,6 +1,6 @@
 import { reactive } from 'vue'
 import API from '@/api'
-import { createCatalogLoader, labelOf, replaceArray } from '@/utils/catalogLoader'
+import { createCatalogLoader, labelOf, colorOf, replaceArray } from '@/utils/catalogLoader'
 
 /** 发版业务错误 reason（ApiException.reason），前端按码引导。 */
 export const APPRELEASE_REASON_NO_AVAILABLE_ARTIFACT = 'APPRELEASE_NO_AVAILABLE_ARTIFACT'
@@ -54,12 +54,16 @@ export const APPLICATION_RELEASE_EXECUTION_MODE_OPTIONS = reactive([])
 export const APPLICATION_RELEASE_REMEDIATION_MODE_OPTIONS = reactive([])
 /** @type {Array<{ value: string, label: string }>} */
 export const APPLICATION_RELEASE_REMEDIATION_STATUS_OPTIONS = reactive([])
+/** @type {Array<{ value: string, label: string, hint?: string, color?: string }>} */
+export const APPLICATION_RELEASE_MEMBER_REMEDIATION_STATUS_OPTIONS = reactive([])
 /** @type {Array<{ value: string, label: string }>} */
 export const APPLICATION_RELEASE_ADMISSION_OPTIONS = reactive([])
 /** @type {Array<{ value: string, label: string }>} */
 export const APPLICATION_RELEASE_APPROVAL_STATUS_OPTIONS = reactive([])
 /** @type {Array<{ value: string, label: string, hint?: string }>} */
 export const APPLICATION_RELEASE_APPROVAL_PROVIDER_OPTIONS = reactive([])
+/** @type {Array<{ value: string, label: string, hint?: string }>} */
+export const APPLICATION_RELEASE_CD_BLOCKER_OPTIONS = reactive([])
 
 const loader = createCatalogLoader(
   () => API.mdeploy.ApplicationReleaseCatalog(),
@@ -74,9 +78,14 @@ const loader = createCatalogLoader(
     replaceArray(APPLICATION_RELEASE_EXECUTION_MODE_OPTIONS, data.execution_modes)
     replaceArray(APPLICATION_RELEASE_REMEDIATION_MODE_OPTIONS, data.remediation_modes)
     replaceArray(APPLICATION_RELEASE_REMEDIATION_STATUS_OPTIONS, data.remediation_statuses)
+    replaceArray(
+      APPLICATION_RELEASE_MEMBER_REMEDIATION_STATUS_OPTIONS,
+      data.member_remediation_statuses,
+    )
     replaceArray(APPLICATION_RELEASE_ADMISSION_OPTIONS, data.admissions)
     replaceArray(APPLICATION_RELEASE_APPROVAL_STATUS_OPTIONS, data.approval_statuses)
     replaceArray(APPLICATION_RELEASE_APPROVAL_PROVIDER_OPTIONS, data.approval_providers)
+    replaceArray(APPLICATION_RELEASE_CD_BLOCKER_OPTIONS, data.cd_blockers)
   },
 )
 
@@ -223,6 +232,47 @@ export function applicationReleaseRemediationStatusLabel(status) {
   return labelOf(APPLICATION_RELEASE_REMEDIATION_STATUS_OPTIONS, status, status || '-')
 }
 
+export function applicationReleaseMemberRemediationStatusLabel(status) {
+  return labelOf(APPLICATION_RELEASE_MEMBER_REMEDIATION_STATUS_OPTIONS, status, status || '-')
+}
+
+export function applicationReleaseMemberRemediationStatusColor(status) {
+  return colorOf(APPLICATION_RELEASE_MEMBER_REMEDIATION_STATUS_OPTIONS, status, 'orangered')
+}
+
 export function applicationReleaseRemediationModeLabel(mode) {
   return labelOf(APPLICATION_RELEASE_REMEDIATION_MODE_OPTIONS, mode, mode || '-')
+}
+
+export function applicationReleaseCdBlockerLabel(code) {
+  return labelOf(APPLICATION_RELEASE_CD_BLOCKER_OPTIONS, code, code || '-')
+}
+
+export function applicationReleaseCdBlockerHint(code) {
+  const opt = (APPLICATION_RELEASE_CD_BLOCKER_OPTIONS || []).find(
+    (o) => o && String(o.value) === String(code || ''),
+  )
+  return String(opt?.hint || '').trim()
+}
+
+/** Hub / 去发布硬拦：access_unbound 只警告。 */
+export function applicationReleaseOpenBlockers(row) {
+  return (row?.blockers || []).filter((b) => b?.code && b.code !== 'access_unbound')
+}
+
+export function applicationReleaseOpenBlockReason(row) {
+  const first = applicationReleaseOpenBlockers(row)[0]
+  if (!first?.code) return ''
+  const label = applicationReleaseCdBlockerLabel(first.code)
+  const hint = applicationReleaseCdBlockerHint(first.code)
+  return hint ? `${label}：${hint}` : label
+}
+
+/** 单元「回上一版」落地发版单补救区（?focus=remediation）。 */
+export function applicationReleaseRemediationRoute(id) {
+  return {
+    name: 'ApplicationReleaseDetail',
+    params: { id },
+    query: { focus: 'remediation' },
+  }
 }

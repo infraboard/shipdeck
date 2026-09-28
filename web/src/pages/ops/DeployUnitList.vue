@@ -7,7 +7,7 @@
           <a-tag color="arcoblue" size="medium">{{ pagination.total }}</a-tag>
         </div>
         <p class="detail-hero-desc">
-          管理部署单元：服务在某环境下的运行载体，统一查看配置、实例与部署记录
+          管理部署单元：服务在某环境下的运行载体。列表可看健康、最近发布、是否承接流量；详情里改配置、看实例与部署记录。
         </p>
       </div>
       <div class="detail-hero-actions">
@@ -28,7 +28,7 @@
           <button
             type="button"
             class="status-chip"
-            :class="{ 'is-active': !filterStatus }"
+            :class="{ 'is-active': !filterStatus && !filterUnhealthy }"
             @click="setStatusFilter(undefined)"
           >
             全部
@@ -44,6 +44,23 @@
           >
             {{ opt.label }}
           </button>
+          <button
+            type="button"
+            class="status-chip"
+            :class="{ 'is-active': filterUnhealthy, 'is-alert': filterUnhealthy }"
+            @click="toggleUnhealthy"
+          >
+            不健康
+          </button>
+        </div>
+
+        <div v-if="hasScopeFilter" class="scope-chips">
+          <a-tag v-if="filterServiceId" closable @close="clearServiceFilter">
+            服务：{{ filterServiceLabel || '已筛选' }}
+          </a-tag>
+          <a-tag v-if="filterEnvironmentId" closable @close="clearEnvironmentFilter">
+            环境：{{ environmentFilterLabel }}
+          </a-tag>
         </div>
 
         <div class="list-toolbar">
@@ -119,10 +136,32 @@
               :pagination="false"
               row-key="id"
             >
+              <template #empty>
+                <a-empty :description="emptyDescription">
+                  <a-button v-if="showCreateEmptyCta" type="primary" @click="goCreate">
+                    <template #icon><icon-plus /></template>
+                    创建第一个部署单元
+                  </a-button>
+                  <a-button v-else-if="filterUnhealthy" @click="toggleUnhealthy">
+                    清除「不健康」筛选
+                  </a-button>
+                  <a-button v-else-if="filterServiceId" @click="clearServiceFilter">
+                    清除服务筛选
+                  </a-button>
+                  <a-button v-else-if="filterEnvironmentId" @click="clearEnvironmentFilter">
+                    清除环境筛选
+                  </a-button>
+                </a-empty>
+              </template>
               <template #name="{ record }">
                 <a class="primary-link" href="javascript:;" @click.prevent="goDetail(record)">
                   {{ record.name }}
                 </a>
+              </template>
+              <template #health="{ record }">
+                <a-tag size="small" :color="deployUnitHealthColor(record.health)">
+                  {{ deployUnitHealthLabel(record.health) }}
+                </a-tag>
               </template>
               <template #platform="{ record }">
                 <a-tag>{{ record.platform }}</a-tag>
@@ -163,6 +202,35 @@
               </template>
               <template #replicas="{ record }">
                 {{ record.ready_replicas ?? 0 }} / {{ record.desired_replicas ?? 0 }}
+              </template>
+              <template #traffic="{ record }">
+                <a-tag
+                  v-if="record.traffic_binding || record.lane_id"
+                  size="small"
+                  :color="record.traffic_binding?.is_active ? 'green' : 'gray'"
+                >
+                  {{ record.traffic_binding?.is_active ? '承接' : '未承接' }}
+                </a-tag>
+                <span v-else class="muted-text">—</span>
+              </template>
+              <template #last_release="{ record }">
+                <a
+                  v-if="record.last_release"
+                  class="last-release-cell"
+                  href="javascript:;"
+                  @click.prevent="goLastRelease(record)"
+                >
+                  <a-tag size="small" :color="deployUnitLastReleaseColor(record.last_release.outcome)">
+                    {{ deployUnitLastReleaseLabel(record.last_release.outcome) }}
+                  </a-tag>
+                  <div
+                    v-if="record.last_release.completed_at"
+                    class="muted-text"
+                  >
+                    {{ formatDeployUnitRelativeTime(record.last_release.completed_at) }}
+                  </div>
+                </a>
+                <span v-else class="muted-text">尚未发布</span>
               </template>
               <template #ops="{ record }">
                 <div class="actions-cell">
@@ -213,7 +281,7 @@
 </template>
 
 <script setup>
-import { reactive, ref, onMounted } from 'vue'
+import { computed, reactive, ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Message, Modal } from '@arco-design/web-vue'
 import { IconDelete, IconMoreVertical, IconPlus, IconRefresh } from '@arco-design/web-vue/es/icon'
@@ -224,12 +292,18 @@ import {
   DEPLOY_UNIT_RELEASE_SHAPE_OPTIONS,
   DEPLOY_UNIT_STATUS_OPTIONS,
   deployUnitCapacityClassLabel,
+  deployUnitHealthColor,
+  deployUnitHealthLabel,
+  deployUnitLastReleaseColor,
+  deployUnitLastReleaseLabel,
   deployUnitPhaseColor,
   deployUnitPhaseLabel,
   deployUnitReleaseShapeLabel,
   deployUnitSlotRoleLabel,
   deployUnitStatusLabel,
   ensureDeployUnitCatalog,
+  formatDeployUnitRelativeTime,
+  lastReleaseListRoute,
 } from '@/utils/deployUnit'
 import PermAction from '@/components/PermAction.vue'
 
@@ -245,17 +319,44 @@ const filterReleaseShape = ref(undefined)
 const filterLaneId = ref('')
 const filterEnvironmentId = ref('')
 const filterServiceId = ref('')
+const filterServiceLabel = ref('')
+const filterUnhealthy = ref(false)
 const pagination = reactive({ current: 1, pageSize: 20, total: 0 })
 
+const hasScopeFilter = computed(
+  () => Boolean(filterServiceId.value?.trim() || filterEnvironmentId.value?.trim()),
+)
+
+const environmentFilterLabel = computed(() => {
+  const id = filterEnvironmentId.value?.trim()
+  if (!id) return ''
+  const hit = (list.value || []).find((row) => row.environment_id === id)
+  return hit?.env_name || id
+})
+
+const emptyDescription = computed(() => {
+  if (filterUnhealthy.value) return '没有不健康的部署单元'
+  if (filterServiceId.value) return '该服务没有部署单元'
+  if (filterEnvironmentId.value) return '该环境没有部署单元'
+  return '暂无部署单元'
+})
+
+const showCreateEmptyCta = computed(
+  () => !filterUnhealthy.value && !filterServiceId.value && !filterEnvironmentId.value,
+)
+
 const columns = [
-  { title: '名称', dataIndex: 'name', slotName: 'name', width: 180 },
-  { title: '平台 / 形态', slotName: 'platform', width: 160 },
-  { title: '发布档案', slotName: 'release_profile', width: 200 },
-  { title: '规格类型', slotName: 'spec_profile', width: 100 },
-  { title: '环境', dataIndex: 'env_name', width: 110, ellipsis: true, tooltip: true },
-  { title: '就绪', slotName: 'replicas', width: 90 },
-  { title: '运行态', slotName: 'status', width: 180 },
-  { title: '操作', slotName: 'ops', width: 120, align: 'center' },
+  { title: '名称', dataIndex: 'name', slotName: 'name', width: 168 },
+  { title: '健康', slotName: 'health', width: 88 },
+  { title: '就绪', slotName: 'replicas', width: 80 },
+  { title: '流量', slotName: 'traffic', width: 80 },
+  { title: '最近发布', slotName: 'last_release', width: 132 },
+  { title: '运行态', slotName: 'status', width: 168 },
+  { title: '环境', dataIndex: 'env_name', width: 100, ellipsis: true, tooltip: true },
+  { title: '平台 / 形态', slotName: 'platform', width: 148 },
+  { title: '发布档案', slotName: 'release_profile', width: 176 },
+  { title: '规格类型', slotName: 'spec_profile', width: 92 },
+  { title: '操作', slotName: 'ops', width: 112, align: 'center' },
 ]
 
 const loadList = async () => {
@@ -273,6 +374,7 @@ const loadList = async () => {
     if (filterLaneId.value?.trim()) params.lane_id = filterLaneId.value.trim()
     if (filterEnvironmentId.value?.trim()) params.environment_id = filterEnvironmentId.value.trim()
     if (filterServiceId.value?.trim()) params.service_id = filterServiceId.value.trim()
+    if (filterUnhealthy.value) params.unhealthy = true
     const resp = await API.mdeploy.DeployUnitList(params)
     list.value = resp?.items || []
     pagination.total = resp?.total || 0
@@ -283,11 +385,57 @@ const loadList = async () => {
 
 const handleSearch = () => {
   pagination.current = 1
+  persistListQuery()
   loadList()
+}
+
+const persistListQuery = () => {
+  const q = { ...route.query }
+  const put = (key, val) => {
+    const v = String(val || '').trim()
+    if (v) q[key] = v
+    else delete q[key]
+  }
+  put('service_id', filterServiceId.value)
+  if (filterServiceId.value?.trim() && filterServiceLabel.value?.trim()) {
+    q.service = filterServiceLabel.value.trim()
+  } else {
+    delete q.service
+  }
+  put('environment_id', filterEnvironmentId.value)
+  put('lane_id', filterLaneId.value)
+  if (filterUnhealthy.value) q.unhealthy = '1'
+  else delete q.unhealthy
+  const same =
+    String(route.query.service_id || '') === String(q.service_id || '') &&
+    String(route.query.service || '') === String(q.service || '') &&
+    String(route.query.environment_id || '') === String(q.environment_id || '') &&
+    String(route.query.lane_id || '') === String(q.lane_id || '') &&
+    Boolean(route.query.unhealthy === '1' || route.query.unhealthy === 'true') ===
+      Boolean(q.unhealthy)
+  if (same) return
+  router.replace({ query: q })
 }
 
 const setStatusFilter = (status) => {
   filterStatus.value = status
+  if (status === undefined) filterUnhealthy.value = false
+  handleSearch()
+}
+
+const toggleUnhealthy = () => {
+  filterUnhealthy.value = !filterUnhealthy.value
+  handleSearch()
+}
+
+const clearServiceFilter = () => {
+  filterServiceId.value = ''
+  filterServiceLabel.value = ''
+  handleSearch()
+}
+
+const clearEnvironmentFilter = () => {
+  filterEnvironmentId.value = ''
   handleSearch()
 }
 
@@ -300,6 +448,8 @@ const resetFilters = () => {
   filterLaneId.value = ''
   filterEnvironmentId.value = ''
   filterServiceId.value = ''
+  filterServiceLabel.value = ''
+  filterUnhealthy.value = false
   handleSearch()
 }
 
@@ -314,6 +464,11 @@ const applyRouteFilters = () => {
   if (typeof q.service_id === 'string' && q.service_id.trim()) {
     filterServiceId.value = q.service_id.trim()
   }
+  if (typeof q.service === 'string' && q.service.trim()) {
+    filterServiceLabel.value = q.service.trim()
+  }
+  const uh = q.unhealthy
+  filterUnhealthy.value = uh === '1' || uh === 'true' || uh === true
 }
 
 const handlePageChange = (page) => {
@@ -327,6 +482,15 @@ const goCreate = () => {
 
 const goDetail = (record) => {
   router.push({ name: 'DeployUnitDetail', params: { id: record.id } })
+}
+
+const goLastRelease = (record) => {
+  const loc = lastReleaseListRoute(record)
+  if (!loc) {
+    goDetail(record)
+    return
+  }
+  router.push(loc)
 }
 
 /** 列表「补齐」：跳创建向导，仅创建缺少槽位 */
@@ -416,6 +580,12 @@ onMounted(async () => {
   color: rgb(var(--primary-6));
 }
 
+.status-chip.is-alert.is-active {
+  border-color: rgb(var(--orange-6));
+  background: rgba(var(--orange-1), 0.55);
+  color: rgb(var(--orange-6));
+}
+
 .status-chip-count {
   font-size: 12px;
   color: var(--color-text-3);
@@ -423,6 +593,13 @@ onMounted(async () => {
 
 .status-chip.is-active .status-chip-count {
   color: rgb(var(--primary-6));
+}
+
+.scope-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: -6px 0 14px;
 }
 
 .actions-cell {
@@ -434,6 +611,12 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+.last-release-cell {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+  text-decoration: none;
 }
 .muted-text {
   font-size: 12px;

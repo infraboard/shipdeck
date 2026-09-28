@@ -12,6 +12,12 @@ import (
 
 const AppName = "service_account"
 
+// ExtraAgentClient 写入 User.Extras：项目智能体目标客户端（cursor|copilot|codex|claude|other）。
+const ExtraAgentClient = "agent_client"
+
+// ExtraAuditReads 写入 User.Extras：W2「读也记审计」（默认关；开后该 SA 的 API Key 对 OpenAPI 读请求也落 api.audit）。
+const ExtraAuditReads = "audit_reads"
+
 func GetService() Service {
 	return ioc.Controller().Get(AppName).(Service)
 }
@@ -26,6 +32,7 @@ type Service interface {
 	QueryAPIKeys(context.Context, *QueryAPIKeyRequest) (*types.Set[*APIKeyView], error)
 	DescribeAPIKey(context.Context, *DescribeAPIKeyRequest) (*APIKeyView, error)
 	GetAPIKeyUsage(context.Context, *DescribeAPIKeyRequest) (*usage.UsageView, error)
+	UpdateAPIKey(context.Context, *UpdateAPIKeyRequest) (*APIKeyView, error)
 	RevokeAPIKey(context.Context, *RevokeAPIKeyRequest) error
 	RotateAPIKey(context.Context, *RotateAPIKeyRequest) (*APIKeyCreated, error)
 	IssueRuntimeToken(context.Context, *IssueRuntimeTokenRequest) (*APIKeyCreated, error)
@@ -43,7 +50,11 @@ type CreateRequest struct {
 	DisplayName string   `json:"display_name" description:"展示名称"`
 	Description string   `json:"description" description:"描述"`
 	RoleIds     []uint64 `json:"role_ids" description:"role Id 列表"`
-	CreateBy    uint64   `json:"-"`
+	// AgentClient 可选；项目智能体目标客户端，写入 User.Extras[agent_client]。
+	AgentClient string `json:"agent_client,omitempty" description:"目标客户端 cursor|copilot|codex|claude|other"`
+	// AuditReads 可选；开启后该 SA 的 API Key 读请求也记操作审计（W2，默认 false）。
+	AuditReads bool `json:"audit_reads,omitempty" description:"读也记审计"`
+	CreateBy    uint64 `json:"-"`
 }
 
 type UpdateRequest struct {
@@ -54,6 +65,10 @@ type UpdateRequest struct {
 	Enabled     *bool  `json:"enabled" description:"是否启用"` // maps to !Locked
 	// RoleIds 非 nil 时整体替换本空间绑定角色（至少 1 个）；nil 表示不改角色。
 	RoleIds *[]uint64 `json:"role_ids,omitempty" description:"替换绑定的角色 Id 列表；省略则不改"`
+	// AgentClient 非 nil 时更新目标客户端；传空字符串可清除。
+	AgentClient *string `json:"agent_client,omitempty" description:"目标客户端；空串清除"`
+	// AuditReads 非 nil 时更新「读也记审计」；同步到该 SA 现有 API Key extras。
+	AuditReads *bool `json:"audit_reads,omitempty" description:"读也记审计"`
 }
 
 type DeleteRequest struct {
@@ -86,6 +101,10 @@ type View struct {
 	Roles            []RoleRef `json:"roles,omitempty" description:"已绑定角色摘要（id/name/display_name）"`
 	ApiKeyCount      int64     `json:"api_key_count" description:"有效 API Key 数量（含未吊销）"`
 	CreatedAt        string    `json:"created_at,omitempty" description:"created at"`
+	// AgentClient 目标客户端（User.Extras[agent_client]）；空表示未指定。
+	AgentClient string `json:"agent_client,omitempty" description:"目标客户端"`
+	// AuditReads 是否对 OpenAPI 读请求也记审计（User.Extras[audit_reads]）。
+	AuditReads bool `json:"audit_reads,omitempty" description:"读也记审计"`
 }
 
 // RoleRef SA 列表/详情用角色摘要，避免前端再靠名称启发式猜用途。
@@ -130,6 +149,17 @@ type DescribeAPIKeyRequest struct {
 	ServiceAccountId uint64 `json:"service_account_id" description:"service account Id"`
 	CredentialId     uint64 `json:"credential_id" description:"credential Id"`
 	Namespace        string `json:"namespace" description:"所属空间 code"`
+}
+
+// UpdateAPIKeyRequest 调整已签发 API Key 的能力（不改明文、不过期策略）。
+type UpdateAPIKeyRequest struct {
+	ServiceAccountId uint64   `json:"service_account_id" description:"service account Id"`
+	CredentialId     uint64   `json:"credential_id" description:"credential Id"`
+	Namespace        string   `json:"namespace" description:"所属空间 code"`
+	Scopes           []string `json:"scopes" description:"新 scopes（非空，须 ⊆ SA 角色能力）"`
+	// Name 可选；非空时更新显示名。
+	Name       string `json:"name,omitempty" description:"可选新名称"`
+	OperatorId uint64 `json:"-"`
 }
 
 type RotateAPIKeyRequest struct {

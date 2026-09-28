@@ -1,5 +1,8 @@
 # Local MinIO for ShipDeck object_storage facility (dev)
 #
+# 日常请用仓库入口：make deps-up（docs/docker-compose.yml，容器名仍为 dev-minio-1）。
+# 本文件仅作历史样例；不要与 docs 栈并行 up。
+#
 #   docker compose -f server/cmdb/facility/dev/minio-compose.yml up -d
 #   mc alias set local http://127.0.0.1:9000 minioadmin minioadmin
 #   mc mb -p local/shipdeck-reports

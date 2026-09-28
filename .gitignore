@@ -10,12 +10,24 @@ server/data/
 # 本地 Vault 联调凭证（scripts/vault-dev-up.sh 生成）
 server/etc/vault.dev.env
 
+# make deps-up 接管到的数据卷名（本机匿名卷 ID，勿入库）
+docs/.deps-volumes.env
+
 # 本地 APISIX 联调（scripts/apisix-dev-up.sh 生成）
 server/etc/apisix.dev.env
 server/etc/apisix-dev/
 
 # Agent 任务工作区（运行时产物，勿入库）
 agent/workspace/
+
+# BuildKit / 本地构建缓存（常含 root 权限目录，勿 add）；保留 stub go.mod 避免 go mod tidy 扫入 cache
+cache/**
+!cache/go.mod
+
+# 插件构建期本地下载的工具链（二进制 / JDK / Node / wheels / BuildKit）
+# 正确落点：各子包 _tools/，仅 README 入库（见 plugins/.gitignore）
+plugins/_tools/**
+!plugins/_tools/README.md
 
 # ---------- 前端 ----------
 web/node_modules/
@@ -51,3 +63,7 @@ docs/archify/*.visual-check.*
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# Cursor / 本机 MCP（含 API Key，勿入库）
+.cursor/mcp.json
+**/.cursor/mcp.json

@@ -9,6 +9,12 @@ import (
 func Env(key, def string) string {
 	v := strings.TrimSpace(os.Getenv(key))
 	if v == "" {
+		v = strings.TrimSpace(os.Getenv(strings.ToUpper(key)))
+	}
+	if v == "" {
+		v = strings.TrimSpace(os.Getenv(strings.ToLower(key)))
+	}
+	if v == "" {
 		return def
 	}
 	return v

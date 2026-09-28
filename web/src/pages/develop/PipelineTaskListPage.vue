@@ -8,9 +8,9 @@
           <a-tag color="arcoblue" size="medium">{{ pagination.total }}</a-tag>
         </div>
         <p class="detail-hero-desc">
-          查看流水线 DAG 的一次完整执行记录，可下钻到各步骤任务
+          查看流水线 DAG 的一次完整执行记录。按时间窗、状态、异常和墙钟筛记录；图表仍走运行分析。
         </p>
-        <div v-if="list.length" class="list-hero-metrics">
+        <div v-if="list.length || admissionStats" class="list-hero-metrics">
           <span
             v-if="pageStats.running"
             class="metric-chip is-running is-clickable"
@@ -47,16 +47,43 @@
             {{ pageStats.failed }} 失败
           </span>
           <span
+            v-if="pageStats.canceled"
+            class="metric-chip is-canceled is-clickable"
+            @click="applyQuickFilter('canceled')"
+          >
+            {{ pageStats.canceled }} 已取消
+          </span>
+          <span
             v-if="pageStats.success"
             class="metric-chip is-success is-clickable"
             @click="applyQuickFilter('success')"
           >
             {{ pageStats.success }} 成功
           </span>
-          <span class="metric-chip">本页 {{ pageStats.total }} 条</span>
+          <span
+            v-if="admissionStats"
+            class="metric-chip is-admission is-clickable"
+            :class="{ 'is-warn': admissionStats.waiting_near_cap }"
+            title="当前空间准入等待深度（与 Agent 排队无关）"
+            @click="applyQuickFilter('admission')"
+          >
+            资源组等待 {{ admissionStats.waiting_depth }}/{{ admissionStats.max_waiting_per_namespace }}
+          </span>
+          <span
+            v-if="admissionStats && Number(admissionStats.holding_count || 0) > 0"
+            class="metric-chip is-admission-holding"
+            title="当前空间持锁运行数（含落步骤中 / 已获锁）"
+          >
+            资源组持锁 {{ admissionStats.holding_count }}
+          </span>
+          <span v-if="list.length" class="metric-chip">本页 {{ pageStats.total }} 条</span>
         </div>
       </div>
       <div class="detail-hero-actions">
+        <a-button @click="goAnalytics">
+          <template #icon><icon-dashboard /></template>
+          运行分析
+        </a-button>
         <a-button type="primary" @click="goMarket">
           <template #icon><icon-play-arrow /></template>
           发起运行
@@ -85,12 +112,29 @@
             >
               <a-radio value="">全部</a-radio>
               <a-radio value="running">运行中</a-radio>
-              <a-radio value="waiting">等待中</a-radio>
+              <a-radio value="admission">等资源组</a-radio>
+              <a-radio value="waiting">等执行节点</a-radio>
               <a-radio value="audit">待审核</a-radio>
               <a-radio value="failed">失败</a-radio>
+              <a-radio value="canceled">已取消</a-radio>
               <a-radio value="success">成功</a-radio>
             </a-radio-group>
             <a-checkbox v-model="filterMine" @change="handleSearch">我发起的</a-checkbox>
+            <a-select
+              v-model="filterWindow"
+              placeholder="全部时间"
+              allow-clear
+              style="width: 140px"
+              @change="handleSearch"
+            >
+              <a-option
+                v-for="opt in catalog.durationWindows"
+                :key="opt.value"
+                :value="opt.value"
+              >
+                {{ opt.label }}
+              </a-option>
+            </a-select>
             <a-select
               v-model="filterTrigger"
               placeholder="触发来源"
@@ -116,6 +160,50 @@
             >
               <a-option v-for="tpl in templateOptions" :key="tpl.id" :value="tpl.id">
                 {{ tpl.name }}
+              </a-option>
+            </a-select>
+            <a-select
+              v-model="filterMinRunMs"
+              placeholder="全部耗时"
+              allow-clear
+              style="width: 160px"
+              @change="handleSearch"
+            >
+              <a-option
+                v-for="opt in catalog.slowFilters"
+                :key="opt.value"
+                :value="opt.value"
+              >
+                {{ opt.label }}
+              </a-option>
+            </a-select>
+            <a-select
+              v-model="filterAnomaly"
+              placeholder="全部异常"
+              allow-clear
+              style="width: 160px"
+              @change="onAnomalyChange"
+            >
+              <a-option
+                v-for="opt in catalog.anomalyKinds"
+                :key="opt.value"
+                :value="opt.value"
+              >
+                {{ opt.label }}
+              </a-option>
+            </a-select>
+            <a-select
+              v-model="filterOrderBy"
+              placeholder="排序"
+              style="width: 150px"
+              @change="handleSearch"
+            >
+              <a-option
+                v-for="opt in catalog.durationSorts"
+                :key="opt.value"
+                :value="opt.value"
+              >
+                {{ opt.label }}
               </a-option>
             </a-select>
             <a-button @click="resetFilters">
@@ -170,10 +258,26 @@
                 <div class="status-cell">
                   <a-badge
                     :status="pipelineRunStatusBadge(record)"
-                    :text="pipelineRunStatusLabel(record, catalog.statusMap)"
+                    :text="pipelineRunStatusLabel(record, catalog.statusMap, catalog.admissionStateMap)"
                   />
                   <a-tag
-                    v-if="pipelineRunHasAudit(record)"
+                    v-if="pipelineRunIsAdmissionWaiting(record)"
+                    size="small"
+                    color="arcoblue"
+                    class="parked-tag"
+                  >
+                    {{ pipelineRunParkedHint(record) || '等资源组' }}
+                  </a-tag>
+                  <a-tag
+                    v-else-if="pipelineRunIsAdmissionMaterializing(record)"
+                    size="small"
+                    color="purple"
+                    class="parked-tag"
+                  >
+                    {{ pipelineRunParkedHint(record) || '落步骤中' }}
+                  </a-tag>
+                  <a-tag
+                    v-else-if="pipelineRunHasAudit(record)"
                     size="small"
                     :color="pipelineRunHasEscalation(record) ? 'red' : 'orangered'"
                     class="parked-tag"
@@ -224,8 +328,18 @@
               <template #run_by="{ record }">
                 {{ record.run_by || record.create_by || '-' }}
               </template>
+              <template #durationTitle>
+                <a-tooltip content="从入队到结束的墙钟，含准入等待">
+                  <span>墙钟</span>
+                </a-tooltip>
+              </template>
               <template #duration="{ record }">
-                {{ formatDuration(record.start_at, record.end_at) }}
+                <a-tooltip content="从入队到结束的墙钟，含准入等待">
+                  <span class="duration-cell">
+                    <span class="num-duration">{{ runDurationText(record) }}</span>
+                    <span v-if="record.duration?.live" class="muted-text">进行中</span>
+                  </span>
+                </a-tooltip>
               </template>
               <template #actions="{ record }">
                 <a-space :size="4">
@@ -292,7 +406,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Message, Modal } from '@arco-design/web-vue'
-import { IconMinusCircle, IconPlayArrow, IconRefresh, IconSync } from '@arco-design/web-vue/es/icon'
+import { IconDashboard, IconMinusCircle, IconPlayArrow, IconRefresh, IconSync } from '@arco-design/web-vue/es/icon'
 import API from '@/api'
 import token from '@/stores/token'
 import { usePipelineListWatch } from '@/composables/usePipelineListWatch'
@@ -303,11 +417,14 @@ import {
   pipelineRunHasAudit,
   pipelineRunHasEscalation,
   pipelineRunHasWaiting,
+  pipelineRunIsAdmissionWaiting,
+  pipelineRunIsAdmissionMaterializing,
   pipelineRunParkedHint,
   pipelineRunStatusBadge,
   pipelineRunStatusLabel,
   summarizePipelineListPage,
 } from '@/utils/pipelineRun'
+import { formatDurationMs } from '@/utils/task'
 import {
   ensurePipelineTaskCatalog,
   isPipelineCancelable,
@@ -323,19 +440,30 @@ const syncingId = ref('')
 const cancelingId = ref('')
 const batchSyncing = ref(false)
 const list = ref([])
+const admissionStats = ref(null)
 const searchKey = ref('')
 const quickStatus = ref('')
 const filterMine = ref(false)
+const filterWindow = ref(undefined)
 const filterStatus = ref(undefined)
 const parkedFilter = ref('')
+const filterAdmissionState = ref('')
 const filterTrigger = ref(undefined)
 const filterTemplateId = ref(undefined)
+const filterMinRunMs = ref(undefined)
+const filterAnomaly = ref(undefined)
+const filterOrderBy = ref('start_at')
 const templateOptions = ref([])
 const catalog = reactive({
   statuses: [],
   triggerSources: [],
   statusMap: {},
   triggerMap: {},
+  admissionStateMap: {},
+  slowFilters: [],
+  durationSorts: [],
+  durationWindows: [],
+  anomalyKinds: [],
 })
 
 const pagination = reactive({
@@ -351,7 +479,7 @@ const columns = [
   { title: '进度', slotName: 'progress', width: 160 },
   { title: '触发', slotName: 'trigger', width: 110 },
   { title: '发起人', slotName: 'run_by', width: 120, ellipsis: true },
-  { title: '耗时', slotName: 'duration', width: 120 },
+  { title: '墙钟', slotName: 'duration', titleSlotName: 'durationTitle', width: 140, align: 'right' },
   { title: '操作', slotName: 'actions', width: 200, align: 'center' },
 ]
 
@@ -382,6 +510,71 @@ const formatTime = (time) => {
   return new Date(time).toLocaleString('zh-CN')
 }
 
+const runDurationText = (record) => {
+  if (record?.duration?.live) {
+    return formatDuration(record?.start_at, record?.end_at)
+  }
+  if (record?.duration && Number.isFinite(Number(record.duration.run_ms))) {
+    return formatDurationMs(record.duration.run_ms)
+  }
+  return formatDuration(record?.start_at, record?.end_at)
+}
+
+const hydrateFromQuery = () => {
+  const q = route.query || {}
+  searchKey.value = String(q.keywords || '')
+  const qTemplateId = String(q.template_id || '').trim()
+  filterTemplateId.value = qTemplateId || undefined
+  filterTrigger.value = q.trigger_source ? String(q.trigger_source) : undefined
+  filterOrderBy.value = String(q.order_by || 'start_at')
+  filterMinRunMs.value = q.min_run_ms != null && q.min_run_ms !== '' ? String(q.min_run_ms) : undefined
+  const win = String(q.window || '').trim()
+  filterWindow.value = catalog.durationWindows.some((opt) => opt.value === win) ? win : undefined
+  filterMine.value = q.mine === '1' || q.mine === 'true'
+  const anomaly = String(q.anomaly || '').trim()
+  if (anomaly) {
+    filterAnomaly.value = anomaly
+    parkedFilter.value = ''
+    filterAdmissionState.value = ''
+    filterStatus.value = undefined
+    quickStatus.value = ''
+    return
+  }
+  filterAnomaly.value = undefined
+  if (q.parked === 'audit' || q.parked === 'waiting') {
+    parkedFilter.value = String(q.parked)
+    filterStatus.value = undefined
+    filterAdmissionState.value = ''
+    quickStatus.value = String(q.parked)
+  } else if (q.admission_state === 'waiting') {
+    filterAdmissionState.value = 'waiting'
+    filterStatus.value = undefined
+    parkedFilter.value = ''
+    quickStatus.value = 'admission'
+  } else if (q.status) {
+    filterStatus.value = String(q.status)
+    parkedFilter.value = ''
+    filterAdmissionState.value = ''
+    quickStatus.value = String(q.status)
+  }
+}
+
+const persistQuery = () => {
+  const next = {}
+  if (searchKey.value.trim()) next.keywords = searchKey.value.trim()
+  if (filterWindow.value) next.window = String(filterWindow.value)
+  if (filterMine.value) next.mine = '1'
+  if (filterTemplateId.value) next.template_id = filterTemplateId.value
+  if (filterMinRunMs.value) next.min_run_ms = String(filterMinRunMs.value)
+  if (filterOrderBy.value && filterOrderBy.value !== 'start_at') next.order_by = filterOrderBy.value
+  if (filterAnomaly.value) next.anomaly = String(filterAnomaly.value)
+  else if (parkedFilter.value) next.parked = parkedFilter.value
+  else if (filterAdmissionState.value) next.admission_state = filterAdmissionState.value
+  else if (filterStatus.value) next.status = filterStatus.value
+  if (filterTrigger.value) next.trigger_source = filterTrigger.value
+  router.replace({ query: next })
+}
+
 const progressText = (record) => {
   const { total, done } = countTaskProgress(record.tasks || [])
   if (!total) return '-'
@@ -392,12 +585,30 @@ const progressPercent = (record) => computeProgressPercent(record.tasks || [])
 
 const onQuickStatusChange = () => {
   const q = String(quickStatus.value || '')
-  if (q === 'audit' || q === 'waiting') {
+  filterAnomaly.value = undefined
+  filterAdmissionState.value = ''
+  if (q === 'admission') {
+    filterStatus.value = undefined
+    parkedFilter.value = ''
+    filterAdmissionState.value = 'waiting'
+  } else if (q === 'audit' || q === 'waiting') {
     filterStatus.value = undefined
     parkedFilter.value = q
   } else {
     parkedFilter.value = ''
     filterStatus.value = q || undefined
+  }
+  handleSearch()
+}
+
+const onAnomalyChange = () => {
+  quickStatus.value = ''
+  filterStatus.value = undefined
+  parkedFilter.value = ''
+  filterAdmissionState.value = ''
+  const kind = String(filterAnomaly.value || '')
+  if (kind === 'live_slow' || kind === 'escalation' || kind === 'timeout') {
+    filterOrderBy.value = 'run_ms'
   }
   handleSearch()
 }
@@ -416,18 +627,36 @@ const loadTemplates = async () => {
   }
 }
 
+const loadAdmissionStats = async () => {
+  try {
+    const ns = String(token.value?.current_namespace || token.value?.namespace || '').trim()
+    const stats = await API.flow.PipelineAdmissionStats(ns ? { namespace: ns } : {})
+    admissionStats.value = stats || null
+  } catch {
+    admissionStats.value = null
+  }
+}
+
 const loadList = async () => {
   try {
     loading.value = true
+    const minRun = filterMinRunMs.value != null && filterMinRunMs.value !== ''
+      ? Number(filterMinRunMs.value)
+      : undefined
     const resp = await API.flow.PipelineTaskList({
       page_size: pagination.pageSize,
       page_number: pagination.current,
       keywords: searchKey.value.trim() || undefined,
       status: filterStatus.value || undefined,
       parked: parkedFilter.value || undefined,
+      admission_state: filterAdmissionState.value || undefined,
       trigger_source: filterTrigger.value || undefined,
       template_id: filterTemplateId.value || undefined,
       run_by: filterMine.value ? String(token.value?.user_name || '').trim() || undefined : undefined,
+      order_by: filterOrderBy.value || undefined,
+      min_run_ms: Number.isFinite(minRun) && minRun > 0 ? minRun : undefined,
+      anomaly: filterAnomaly.value || undefined,
+      window: filterWindow.value || undefined,
       with_template_name: true,
       with_tasks: true,
     })
@@ -436,10 +665,12 @@ const loadList = async () => {
   } finally {
     loading.value = false
   }
+  loadAdmissionStats()
 }
 
 const handleSearch = () => {
   pagination.current = 1
+  persistQuery()
   loadList()
 }
 
@@ -449,13 +680,19 @@ const resetFilters = () => {
   filterMine.value = false
   filterStatus.value = undefined
   parkedFilter.value = ''
+  filterAdmissionState.value = ''
   filterTrigger.value = undefined
   filterTemplateId.value = undefined
+  filterMinRunMs.value = undefined
+  filterAnomaly.value = undefined
+  filterWindow.value = undefined
+  filterOrderBy.value = 'start_at'
   handleSearch()
 }
 
 const handlePageChange = (page) => {
   pagination.current = page
+  persistQuery()
   loadList()
 }
 
@@ -463,6 +700,8 @@ const goDetail = (record) =>
   router.push({ name: 'PipelineTaskDetail', params: { id: record.id } })
 
 const goMarket = () => router.push({ name: 'PipelineTemplateMarket' })
+
+const goAnalytics = () => router.push({ name: 'PipelineTaskAnalytics' })
 
 const goRunAgain = (record) => {
   if (!record?.template_id) return
@@ -474,6 +713,7 @@ const filterByTemplate = (templateId) => {
   quickStatus.value = ''
   filterStatus.value = undefined
   parkedFilter.value = ''
+  filterAdmissionState.value = ''
   handleSearch()
 }
 
@@ -558,14 +798,17 @@ watch(parkedFilter, (val) => {
 })
 
 onMounted(async () => {
-  const qTemplateId = String(route.query.template_id || '').trim()
-  if (qTemplateId) filterTemplateId.value = qTemplateId
-
   const cat = await ensurePipelineTaskCatalog()
   catalog.statuses = cat.statuses
   catalog.triggerSources = cat.triggerSources
   catalog.statusMap = cat.statusMap
   catalog.triggerMap = cat.triggerMap
+  catalog.admissionStateMap = cat.admissionStateMap || {}
+  catalog.slowFilters = cat.slowFilters || []
+  catalog.durationSorts = cat.durationSorts || []
+  catalog.durationWindows = cat.durationWindows || []
+  catalog.anomalyKinds = cat.anomalyKinds || []
+  hydrateFromQuery()
   await Promise.all([loadTemplates(), loadList()])
 })
 </script>
@@ -612,6 +855,24 @@ onMounted(async () => {
   background: rgb(var(--purple-1));
 }
 
+.metric-chip.is-admission {
+  color: rgb(var(--purple-6));
+  border-color: rgb(var(--purple-3));
+  background: rgb(var(--purple-1));
+}
+
+.metric-chip.is-admission.is-warn {
+  color: rgb(var(--danger-6));
+  border-color: rgb(var(--danger-3));
+  background: rgb(var(--danger-1));
+}
+
+.metric-chip.is-admission-holding {
+  color: rgb(var(--purple-6));
+  border-color: rgb(var(--purple-3));
+  background: var(--color-bg-2);
+}
+
 .metric-chip.is-audit {
   color: rgb(var(--orange-6));
   border-color: rgb(var(--orange-3));
@@ -634,6 +895,12 @@ onMounted(async () => {
   color: rgb(var(--green-6));
   border-color: rgb(var(--green-3));
   background: rgb(var(--green-1));
+}
+
+.metric-chip.is-canceled {
+  color: var(--color-text-2);
+  border-color: var(--color-border-3);
+  background: var(--color-fill-2);
 }
 
 .status-cell {
@@ -659,6 +926,18 @@ onMounted(async () => {
 .muted-text {
   color: var(--color-text-3);
   font-size: 12px;
+}
+
+.duration-cell {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  min-width: 0;
+}
+
+.num-duration {
+  font-variant-numeric: tabular-nums;
 }
 
 .progress-cell {

@@ -258,7 +258,7 @@ type ReleaseProgram struct {
 2. 为每个成员创建 ReleaseSession（共享 tag，`release_program_id`）  
 3. 用户在 **各 Session 工作台** 内 deploy.roll / 切流 / 验证（与单服务相同）  
 4. 在 **Program 工作台** 看整体矩阵；入口服务可选一次 `sync_entry_gateway`  
-5. Program 办结 → 各 Session complete + 清 tag  
+5. Program 办结 → 入口会话仍进行时自动 `sync_entry_gateway` → 各 Session complete + 清 tag  
 
 **平台仍不调注册中心路由 API**；联动靠 **同一 tag + 应用透传**。
 

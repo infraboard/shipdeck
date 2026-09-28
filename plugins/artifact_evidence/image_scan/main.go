@@ -33,6 +33,15 @@ func main() {
 	if err != nil {
 		summary = truncate(err.Error(), 480)
 		payload := cfg.BasePayload("image_scan", status, summary, extra)
+		productHTML := ""
+		rep := buildProductReport(m, m.Findings)
+		rep.Hint = summary
+		if path, werr := WriteImageScanProductReport(rep); werr != nil {
+			fmt.Printf("[image_scan] write product report warn: %v\n", werr)
+		} else {
+			productHTML = path
+		}
+		common.AttachReport(cfg, &payload, productHTML, cfg.ReportPath, local)
 		_ = common.PostEvidence(cfg, payload)
 		_ = common.WriteOutputEnv(outputKV(cfg, status, summary))
 		fatal(err)
@@ -44,8 +53,18 @@ func main() {
 		fmt.Printf("[image_scan] local report: %s\n", local)
 	}
 
+	productHTML := ""
+	rep := buildProductReport(m, m.Findings)
+	if path, werr := WriteImageScanProductReport(rep); werr != nil {
+		fmt.Printf("[image_scan] write product report warn: %v\n", werr)
+	} else {
+		productHTML = path
+		fmt.Printf("[image_scan] product report: %s (findings=%d package_fixes=%d)\n", path, len(rep.Findings), len(rep.PackageFixes))
+	}
+
 	payload := cfg.BasePayload("image_scan", status, summary, extra)
-	common.AttachReport(cfg, &payload, cfg.ReportPath, local)
+	// 优先上传产品 HTML（含修复建议）；否则回落原始 trivy.json
+	common.AttachReport(cfg, &payload, productHTML, cfg.ReportPath, local)
 	if err := common.PostEvidence(cfg, payload); err != nil {
 		fatal(err)
 	}

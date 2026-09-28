@@ -64,7 +64,11 @@ func (i *DeployControlServiceImpl) Evaluate(ctx context.Context, in *deploycontr
 		if w.Kind == deploycontrol.WINDOW_KIND_DENY && windowContains(w, now) {
 			reason := w.Reason
 			if reason == "" {
-				reason = "当前处于封网时段，禁止部署"
+				if in.Source.SkipDeployPolicyGates() {
+					reason = "当前处于封网时段，禁止调整运行态"
+				} else {
+					reason = "当前处于封网时段，禁止部署"
+				}
 			}
 			return deploycontrol.BlockedResult(deploycontrol.CODE_WINDOW_DENIED, reason, policy, w.Id), nil
 		}
@@ -90,6 +94,10 @@ func (i *DeployControlServiceImpl) Evaluate(ctx context.Context, in *deploycontr
 			return deploycontrol.BlockedResult(deploycontrol.CODE_OUTSIDE_CHANGE_WINDOW, reason, policy, ""), nil
 		}
 		_ = matchedAllow
+	}
+
+	if in.Source.SkipDeployPolicyGates() {
+		return deploycontrol.AllowedResult(policy), nil
 	}
 
 	// 2) 策略白名单

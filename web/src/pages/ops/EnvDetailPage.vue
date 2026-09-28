@@ -463,6 +463,16 @@
                 </div>
               </a-tab-pane>
 
+              <a-tab-pane key="deploy-stats" title="部署统计">
+                <div class="detail-tab-panel">
+                  <DeployStatsPanel
+                    v-if="activeTab === 'deploy-stats'"
+                    mode="env"
+                    :environment-id="String(route.params.id || '')"
+                  />
+                </div>
+              </a-tab-pane>
+
               <a-tab-pane key="facilities" title="公共设施">
                 <div class="detail-tab-panel">
                   <EnvFacilityPanel
@@ -522,6 +532,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { IconCopy, IconEdit, IconLeft, IconQuestionCircle } from '@arco-design/web-vue/es/icon'
 import API from '@/api'
+import DeployStatsPanel from '@/components/DeployStatsPanel.vue'
 import EnvArtifactPanel from '@/components/EnvArtifactPanel.vue'
 import EnvLifecycleActions from '@/components/EnvLifecycleActions.vue'
 import PermAction from '@/components/PermAction.vue'
@@ -562,7 +573,7 @@ import {
 const route = useRoute()
 const router = useRouter()
 const { goBack } = useFootprintBack({ name: 'EnvManage' })
-const { activeTab } = useTabAnchor(['basic', 'facilities', 'templates', 'specs', 'artifacts', 'asset-sync', 'events'])
+const { activeTab } = useTabAnchor(['basic', 'deploy-stats', 'facilities', 'templates', 'specs', 'artifacts', 'asset-sync', 'events'])
 
 const loading = ref(false)
 const detail = ref(null)

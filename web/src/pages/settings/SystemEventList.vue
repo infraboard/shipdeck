@@ -163,6 +163,7 @@ import {
   eventSummary,
   eventTypeLabel,
   formatEventTime,
+  resolveEventOperatorLabels,
 } from '@/utils/operationLog'
 
 const SYSTEM_NAMESPACE = 'system'
@@ -255,6 +256,7 @@ const loadData = async () => {
     const resp = await API.flow.EventList(params)
     items.value = resp?.items || []
     pagination.total = Number(resp?.total || 0)
+    await resolveEventOperatorLabels(items.value)
   } catch {
     items.value = []
     pagination.total = 0

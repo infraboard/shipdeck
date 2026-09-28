@@ -1,0 +1,510 @@
+{
+  "name": "rust-ci-image",
+  "description": "Rust 完整 CI：clone → 源码证据并行 → BuildKit → 推送 → 制品登记 → 镜像证据。需导入 rust_* / register / 镜像 Job，并配置 Secret devops_api_token。",
+  "enabled": true,
+  "catalog": "rust",
+  "sub_catalog": [
+    "ci",
+    "image"
+  ],
+  "strict": false,
+  "lock_scope": "template_app",
+  "timeout_second": 7200,
+  "workspace_affinity": "pipeline",
+  "workspace_gc": "on_success",
+  "workspace_backend": "local",
+  "labels": {
+    "lang": "rust",
+    "doc": "docs/templates/rust/README.md"
+  },
+  "params": [
+    {
+      "name": "agent_env_hint",
+      "name_desc": "Agent 环境说明（请把各步骤 env_name 改成实际环境）",
+      "value_type": "text",
+      "required": false,
+      "value": "dev",
+      "example": "dev",
+      "is_hidden": true,
+      "value_desc": "模板步骤默认 agent_lable.env_name=dev；导入后请统一修改"
+    },
+    {
+      "name": "git_url",
+      "name_desc": "Git 仓库地址",
+      "value_type": "text",
+      "required": true,
+      "value": "",
+      "example": "https://github.com/org/demo.git"
+    },
+    {
+      "name": "git_ref",
+      "name_desc": "分支/Tag",
+      "value_type": "text",
+      "required": false,
+      "value": "main",
+      "example": "main"
+    },
+    {
+      "name": "repo_name",
+      "name_desc": "SharedDir 下目录名",
+      "value_type": "text",
+      "required": true,
+      "value": "app",
+      "example": "demo"
+    },
+    {
+      "name": "context_path",
+      "name_desc": "构建上下文（相对 shared）",
+      "value_type": "text",
+      "required": true,
+      "value": "app",
+      "example": "app",
+      "value_desc": "通常等于 repo_name；子目录构建则写 repo/sub"
+    },
+    {
+      "name": "dockerfile_path",
+      "name_desc": "Dockerfile 相对 context",
+      "value_type": "text",
+      "required": false,
+      "value": "Dockerfile",
+      "example": "Dockerfile"
+    },
+    {
+      "name": "image",
+      "name_desc": "目标镜像 name:tag",
+      "value_type": "text",
+      "required": true,
+      "value": "",
+      "example": "registry.example.com/demo/app:v1"
+    },
+    {
+      "name": "namespace",
+      "name_desc": "空间 code",
+      "value_type": "text",
+      "required": true,
+      "value": "default"
+    },
+    {
+      "name": "service_id",
+      "name_desc": "应用服务 Id",
+      "value_type": "text",
+      "required": true,
+      "value": ""
+    },
+    {
+      "name": "environment_id",
+      "name_desc": "目标环境 Id",
+      "value_type": "text",
+      "required": true,
+      "value": ""
+    },
+    {
+      "name": "base_ref",
+      "name_desc": "增量覆盖基线 Ref",
+      "value_type": "text",
+      "required": false,
+      "value": "",
+      "example": "origin/main",
+      "value_desc": "优先由触发器注入（MR base SHA / push before）；空则不算增量。手动调试可填 HEAD~1 或 origin/main。开增量时 clone.depth 须为 0（全历史），否则 git diff 常失败。"
+    },
+    {
+      "name": "compare_ref",
+      "name_desc": "增量覆盖对比 Ref",
+      "value_type": "text",
+      "required": false,
+      "value": "HEAD",
+      "example": "HEAD",
+      "value_desc": "MR 事件会注入源 tip；默认 HEAD"
+    },
+    {
+      "name": "dry_run",
+      "name_desc": "制品/证据 dry_run（生产请 false）",
+      "value_type": "boolean",
+      "required": false,
+      "value": "false",
+      "value_desc": "；铺路默认 false，本地调试可改 true"
+    }
+  ],
+  "tasks": [
+    {
+      "name": "docker_runner",
+      "node_name": "clone",
+      "ref_job_name": "git_clone",
+      "description": "拉取源码",
+      "agent_lable": {
+        "env_name": "dev"
+      },
+      "uses_workspace": true,
+      "workspace_affinity": "pipeline",
+      "depends_tasks": [],
+      "input_params": {
+        "git_url": "${git_url}",
+        "git_ref": "${git_ref}",
+        "repo_name": "${repo_name}",
+        "depth": "0"
+      },
+      "extras": {
+        "ui_x": "80",
+        "ui_y": "80"
+      }
+    },
+    {
+      "name": "docker_runner",
+      "node_name": "rust_unit",
+      "ref_job_name": "rust_unit_test",
+      "description": "Rust 单测上报",
+      "agent_lable": {
+        "env_name": "dev"
+      },
+      "runner_spec": {
+        "cache_langs": "cargo"
+      },
+      "uses_workspace": true,
+      "workspace_affinity": "pipeline",
+      "depends_tasks": [
+        "clone"
+      ],
+      "on_failure_policy": "block",
+      "input_params": {
+        "server_url": "${devops_api_token.metadata.server_url}",
+        "api_token": "${devops_api_token.value}",
+        "namespace": "${namespace}",
+        "service_id": "${service_id}",
+        "workspace": "/workspace/shared/${context_path}",
+        "git_sha": "${clone.commit_sha}",
+        "git_ref": "${git_ref}",
+        "pipeline_task_id": "${pipeline_task_id}",
+        "build_id": "${pipeline_task_id}",
+        "dry_run": "${dry_run}",
+        "environment_id": "${environment_id}",
+        "repo_url": "${git_url}"
+      },
+      "extras": {
+        "ui_x": "80",
+        "ui_y": "240"
+      }
+    },
+    {
+      "name": "docker_runner",
+      "node_name": "rust_cov",
+      "ref_job_name": "rust_coverage",
+      "description": "Rust 覆盖率上报",
+      "agent_lable": {
+        "env_name": "dev"
+      },
+      "runner_spec": {
+        "cache_langs": "cargo"
+      },
+      "uses_workspace": true,
+      "workspace_affinity": "pipeline",
+      "depends_tasks": [
+        "rust_unit"
+      ],
+      "on_failure_policy": "continue",
+      "input_params": {
+        "server_url": "${devops_api_token.metadata.server_url}",
+        "api_token": "${devops_api_token.value}",
+        "namespace": "${namespace}",
+        "service_id": "${service_id}",
+        "environment_id": "${environment_id}",
+        "workspace": "/workspace/shared/${context_path}",
+        "base_ref": "${base_ref}",
+        "compare_ref": "${compare_ref}",
+        "git_sha": "${clone.commit_sha}",
+        "git_ref": "${git_ref}",
+        "pipeline_task_id": "${pipeline_task_id}",
+        "build_id": "${pipeline_task_id}",
+        "dry_run": "${dry_run}",
+        "repo_url": "${git_url}"
+      },
+      "extras": {
+        "ui_x": "360",
+        "ui_y": "240"
+      }
+    },
+    {
+      "name": "docker_runner",
+      "node_name": "rust_lint",
+      "ref_job_name": "rust_code_quality",
+      "description": "Rust 代码质量上报",
+      "agent_lable": {
+        "env_name": "dev"
+      },
+      "uses_workspace": true,
+      "workspace_affinity": "pipeline",
+      "depends_tasks": [
+        "rust_unit"
+      ],
+      "on_failure_policy": "continue",
+      "input_params": {
+        "server_url": "${devops_api_token.metadata.server_url}",
+        "api_token": "${devops_api_token.value}",
+        "namespace": "${namespace}",
+        "service_id": "${service_id}",
+        "workspace": "/workspace/shared/${context_path}",
+        "git_sha": "${clone.commit_sha}",
+        "git_ref": "${git_ref}",
+        "pipeline_task_id": "${pipeline_task_id}",
+        "build_id": "${pipeline_task_id}",
+        "dry_run": "${dry_run}",
+        "environment_id": "${environment_id}",
+        "repo_url": "${git_url}"
+      },
+      "extras": {
+        "ui_x": "640",
+        "ui_y": "240"
+      }
+    },
+    {
+      "name": "docker_runner",
+      "node_name": "rust_sast",
+      "ref_job_name": "rust_sast",
+      "description": "Rust SAST 上报",
+      "agent_lable": {
+        "env_name": "dev"
+      },
+      "uses_workspace": true,
+      "workspace_affinity": "pipeline",
+      "depends_tasks": [
+        "rust_unit"
+      ],
+      "on_failure_policy": "continue",
+      "input_params": {
+        "server_url": "${devops_api_token.metadata.server_url}",
+        "api_token": "${devops_api_token.value}",
+        "namespace": "${namespace}",
+        "service_id": "${service_id}",
+        "workspace": "/workspace/shared/${context_path}",
+        "git_sha": "${clone.commit_sha}",
+        "git_ref": "${git_ref}",
+        "pipeline_task_id": "${pipeline_task_id}",
+        "build_id": "${pipeline_task_id}",
+        "dry_run": "${dry_run}",
+        "environment_id": "${environment_id}",
+        "repo_url": "${git_url}"
+      },
+      "extras": {
+        "ui_x": "920",
+        "ui_y": "240"
+      }
+    },
+    {
+      "name": "docker_runner",
+      "node_name": "rust_sca",
+      "ref_job_name": "rust_sca",
+      "description": "Rust SCA 上报",
+      "agent_lable": {
+        "env_name": "dev"
+      },
+      "uses_workspace": true,
+      "workspace_affinity": "pipeline",
+      "depends_tasks": [
+        "rust_unit"
+      ],
+      "on_failure_policy": "continue",
+      "input_params": {
+        "server_url": "${devops_api_token.metadata.server_url}",
+        "api_token": "${devops_api_token.value}",
+        "namespace": "${namespace}",
+        "service_id": "${service_id}",
+        "workspace": "/workspace/shared/${context_path}",
+        "git_sha": "${clone.commit_sha}",
+        "git_ref": "${git_ref}",
+        "pipeline_task_id": "${pipeline_task_id}",
+        "build_id": "${pipeline_task_id}",
+        "dry_run": "${dry_run}",
+        "environment_id": "${environment_id}",
+        "repo_url": "${git_url}"
+      },
+      "extras": {
+        "ui_x": "1200",
+        "ui_y": "240"
+      }
+    },
+    {
+      "name": "docker_runner",
+      "node_name": "build",
+      "ref_job_name": "image_build",
+      "description": "BuildKit 构建镜像",
+      "agent_lable": {
+        "env_name": "dev"
+      },
+      "uses_workspace": true,
+      "workspace_affinity": "pipeline",
+      "depends_tasks": [
+        "rust_unit",
+        "rust_cov",
+        "rust_lint",
+        "rust_sast",
+        "rust_sca"
+      ],
+      "input_params": {
+        "context_path": "${context_path}",
+        "dockerfile_path": "${dockerfile_path}",
+        "image": "${image}",
+        "push": "true",
+        "enable_build_cache": "true"
+      },
+      "extras": {
+        "ui_x": "640",
+        "ui_y": "420"
+      }
+    },
+    {
+      "name": "docker_runner",
+      "node_name": "push",
+      "ref_job_name": "image_push",
+      "description": "推送镜像到 Registry",
+      "agent_lable": {
+        "env_name": "dev"
+      },
+      "uses_workspace": true,
+      "workspace_affinity": "pipeline",
+      "depends_tasks": [
+        "build"
+      ],
+      "input_params": {
+        "mode": "copy",
+        "source_image": "${image}",
+        "target_image": "${image}",
+        "skip_if_unchanged": "true",
+        "registry_username": "${registry.metadata.username}",
+        "registry_password": "${registry.value}"
+      },
+      "extras": {
+        "ui_x": "640",
+        "ui_y": "560"
+      }
+    },
+    {
+      "name": "docker_runner",
+      "node_name": "register",
+      "ref_job_name": "register_artifact",
+      "description": "登记制品到平台",
+      "agent_lable": {
+        "env_name": "dev"
+      },
+      "uses_workspace": false,
+      "workspace_affinity": "none",
+      "depends_tasks": [
+        "push"
+      ],
+      "input_params": {
+        "server_url": "${devops_api_token.metadata.server_url}",
+        "api_token": "${devops_api_token.value}",
+        "namespace": "${namespace}",
+        "service_id": "${service_id}",
+        "environment_id": "${environment_id}",
+        "digest": "${push.image_digest}",
+        "image": "${image}",
+        "type": "image",
+        "git_sha": "${clone.commit_sha}",
+        "git_ref": "${git_ref}",
+        "pipeline_task_id": "${pipeline_task_id}",
+        "build_id": "${pipeline_task_id}",
+        "dry_run": "${dry_run}"
+      },
+      "extras": {
+        "ui_x": "640",
+        "ui_y": "700"
+      }
+    },
+    {
+      "name": "docker_runner",
+      "node_name": "image_scan",
+      "ref_job_name": "image_scan",
+      "description": "镜像漏洞扫描上报",
+      "agent_lable": {
+        "env_name": "dev"
+      },
+      "uses_workspace": false,
+      "depends_tasks": [
+        "register"
+      ],
+      "on_failure_policy": "continue",
+      "input_params": {
+        "server_url": "${devops_api_token.metadata.server_url}",
+        "api_token": "${devops_api_token.value}",
+        "namespace": "${namespace}",
+        "service_id": "${service_id}",
+        "digest": "${push.image_digest}",
+        "artifact_id": "${register.artifact_id}",
+        "target_image": "${image}",
+        "git_sha": "${clone.commit_sha}",
+        "pipeline_task_id": "${pipeline_task_id}",
+        "build_id": "${pipeline_task_id}",
+        "dry_run": "${dry_run}",
+        "environment_id": "${environment_id}",
+        "repo_url": "${git_url}"
+      },
+      "extras": {
+        "ui_x": "360",
+        "ui_y": "860"
+      }
+    },
+    {
+      "name": "docker_runner",
+      "node_name": "sbom",
+      "ref_job_name": "sbom",
+      "description": "SBOM 上报",
+      "agent_lable": {
+        "env_name": "dev"
+      },
+      "uses_workspace": false,
+      "depends_tasks": [
+        "register"
+      ],
+      "on_failure_policy": "continue",
+      "input_params": {
+        "server_url": "${devops_api_token.metadata.server_url}",
+        "api_token": "${devops_api_token.value}",
+        "namespace": "${namespace}",
+        "service_id": "${service_id}",
+        "digest": "${push.image_digest}",
+        "artifact_id": "${register.artifact_id}",
+        "target_image": "${image}",
+        "git_sha": "${clone.commit_sha}",
+        "pipeline_task_id": "${pipeline_task_id}",
+        "build_id": "${pipeline_task_id}",
+        "dry_run": "${dry_run}",
+        "environment_id": "${environment_id}"
+      },
+      "extras": {
+        "ui_x": "640",
+        "ui_y": "860"
+      }
+    },
+    {
+      "name": "docker_runner",
+      "node_name": "sign",
+      "ref_job_name": "signature",
+      "description": "镜像签名上报",
+      "agent_lable": {
+        "env_name": "dev"
+      },
+      "uses_workspace": false,
+      "depends_tasks": [
+        "register"
+      ],
+      "on_failure_policy": "continue",
+      "input_params": {
+        "server_url": "${devops_api_token.metadata.server_url}",
+        "api_token": "${devops_api_token.value}",
+        "namespace": "${namespace}",
+        "service_id": "${service_id}",
+        "digest": "${push.image_digest}",
+        "artifact_id": "${register.artifact_id}",
+        "target_image": "${image}",
+        "git_sha": "${clone.commit_sha}",
+        "pipeline_task_id": "${pipeline_task_id}",
+        "build_id": "${pipeline_task_id}",
+        "dry_run": "${dry_run}",
+        "environment_id": "${environment_id}"
+      },
+      "extras": {
+        "ui_x": "920",
+        "ui_y": "860"
+      }
+    }
+  ]
+}

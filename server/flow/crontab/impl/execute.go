@@ -32,6 +32,9 @@ func (i *CrontabServiceImpl) executeAndFinalize(ctx context.Context, s *crontab.
 		}
 	} else {
 		updates["status"] = crontab.RECORD_STATUS_SUCCESS
+		if rec.Message != "" {
+			updates["message"] = rec.Message
+		}
 		if rec.TaskId != "" {
 			updates["task_id"] = rec.TaskId
 		}
@@ -222,6 +225,7 @@ func (i *CrontabServiceImpl) executePipelineTemplateTarget(ctx context.Context, 
 		return pipeline.AnnotateBusyConflict(err)
 	}
 	rec.PipelineTaskId = pt.Id
+	rec.Message = pipeline.AdmissionWaitingDispatchMessage(pt)
 	return nil
 }
 
@@ -250,6 +254,10 @@ func (i *CrontabServiceImpl) executeTriggerPolicyTarget(ctx context.Context, s *
 	}
 	if out != nil {
 		rec.PipelineTaskId = out.PipelineTaskId
+		// 准入 waiting 时 TriggerRecord.Message 含「等待资源组」；须回写 CronRecord（§7.6）
+		if msg := strings.TrimSpace(out.Message); msg != "" {
+			rec.Message = msg
+		}
 	}
 	return nil
 }

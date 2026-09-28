@@ -67,7 +67,7 @@ func (i *ApplicationReleaseServiceImpl) evaluateStageGates(
 	}
 
 	if len(blockedMsgs) > 0 {
-		return snap, exception.NewBadRequest("quality gate blocked: %s", strings.Join(blockedMsgs, "; "))
+		return snap, exception.NewBadRequest("%s: %s", apprelease.BlockerGateBlock, strings.Join(blockedMsgs, "; "))
 	}
 	return snap, nil
 }

@@ -111,6 +111,15 @@ func ExpandToRunPipelineRequest(ctx context.Context, tpl *Template, opt *ExpandO
 	req.Tasks = tasks
 	req.TimeoutSecond = tpl.TimeoutSecond
 	req.ConcurrencyGroup = strings.TrimSpace(tpl.ConcurrencyGroup)
+	req.LockScope = pipeline.ResolveLockScope(tpl.LockScope, tpl.ConcurrencyGroup)
+	req.OverlapPolicy = pipeline.NormalizeOverlapPolicy(tpl.OverlapPolicy)
+	req.CoalescePolicy = pipeline.NormalizeCoalescePolicy(tpl.CoalescePolicy)
+	if len(tpl.CoalesceDims) > 0 {
+		req.CoalesceDims = append([]string(nil), tpl.CoalesceDims...)
+	}
+	req.MaxAdmissionWaiting = tpl.MaxAdmissionWaiting
+	req.AdmissionWaitSec = tpl.AdmissionWaitSec
+	req.ReplaceAfterGate = tpl.ReplaceAfterGate
 	req.WorkspaceAffinity = pipeline.NormalizeWorkspaceAffinity(tpl.WorkspaceAffinity)
 	req.WorkspaceGC = pipeline.NormalizeWorkspaceGC(tpl.WorkspaceGC)
 	req.WorkspaceBackend = pipeline.NormalizeWorkspaceBackend(tpl.WorkspaceBackend)
@@ -187,6 +196,7 @@ func hydrateTasksFromJobs(ctx context.Context, tasks []*task.Task, jobNS, runtim
 			Namespace:         runtimeNS,
 			Description:       t.Description,
 			InputParams:       t.InputParams,
+			RunnerValues:      t.RunnerSpec, // 模板步骤 runner_spec 覆盖/追加 Job 默认（如 cache_langs）
 			AgentLabel:        agentLabel,
 			DependsTasks:      t.DependsTasks,
 			WhenCondition:     t.WhenCondition,

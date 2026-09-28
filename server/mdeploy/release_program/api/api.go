@@ -1,9 +1,9 @@
 package api
 
 import (
-	releaseprogram "github.com/infraboard/shipdeck/server/mdeploy/release_program"
 	"github.com/infraboard/shipdeck/server/mcenter/permission"
 	"github.com/infraboard/shipdeck/server/mcenter/token/middleware"
+	releaseprogram "github.com/infraboard/shipdeck/server/mdeploy/release_program"
 
 	restfulspec "github.com/emicklei/go-restful-openapi/v2"
 	"github.com/emicklei/go-restful/v3"
@@ -111,20 +111,23 @@ func (h *ReleaseProgramRestfulApiHandler) Init() error {
 
 	ws.Route(ws.POST("").To(h.CreateReleaseProgram).
 		Doc("创建全链路发布").
-		Notes("创建全链路发布。请求体字段见 Schema；成功返回资源对象。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Notes("创建全链路发布。须经发版单 open-execution；不对 API Key 直连开放。请使用用户会话或 PAT。").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.RequiredAudit(true)).
 		Reads(releaseprogram.CreateReleaseProgramRequest{}).
 		Writes(releaseprogram.ReleaseProgramDetail{}).
 		Returns(200, "OK", releaseprogram.ReleaseProgramDetail{}))
 
 	ws.Route(ws.POST("/{id}/complete").To(h.CompleteReleaseProgram).
 		Doc("办结全链路发布").
-		Notes("办结全链路发布。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Notes("办结全链路发布。需鉴权并具备对应权限（见 x-perm）。已对 API Key 开放（须 release:write）。").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Param(restful.PathParameter("id", "发布编排 Id")).
 		Reads(releaseprogram.CompleteReleaseProgramRequest{}).
 		Writes(releaseprogram.ReleaseProgramDetail{}).
@@ -132,10 +135,12 @@ func (h *ReleaseProgramRestfulApiHandler) Init() error {
 
 	ws.Route(ws.POST("/{id}/cancel").To(h.CancelReleaseProgram).
 		Doc("取消全链路发布").
-		Notes("取消全链路发布。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Notes("取消全链路发布。需鉴权并具备对应权限（见 x-perm）。已对 API Key 开放（须 release:write）。").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Param(restful.PathParameter("id", "发布编排 Id")).
 		Reads(releaseprogram.CancelReleaseProgramRequest{}).
 		Writes(releaseprogram.ReleaseProgramDetail{}).
@@ -143,10 +148,12 @@ func (h *ReleaseProgramRestfulApiHandler) Init() error {
 
 	ws.Route(ws.POST("/{id}/sync_entry_gateway").To(h.SyncEntryGateway).
 		Doc("同步入口网关染色").
-		Notes("同步入口网关染色。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Notes("同步入口网关染色。需鉴权并具备对应权限（见 x-perm）。已对 API Key 开放（须 release:write）。").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Param(restful.PathParameter("id", "发布编排 Id")).
 		Reads(releaseprogram.SyncEntryGatewayRequest{}).
 		Writes(releaseprogram.ReleaseProgramDetail{}).
@@ -156,11 +163,11 @@ func (h *ReleaseProgramRestfulApiHandler) Init() error {
 }
 
 type ReleaseProgramSet struct {
-	Total int64                               `json:"total" description:"总数"`
+	Total int64                                  `json:"total" description:"总数"`
 	Items []*releaseprogram.ReleaseProgramDetail `json:"items" description:"列表项"`
 }
 
 type LinkTemplateSet struct {
-	Total int64                         `json:"total" description:"总数"`
+	Total int64                          `json:"total" description:"总数"`
 	Items []*releaseprogram.LinkTemplate `json:"items" description:"列表项"`
 }

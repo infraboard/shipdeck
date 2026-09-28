@@ -50,6 +50,7 @@ type Service interface {
 	UpdateQualityEnvSettings(ctx context.Context, in *UpdateQualityEnvSettingsRequest) (*ArtifactQualityEnvSettings, error)
 	EvaluateQuality(ctx context.Context, in *EvaluateQualityRequest) (*ArtifactQualityEval, error)
 	BatchEvaluateQuality(ctx context.Context, in *BatchEvaluateQualityRequest) (*BatchEvaluateQualityResponse, error)
+	QueryArtifactAnalytics(ctx context.Context, in *QueryArtifactAnalyticsRequest) (*ArtifactAnalytics, error)
 
 	DescribeSpaceQualityPolicy(ctx context.Context, namespace string) (*SpaceQualityPolicy, error)
 	UpsertSpaceQualityPolicy(ctx context.Context, in *UpsertSpaceQualityPolicyRequest) (*SpaceQualityPolicy, error)
@@ -149,6 +150,13 @@ type QueryArtifactRequest struct {
 	Keywords      string          `json:"keywords" form:"keywords" description:"关键词"`
 	Deployable    *bool           `json:"deployable" form:"deployable"`
 	Pinned        *bool           `json:"pinned" form:"pinned"`
+	Window        string          `json:"window" form:"window" description:"时间窗 24h|7d|30d"`
+	Since         string          `json:"since" form:"since" description:"登记时间下界 RFC3339"`
+	Eval          string          `json:"eval" form:"eval" description:"门禁结论 pass|warn|fail|off"`
+	Missing       string          `json:"missing" form:"missing" description:"缺某类成功证据 kind"`
+	Criticality   string          `json:"criticality" form:"criticality" description:"服务关键级"`
+	MinCritical   int             `json:"min_critical" form:"min_critical" description:"SCA 或镜像扫描 critical 下限"`
+	MinHigh       int             `json:"min_high" form:"min_high" description:"SCA 或镜像扫描 high 下限"`
 }
 
 func NewQueryArtifactRequest() *QueryArtifactRequest {
@@ -248,11 +256,11 @@ func (r *RunGCRequest) Validate() error {
 }
 
 type RunGCResult struct {
-	EnvironmentId       string   `json:"environment_id" description:"环境 Id"`
-	DryRun              bool     `json:"dry_run" description:"dry run"`
-	DeletedCount        int      `json:"deleted_count" description:"deleted count"`
-	DeprecatedCount     int      `json:"deprecated_count" description:"deprecated count"`
-	EvidenceDeletedCount int     `json:"evidence_deleted_count" description:"evidence deleted count"`
-	DeletedIds          []string `json:"deleted_ids,omitempty" description:"deleted ids"`
-	Message             string   `json:"message" description:"说明信息"`
+	EnvironmentId        string   `json:"environment_id" description:"环境 Id"`
+	DryRun               bool     `json:"dry_run" description:"dry run"`
+	DeletedCount         int      `json:"deleted_count" description:"deleted count"`
+	DeprecatedCount      int      `json:"deprecated_count" description:"deprecated count"`
+	EvidenceDeletedCount int      `json:"evidence_deleted_count" description:"evidence deleted count"`
+	DeletedIds           []string `json:"deleted_ids,omitempty" description:"deleted ids"`
+	Message              string   `json:"message" description:"说明信息"`
 }

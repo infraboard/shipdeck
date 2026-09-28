@@ -10,6 +10,8 @@ import (
 	_ "github.com/infraboard/shipdeck/server/mdeploy/deploy_control/impl"
 	_ "github.com/infraboard/shipdeck/server/mdeploy/deploy_spec/api"
 	_ "github.com/infraboard/shipdeck/server/mdeploy/deploy_spec/impl"
+	_ "github.com/infraboard/shipdeck/server/mdeploy/deploy_stats/api"
+	_ "github.com/infraboard/shipdeck/server/mdeploy/deploy_stats/impl"
 	_ "github.com/infraboard/shipdeck/server/mdeploy/deploy_template/api"
 	_ "github.com/infraboard/shipdeck/server/mdeploy/deploy_template/impl"
 	_ "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit/api"

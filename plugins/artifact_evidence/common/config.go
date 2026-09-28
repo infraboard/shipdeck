@@ -19,6 +19,8 @@ type ReportConfig struct {
 	EnvironmentID   string // 制品所属环境（upload-url 选桶；≠ Agent env_name）
 	GitSHA          string
 	GitRef          string
+	RepoURL         string // 可选：应用仓库 clone/web URL，供报告内「打开源码」深链
+	RepoSubPath     string // 可选：服务在仓库内路径（monorepo，如 demo-gateway）
 	Tool            string
 	ToolVersion     string
 	ReportPath      string
@@ -29,6 +31,12 @@ type ReportConfig struct {
 
 func env(k, def string) string {
 	v := strings.TrimSpace(os.Getenv(k))
+	if v == "" {
+		v = strings.TrimSpace(os.Getenv(strings.ToUpper(k)))
+	}
+	if v == "" {
+		v = strings.TrimSpace(os.Getenv(strings.ToLower(k)))
+	}
 	if v == "" {
 		return def
 	}
@@ -61,6 +69,8 @@ func LoadReportConfigFromEnv() ReportConfig {
 		EnvironmentID:  env("environment_id", env("ENVIRONMENT_ID", "")),
 		GitSHA:         env("git_sha", ""),
 		GitRef:         env("git_ref", ""),
+		RepoURL:        env("repo_url", env("git_url", "")),
+		RepoSubPath:    env("repo_subpath", env("service_path", "")),
 		Tool:           env("tool", ""),
 		ToolVersion:    env("tool_version", ""),
 		ReportPath:     env("report_path", ""),

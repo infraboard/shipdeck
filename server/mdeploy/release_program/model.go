@@ -89,6 +89,7 @@ type ProgramMemberSpec struct {
 	LaneId      string `json:"lane_id" description:"泳道 Id"`
 	Order       int    `json:"order,omitempty" description:"排序"`
 	Phase       string `json:"phase,omitempty" description:"phase"`
+	ArtifactId  string `json:"artifact_id,omitempty" description:"成员制品 Id；空则回落 Program 级"`
 	ArtifactTag string `json:"artifact_tag,omitempty" description:"制品标签"`
 }
 

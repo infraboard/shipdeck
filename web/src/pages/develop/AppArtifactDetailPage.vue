@@ -376,13 +376,21 @@
                             <span class="kind-name">{{ evidenceKindLabel(kind) }}</span>
                           </div>
                           <div class="col-status">
-                            <a-tag
-                              v-if="latestByKind[kind]"
-                              size="small"
-                              :color="latestByKind[kind].status === 'succeeded' ? 'green' : 'orangered'"
-                            >
-                              {{ evidenceStatusLabel(latestByKind[kind].status) }}
-                            </a-tag>
+                            <template v-if="latestByKind[kind]">
+                              <a-tag
+                                size="small"
+                                :color="evidenceUploadTagColor(latestByKind[kind])"
+                              >
+                                {{ evidenceStatusLabel(latestByKind[kind].status) }}
+                              </a-tag>
+                              <a-tag
+                                v-if="kind === 'signature' && latestByKind[kind].metrics"
+                                size="small"
+                                :color="signatureVerified(latestByKind[kind]) ? 'green' : 'orangered'"
+                              >
+                                {{ signatureVerified(latestByKind[kind]) ? '已验证' : '未验证' }}
+                              </a-tag>
+                            </template>
                             <a-tag v-else size="small" color="gray">未上报</a-tag>
                           </div>
                           <div class="col-body">
@@ -480,7 +488,7 @@
                                   :disabled="!latestByKind[kind].has_report"
                                   @click="openUnitTestFrom(latestByKind[kind])"
                                 >
-                                  查看单测明细
+                                  查看用例明细
                                 </a-button>
                               </a-tooltip>
                               <a-tooltip
@@ -526,7 +534,11 @@
                                 class="report-link"
                                 @click="openEvidenceReport(latestByKind[kind])"
                               >
-                                查看报告
+                                {{
+                                  kind === 'signature' && !signatureVerified(latestByKind[kind])
+                                    ? '查看校验日志'
+                                    : '查看报告'
+                                }}
                               </a-button>
                             </template>
                             <span v-else class="row-empty">尚未上报证据，流水线或插件上报后将展示在此</span>
@@ -618,7 +630,15 @@
       :repo-branch="repoCtx.repoBranch"
       :service-path="repoCtx.servicePath"
     />
-    <UnitTestDrawer v-model:visible="unitTestVisible" :evidence-id="unitTestEvidenceId" />
+    <UnitTestDrawer
+      v-model:visible="unitTestVisible"
+      :evidence-id="unitTestEvidenceId"
+      :repo-url="repoCtx.repoUrl"
+      :git-sha="repoCtx.gitSha"
+      :git-ref="repoCtx.gitRef"
+      :repo-branch="repoCtx.repoBranch"
+      :service-path="repoCtx.servicePath"
+    />
     <CodeQualityDrawer
       v-model:visible="codeQualityVisible"
       :evidence-id="codeQualityEvidenceId"
@@ -964,6 +984,9 @@ function formatMetric(v) {
 }
 
 function formatMetricLabel(kind, key, val) {
+  if (kind === 'signature' && key === 'verified') {
+    return val === true || val === 'true' ? '校验结果=已通过' : '校验结果=未通过'
+  }
   if (kind === 'coverage' && typeof val === 'number') {
     const pct = rateToPct(val)
     const names = {
@@ -977,11 +1000,26 @@ function formatMetricLabel(kind, key, val) {
 }
 
 function metricChipClass(kind, key, val) {
+  if (kind === 'signature' && key === 'verified') {
+    return val === true || val === 'true' ? 'is-ok' : 'is-warn'
+  }
   if (kind !== 'coverage' || typeof val !== 'number') return ''
   if (key === 'diff_rate' || key === 'line_rate') {
     return val >= 0.8 ? 'is-ok' : 'is-warn'
   }
   return ''
+}
+
+function signatureVerified(ev) {
+  const v = ev?.metrics?.verified
+  return v === true || v === 'true'
+}
+
+function evidenceUploadTagColor(ev) {
+  if (!ev) return 'gray'
+  if (ev.status === 'succeeded') return 'arcoblue'
+  if (ev.status === 'skipped') return 'gray'
+  return 'orangered'
 }
 
 function openCoverageDiff() {

@@ -16,6 +16,23 @@
       <div class="detail-hero-more-menu__panel" role="menu">
         <template v-for="item in items" :key="item.key">
           <div v-if="item.divider" class="detail-hero-more-menu__divider" role="separator" />
+          <a-tooltip
+            v-else-if="item.disabled && item.disabledReason"
+            :content="item.disabledReason"
+          >
+            <span class="detail-hero-more-menu__disabled-wrap">
+              <button
+                type="button"
+                class="detail-hero-more-menu__item"
+                :class="item.tone ? `is-${item.tone}` : ''"
+                disabled
+                role="menuitem"
+              >
+                <component :is="item.icon" class="detail-hero-more-menu__icon" />
+                <span class="detail-hero-more-menu__label">{{ item.label }}</span>
+              </button>
+            </span>
+          </a-tooltip>
           <button
             v-else
             type="button"

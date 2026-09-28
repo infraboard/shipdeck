@@ -5,7 +5,7 @@
         <h2 class="pm-title">产品核心模型</h2>
         <p class="pm-desc">
           一条主线贯穿软件生命周期：<strong>先立项建上下文</strong> → <strong>再研发交付制品</strong> →
-          <strong>最后运维部署上线</strong>。三大阶段在平台中一一对应，便于团队对齐职责边界。
+          <strong>最后运维部署上线</strong>。人和 AI 走同一套权限：谁能看、谁能改、改了能查。
         </p>
       </div>
       <div class="pm-legend">
@@ -110,7 +110,7 @@
             <div class="pm-module-items">
               <button
                 v-for="item in mod.items"
-                :key="item.route"
+                :key="item.title"
                 type="button"
                 class="pm-item-btn"
                 @click="emitNavigate(item)"
@@ -139,7 +139,7 @@
         <span class="pm-foot-label">价值闭环</span>
         <p class="pm-foot-text">
           项目空间划定「谁在做、在哪个空间」；资产中心沉淀环境与资源底座；研发交付产出可部署制品；
-          运维部署把制品稳定跑在生产，并把运行反馈带回下一轮迭代。
+          运维部署把制品稳定跑在生产。AI 用项目钥匙去查、按授权去改，不另开一套权限。
         </p>
       </div>
     </div>
@@ -165,6 +165,7 @@ import {
   IconSend,
   IconStorage,
   IconTags,
+  IconThunderbolt,
 } from '@arco-design/web-vue/es/icon'
 
 const emit = defineEmits(['navigate'])
@@ -247,7 +248,7 @@ const stages = [
         key: 'pm',
         name: '项目管理',
         badge: '协作入口',
-        desc: '空间、成员与权限，是所有研发与运维活动的起点。',
+        desc: '空间、成员、权限，以及给 AI 用的项目钥匙。',
         items: [
           {
             title: '项目空间',
@@ -255,6 +256,13 @@ const stages = [
             route: 'ProjectList',
             system: 'ProjectSystem',
             icon: IconFolder,
+          },
+          {
+            title: 'AI / 助手',
+            hint: '给 AI 开权限，默认只能看',
+            route: 'ProjectList',
+            system: 'ProjectSystem',
+            icon: IconThunderbolt,
           },
         ],
       },
@@ -293,7 +301,7 @@ const stages = [
     key: 'delivery',
     title: '交付',
     tagline: '构建 · 测试 · 发布',
-    summary: '从应用代码到可部署制品，通过流水线与任务编排完成持续交付。',
+    summary: '从代码到可部署制品：流水线负责做出来，上线放量另有账本。人和 AI 都能用，要改须授权。',
     color: '#0d9488',
     bg: 'rgba(13, 148, 136, 0.12)',
     tagColor: 'cyan',
@@ -302,7 +310,7 @@ const stages = [
       {
         key: 'rd',
         name: '研发交付',
-        badge: '持续交付',
+        badge: '构建与发布',
         desc: '应用、制品、流水线与执行能力，支撑应用发布与自动化交付。',
         items: [
           {

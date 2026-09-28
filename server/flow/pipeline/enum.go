@@ -135,3 +135,120 @@ func NormalizeWorkspaceBackend(s WORKSPACE_BACKEND) WORKSPACE_BACKEND {
 func SoftWorkspaceAffinity(p *PipelineTask) bool {
 	return p != nil && NormalizeWorkspaceBackend(p.WorkspaceBackend) == WORKSPACE_BACKEND_OBJECT_STORAGE
 }
+
+// ADMISSION_STATE 流水线准入状态（见 ADMISSION_DESIGN.md）。
+type ADMISSION_STATE string
+
+func (s ADMISSION_STATE) String() string { return string(s) }
+
+const (
+	ADMISSION_STATE_NONE          ADMISSION_STATE = "none"          // 未参与互斥（allow/无 key）或终态清空
+	ADMISSION_STATE_WAITING       ADMISSION_STATE = "waiting"       // 等资源组
+	ADMISSION_STATE_MATERIALIZING ADMISSION_STATE = "materializing" // 已获锁、正在落 DAG（算持锁）
+	ADMISSION_STATE_ACQUIRED      ADMISSION_STATE = "acquired"      // 已获锁且步骤已落库
+)
+
+func NormalizeAdmissionState(s ADMISSION_STATE) ADMISSION_STATE {
+	switch ADMISSION_STATE(strings.TrimSpace(string(s))) {
+	case ADMISSION_STATE_WAITING:
+		return ADMISSION_STATE_WAITING
+	case ADMISSION_STATE_MATERIALIZING:
+		return ADMISSION_STATE_MATERIALIZING
+	case ADMISSION_STATE_ACQUIRED:
+		return ADMISSION_STATE_ACQUIRED
+	default:
+		return ADMISSION_STATE_NONE
+	}
+}
+
+// IsAdmissionHolding 是否算持锁（阻挡同 key 新获锁 / Kick 晋升）。
+func IsAdmissionHolding(s ADMISSION_STATE) bool {
+	switch NormalizeAdmissionState(s) {
+	case ADMISSION_STATE_ACQUIRED, ADMISSION_STATE_MATERIALIZING:
+		return true
+	case ADMISSION_STATE_WAITING:
+		return false
+	default:
+		// none / 空：兼容历史持锁行
+		return true
+	}
+}
+
+// LOCK_SCOPE 准入锁作用域。
+type LOCK_SCOPE string
+
+func (s LOCK_SCOPE) String() string { return string(s) }
+
+const (
+	LOCK_SCOPE_TEMPLATE     LOCK_SCOPE = "template"
+	LOCK_SCOPE_GROUP        LOCK_SCOPE = "group"
+	LOCK_SCOPE_TEMPLATE_APP LOCK_SCOPE = "template_app"
+)
+
+func NormalizeLockScope(s LOCK_SCOPE) LOCK_SCOPE {
+	switch LOCK_SCOPE(strings.TrimSpace(string(s))) {
+	case LOCK_SCOPE_GROUP:
+		return LOCK_SCOPE_GROUP
+	case LOCK_SCOPE_TEMPLATE_APP:
+		return LOCK_SCOPE_TEMPLATE_APP
+	default:
+		return LOCK_SCOPE_TEMPLATE
+	}
+}
+
+// OVERLAP_POLICY 撞锁策略。
+type OVERLAP_POLICY string
+
+func (s OVERLAP_POLICY) String() string { return string(s) }
+
+const (
+	OVERLAP_FORBID  OVERLAP_POLICY = "forbid"
+	OVERLAP_QUEUE   OVERLAP_POLICY = "queue"
+	OVERLAP_ALLOW   OVERLAP_POLICY = "allow"
+	OVERLAP_REPLACE OVERLAP_POLICY = "replace"
+)
+
+func NormalizeOverlapPolicy(s OVERLAP_POLICY) OVERLAP_POLICY {
+	switch OVERLAP_POLICY(strings.TrimSpace(string(s))) {
+	case OVERLAP_QUEUE:
+		return OVERLAP_QUEUE
+	case OVERLAP_ALLOW:
+		return OVERLAP_ALLOW
+	case OVERLAP_REPLACE:
+		return OVERLAP_REPLACE
+	default:
+		return OVERLAP_FORBID
+	}
+}
+
+// COALESCE_POLICY 准入等待合并策略。
+type COALESCE_POLICY string
+
+func (s COALESCE_POLICY) String() string { return string(s) }
+
+const (
+	COALESCE_NONE             COALESCE_POLICY = "none"
+	COALESCE_SAME_FINGERPRINT COALESCE_POLICY = "same_fingerprint"
+	COALESCE_KEEP_LATEST      COALESCE_POLICY = "keep_latest"
+)
+
+func NormalizeCoalescePolicy(s COALESCE_POLICY) COALESCE_POLICY {
+	switch COALESCE_POLICY(strings.TrimSpace(string(s))) {
+	case COALESCE_SAME_FINGERPRINT:
+		return COALESCE_SAME_FINGERPRINT
+	case COALESCE_KEEP_LATEST:
+		return COALESCE_KEEP_LATEST
+	default:
+		return COALESCE_NONE
+	}
+}
+
+// 稳定错误码（文案前缀，便于触发侧/观测识别）。
+const (
+	CodeAdmissionBusy        = "ADMISSION_BUSY"
+	CodeAdmissionQueueFull   = "ADMISSION_QUEUE_FULL"
+	CodeAdmissionWaitTimeout = "ADMISSION_WAIT_TIMEOUT"
+	CodeAdmissionCoalesced   = "ADMISSION_COALESCED"
+	CodeAdmissionReplaced    = "ADMISSION_REPLACED"
+	CodeAdmissionEmptyDAG    = "ADMISSION_EMPTY_DAG"
+)

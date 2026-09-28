@@ -14,9 +14,9 @@ make push-misc   # 含 image_build / image_push
 # 或单独（context=container/，需含 _tools/buildkit/bin/buildctl-daemonless.sh）
 cd plugins
 docker build --pull=false -f container/image_build/Dockerfile \
-  -t registry.cn-hangzhou.aliyuncs.com/infraboard/plugin_image_build:latest container
+  -t registry.cn-hangzhou.aliyuncs.com/godev/plugin_image_build:latest container
 docker build --pull=false -f container/image_push/Dockerfile \
-  -t registry.cn-hangzhou.aliyuncs.com/infraboard/plugin_image_push:latest container
+  -t registry.cn-hangzhou.aliyuncs.com/godev/plugin_image_push:latest container
 ```
 
 `image_push mode=oci` 兼容 BuildKit `type=oci` 产出的 **OCI layout tar**（含 `index.json`；会解压后再 `crane push`）。

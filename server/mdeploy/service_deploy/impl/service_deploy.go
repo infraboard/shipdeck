@@ -14,6 +14,7 @@ import (
 	"github.com/infraboard/shipdeck/server/flow/template"
 	deployconfig "github.com/infraboard/shipdeck/server/mdeploy/deploy_config"
 	deploycontrol "github.com/infraboard/shipdeck/server/mdeploy/deploy_control"
+	deploystats "github.com/infraboard/shipdeck/server/mdeploy/deploy_stats"
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 	servicedeploy "github.com/infraboard/shipdeck/server/mdeploy/service_deploy"
 	"github.com/infraboard/shipdeck/server/mdeploy/service_deploy/executor"
@@ -50,12 +51,26 @@ func (i *ServiceDeployServiceImpl) CreateServiceDeploy(ctx context.Context, in *
 		in.ArtifactRef = unit.WorkloadSpec.ArtifactRef
 	}
 
+	if in.RollbackFromDeployId != "" {
+		in.DeployIntent = servicedeploy.DEPLOY_INTENT_ROLLBACK
+		in.DeploySource = string(deploycontrol.DEPLOY_SOURCE_ROLLBACK)
+	}
+
 	artDigest, artPlatform, artVariant, artSlot, targetArch, err := i.resolveArtifactSelection(ctx, unit, in)
 	if err != nil {
 		return nil, err
 	}
-	if err := i.requireArtifactQualityGate(ctx, unit, in); err != nil {
-		return nil, err
+	if in.DeployIntent == servicedeploy.DEPLOY_INTENT_ROLLBACK {
+		if pinned := strings.TrimSpace(in.PinArtifactDigest); pinned != "" {
+			artDigest = pinned
+		} else {
+			return nil, exception.NewBadRequest("该记录没有钉住的制品 digest，不能作为回滚目标")
+		}
+	}
+	if in.DeployIntent != servicedeploy.DEPLOY_INTENT_ROLLBACK {
+		if err := i.requireArtifactQualityGate(ctx, unit, in); err != nil {
+			return nil, err
+		}
 	}
 
 	if err := i.requireDeployableEnvironment(ctx, unit); err != nil {
@@ -64,44 +79,61 @@ func (i *ServiceDeployServiceImpl) CreateServiceDeploy(ctx context.Context, in *
 	if err := i.requireDeployControl(ctx, unit, in); err != nil {
 		return nil, err
 	}
-	if err := i.requireConfigPolicy(ctx, unit, in); err != nil {
-		return nil, err
+	if in.DeployIntent != servicedeploy.DEPLOY_INTENT_ROLLBACK {
+		if err := i.requireConfigPolicy(ctx, unit, in); err != nil {
+			return nil, err
+		}
 	}
 	if err := i.requireNoActiveDeployOnUnit(ctx, unit.Id); err != nil {
 		return nil, err
 	}
 
-	if rev := i.tryLoadConfigReleaseNo(ctx, in.DeployUnitId, in.Namespace); rev != nil {
-		in.ConfigReleaseNo = rev
-		in.ConfigRevision = rev // 兼容旧字段
+	if in.DeployIntent != servicedeploy.DEPLOY_INTENT_ROLLBACK {
+		if rev := i.tryLoadConfigReleaseNo(ctx, in.DeployUnitId, in.Namespace); rev != nil {
+			in.ConfigReleaseNo = rev
+			in.ConfigRevision = rev
+		}
 	}
 
 	in.StrategySpec = servicedeploy.NormalizeStrategySpec(in.Strategy, &in.StrategySpec)
 
 	ins := servicedeploy.NewServiceDeploy(in.CreateServiceDeploySpec)
+	copyDeployDims(ins, unit)
 	ins.SpecSnapshot = map[string]any{
-		"strategy":          in.Strategy,
-		"strategy_spec":     in.StrategySpec,
-		"artifact_id":       in.ArtifactId,
-		"artifact_ref":      in.ArtifactRef,
-		"artifact_tag":      in.ArtifactTag,
-		"artifact_digest":   artDigest,
-		"artifact_platform": artPlatform,
-		"artifact_variant":  artVariant,
-		"artifact_slot":     artSlot,
-		"target_platform":   targetArch,
-		"platform":          unit.Platform,
-		"kind":              unit.Kind,
-		"env_name":          unit.EnvName,
-		"exposure":          unit.Exposure,
-		"deploy_source":     in.DeploySource,
-		"blueprint_run_id":  in.BlueprintRunId,
-		"breakglass_reason": in.BreakglassReason,
+		"strategy":           in.Strategy,
+		"strategy_spec":      in.StrategySpec,
+		"artifact_id":        in.ArtifactId,
+		"artifact_ref":       in.ArtifactRef,
+		"artifact_tag":       in.ArtifactTag,
+		"artifact_digest":    artDigest,
+		"artifact_platform":  artPlatform,
+		"artifact_variant":   artVariant,
+		"artifact_slot":      artSlot,
+		"target_platform":    targetArch,
+		"platform":           unit.Platform,
+		"kind":               unit.Kind,
+		"env_name":           unit.EnvName,
+		"exposure":           unit.Exposure,
+		"deploy_source":      in.DeploySource,
+		"blueprint_run_id":   in.BlueprintRunId,
+		"breakglass_reason":  in.BreakglassReason,
 		"release_session_id": in.ReleaseSessionId,
 	}
-	ins.ConfigSnapshot = i.buildConfigSnapshot(ctx, in.DeployUnitId, in.Namespace, in.ConfigRevision)
+	if in.DeployIntent == servicedeploy.DEPLOY_INTENT_ROLLBACK {
+		// 回滚禁止用 live 预览填 ConfigSnapshot（空 Pin 也不回落 live）
+		if len(in.PinConfigSnapshot) > 0 {
+			ins.ConfigSnapshot = cloneMapAny(in.PinConfigSnapshot)
+		} else {
+			ins.ConfigSnapshot = map[string]any{}
+		}
+		if in.ConfigReleaseNo != nil {
+			ins.ConfigSnapshot["release_no"] = *in.ConfigReleaseNo
+		}
+	} else {
+		ins.ConfigSnapshot = i.buildConfigSnapshot(ctx, in.DeployUnitId, in.Namespace, in.ConfigRevision)
+	}
 	ins.Progress = i.initProgress(ctx, unit, in)
-	ins.Status = servicedeploy.DEPLOY_STATUS_PENDING
+	ins.ApplyCanonicalStatus(servicedeploy.DEPLOY_STATUS_PENDING)
 
 	templateID := servicedeploy.ResolvePipelineTemplateID(unit, in.Strategy, in.PipelineId)
 	path, pipelineTpl := executor.ResolveExecutionPath(unit, in.Strategy, in.PipelineId, templateID)
@@ -139,14 +171,14 @@ func (i *ServiceDeployServiceImpl) CreateServiceDeploy(ctx context.Context, in *
 			return ins, nil
 		}
 		if err := i.bindAndRunPipeline(ctx, ins, unit); err != nil {
-			ins.Status = servicedeploy.DEPLOY_STATUS_FAILED
+			ins.ApplyCanonicalStatus(servicedeploy.DEPLOY_STATUS_FAILED)
 			ins.Message = err.Error()
 			now := time.Now()
 			ins.FinishedAt = &now
 			ins.UpdateAt = &now
 			_ = datasource.DBFromCtx(ctx).Where("id = ?", ins.Id).Save(ins).Error
 			i.syncUnitPhaseFromDeploy(ctx, unit.Id, unit.Namespace, ins, false)
-			recordServiceDeployEvent(ctx, ins, unit, event.TypeServiceDeployFailed, "部署启动失败", in.CreateBy)
+			recordServiceDeployEvent(ctx, ins, unit, deployFailEventType(ins), deployFailEventMessage(ins), in.CreateBy)
 			return ins, nil
 		}
 		i.syncUnitPhaseFromDeploy(ctx, unit.Id, unit.Namespace, ins, false)
@@ -161,17 +193,69 @@ func (i *ServiceDeployServiceImpl) CreateServiceDeploy(ctx context.Context, in *
 }
 
 func deployCreateEventType(ins *servicedeploy.ServiceDeploy) string {
-	if ins != nil && strings.TrimSpace(ins.RollbackFromDeployId) != "" {
+	if ins != nil && ins.EffectiveIntent() == servicedeploy.DEPLOY_INTENT_ROLLBACK {
 		return event.TypeServiceDeployRollback
 	}
 	return event.TypeServiceDeployCreated
 }
 
 func deployCreateEventMessage(ins *servicedeploy.ServiceDeploy) string {
-	if ins != nil && strings.TrimSpace(ins.RollbackFromDeployId) != "" {
+	if ins != nil && ins.EffectiveIntent() == servicedeploy.DEPLOY_INTENT_ROLLBACK {
 		return "发起部署回滚"
 	}
 	return "发起部署"
+}
+
+func deployFailEventType(ins *servicedeploy.ServiceDeploy) string {
+	if ins != nil && ins.EffectiveIntent() == servicedeploy.DEPLOY_INTENT_ROLLBACK {
+		return event.TypeServiceDeployRollbackFailed
+	}
+	return event.TypeServiceDeployFailed
+}
+
+func deployFailEventMessage(ins *servicedeploy.ServiceDeploy) string {
+	if ins != nil && ins.EffectiveIntent() == servicedeploy.DEPLOY_INTENT_ROLLBACK {
+		return "回滚启动失败"
+	}
+	return "部署启动失败"
+}
+
+func cloneMapAny(in map[string]any) map[string]any {
+	if in == nil {
+		return map[string]any{}
+	}
+	out := make(map[string]any, len(in)+1)
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
+func recordDeployTerminalEvent(ctx context.Context, ins *servicedeploy.ServiceDeploy, unit *deployunit.DeployUnit) {
+	if ins == nil || !isTerminalDeployStatus(ins.Status) {
+		return
+	}
+	rb := ins.EffectiveIntent() == servicedeploy.DEPLOY_INTENT_ROLLBACK
+	switch servicedeploy.CanonicalStatus(ins.Status) {
+	case servicedeploy.DEPLOY_STATUS_SUCCESS:
+		if rb {
+			recordServiceDeployEvent(ctx, ins, unit, event.TypeServiceDeployRollbackSucceeded, "回滚成功", "")
+			return
+		}
+		recordServiceDeployEvent(ctx, ins, unit, event.TypeServiceDeploySucceeded, "部署成功", "")
+	case servicedeploy.DEPLOY_STATUS_FAILED:
+		if rb {
+			recordServiceDeployEvent(ctx, ins, unit, event.TypeServiceDeployRollbackFailed, "回滚失败", "")
+			return
+		}
+		recordServiceDeployEvent(ctx, ins, unit, event.TypeServiceDeployFailed, "部署失败", "")
+	case servicedeploy.DEPLOY_STATUS_CANCELLED:
+		if rb {
+			recordServiceDeployEvent(ctx, ins, unit, event.TypeServiceDeployRollbackCancelled, "回滚已取消", "")
+			return
+		}
+		recordServiceDeployEvent(ctx, ins, unit, event.TypeServiceDeployCancelled, "部署已取消", "")
+	}
 }
 
 func recordServiceDeployEvent(ctx context.Context, ins *servicedeploy.ServiceDeploy, unit *deployunit.DeployUnit, typ, msg, operator string) {
@@ -215,6 +299,10 @@ func (i *ServiceDeployServiceImpl) bindAndRunPipeline(ctx context.Context, ins *
 		return fmt.Errorf("describe pipeline template %s: %w", ins.PipelineId, err)
 	}
 
+	digest := ""
+	if ins.EffectiveIntent() == servicedeploy.DEPLOY_INTENT_ROLLBACK {
+		digest = ins.SnapshotDigest()
+	}
 	paramOverlay := map[string]any{
 		"artifact_id":       ins.ArtifactId,
 		"artifact_ref":      ins.ArtifactRef,
@@ -228,6 +316,7 @@ func (i *ServiceDeployServiceImpl) bindAndRunPipeline(ctx context.Context, ins *
 		"env_name":          unit.EnvName,
 		"platform":          string(unit.Platform),
 		"kind":              string(unit.Kind),
+		"image":             executor.PinnedImage(ins.ArtifactRef, ins.ArtifactTag, digest),
 	}
 	if ins.ConfigReleaseNo != nil {
 		paramOverlay["config_release_no"] = deployconfig.FormatReleaseNo(ins.ConfigReleaseNo)
@@ -235,14 +324,23 @@ func (i *ServiceDeployServiceImpl) bindAndRunPipeline(ctx context.Context, ins *
 	if ins.ConfigRevision != nil {
 		paramOverlay["config_revision"] = deployconfig.FormatRevision(ins.ConfigRevision)
 	}
-	eff, err := deployconfig.GetService().PreviewEffectiveConfig(ctx, &deployconfig.PreviewEffectiveConfigRequest{
+	previewReq := &deployconfig.PreviewEffectiveConfigRequest{
 		DeployUnitId: ins.DeployUnitId,
 		Namespace:    ins.Namespace,
 		MaskSecret:   false,
-	})
-	if err == nil && eff != nil {
-		for k, v := range eff.PipelineInjectParams() {
-			paramOverlay[k] = v
+	}
+	skipLiveConfig := ins.EffectiveIntent() == servicedeploy.DEPLOY_INTENT_ROLLBACK &&
+		(ins.ConfigReleaseNo == nil || *ins.ConfigReleaseNo == 0)
+	if !skipLiveConfig {
+		if ins.ConfigReleaseNo != nil && *ins.ConfigReleaseNo > 0 {
+			relNo := *ins.ConfigReleaseNo
+			previewReq.ReleaseNo = &relNo
+		}
+		eff, err := deployconfig.GetService().PreviewEffectiveConfig(ctx, previewReq)
+		if err == nil && eff != nil {
+			for k, v := range eff.PipelineInjectParams() {
+				paramOverlay[k] = v
+			}
 		}
 	}
 	for k, v := range unit.Exposure.PipelineInjectParams() {
@@ -290,7 +388,7 @@ func (i *ServiceDeployServiceImpl) bindAndRunPipeline(ctx context.Context, ins *
 
 	now := time.Now()
 	ins.PipelineTaskId = pt.Id
-	ins.Status = servicedeploy.DEPLOY_STATUS_RUNNING
+	ins.ApplyCanonicalStatus(servicedeploy.DEPLOY_STATUS_RUNNING)
 	ins.StartedAt = &now
 	ins.UpdateAt = &now
 	ins.Message = "pipeline started"
@@ -300,7 +398,7 @@ func (i *ServiceDeployServiceImpl) bindAndRunPipeline(ctx context.Context, ins *
 		ins.Progress.CurrentWave = 1
 		ins.Message = "idle color publishing via pipeline"
 		if ins.StrategySpec.BlueGreen != nil && ins.StrategySpec.BlueGreen.SwitchRequiresApprove {
-			ins.Status = servicedeploy.DEPLOY_STATUS_PAUSED
+			ins.ApplyCanonicalStatus(servicedeploy.DEPLOY_STATUS_PAUSED)
 			ins.Message = "awaiting traffic switch approval (advance: switch_traffic)"
 		}
 	}
@@ -314,7 +412,7 @@ func (i *ServiceDeployServiceImpl) bindAndRunPipeline(ctx context.Context, ins *
 		ins.Progress.CanaryWeight = weight
 		ins.Message = fmt.Sprintf("canary step 1 weight=%d%%", weight)
 		if ins.StrategySpec.Canary != nil && ins.StrategySpec.Canary.RequiresApprovePerStep {
-			ins.Status = servicedeploy.DEPLOY_STATUS_PAUSED
+			ins.ApplyCanonicalStatus(servicedeploy.DEPLOY_STATUS_PAUSED)
 			ins.Message = fmt.Sprintf("awaiting canary promote (weight=%d%%)", weight)
 		}
 	}
@@ -322,7 +420,7 @@ func (i *ServiceDeployServiceImpl) bindAndRunPipeline(ctx context.Context, ins *
 	if ins.Strategy == servicedeploy.STRATEGY_SEQUENTIAL &&
 		ins.StrategySpec.Sequential != nil &&
 		ins.StrategySpec.Sequential.PauseBetweenBatches {
-		ins.Status = servicedeploy.DEPLOY_STATUS_PAUSED
+		ins.ApplyCanonicalStatus(servicedeploy.DEPLOY_STATUS_PAUSED)
 		ins.Message = "awaiting first batch advance (continue_batch)"
 	}
 
@@ -428,7 +526,7 @@ func (i *ServiceDeployServiceImpl) applyManualStrategyGate(ins *servicedeploy.Se
 	case servicedeploy.STRATEGY_BLUE_GREEN:
 		ins.Progress.CurrentWave = 1
 		if ins.StrategySpec.BlueGreen != nil && ins.StrategySpec.BlueGreen.SwitchRequiresApprove {
-			ins.Status = servicedeploy.DEPLOY_STATUS_PAUSED
+			ins.ApplyCanonicalStatus(servicedeploy.DEPLOY_STATUS_PAUSED)
 			ins.Message = ins.Message + "; awaiting traffic switch"
 		}
 	case servicedeploy.STRATEGY_CANARY:
@@ -439,12 +537,12 @@ func (i *ServiceDeployServiceImpl) applyManualStrategyGate(ins *servicedeploy.Se
 		}
 		ins.Progress.CanaryWeight = weight
 		if ins.StrategySpec.Canary != nil && ins.StrategySpec.Canary.RequiresApprovePerStep {
-			ins.Status = servicedeploy.DEPLOY_STATUS_PAUSED
+			ins.ApplyCanonicalStatus(servicedeploy.DEPLOY_STATUS_PAUSED)
 			ins.Message = fmt.Sprintf("%s; awaiting canary promote (weight=%d%%)", ins.Message, weight)
 		}
 	case servicedeploy.STRATEGY_SEQUENTIAL:
 		if ins.StrategySpec.Sequential != nil && ins.StrategySpec.Sequential.PauseBetweenBatches {
-			ins.Status = servicedeploy.DEPLOY_STATUS_PAUSED
+			ins.ApplyCanonicalStatus(servicedeploy.DEPLOY_STATUS_PAUSED)
 			ins.Message = ins.Message + "; awaiting batch advance"
 		}
 	}
@@ -647,7 +745,7 @@ func (i *ServiceDeployServiceImpl) AdvanceServiceDeploy(ctx context.Context, in 
 	if err != nil {
 		return nil, err
 	}
-	if ins.Status != servicedeploy.DEPLOY_STATUS_PAUSED && ins.Status != servicedeploy.DEPLOY_STATUS_RUNNING {
+	if servicedeploy.CanonicalStatus(ins.Status) != servicedeploy.DEPLOY_STATUS_PAUSED && servicedeploy.CanonicalStatus(ins.Status) != servicedeploy.DEPLOY_STATUS_RUNNING {
 		return nil, exception.NewBadRequest("deploy %s is not paused or running", ins.Id)
 	}
 
@@ -657,7 +755,7 @@ func (i *ServiceDeployServiceImpl) AdvanceServiceDeploy(ctx context.Context, in 
 	case servicedeploy.ADVANCE_PROMOTE_CANARY:
 		return nil, exception.NewBadRequest("promote_canary is deprecated on ServiceDeploy; use ReleaseSession action promote_weight")
 	case servicedeploy.ADVANCE_CONTINUE_BATCH, servicedeploy.ADVANCE_RESUME:
-		ins.Status = servicedeploy.DEPLOY_STATUS_RUNNING
+		ins.ApplyCanonicalStatus(servicedeploy.DEPLOY_STATUS_RUNNING)
 		if ins.StartedAt == nil {
 			now := time.Now()
 			ins.StartedAt = &now
@@ -692,7 +790,7 @@ func (i *ServiceDeployServiceImpl) advanceSequentialBatch(ins *servicedeploy.Ser
 	}
 	pending := ins.Progress.PendingKeys
 	if len(pending) == 0 {
-		ins.Status = servicedeploy.DEPLOY_STATUS_SUCCESS
+		ins.ApplyCanonicalStatus(servicedeploy.DEPLOY_STATUS_SUCCESS)
 		now := time.Now()
 		ins.FinishedAt = &now
 		ins.Message = "all batches completed"
@@ -707,14 +805,14 @@ func (i *ServiceDeployServiceImpl) advanceSequentialBatch(ins *servicedeploy.Ser
 	ins.Progress.PendingKeys = pending[n:]
 	ins.Progress.CurrentWave++
 	if len(ins.Progress.PendingKeys) == 0 {
-		ins.Status = servicedeploy.DEPLOY_STATUS_SUCCESS
+		ins.ApplyCanonicalStatus(servicedeploy.DEPLOY_STATUS_SUCCESS)
 		now := time.Now()
 		ins.FinishedAt = &now
 		ins.Message = "all batches completed"
 		return
 	}
 	if pause {
-		ins.Status = servicedeploy.DEPLOY_STATUS_PAUSED
+		ins.ApplyCanonicalStatus(servicedeploy.DEPLOY_STATUS_PAUSED)
 		ins.Message = fmt.Sprintf("paused after wave %d", ins.Progress.CurrentWave)
 	}
 }
@@ -725,7 +823,7 @@ func (i *ServiceDeployServiceImpl) advanceCanaryStep(ins *servicedeploy.ServiceD
 		ins.Progress.CompletedKeys = append(ins.Progress.CompletedKeys, ins.Progress.PendingKeys...)
 		ins.Progress.PendingKeys = []string{}
 		ins.Progress.CanaryWeight = 100
-		ins.Status = servicedeploy.DEPLOY_STATUS_SUCCESS
+		ins.ApplyCanonicalStatus(servicedeploy.DEPLOY_STATUS_SUCCESS)
 		now := time.Now()
 		ins.FinishedAt = &now
 		ins.Message = "canary completed (100%)"
@@ -742,14 +840,14 @@ func (i *ServiceDeployServiceImpl) advanceCanaryStep(ins *servicedeploy.ServiceD
 	if next >= ins.Progress.TotalWaves {
 		ins.Progress.CompletedKeys = append(ins.Progress.CompletedKeys, ins.Progress.PendingKeys...)
 		ins.Progress.PendingKeys = []string{}
-		ins.Status = servicedeploy.DEPLOY_STATUS_SUCCESS
+		ins.ApplyCanonicalStatus(servicedeploy.DEPLOY_STATUS_SUCCESS)
 		now := time.Now()
 		ins.FinishedAt = &now
 		ins.Message = "canary completed"
 		return
 	}
 	if ins.StrategySpec.Canary != nil && ins.StrategySpec.Canary.RequiresApprovePerStep {
-		ins.Status = servicedeploy.DEPLOY_STATUS_PAUSED
+		ins.ApplyCanonicalStatus(servicedeploy.DEPLOY_STATUS_PAUSED)
 		ins.Message = fmt.Sprintf("awaiting next canary promote (current weight=%d%%)", weight)
 	}
 }
@@ -767,7 +865,7 @@ func (i *ServiceDeployServiceImpl) advanceBlueGreenSwitch(ins *servicedeploy.Ser
 		ins.StrategySpec.BlueGreen.ActiveColor = servicedeploy.DEPLOY_COLOR(target)
 		ins.StrategySpec.BlueGreen.TargetColor = servicedeploy.DEPLOY_COLOR(old)
 	}
-	ins.Status = servicedeploy.DEPLOY_STATUS_SUCCESS
+	ins.ApplyCanonicalStatus(servicedeploy.DEPLOY_STATUS_SUCCESS)
 	now := time.Now()
 	ins.FinishedAt = &now
 	if ins.StrategySpec.BlueGreen != nil && ins.StrategySpec.BlueGreen.AutoRetireOld {
@@ -791,7 +889,7 @@ func (i *ServiceDeployServiceImpl) CancelServiceDeploy(ctx context.Context, in *
 		return nil, exception.NewBadRequest("deploy %s is already terminal", ins.Id)
 	}
 
-	ins.Status = servicedeploy.DEPLOY_STATUS_CANCELLED
+	ins.ApplyCanonicalStatus(servicedeploy.DEPLOY_STATUS_CANCELLED)
 	if remark := strings.TrimSpace(in.Remark); remark != "" {
 		ins.Message = remark
 	} else {
@@ -805,52 +903,12 @@ func (i *ServiceDeployServiceImpl) CancelServiceDeploy(ctx context.Context, in *
 		return nil, err
 	}
 	i.syncUnitPhaseFromDeploy(ctx, ins.DeployUnitId, ins.Namespace, ins, false)
-	recordServiceDeployEvent(ctx, ins, nil, event.TypeServiceDeployCancelled, "取消部署", in.Operator)
+	recordDeployTerminalEvent(ctx, ins, nil)
 	return ins, nil
 }
 
 func (i *ServiceDeployServiceImpl) RollbackServiceDeploy(ctx context.Context, in *servicedeploy.RollbackServiceDeployRequest) (*servicedeploy.ServiceDeploy, error) {
-	if in == nil {
-		return nil, exception.NewBadRequest("request is required")
-	}
-	if err := in.Validate(); err != nil {
-		return nil, exception.NewBadRequest("参数校验错误: %s", err)
-	}
-
-	from, err := i.getById(ctx, in.FromServiceDeployId, in.Namespace)
-	if err != nil {
-		return nil, err
-	}
-
-	spec := servicedeploy.CreateServiceDeploySpec{
-		Namespace:            from.Namespace,
-		DeployUnitId:         from.DeployUnitId,
-		CreateBy:             strings.TrimSpace(in.CreateBy),
-		ArtifactId:           from.ArtifactId,
-		ArtifactRef:          from.ArtifactRef,
-		ArtifactTag:          from.ArtifactTag,
-		ConfigRevision:       from.ConfigRevision,
-		Strategy:             from.Strategy,
-		StrategySpec:         from.StrategySpec,
-		Remark:               strings.TrimSpace(in.Remark),
-		PipelineId:           strings.TrimSpace(in.PipelineId),
-		RollbackFromDeployId: from.Id,
-	}
-	if v := in.Strategy; v != "" {
-		spec.Strategy = v
-	}
-	i.copyArtifactFromSnapshot(from, &spec)
-
-	if ns := strings.TrimSpace(in.Namespace); ns != "" {
-		spec.Namespace = ns
-	}
-	spec.Normalize()
-
-	created, err := i.CreateServiceDeploy(ctx, &servicedeploy.CreateServiceDeployRequest{CreateServiceDeploySpec: spec})
-	if err != nil {
-		return nil, err
-	}
-	return created, nil
+	return nil, exception.NewBadRequest("RollbackServiceDeploy 已废弃：请使用 RollbackDeployUnit（POST /deploy_unit/{id}/rollback）")
 }
 
 func (i *ServiceDeployServiceImpl) QueryServiceDeploy(ctx context.Context, in *servicedeploy.QueryServiceDeployRequest) (*types.Set[*servicedeploy.ServiceDeploy], error) {
@@ -934,7 +992,7 @@ func (i *ServiceDeployServiceImpl) SyncServiceDeploy(ctx context.Context, in *se
 		return nil, uerr
 	}
 	if i.shouldUseNativeExecutor(ins, unit) {
-		if ins.Status == servicedeploy.DEPLOY_STATUS_PENDING {
+		if servicedeploy.CanonicalStatus(ins.Status) == servicedeploy.DEPLOY_STATUS_PENDING {
 			if err := i.runNativeExecutor(ctx, ins, unit); err != nil {
 				return ins, nil
 			}
@@ -968,7 +1026,7 @@ func (i *ServiceDeployServiceImpl) syncFromPipeline(ctx context.Context, ins *se
 	now := time.Now()
 	switch pt.Status {
 	case pipeline.STATUS_SUCCESS:
-		ins.Status = servicedeploy.DEPLOY_STATUS_SUCCESS
+		ins.ApplyCanonicalStatus(servicedeploy.DEPLOY_STATUS_SUCCESS)
 		ins.Message = "pipeline succeeded"
 		if pt.Message != "" {
 			ins.Message = pt.Message
@@ -984,7 +1042,7 @@ func (i *ServiceDeployServiceImpl) syncFromPipeline(ctx context.Context, ins *se
 		changed = true
 		i.markInstancesReady(ctx, ins)
 	case pipeline.STATUS_FAILED:
-		ins.Status = servicedeploy.DEPLOY_STATUS_FAILED
+		ins.ApplyCanonicalStatus(servicedeploy.DEPLOY_STATUS_FAILED)
 		ins.Message = pt.Message
 		if ins.Message == "" {
 			ins.Message = "pipeline failed"
@@ -992,7 +1050,7 @@ func (i *ServiceDeployServiceImpl) syncFromPipeline(ctx context.Context, ins *se
 		ins.FinishedAt = &now
 		changed = true
 	case pipeline.STATUS_CANCELED:
-		ins.Status = servicedeploy.DEPLOY_STATUS_CANCELLED
+		ins.ApplyCanonicalStatus(servicedeploy.DEPLOY_STATUS_CANCELLED)
 		ins.Message = pt.Message
 		if ins.Message == "" {
 			ins.Message = "pipeline canceled"
@@ -1000,8 +1058,8 @@ func (i *ServiceDeployServiceImpl) syncFromPipeline(ctx context.Context, ins *se
 		ins.FinishedAt = &now
 		changed = true
 	case pipeline.STATUS_RUNNING, pipeline.STATUS_PENDDING:
-		if ins.Status != servicedeploy.DEPLOY_STATUS_RUNNING && ins.Status != servicedeploy.DEPLOY_STATUS_PAUSED {
-			ins.Status = servicedeploy.DEPLOY_STATUS_RUNNING
+		if servicedeploy.CanonicalStatus(ins.Status) != servicedeploy.DEPLOY_STATUS_RUNNING && servicedeploy.CanonicalStatus(ins.Status) != servicedeploy.DEPLOY_STATUS_PAUSED {
+			ins.ApplyCanonicalStatus(servicedeploy.DEPLOY_STATUS_RUNNING)
 			if ins.StartedAt == nil {
 				ins.StartedAt = &now
 			}
@@ -1025,15 +1083,10 @@ func (i *ServiceDeployServiceImpl) syncFromPipeline(ctx context.Context, ins *se
 		return nil, err
 	}
 	i.syncUnitPhaseFromDeploy(ctx, ins.DeployUnitId, ins.Namespace, ins, false)
-	switch ins.Status {
-	case servicedeploy.DEPLOY_STATUS_SUCCESS:
+	if servicedeploy.CanonicalStatus(ins.Status) == servicedeploy.DEPLOY_STATUS_SUCCESS {
 		i.markConfigLiveOnSuccess(ctx, ins)
-		recordServiceDeployEvent(ctx, ins, nil, event.TypeServiceDeploySucceeded, "部署成功", "")
-	case servicedeploy.DEPLOY_STATUS_FAILED:
-		recordServiceDeployEvent(ctx, ins, nil, event.TypeServiceDeployFailed, "部署失败", "")
-	case servicedeploy.DEPLOY_STATUS_CANCELLED:
-		recordServiceDeployEvent(ctx, ins, nil, event.TypeServiceDeployCancelled, "部署已取消", "")
 	}
+	recordDeployTerminalEvent(ctx, ins, nil)
 	return ins, nil
 }
 
@@ -1083,9 +1136,10 @@ func (i *ServiceDeployServiceImpl) syncUnitPhaseFromDeploy(
 	}
 	phase := deployunit.PHASE_DEPLOYING
 	msg := strings.TrimSpace(ins.Message)
-	switch ins.Status {
+	rb := ins.EffectiveIntent() == servicedeploy.DEPLOY_INTENT_ROLLBACK
+	switch servicedeploy.CanonicalStatus(ins.Status) {
 	case servicedeploy.DEPLOY_STATUS_PENDING, servicedeploy.DEPLOY_STATUS_RUNNING:
-		if strings.TrimSpace(ins.RollbackFromDeployId) != "" {
+		if rb {
 			phase = deployunit.PHASE_ROLLING_BACK
 			if msg == "" {
 				msg = "回滚进行中"
@@ -1099,29 +1153,40 @@ func (i *ServiceDeployServiceImpl) syncUnitPhaseFromDeploy(
 	case servicedeploy.DEPLOY_STATUS_PAUSED:
 		phase = deployunit.PHASE_PAUSED
 		if msg == "" {
-			msg = "发布暂停，等待推进"
+			if rb {
+				msg = "回滚暂停，等待推进"
+			} else {
+				msg = "发布暂停，等待推进"
+			}
 		}
-	case servicedeploy.DEPLOY_STATUS_SUCCESS, servicedeploy.DEPLOY_STATUS_ROLLED_BACK:
+	case servicedeploy.DEPLOY_STATUS_SUCCESS:
 		phase = deployunit.PHASE_RUNNING
 		if msg == "" {
-			if ins.Status == servicedeploy.DEPLOY_STATUS_ROLLED_BACK {
+			if rb {
 				msg = "回滚成功"
 			} else {
 				msg = "部署成功，正常运行"
 			}
 		}
 	case servicedeploy.DEPLOY_STATUS_FAILED:
-		// 有就绪副本 → 降级；否则失败
 		unit, err := deployunit.GetService().DescribeDeployUnit(ctx, deployunit.NewDescribeDeployUnitRequest(deployUnitId))
 		if err == nil && unit != nil && unit.ReadyReplicas > 0 {
 			phase = deployunit.PHASE_DEGRADED
 			if msg == "" {
-				msg = "部署失败，旧版本降级运行"
+				if rb {
+					msg = "回滚失败，旧版本降级运行"
+				} else {
+					msg = "部署失败，旧版本降级运行"
+				}
 			}
 		} else {
 			phase = deployunit.PHASE_FAILED
 			if msg == "" {
-				msg = "部署失败"
+				if rb {
+					msg = "回滚失败"
+				} else {
+					msg = "部署失败"
+				}
 			}
 		}
 	case servicedeploy.DEPLOY_STATUS_CANCELLED:
@@ -1132,7 +1197,11 @@ func (i *ServiceDeployServiceImpl) syncUnitPhaseFromDeploy(
 			phase = deployunit.PHASE_UNKNOWN
 		}
 		if msg == "" {
-			msg = "部署已取消"
+			if rb {
+				msg = "回滚已取消"
+			} else {
+				msg = "部署已取消"
+			}
 		}
 	default:
 		phase = deployunit.PHASE_UNKNOWN
@@ -1151,6 +1220,45 @@ func (i *ServiceDeployServiceImpl) syncUnitPhaseFromDeploy(
 	if _, err := deployunit.GetService().PatchRuntime(ctx, req); err != nil {
 		i.log.Warn().Msgf("sync unit phase failed: %s", err)
 	}
+	i.touchUnitLastDeploy(ctx, deployUnitId, ins)
+}
+
+func copyDeployDims(ins *servicedeploy.ServiceDeploy, unit *deployunit.DeployUnit) {
+	if ins == nil || unit == nil {
+		return
+	}
+	ins.EnvironmentId = strings.TrimSpace(unit.EnvironmentId)
+	ins.AppId = strings.TrimSpace(unit.AppId)
+	ins.ServiceId = strings.TrimSpace(unit.ServiceId)
+	ins.EnvName = strings.TrimSpace(unit.EnvName)
+	ins.Platform = string(unit.Platform)
+	ins.Kind = string(unit.Kind)
+	ins.ReleaseShape = string(unit.ReleaseShape)
+}
+
+func (i *ServiceDeployServiceImpl) touchUnitLastDeploy(ctx context.Context, deployUnitId string, ins *servicedeploy.ServiceDeploy) {
+	if ins == nil || strings.TrimSpace(deployUnitId) == "" || !ins.Status.IsTerminal() || ins.FinishedAt == nil {
+		return
+	}
+	updates := map[string]any{
+		"last_deploy_finished_at": ins.FinishedAt,
+		"last_deploy_intent":      string(ins.EffectiveIntent()),
+		"last_deploy_status":      string(ins.Status),
+	}
+	if ins.Status.IsSelectableTarget() {
+		updates["last_success_finished_at"] = ins.FinishedAt
+	}
+	if err := datasource.DBFromCtx(ctx).Model(&deployunit.DeployUnit{}).
+		Where("id = ?", deployUnitId).
+		Updates(updates).Error; err != nil {
+		i.log.Warn().Err(err).Str("deploy_unit_id", deployUnitId).Msg("touch unit last_deploy failed")
+	}
+	invalidateDeployStats(ctx, ins.EnvironmentId, ins.Namespace)
+}
+
+func invalidateDeployStats(ctx context.Context, envId, ns string) {
+	defer func() { _ = recover() }()
+	deploystats.GetService().Invalidate(ctx, envId, ns)
 }
 
 func (i *ServiceDeployServiceImpl) getById(ctx context.Context, id, ns string) (*servicedeploy.ServiceDeploy, error) {
@@ -1228,11 +1336,7 @@ func (i *ServiceDeployServiceImpl) requireNoActiveDeployOnUnit(ctx context.Conte
 		return nil
 	}
 	var count int64
-	active := []string{
-		string(servicedeploy.DEPLOY_STATUS_PENDING),
-		string(servicedeploy.DEPLOY_STATUS_RUNNING),
-		string(servicedeploy.DEPLOY_STATUS_PAUSED),
-	}
+	active := servicedeploy.InFlightStatuses()
 	if err := datasource.DBFromCtx(ctx).Model(&servicedeploy.ServiceDeploy{}).
 		Where("deploy_unit_id = ? AND status IN ?", deployUnitID, active).
 		Count(&count).Error; err != nil {
@@ -1283,15 +1387,7 @@ func (i *ServiceDeployServiceImpl) nextTrafficColor(ins *servicedeploy.ServiceDe
 }
 
 func isTerminalDeployStatus(status servicedeploy.DEPLOY_STATUS) bool {
-	switch status {
-	case servicedeploy.DEPLOY_STATUS_SUCCESS,
-		servicedeploy.DEPLOY_STATUS_FAILED,
-		servicedeploy.DEPLOY_STATUS_CANCELLED,
-		servicedeploy.DEPLOY_STATUS_ROLLED_BACK:
-		return true
-	default:
-		return false
-	}
+	return status.IsTerminal()
 }
 
 func (i *ServiceDeployServiceImpl) requireDeployableEnvironment(ctx context.Context, unit *deployunit.DeployUnit) error {

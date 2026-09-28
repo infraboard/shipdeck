@@ -163,6 +163,23 @@ export function layoutFlowByDependencyRank(nodes = [], edges = [], options = {})
   })
 
   const ranks = [...byRank.keys()].sort((a, b) => a - b)
+  // 同层按父节点重心排序，减少交叉，并保持原始相对顺序作稳定键
+  const orderIndex = new Map(ids.map((id, i) => [id, i]))
+  ranks.forEach((r) => {
+    const row = byRank.get(r)
+    row.sort((a, b) => {
+      const bary = (id) => {
+        const deps = (parents.get(id) || []).filter((p) => orderIndex.has(p))
+        if (!deps.length) return orderIndex.get(id) ?? 0
+        return deps.reduce((s, p) => s + (orderIndex.get(p) ?? 0), 0) / deps.length
+      }
+      const d = bary(a) - bary(b)
+      if (Math.abs(d) > 1e-9) return d
+      return (orderIndex.get(a) ?? 0) - (orderIndex.get(b) ?? 0)
+    })
+    row.forEach((id, i) => orderIndex.set(id, i))
+  })
+
   const maxCount = Math.max(1, ...ranks.map((r) => byRank.get(r).length))
   const maxSpan =
     direction === 'TB'

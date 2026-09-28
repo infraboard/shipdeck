@@ -35,6 +35,36 @@ func (h *ApplicationReleaseRestfulApiHandler) SuggestPath(r *restful.Request, w 
 	response.Success(w, out)
 }
 
+func (h *ApplicationReleaseRestfulApiHandler) VisibleEnvironments(r *restful.Request, w *restful.Response) {
+	req := &apprelease.VisibleEnvironmentsRequest{}
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		req.Namespace = tk.CurrentNamespace()
+	}
+	out, err := h.svc.VisibleEnvironments(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
+}
+
+func (h *ApplicationReleaseRestfulApiHandler) CDReadiness(r *restful.Request, w *restful.Response) {
+	req := &apprelease.CDReadinessRequest{
+		ApplicationId: r.QueryParameter("application_id"),
+		EnvironmentId: r.QueryParameter("environment_id"),
+		ServiceId:     r.QueryParameter("service_id"),
+	}
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		req.Namespace = tk.CurrentNamespace()
+	}
+	out, err := h.svc.CDReadiness(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
+}
+
 func (h *ApplicationReleaseRestfulApiHandler) Query(r *restful.Request, w *restful.Response) {
 	req := apprelease.NewQueryApplicationReleaseRequest()
 	if err := binding.Query.Bind(r.Request, req); err != nil {

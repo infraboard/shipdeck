@@ -38,11 +38,19 @@ type DEPLOY_SOURCE string
 func (s DEPLOY_SOURCE) String() string { return string(s) }
 
 const (
-	DEPLOY_SOURCE_DIRECT               DEPLOY_SOURCE = "direct"
-	DEPLOY_SOURCE_BLUEPRINT            DEPLOY_SOURCE = "blueprint"
-	DEPLOY_SOURCE_APPLICATION_RELEASE  DEPLOY_SOURCE = "application_release"
-	DEPLOY_SOURCE_BREAKGLASS           DEPLOY_SOURCE = "breakglass"
+	DEPLOY_SOURCE_DIRECT              DEPLOY_SOURCE = "direct"
+	DEPLOY_SOURCE_BLUEPRINT           DEPLOY_SOURCE = "blueprint"
+	DEPLOY_SOURCE_APPLICATION_RELEASE DEPLOY_SOURCE = "application_release"
+	DEPLOY_SOURCE_BREAKGLASS          DEPLOY_SOURCE = "breakglass"
+	// DEPLOY_SOURCE_OPERATE 维护动作（扩缩 / 重启 / 停止）：只过窗口，不过直发与配置门禁
+	DEPLOY_SOURCE_OPERATE DEPLOY_SOURCE = "operate"
+	// DEPLOY_SOURCE_ROLLBACK 版本回滚：只过窗口，不过直发与配置门禁
+	DEPLOY_SOURCE_ROLLBACK DEPLOY_SOURCE = "rollback"
 )
+
+func (s DEPLOY_SOURCE) SkipDeployPolicyGates() bool {
+	return s == DEPLOY_SOURCE_OPERATE || s == DEPLOY_SOURCE_ROLLBACK
+}
 
 // EVALUATE_CODE 拦截码
 type EVALUATE_CODE string

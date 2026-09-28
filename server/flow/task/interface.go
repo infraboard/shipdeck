@@ -76,6 +76,8 @@ type Service interface {
 	OccupyingCounts(ctx context.Context) (map[string]int, error)
 	// 查询任务
 	QueryTask(ctx context.Context, in *QueryTaskRequest) (*types.Set[*Task], error)
+	// 任务执行分析（耗时分布 / 慢 Job）
+	QueryTaskAnalytics(ctx context.Context, in *QueryTaskAnalyticsRequest) (*TaskAnalytics, error)
 	// 描述任务
 	DescribeTask(ctx context.Context, in *DescribeTaskRequest) (*Task, error)
 }
@@ -130,6 +132,18 @@ type QueryTaskRequest struct {
 	StatusIn []STATUS `json:"status_in" form:"status_in" description:"任务状态 IN 查询"`
 	// 关联 Job 名称
 	RefJobName string `json:"ref_job_name" form:"ref_job_name" description:"关联 Job 名称"`
+	// 排序：create_at（默认）| run_ms | queue_ms | total_ms
+	OrderBy string `json:"order_by" form:"order_by" description:"排序 create_at|run_ms|queue_ms|total_ms"`
+	// 最小执行耗时（毫秒），用于拉出慢任务
+	MinRunMs int64 `json:"min_run_ms" form:"min_run_ms" description:"最小执行耗时毫秒"`
+	// 最小排队耗时（毫秒），用于拉出容量问题
+	MinQueueMs int64 `json:"min_queue_ms" form:"min_queue_ms" description:"最小排队耗时毫秒"`
+	// 容量排队原因 occupancy|no_agent|env_paused
+	WaitReason string `json:"wait_reason" form:"wait_reason" description:"容量排队原因 occupancy|no_agent|env_paused"`
+	// 时间窗 24h|7d|30d（与 catalog duration_windows 对齐）；与 since 同时出现时 since 优先
+	Window string `json:"window" form:"window" description:"时间窗 24h|7d|30d"`
+	// 仅统计此时间之后创建的任务（RFC3339 或空）
+	Since string `json:"since" form:"since" description:"创建时间下界 RFC3339"`
 }
 
 func (r *QueryTaskRequest) AddPipelineTaskId(ids ...string) *QueryTaskRequest {

@@ -184,6 +184,12 @@ var MCENTER_API = {
   CreateServiceAccountAPIKey: (nsId, saId, data) => {
     return client.post(`/api/devops-server/v1/namespace/${nsId}/service_accounts/${saId}/api_keys`, data)
   },
+  UpdateServiceAccountAPIKey: (nsId, saId, keyId, data) => {
+    return client.put(
+      `/api/devops-server/v1/namespace/${nsId}/service_accounts/${saId}/api_keys/${keyId}`,
+      data,
+    )
+  },
   RevokeServiceAccountAPIKey: (nsId, saId, keyId) => {
     return client.delete(
       `/api/devops-server/v1/namespace/${nsId}/service_accounts/${saId}/api_keys/${keyId}`,

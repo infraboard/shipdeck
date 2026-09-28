@@ -35,6 +35,8 @@ func seedTemplateRun(t *testing.T, ctx context.Context, ns, templateID, id strin
 	p.Id = id
 	p.Status = st
 	p.InitEmbeddedFields()
+	p.AdmissionKey = pipeline.ComputeAdmissionKey(ns, "", templateID, "", "")
+	p.AdmissionState = pipeline.ADMISSION_STATE_ACQUIRED
 	if err := datasource.DBFromCtx(ctx).Omit("Tasks").Create(p).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -103,6 +105,8 @@ func TestErrIfTemplateBusy_NamedGroupCrossTemplate(t *testing.T) {
 	ctx, svc := concurrencyCtx(t)
 	a := seedTemplateRun(t, ctx, "ns-a", "tpl-a", "run-a", pipeline.STATUS_RUNNING)
 	a.ConcurrencyGroup = "prod-deploy"
+	a.AdmissionKey = pipeline.ComputeAdmissionKey("ns-a", "", "tpl-a", "prod-deploy", "")
+	a.LockScope = pipeline.LOCK_SCOPE_GROUP
 	if err := datasource.DBFromCtx(ctx).Omit("Tasks").Save(a).Error; err != nil {
 		t.Fatal(err)
 	}

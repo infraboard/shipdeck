@@ -255,6 +255,9 @@ const FLOW_API = {
   PipelineTaskList: (params) => {
     return client.get('/api/devops-server/v1/pipeline_task', { params })
   },
+  PipelineTaskAnalytics: (params) => {
+    return client.get('/api/devops-server/v1/pipeline_task/analytics', { params, timeout: 20000 })
+  },
   PipelineTaskDetail: (id, params) => {
     return client.get(`/api/devops-server/v1/pipeline_task/${id}`, { params })
   },
@@ -281,6 +284,9 @@ const FLOW_API = {
   },
   TaskList: (params) => {
     return client.get('/api/devops-server/v1/tasks', { params })
+  },
+  TaskAnalytics: (params) => {
+    return client.get('/api/devops-server/v1/tasks/analytics', { params, timeout: 20000 })
   },
   TaskDetail: (id) => {
     return client.get(`/api/devops-server/v1/tasks/${id}`)
@@ -339,6 +345,8 @@ const FLOW_API = {
     return client.get('/api/devops-server/v1/pipeline_events', { params })
   },
   ArtifactCatalog: () => client.get('/api/devops-server/v1/artifact/catalog'),
+  ArtifactAnalytics: (params) =>
+    client.get('/api/devops-server/v1/artifact/analytics', { params, timeout: 30000 }),
   ArtifactList: (params, config) =>
     client.get('/api/devops-server/v1/artifact', { params, ...(config || {}) }),
   ArtifactDetail: (id) => client.get(`/api/devops-server/v1/artifact/${id}`),

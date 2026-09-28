@@ -33,6 +33,12 @@ func main() {
 	if err != nil {
 		summary = truncate(err.Error(), 480)
 		payload := cfg.BasePayload("sca", status, summary, extra)
+		productHTML := ""
+		rep := buildScaProductReport(cfg, m)
+		if path, werr := WriteScaProductReport(rep); werr == nil {
+			productHTML = path
+		}
+		common.AttachReport(cfg, &payload, productHTML, cfg.ReportPath, local)
 		_ = common.PostEvidence(cfg, payload)
 		_ = common.WriteOutputEnv(outputKV(cfg, status, summary))
 		fatal(err)
@@ -44,8 +50,17 @@ func main() {
 		fmt.Printf("[go_sca] local report: %s\n", local)
 	}
 
+	productHTML := ""
+	rep := buildScaProductReport(cfg, m)
+	if path, werr := WriteScaProductReport(rep); werr != nil {
+		fmt.Printf("[go_sca] write product report warn: %v\n", werr)
+	} else {
+		productHTML = path
+		fmt.Printf("[go_sca] product report: %s (findings=%d module_fixes=%d)\n", path, len(rep.Findings), len(rep.ModuleFixes))
+	}
+
 	payload := cfg.BasePayload("sca", status, summary, extra)
-	common.AttachReport(cfg, &payload, cfg.ReportPath, local)
+	common.AttachReport(cfg, &payload, productHTML, cfg.ReportPath, local)
 	if err := common.PostEvidence(cfg, payload); err != nil {
 		fatal(err)
 	}

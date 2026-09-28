@@ -18,7 +18,7 @@ import (
 	_ "github.com/infraboard/shipdeck/server/mdeploy"
 
 	// 任务模块
-	_ "github.com/infraboard/mcube/v2/ioc/config/bus/rabbitmq"
+	_ "github.com/infraboard/mcube/v2/ioc/config/bus/nats"
 
 	"github.com/infraboard/mcube/v2/ioc/server/cmd"
 )

@@ -5,12 +5,12 @@ import (
 	"strings"
 	"time"
 
-	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 	"github.com/infraboard/shipdeck/server/flow/event"
+	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 	"github.com/infraboard/shipdeck/server/mdeploy/instance_ops/k8sops"
+	awsmanifest "github.com/infraboard/shipdeck/server/pkg/aws"
 	"github.com/infraboard/shipdeck/server/pkg/kube"
 	vmmanifest "github.com/infraboard/shipdeck/server/pkg/vm"
-	awsmanifest "github.com/infraboard/shipdeck/server/pkg/aws"
 
 	"github.com/infraboard/mcube/v2/exception"
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
@@ -136,7 +136,7 @@ func (i *DeployUnitServiceImpl) SaveWorkloadConfig(ctx context.Context, in *depl
 	}
 	hash := deployunit.HashWorkloadPayload(in.DeployUnitId, mode, docs)
 	if err := deployunit.ConsumeValidationToken(unit.Id, in.ValidationToken, hash); err != nil {
-		return nil, exception.NewBadRequest(err.Error())
+		return nil, exception.NewBadRequest("%s", err.Error())
 	}
 
 	deployunit.ApplyWorkloadConfigToUnit(unit, mode, docs, in.WorkloadSpec, in.Exposure)

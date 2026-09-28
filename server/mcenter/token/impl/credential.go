@@ -179,6 +179,60 @@ func (i *TokenServiceImpl) QueryCredential(ctx context.Context, in *token.QueryC
 	return out, nil
 }
 
+func (i *TokenServiceImpl) UpdateCredentialScopes(ctx context.Context, in *token.UpdateCredentialScopesRequest) (*token.Token, error) {
+	if in == nil || in.Id == 0 || in.UserId == 0 {
+		return nil, exception.NewBadRequest("id and user_id are required")
+	}
+	scopes := make([]string, 0, len(in.Scopes))
+	seen := map[string]struct{}{}
+	for _, s := range in.Scopes {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			continue
+		}
+		if _, ok := seen[s]; ok {
+			continue
+		}
+		seen[s] = struct{}{}
+		scopes = append(scopes, s)
+	}
+	if len(scopes) == 0 {
+		return nil, exception.NewBadRequest("scopes 不能为空")
+	}
+
+	tk := token.NewToken()
+	err := datasource.DBFromCtx(ctx).
+		Where("id = ? AND user_id = ? AND source = ?", in.Id, in.UserId, token.SOURCE_API).
+		First(tk).Error
+	if err != nil {
+		return nil, exception.NewNotFound("credential %d not found", in.Id)
+	}
+	if tk.Status != nil && tk.Status.LockAt != nil {
+		return nil, exception.NewBadRequest("凭证已吊销，无法调整能力")
+	}
+	if tk.IsAccessTokenExpired() != nil {
+		return nil, exception.NewBadRequest("凭证已过期，无法调整能力")
+	}
+	kind := tk.CredentialKind()
+	if kind != token.CREDENTIAL_KIND_API_TOKEN && kind != token.CREDENTIAL_KIND_PAT {
+		return nil, exception.NewBadRequest("仅 API Key / PAT 可调整 scopes")
+	}
+
+	tk.SetScopes(scopes)
+	if name := strings.TrimSpace(in.Name); name != "" {
+		if tk.Extras == nil {
+			tk.Extras = map[string]string{}
+		}
+		tk.Extras[token.EXTRA_CREDENTIAL_NAME] = name
+	}
+	// 仅更新 extras（JSON serializer）；勿 Update("extras", map) 直传——驱动不支持 map[string]string。
+	if err := datasource.DBFromCtx(ctx).Model(tk).Where("id = ?", tk.Id).Select("Extras").Updates(tk).Error; err != nil {
+		return nil, err
+	}
+	token.InvalidateValidateCacheForToken(tk)
+	return tk, nil
+}
+
 func (i *TokenServiceImpl) RevokeCredential(ctx context.Context, in *token.RevokeCredentialRequest) (*token.Token, error) {
 	if in == nil || in.Id == 0 || in.UserId == 0 {
 		return nil, exception.NewBadRequest("id and user_id are required")

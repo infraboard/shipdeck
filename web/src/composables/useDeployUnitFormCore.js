@@ -45,6 +45,7 @@ export function createEmptyDeployUnitForm(overrides = {}) {
     release_shape: 'single',
     slot_role: 'stable',
     lane_id: '',
+    intended_session_type: '',
     traffic_provider: '',
     gateway_facility_ref: '',
     gateway_ref: '',
@@ -82,6 +83,7 @@ export function createUnitFormFromProfileSpec(spec, shared) {
     release_shape: spec.release_shape || 'single',
     slot_role: spec.slot_role || 'stable',
     lane_id: spec.lane_id || '',
+    intended_session_type: spec.intended_session_type || '',
     traffic_provider: spec.traffic_binding?.provider || shared.traffic_provider || '',
     gateway_facility_ref: spec.traffic_binding?.gateway_facility_ref || shared.gateway_facility_ref || '',
     gateway_ref: spec.traffic_binding?.gateway_ref || '',
@@ -218,6 +220,10 @@ export function buildDeployUnitCreatePayload(form, scope) {
     capacity_class: form.capacity_class || 'standard',
     release_shape: form.release_shape || 'single',
     slot_role: form.slot_role || 'stable',
+    intended_session_type:
+      form.release_shape === 'multi_slot'
+        ? String(form.intended_session_type || '').trim() || undefined
+        : undefined,
     lane_id: releaseNeedsLane(form.release_shape) ? String(form.lane_id || '').trim() : undefined,
     traffic_binding,
     registry_binding,
@@ -232,6 +238,12 @@ export function validateDeployUnitCreatePayload(payload, { placementMode, platfo
   if (!payload.app_id || !payload.service_id || !payload.environment_id) return '请完善应用、服务与环境'
   if (!payload.spec_profile) return '请选择规格类型'
   if (releaseNeedsLane(payload.release_shape) && !payload.lane_id) return '请填写泳道 ID'
+  if (payload.release_shape === 'multi_slot') {
+    const intended = String(payload.intended_session_type || '').trim()
+    if (intended !== 'canary' && intended !== 'gray') {
+      return '双槽单元请选择金丝雀或灰度'
+    }
+  }
   const provider = payload.traffic_binding?.provider || 'apisix'
   const needsBackend =
     provider === 'apisix' &&

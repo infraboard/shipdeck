@@ -14,11 +14,11 @@ import (
 
 // EffectiveAuthz 当前空间下的有效角色与能力。
 type EffectiveAuthz struct {
-	Namespace   string      `json:"namespace" description:"所属空间 code"`
-	SubjectType string      `json:"subject_type" description:"subject type"`
-	Roles       []string    `json:"roles" description:"角色列表"`
-	RoleIds     []uint64    `json:"role_ids" description:"role Id 列表"`
-	RoleDetails []RoleBrief `json:"role_details" description:"role details"`
+	Namespace   string          `json:"namespace" description:"所属空间 code"`
+	SubjectType string          `json:"subject_type" description:"subject type"`
+	Roles       []string        `json:"roles" description:"角色列表"`
+	RoleIds     []uint64        `json:"role_ids" description:"role Id 列表"`
+	RoleDetails []RoleBrief     `json:"role_details" description:"role details"`
 	Permissions []string        `json:"permissions" description:"权限提示"`
 	UIActions   map[string]bool `json:"ui_actions" description:"ui actions"`
 	MenuTree    []*MenuSystem   `json:"menu_tree" description:"menu tree"`
@@ -162,6 +162,7 @@ func ResolveEffectiveAuthz(ctx context.Context, tk *token.Token, ns string) (*Ef
 		return nil, err
 	}
 	out.Permissions = perms
+	applyAgentDebugExtras(out)
 	// 持有 * 或显式 admin 角色 → 视为超管（与 users.is_admin 对齐）
 	if HasPermission(perms, permission.PermAll) || slices.Contains(roleNames, role.ROLE_ADMIN) {
 		out.IsAdmin = true

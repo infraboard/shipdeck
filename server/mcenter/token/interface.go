@@ -37,6 +37,8 @@ type Service interface {
 	CreateCredential(context.Context, *CreateCredentialRequest) (*Token, error)
 	// QueryCredential 列出当前用户的 PAT / API Token（脱敏）
 	QueryCredential(context.Context, *QueryCredentialRequest) (*types.Set[*CredentialView], error)
+	// UpdateCredentialScopes 更新 API Key / PAT 的 scopes（明文不变）
+	UpdateCredentialScopes(context.Context, *UpdateCredentialScopesRequest) (*Token, error)
 	// RevokeCredential 撤销个人凭证
 	RevokeCredential(context.Context, *RevokeCredentialRequest) (*Token, error)
 	// RotateCredential 轮换 API Key / PAT：新明文一次回显，旧哈希宽限 24h
@@ -326,6 +328,19 @@ type RotateCredentialRequest struct {
 
 func NewRotateCredentialRequest(id, userId uint64) *RotateCredentialRequest {
 	return &RotateCredentialRequest{Id: id, UserId: userId}
+}
+
+// UpdateCredentialScopesRequest 调整 API Key / PAT 能力码（不改明文）。
+type UpdateCredentialScopesRequest struct {
+	Id     uint64   `json:"id" validate:"required" description:"凭证 Id"`
+	UserId uint64   `json:"-"`
+	Scopes []string `json:"scopes" validate:"required" description:"新 scopes（非空）"`
+	// Name 可选；非空时更新凭证显示名。
+	Name string `json:"name,omitempty" description:"可选新名称"`
+}
+
+func NewUpdateCredentialScopesRequest(id, userId uint64, scopes []string) *UpdateCredentialScopesRequest {
+	return &UpdateCredentialScopesRequest{Id: id, UserId: userId, Scopes: scopes}
 }
 
 // CredentialView 列表/详情展示（access_token 脱敏；创建接口返回完整 Token）。

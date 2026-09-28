@@ -394,12 +394,16 @@ func (i *BlueprintServiceImpl) RunBlueprintPipeline(ctx context.Context, req *bl
 		_ = datasource.DBFromCtx(ctx).Model(ins).Update("status", ins.Status).Error
 	}
 
+	evtMsg := fmt.Sprintf("执行计划 %s", planKey)
+	if pipeline.IsAdmissionWaiting(pt) {
+		evtMsg = fmt.Sprintf("执行计划 %s：等待资源组", planKey)
+	}
 	event.Record(ctx, event.NewEventSpec().
 		SetNamespace(ins.Namespace).
 		SetType(event.TypeBlueprintPipelineRun).
 		SetResourceKind(event.ResourceKindBlueprint).
 		SetResourceName(ins.Name).
-		SetMessage(fmt.Sprintf("执行计划 %s", planKey)).
+		SetMessage(evtMsg).
 		SetLabel(event.LabelBlueprintID, ins.ID).
 		SetLabel(event.LabelPipelineTaskID, pt.Id))
 

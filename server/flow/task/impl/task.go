@@ -180,6 +180,9 @@ func (i *TaskServiceImpl) expandSecretInputParams(ctx context.Context, in *task.
 	return nil
 }
 
+// restoreSecretInputParamsTemplate 仅把仍含 Secret 引用的键还原为模板，避免明文入库。
+// 不可整体用 InputParamsTemplate 覆盖：occupancy 排队落库后若抹掉已解析的 ${image}/
+// ${push.image_digest}，WakeQueued 在未重新 Inject 时会把字面量下发给 Agent。
 func restoreSecretInputParamsTemplate(in *task.Task) {
 	if in == nil {
 		return
@@ -188,11 +191,14 @@ func restoreSecretInputParamsTemplate(in *task.Task) {
 	if len(in.InputParamsTemplate) == 0 {
 		return
 	}
-	restored := make(map[string]string, len(in.InputParamsTemplate))
-	for k, v := range in.InputParamsTemplate {
-		restored[k] = v
+	if in.InputParams == nil {
+		in.InputParams = map[string]string{}
 	}
-	in.InputParams = restored
+	for k, tmpl := range in.InputParamsTemplate {
+		if secret.ContainsSecretRef(tmpl) {
+			in.InputParams[k] = tmpl
+		}
+	}
 }
 
 func (i *TaskServiceImpl) persistRunTask(ctx context.Context, taskIns *task.Task) error {
@@ -523,11 +529,23 @@ func (s *TaskServiceImpl) QueryTask(ctx context.Context, in *task.QueryTaskReque
 	if in.RefJobName != "" {
 		query = query.Where("ref_job_name = ?", in.RefJobName)
 	}
+	if wr := strings.TrimSpace(in.WaitReason); wr != "" {
+		query = query.Where("wait_reason = ?", wr)
+	}
 	for key, value := range in.Label {
 		query = query.Where("JSON_EXTRACT(label, ?) = ?", "$."+key, value)
 	}
 	if !in.WithDetail {
 		query = query.Omit("log", "detail")
+	}
+	if since, ok := task.ResolveListSince(in.Window, in.Since, time.Now()); ok {
+		query = query.Where("create_at >= ?", since)
+	}
+	if in.MinRunMs > 0 {
+		query = query.Where(task.SQLExprRunMs+" >= ?", in.MinRunMs)
+	}
+	if in.MinQueueMs > 0 {
+		query = query.Where(task.SQLExprQueueMs+" >= ?", in.MinQueueMs)
 	}
 
 	err := query.Count(&set.Total).Error
@@ -535,8 +553,7 @@ func (s *TaskServiceImpl) QueryTask(ctx context.Context, in *task.QueryTaskReque
 		return nil, err
 	}
 
-	query = query.
-		Order("create_at desc").
+	query = applyTaskDurationOrder(query, in.OrderBy).
 		Limit(int(in.PageSize)).
 		Offset(int(in.ComputeOffset()))
 
@@ -545,9 +562,11 @@ func (s *TaskServiceImpl) QueryTask(ctx context.Context, in *task.QueryTaskReque
 		return nil, err
 	}
 
+	now := time.Now()
 	for i := range set.Items {
 		if set.Items[i] != nil {
 			set.Items[i].InitEmbeddedFields()
+			set.Items[i].FillDuration(now)
 		}
 	}
 
@@ -575,6 +594,7 @@ func (i *TaskServiceImpl) DescribeTask(ctx context.Context, in *task.DescribeTas
 
 	// 初始化嵌入的指针字段
 	ins.InitEmbeddedFields()
+	ins.FillDuration(time.Now())
 	return ins, nil
 }
 

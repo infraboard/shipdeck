@@ -16,8 +16,8 @@ export function catalogToMap(options = []) {
   return map
 }
 
-export async function ensurePipelineTaskCatalog() {
-  if (catalogCache) return catalogCache
+export async function ensurePipelineTaskCatalog(force = false) {
+  if (catalogCache && !force) return catalogCache
   const resp = await API.flow.PipelineTaskCatalog()
   catalogCache = {
     statuses: resp?.statuses || [],
@@ -25,11 +25,27 @@ export async function ensurePipelineTaskCatalog() {
     workspaceAffinities: resp?.workspace_affinities || [],
     workspaceGcPolicies: resp?.workspace_gc_policies || [],
     workspaceBackends: resp?.workspace_backends || [],
+    lockScopes: resp?.lock_scopes || [],
+    overlapPolicies: resp?.overlap_policies || [],
+    coalescePolicies: resp?.coalesce_policies || [],
+    admissionStates: resp?.admission_states || [],
+    admissionPresets: resp?.admission_presets || [],
+    coalesceDimPresets: resp?.coalesce_dim_presets || [],
+    durationWindows: resp?.duration_windows || [],
+    slowFilters: resp?.slow_filters || [],
+    durationSorts: resp?.duration_sorts || [],
+    durationHist: resp?.duration_hist || [],
+    anomalyKinds: resp?.anomaly_kinds || [],
     statusMap: catalogToMap(resp?.statuses),
     triggerMap: catalogToMap(resp?.trigger_sources),
     workspaceAffinityMap: catalogToMap(resp?.workspace_affinities),
     workspaceGcMap: catalogToMap(resp?.workspace_gc_policies),
     workspaceBackendMap: catalogToMap(resp?.workspace_backends),
+    lockScopeMap: catalogToMap(resp?.lock_scopes),
+    overlapPolicyMap: catalogToMap(resp?.overlap_policies),
+    coalescePolicyMap: catalogToMap(resp?.coalesce_policies),
+    admissionStateMap: catalogToMap(resp?.admission_states),
+    anomalyMap: catalogToMap(resp?.anomaly_kinds),
   }
   return catalogCache
 }

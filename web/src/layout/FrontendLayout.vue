@@ -1,16 +1,12 @@
 <template>
   <div class="layout-container">
-    <div class="decoration-circle circle-1" />
-    <div class="decoration-circle circle-2" />
-    <div class="decoration-wave" />
-
     <header class="fixed-header brand-header-light" :class="{ 'header-scrolled': isScrolled }">
       <div class="header-content">
         <div class="logo-section" @click="goHome">
           <span class="brand-mark" aria-hidden="true">D</span>
           <div class="logo-text">
             <h1 class="platform-name brand-wordmark brand-wordmark-accent">研发交付平台</h1>
-            <span class="platform-slogan">DevOps Delivery</span>
+            <span class="platform-slogan">先进，强大，可控</span>
           </div>
         </div>
 
@@ -29,8 +25,8 @@
 
         <div class="user-section">
           <a-button type="text" class="login-btn" @click="handleLogin">登录</a-button>
-          <a-button type="primary" class="trial-btn" @click="handleTrial">
-            免费试用
+          <a-button type="primary" class="trial-btn" @click="handleLogin">
+            进入控制台
           </a-button>
           <a-button class="mobile-menu-btn" type="text" @click="drawerVisible = true">
             <icon-menu />
@@ -54,7 +50,7 @@
                   <span>研发交付平台</span>
                 </div>
                 <p class="footer-desc">
-                  面向企业的 CI/CD 研发交付平台，助力团队实现高效、稳定、可观测的软件发布。
+                  为人和 AI 准备的软件交付。先进，强大，始终可控。
                 </p>
               </div>
 
@@ -64,9 +60,11 @@
                   <a
                     v-for="link in group.items"
                     :key="link.label"
-                    href="#"
                     class="footer-link"
-                    @click.prevent
+                    :href="link.href || '#'"
+                    :target="link.href ? '_blank' : undefined"
+                    :rel="link.href ? 'noopener noreferrer' : undefined"
+                    @click="onFooterClick($event, link)"
                   >
                     {{ link.label }}
                   </a>
@@ -75,11 +73,7 @@
             </div>
 
             <div class="footer-bottom">
-              <span>© 2026 研发交付平台 · 让软件交付更高效</span>
-              <div class="footer-bottom-links">
-                <a href="#" @click.prevent>隐私政策</a>
-                <a href="#" @click.prevent>服务条款</a>
-              </div>
+              <span>© 2026 研发交付平台 · 人和 AI 一起交付</span>
             </div>
           </footer>
         </div>
@@ -101,7 +95,7 @@
       </a-menu>
       <div class="drawer-actions">
         <a-button long @click="handleLogin">登录</a-button>
-        <a-button type="primary" long @click="handleTrial">免费试用</a-button>
+        <a-button type="primary" long @click="handleLogin">进入控制台</a-button>
       </div>
     </a-drawer>
   </div>
@@ -110,13 +104,18 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Message } from '@arco-design/web-vue'
 import { IconApps, IconMenu } from '@arco-design/web-vue/es/icon'
 
 interface MenuItem {
   key: string
   label: string
   routeName?: string
+}
+
+interface FooterLink {
+  label: string
+  routeName?: string
+  href?: string
 }
 
 const route = useRoute()
@@ -128,28 +127,28 @@ const drawerVisible = ref(false)
 
 const menuItems: MenuItem[] = [
   { key: 'product', label: '产品', routeName: 'ProductPage' },
-  { key: 'solution', label: '解决方案' },
-  { key: 'pricing', label: '定价' },
-  { key: 'docs', label: '文档' },
+  { key: 'docs', label: '文档', routeName: 'DocsPage' },
 ]
 
-const footerLinks = [
+const footerLinks: { title: string; items: FooterLink[] }[] = [
   {
     title: '产品',
-    items: [{ label: '功能特性' }, { label: '流水线编排' }, { label: '质量门禁' }],
+    items: [
+      { label: '产品介绍', routeName: 'ProductPage' },
+      { label: '文档', routeName: 'DocsPage' },
+    ],
   },
   {
     title: '资源',
-    items: [{ label: '帮助文档' }, { label: 'API 参考' }, { label: '最佳实践' }],
-  },
-  {
-    title: '公司',
-    items: [{ label: '关于我们' }, { label: '联系我们' }, { label: '加入我们' }],
+    items: [
+      { label: '产品说明', href: 'https://github.com/infraboard/shipdeck/blob/main/docs/产品说明.md' },
+      { label: 'MCP 接入', href: 'https://github.com/infraboard/shipdeck/blob/main/server/ai/mcp/MCP.md' },
+    ],
   },
 ]
 
 const activeKey = computed(() => {
-  if (route.name === 'ProductPage') return 'product'
+  if (route.name === 'DocsPage') return 'docs'
   return 'product'
 })
 
@@ -166,9 +165,7 @@ function navigateMenu(key: string) {
   const item = menuItems.find((m) => m.key === key)
   if (item?.routeName) {
     router.push({ name: item.routeName })
-    return
   }
-  Message.info('功能即将上线，敬请期待')
 }
 
 function handleMenuClick(key: string) {
@@ -184,53 +181,21 @@ function handleLogin() {
   router.push({ name: 'LoginPage' })
 }
 
-function handleTrial() {
-  Message.success('已收到试用申请，顾问将尽快与您联系')
+function onFooterClick(event: MouseEvent, link: FooterLink) {
+  if (link.href) return
+  event.preventDefault()
+  if (link.routeName) {
+    router.push({ name: link.routeName })
+  }
 }
 </script>
 
 <style lang="less" scoped>
 .layout-container {
   min-height: 100vh;
-  background: linear-gradient(180deg, #f3f0f8 0%, #ebe6f4 100%);
+  background: var(--brand-page-bg, #f7f8fa);
   position: relative;
   overflow: hidden;
-
-  .decoration-circle {
-    position: fixed;
-    border-radius: 50%;
-    pointer-events: none;
-    z-index: 0;
-
-    &.circle-1 {
-      width: 560px;
-      height: 560px;
-      top: -220px;
-      left: -180px;
-      background: radial-gradient(circle, rgba(var(--primary-6), 0.12) 0%, rgba(var(--primary-6), 0) 70%);
-    }
-
-    &.circle-2 {
-      width: 420px;
-      height: 420px;
-      bottom: -120px;
-      right: -100px;
-      background: radial-gradient(circle, rgba(var(--primary-4), 0.12) 0%, rgba(var(--primary-4), 0) 70%);
-    }
-  }
-
-  .decoration-wave {
-    position: fixed;
-    bottom: 0;
-    left: 0;
-    width: 100%;
-    height: 70px;
-    background: url('@/assets/svg/wave.svg') repeat-x;
-    background-size: 1000px 100px;
-    opacity: 0.08;
-    pointer-events: none;
-    z-index: 0;
-  }
 }
 
 .fixed-header {
@@ -283,8 +248,7 @@ function handleTrial() {
   .platform-slogan {
     font-size: 11px;
     color: var(--color-text-3);
-    letter-spacing: 0.5px;
-    text-transform: uppercase;
+    letter-spacing: 0.02em;
   }
 }
 

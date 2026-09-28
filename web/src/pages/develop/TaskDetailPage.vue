@@ -189,6 +189,25 @@
                           <div class="detail-field-label">结束时间</div>
                           <div class="detail-field-value">{{ formatTime(detail.end_at) }}</div>
                         </div>
+                        <div class="detail-field">
+                          <div class="detail-field-label">排队耗时</div>
+                          <div class="detail-field-value num-duration">
+                            {{ formatDurationMs(detail.duration?.queue_ms) }}
+                          </div>
+                        </div>
+                        <div class="detail-field">
+                          <div class="detail-field-label">执行耗时</div>
+                          <div class="detail-field-value">
+                            <span class="num-duration">{{ formatDurationMs(detail.duration?.run_ms) }}</span>
+                            <span v-if="detail.duration?.live" class="is-muted"> 进行中</span>
+                          </div>
+                        </div>
+                        <div class="detail-field">
+                          <div class="detail-field-label">端到端耗时</div>
+                          <div class="detail-field-value num-duration">
+                            {{ formatDurationMs(detail.duration?.total_ms) }}
+                          </div>
+                        </div>
                         <div class="detail-field is-full">
                           <div class="detail-field-label">消息</div>
                           <div class="detail-field-value" :class="{ 'is-muted': !detail.message }">
@@ -298,6 +317,7 @@ import token from '@/stores/token'
 import PipelineStepLogPanel from './pipeline/PipelineStepLogPanel.vue'
 import {
   ensureTaskCatalog,
+  formatDurationMs,
   isTaskCompleteStatus,
   parseDispatchHops,
   taskCancelModeLabel,
@@ -626,6 +646,10 @@ onUnmounted(() => {
 
 .is-muted {
   color: var(--color-text-3);
+}
+
+.num-duration {
+  font-variant-numeric: tabular-nums;
 }
 
 .primary-link {

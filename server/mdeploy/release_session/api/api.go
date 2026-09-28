@@ -1,10 +1,10 @@
 package api
 
 import (
-	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"
-	"github.com/infraboard/shipdeck/server/mdeploy/discovery"
 	"github.com/infraboard/shipdeck/server/mcenter/permission"
 	"github.com/infraboard/shipdeck/server/mcenter/token/middleware"
+	"github.com/infraboard/shipdeck/server/mdeploy/discovery"
+	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"
 
 	restfulspec "github.com/emicklei/go-restful-openapi/v2"
 	"github.com/emicklei/go-restful/v3"
@@ -18,7 +18,7 @@ func init() {
 
 type ReleaseSessionRestfulApiHandler struct {
 	ioc.ObjectImpl
-	svc         releasesession.Service
+	svc          releasesession.Service
 	discoverySvc discovery.Service
 }
 
@@ -75,6 +75,8 @@ func (h *ReleaseSessionRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Reads(releasesession.CreateReleaseSessionRequest{}).
 		Writes(releasesession.ReleaseSession{}).
 		Returns(200, "OK", releasesession.ReleaseSession{}))
@@ -94,10 +96,14 @@ func (h *ReleaseSessionRestfulApiHandler) Init() error {
 
 	ws.Route(ws.POST("/{id}/action").To(h.ExecuteSessionAction).
 		Doc("执行发布会话动作").
-		Notes("执行发布会话动作。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Notes("切流三类动作（switch_traffic / promote_weight / apply_whitelist）须执行审批；deploy.roll / ack_verify 等不拦截。").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
+		Metadata(middleware.RequiredApproval(true)).
+		Metadata(middleware.ApprovalActions("switch_traffic", "promote_weight", "apply_whitelist")).
 		Param(restful.PathParameter("id", "发布会话 Id")).
 		Reads(releasesession.ExecuteSessionActionRequest{}).
 		Writes(releasesession.SessionActionResult{}).
@@ -109,6 +115,8 @@ func (h *ReleaseSessionRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Param(restful.PathParameter("id", "发布会话 Id")).
 		Reads(releasesession.CompleteReleaseSessionRequest{}).
 		Writes(releasesession.ReleaseSession{}).
@@ -120,6 +128,8 @@ func (h *ReleaseSessionRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Param(restful.PathParameter("id", "发布会话 Id")).
 		Reads(releasesession.CancelReleaseSessionRequest{}).
 		Writes(releasesession.ReleaseSession{}).
@@ -131,6 +141,8 @@ func (h *ReleaseSessionRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
 		Param(restful.PathParameter("id", "发布会话 Id")).
 		Reads(releasesession.FailReleaseSessionRequest{}).
 		Writes(releasesession.ReleaseSession{}).
@@ -140,6 +152,6 @@ func (h *ReleaseSessionRestfulApiHandler) Init() error {
 }
 
 type ReleaseSessionSet struct {
-	Total int64                           `json:"total" description:"总数"`
+	Total int64                            `json:"total" description:"总数"`
 	Items []*releasesession.ReleaseSession `json:"items" description:"列表项"`
 }

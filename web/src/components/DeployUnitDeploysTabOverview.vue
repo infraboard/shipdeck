@@ -1,10 +1,26 @@
 <template>
   <DetailTabOverviewShell
     title="部署记录"
-    subtitle="本单元的制品发布与推进历史；进行中部署可在此同步状态或推进"
+    :subtitle="subtitle"
   >
     <template #actions>
       <a-space wrap>
+        <a-tooltip
+          v-if="showRemediationCta"
+          :disabled="!remediationBlockReason"
+          :content="remediationBlockReason"
+        >
+          <span class="disabled-btn-wrap">
+            <a-button
+              type="outline"
+              status="warning"
+              :disabled="!canGoRemediation"
+              @click="emit('go-remediation')"
+            >
+              {{ remediationCtaLabel }}
+            </a-button>
+          </span>
+        </a-tooltip>
         <a-button :loading="loading" @click="emit('refresh')">
           <template #icon><icon-refresh /></template>
           刷新
@@ -50,6 +66,7 @@ import DetailTabStatusPanel from '@/components/shared/DetailTabStatusPanel.vue'
 import {
   deployStatusColor,
   deployStatusLabel,
+  deployArtifactText,
   isTerminalDeployStatus,
 } from '@/utils/serviceDeploy'
 
@@ -57,9 +74,17 @@ const props = defineProps({
   deploys: { type: Array, default: () => [] },
   loading: { type: Boolean, default: false },
   syncing: { type: Boolean, default: false },
+  subtitle: {
+    type: String,
+    default: '本单元的制品发布与推进历史；进行中部署可在此同步状态或推进',
+  },
+  showRemediationCta: { type: Boolean, default: false },
+  canGoRemediation: { type: Boolean, default: false },
+  remediationBlockReason: { type: String, default: '' },
+  remediationCtaLabel: { type: String, default: '回上一版' },
 })
 
-const emit = defineEmits(['refresh', 'sync-all'])
+const emit = defineEmits(['refresh', 'sync-all', 'go-remediation'])
 
 const totalCount = computed(() => props.deploys.length)
 
@@ -82,14 +107,7 @@ const latestStatusLabel = computed(() => {
   return deployStatusLabel(latestDeploy.value.status)
 })
 
-const latestArtifact = computed(() => {
-  const d = latestDeploy.value
-  if (!d) return ''
-  const ref = d.artifact_ref || ''
-  const tag = d.artifact_tag || ''
-  if (!ref && !tag) return ''
-  return `${ref}:${tag}`
-})
+const latestArtifact = computed(() => deployArtifactText(latestDeploy.value) === '-' ? '' : deployArtifactText(latestDeploy.value))
 
 const latestArtifactShort = computed(() => {
   const text = latestArtifact.value
@@ -107,5 +125,9 @@ const latestArtifactShort = computed(() => {
 
 .dt-artifact.is-mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.disabled-btn-wrap {
+  display: inline-flex;
 }
 </style>

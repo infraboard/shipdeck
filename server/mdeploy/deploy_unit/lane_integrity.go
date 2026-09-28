@@ -27,6 +27,10 @@ func AssertLaneConsistentWithExisting(spec *CreateDeployUnitSpec, existing []*De
 		return exception.NewBadRequest("lane %s platform mismatch: new=%s existing=%s",
 			spec.LaneId, spec.Platform, ref.Platform)
 	}
+	if strings.TrimSpace(spec.IntendedSessionType) != strings.TrimSpace(ref.IntendedSessionType) {
+		return exception.NewBadRequest("lane %s intended_session_type mismatch: new=%s existing=%s",
+			spec.LaneId, spec.IntendedSessionType, ref.IntendedSessionType)
+	}
 	if err := assertLaneTrafficBindingMatch(spec.TrafficBinding, ref.TrafficBinding, spec.LaneId); err != nil {
 		return err
 	}
@@ -103,6 +107,23 @@ func countNonNilUnits(units []*DeployUnit) int {
 		}
 	}
 	return n
+}
+
+func LaneSiblingsFromUnits(units []*DeployUnit) []*LaneSiblingView {
+	out := make([]*LaneSiblingView, 0, len(units))
+	for _, u := range units {
+		if u == nil || strings.TrimSpace(u.Id) == "" {
+			continue
+		}
+		active := u.TrafficBinding != nil && u.TrafficBinding.IsActive
+		out = append(out, &LaneSiblingView{
+			Id:       u.Id,
+			Name:     u.Name,
+			SlotRole: u.SlotRole,
+			IsActive: active,
+		})
+	}
+	return out
 }
 
 // ValidateLaneIntegrity 校验泳道槽位完整性（DESIGN §3.5）。

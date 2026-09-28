@@ -21,4 +21,6 @@ clone
 
 导入 Job：`git_clone`、`image_build`、`image_push`、`register_artifact`、五项 `node_*`、`image_scan` / `sbom` / `signature`；Secret `devops_api_token`、`registry`。
 
+铺路契约（`depth=0` / `environment_id` / 产品报告）：见 [EVIDENCE_REPORT_E2E.md](../EVIDENCE_REPORT_E2E.md)。
+
 仅镜像可用 [`../_shared/ci-image.pipeline.json`](../_shared/ci-image.pipeline.json)。

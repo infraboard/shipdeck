@@ -3,6 +3,7 @@ package common
 import (
 	"bytes"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -62,14 +63,23 @@ func TestComputeDiffRate(t *testing.T) {
 }
 
 func TestWriteDiffCoverageReport(t *testing.T) {
+	dir := t.TempDir()
+	src := "package pkg\n\nfunc A() {\n\treturn\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "a.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	res := DiffResult{
 		BaseRef: "main", CompareRef: "HEAD", Rate: 0.5, OK: true,
 		Total: 2, Covered: 1, Uncovered: 1,
 		Method: "test",
 		Files: []DiffFileDetail{{
-			Path: "pkg/a.go", CoveredLines: []int{10}, UncoveredLines: []int{11},
+			Path: "a.go", CoveredLines: []int{3}, UncoveredLines: []int{4},
 			MatchedReportAs: "github.com/x/pkg/a.go",
 		}},
+	}
+	AttachSourceSnippets(dir, &res)
+	if len(res.Files[0].Lines) == 0 {
+		t.Fatal("expected source snippets")
 	}
 	path, err := WriteDiffCoverageReport(res)
 	if err != nil {
@@ -85,11 +95,45 @@ func TestWriteDiffCoverageReport(t *testing.T) {
 	s := string(raw)
 	for _, want := range []string{
 		"diff-coverage-data", "待补测行", "AI digest", "uncovered_files",
-		"line covered", "line missed", "已覆盖", "未覆盖",
+		"line covered", "line missed", "func A()",
 	} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("missing %q in report", want)
 		}
+	}
+	if strings.Contains(s, "未覆盖 · 建议补测") {
+		t.Fatal("report should show source, not status labels")
+	}
+}
+
+func TestAttachSourceSnippetsWorkspaceSubdir(t *testing.T) {
+	root := t.TempDir()
+	mod := filepath.Join(root, "demo-gateway")
+	if err := os.MkdirAll(mod, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := "package main\n\nfunc A() {}\nfunc B() {}\n"
+	if err := os.WriteFile(filepath.Join(mod, "routing.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res := DiffResult{
+		Files: []DiffFileDetail{{
+			Path: "demo-gateway/routing.go", CoveredLines: []int{3}, UncoveredLines: []int{4},
+		}},
+	}
+	AttachSourceSnippets(mod, &res)
+	lines := res.Files[0].Lines
+	if len(lines) == 0 {
+		t.Fatal("expected lines")
+	}
+	var saw bool
+	for _, row := range lines {
+		if row.Line == 3 && strings.Contains(row.Text, "func A()") {
+			saw = true
+		}
+	}
+	if !saw {
+		t.Fatalf("source not attached: %+v", lines)
 	}
 }
 
@@ -107,5 +151,33 @@ func TestMatchHitsFileSuffix(t *testing.T) {
 	m := MatchHitsFile(hits, "internal/x.go")
 	if m == nil || !m[1] {
 		t.Fatalf("match failed: %v", m)
+	}
+}
+
+func TestDiffMetricsExtras_Status(t *testing.T) {
+	ex := DiffMetricsExtras(DiffResult{Status: DiffStatusGitError, Message: "shallow", BaseRef: "main"})
+	if ex["diff_status"] != DiffStatusGitError {
+		t.Fatalf("%v", ex)
+	}
+	if ex["diff_message"] != "shallow" {
+		t.Fatalf("%v", ex)
+	}
+	ex2 := DiffMetricsExtras(DiffResult{OK: true, Total: 3, Covered: 2, BaseRef: "a", CompareRef: "b"})
+	if ex2["diff_status"] != DiffStatusOK {
+		t.Fatalf("want ok got %v", ex2)
+	}
+}
+
+func TestWriteUnitProductReport_Anchor(t *testing.T) {
+	p, err := WriteUnitProductReport(UnitProductReport{Tool: "t", Total: 1, Passed: 1, PassRate: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `id="unit-test-data"`) {
+		t.Fatal("missing anchor")
 	}
 }

@@ -56,6 +56,7 @@ func (h *EnvironmentRestfulApiHandler) Init() error {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermCmdbEnvRead)).
+		Metadata(middleware.OpenAPI(true)).
 		Writes(environment.EnvironmentCatalog{}).
 		Returns(200, "OK", environment.EnvironmentCatalog{}))
 
@@ -154,6 +155,6 @@ func (h *EnvironmentRestfulApiHandler) Init() error {
 }
 
 type EnvironmentSet struct {
-	Total int64                       `json:"total" description:"总数"`
+	Total int64                      `json:"total" description:"总数"`
 	Items []*environment.Environment `json:"items" description:"列表项"`
 }

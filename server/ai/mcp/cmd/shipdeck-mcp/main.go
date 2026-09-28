@@ -20,6 +20,7 @@ func main() {
 		BaseURL:   os.Getenv("SHIPDECK_BASE_URL"),
 		APIKey:    os.Getenv("SHIPDECK_API_KEY"),
 		Namespace: os.Getenv("SHIPDECK_NAMESPACE"),
+		Client:    os.Getenv("SHIPDECK_CLIENT"),
 	}
 	client, err := mcpclient.New(cfg)
 	if err != nil {

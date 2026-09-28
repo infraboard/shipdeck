@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/infraboard/shipdeck/plugins/artifact_evidence/common"
 )
 
 type cqMetrics struct {
@@ -17,6 +19,7 @@ type cqMetrics struct {
 	SmellCount     int
 	DuplicationPct float64
 	Dimensions     map[string]any
+	Issues         []common.CQIssue
 }
 
 func parseESLintJSON(r io.Reader) (cqMetrics, error) {
@@ -25,9 +28,13 @@ func parseESLintJSON(r io.Reader) (cqMetrics, error) {
 		return cqMetrics{}, err
 	}
 	var files []struct {
+		FilePath string `json:"filePath"`
 		Messages []struct {
 			RuleID   string `json:"ruleId"`
 			Severity int    `json:"severity"`
+			Message  string `json:"message"`
+			Line     int    `json:"line"`
+			Column   int    `json:"column"`
 		} `json:"messages"`
 	}
 	if err := json.Unmarshal(raw, &files); err != nil {
@@ -35,7 +42,9 @@ func parseESLintJSON(r io.Reader) (cqMetrics, error) {
 	}
 	byRule := map[string]int{}
 	count := 0
+	var issues []common.CQIssue
 	for _, f := range files {
+		file := strings.TrimSpace(f.FilePath)
 		for _, m := range f.Messages {
 			count++
 			rule := m.RuleID
@@ -43,11 +52,32 @@ func parseESLintJSON(r io.Reader) (cqMetrics, error) {
 				rule = "unknown"
 			}
 			byRule[rule]++
+			sev := "warning"
+			if m.Severity == 2 {
+				sev = "error"
+			}
+			hint := "修复 ESLint 规则 " + rule
+			if file != "" {
+				hint += " @ " + file
+				if m.Line > 0 {
+					hint += fmt.Sprintf(":%d", m.Line)
+				}
+			}
+			issues = append(issues, common.CQIssue{
+				Severity: sev,
+				Linter:   "eslint",
+				Rule:     rule,
+				File:     file,
+				Line:     m.Line,
+				Text:     strings.TrimSpace(m.Message),
+				FixHint:  hint,
+			})
 		}
 	}
 	out := cqMetrics{
 		SmellCount: count,
 		Dimensions: map[string]any{"by_rule": byRule},
+		Issues:     issues,
 	}
 	out.Score = math.Max(0, 100-float64(count))
 	out.Rating = ratingForSmells(count)

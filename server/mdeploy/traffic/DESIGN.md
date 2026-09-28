@@ -30,7 +30,8 @@
 ### 1.1 一句话
 
 **traffic** 只回答：这条泳道上，请求按什么规则打到哪个槽。  
-**谁在什么时候点切流** 仍归 ReleaseSession；**APISIX 怎么发 HTTP** 归 `server/pkg/apisix`。
+**谁在什么时候点切流** 仍归 ReleaseSession；**APISIX 怎么发 HTTP** 归 `server/pkg/apisix`。  
+对人仍是「网关 + 部署单元」，不另取流量产品名。见 [DEPLOY_DAY2_CONCEPTS.md](../../../docs/DEPLOY_DAY2_CONCEPTS.md)。
 
 ### 1.2 与总设计对齐（不变）
 

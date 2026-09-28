@@ -162,7 +162,7 @@ Blueprint 发布编排（多应用 × 阶段）
 | `deploy_unit_id` | 定位单元 → 取 environment、当前配置状态 | 单元页部署 / 蓝图展开到单元 |
 | `environment_id` | 可冗余传入；以 Unit 上的为准做校验 | 防串环境 |
 | `strategy` | 与 `allowed_strategies` 比对 | 用户/蓝图选定的滚动、金丝雀等 |
-| `source` | 部署来源：`direct` \| `blueprint` \| `breakglass` | 单元页直发 / 蓝图触发 / 紧急破窗 |
+| `source` | 部署来源：`direct` \| `blueprint` \| `application_release` \| `breakglass` \| `operate` | 单元页直发 / 蓝图 / 发版单 / 紧急破窗 / **维护扩缩·重启·停止** |
 | `blueprint_run_id` | `source=blueprint` 时的关联 ID（审计与溯源） | P0 建议必填以便追查，可不做强存在性校验 |
 | `breakglass_reason` | 破窗原因 | `breakglass_reason_required=true` 时必填 |
 
@@ -228,6 +228,7 @@ deploy_control/
 ## 5. 前端
 
 - DeployUnit 详情「发起部署」：先 `Evaluate`；Block 展示原因；`DIRECT_DEPLOY_DENIED` 引导去 Blueprint。
+- 单元维护「调整副本 / 重启 / 停止」：`Evaluate` `source=operate`，**只过窗口**，不过直发 / 配置 published / 策略白名单。`instance_ops` 列表与 Execute 硬拦截。
 - **系统设置 → 发布管控**（全局治理，不挂业务空间）：策略 / 变更窗口 / 破窗审计（事后审阅，非事前审批）。
 - 管控策略新建/编辑走独立页：`/settings/deploy-control/policies/create`、`.../:id/edit`。
 - 运维部署只保留空间内「服务部署」执行；多应用发布、确认操作继续在 Blueprint UI。

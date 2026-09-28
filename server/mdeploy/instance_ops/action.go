@@ -16,6 +16,7 @@ func (a Action) String() string { return string(a) }
 const (
 	ActionRestart Action = "restart"
 	ActionStop    Action = "stop"
+	ActionScale   Action = "scale"
 	ActionRelease Action = "release"
 	ActionDelete  Action = "delete"
 	ActionLogs    Action = "logs"

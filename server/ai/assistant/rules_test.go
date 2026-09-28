@@ -82,10 +82,10 @@ func TestExplainArtifactQuality_HasGateAndEvidence(t *testing.T) {
 	if !strings.Contains(ans.Markdown, "制品门禁") || !strings.Contains(ans.Markdown, "coverage") {
 		t.Fatalf("%s", ans.Markdown)
 	}
-	if !strings.Contains(ans.Markdown, "get_report_excerpt") {
-		t.Fatalf("expected report excerpt hint: %s", ans.Markdown)
+	if !strings.Contains(ans.Markdown, "list_uncovered_lines") {
+		t.Fatalf("expected list_uncovered_lines hint: %s", ans.Markdown)
 	}
-	if !strings.Contains(ans.Markdown, "待补测行") || !strings.Contains(ans.Markdown, "diff_rate") {
+	if !strings.Contains(ans.Markdown, "diff_rate") {
 		t.Fatalf("expected diff coverage guidance: %s", ans.Markdown)
 	}
 	if !strings.Contains(ans.Markdown, "查看增量覆盖") {
