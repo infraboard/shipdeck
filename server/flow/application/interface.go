@@ -60,13 +60,14 @@ func NewUpdateApplicationRequest(id string) *UpdateApplicationRequest {
 }
 
 type UpdateApplicationSpec struct {
-	DisplayName  string            `json:"display_name" description:"展示名称"`
-	Description  string            `json:"description" description:"描述"`
-	RepoURL      string            `json:"repo_url" validate:"required" description:"repo URL"`
-	RepoBranch   string            `json:"repo_branch"`
-	RepoSecretId string            `json:"repo_secret_id" description:"repo secret Id"`
-	Labels       map[string]string `json:"labels" description:"标签"`
-	Status       APP_STATUS        `json:"status" description:"状态"`
+	DisplayName    string            `json:"display_name" description:"展示名称"`
+	Description    string            `json:"description" description:"描述"`
+	RepoURL        string            `json:"repo_url" validate:"required" description:"repo URL"`
+	RepoBranch     string            `json:"repo_branch"`
+	RepoSecretId   string            `json:"repo_secret_id" description:"repo secret Id"`
+	SuiteLocations []SuiteLocation   `json:"suite_locations,omitempty" description:"应用级套件位置；省略则保留原值"`
+	Labels         map[string]string `json:"labels" description:"标签"`
+	Status         APP_STATUS        `json:"status" description:"状态"`
 }
 
 type UpdateApplicationRequest struct {
@@ -80,7 +81,13 @@ func (r *UpdateApplicationRequest) Validate() error {
 	if r == nil || strings.TrimSpace(r.ApplicationId) == "" {
 		return fmt.Errorf("id is required")
 	}
-	return validator.Validate(r)
+	if err := validator.Validate(r); err != nil {
+		return err
+	}
+	if _, err := NormalizeSuiteLocations(r.SuiteLocations, "application"); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (r *UpdateApplicationRequest) Normalize() {
@@ -96,6 +103,12 @@ func (r *UpdateApplicationRequest) Normalize() {
 		r.RepoBranch = "main"
 	}
 	r.RepoSecretId = strings.TrimSpace(r.RepoSecretId)
+	if r.SuiteLocations != nil {
+		locs, err := NormalizeSuiteLocations(r.SuiteLocations, "application")
+		if err == nil {
+			r.SuiteLocations = locs
+		}
+	}
 	if r.Labels == nil {
 		r.Labels = map[string]string{}
 	}
@@ -194,6 +207,7 @@ type UpdateAppServiceSpec struct {
 	ArtifactPath   string              `json:"artifact_path"`
 	Port           *int                `json:"port"`
 	HealthCheck    string              `json:"health_check"`
+	SuiteLocations []SuiteLocation     `json:"suite_locations,omitempty" description:"服务级套件位置；省略则保留原值"`
 	Labels         map[string]string   `json:"labels" description:"标签"`
 	Extension      map[string]string   `json:"extension"`
 	Status         APP_STATUS          `json:"status" description:"状态"`
@@ -216,6 +230,9 @@ func (r *UpdateServiceRequest) Validate() error {
 	}
 	if r.Criticality != "" && !ValidCriticality(string(r.Criticality)) {
 		return fmt.Errorf("invalid criticality: %s", r.Criticality)
+	}
+	if _, err := NormalizeSuiteLocations(r.SuiteLocations, "service"); err != nil {
+		return err
 	}
 	return nil
 }
@@ -242,6 +259,12 @@ func (r *UpdateServiceRequest) Normalize() {
 	r.BuildContext = strings.TrimSpace(r.BuildContext)
 	r.ArtifactPath = strings.TrimSpace(r.ArtifactPath)
 	r.HealthCheck = strings.TrimSpace(r.HealthCheck)
+	if r.SuiteLocations != nil {
+		locs, err := NormalizeSuiteLocations(r.SuiteLocations, "service")
+		if err == nil {
+			r.SuiteLocations = locs
+		}
+	}
 	if r.Labels == nil {
 		r.Labels = map[string]string{}
 	}

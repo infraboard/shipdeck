@@ -7,6 +7,7 @@ import (
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 	"github.com/infraboard/shipdeck/server/mdeploy/discovery"
 	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"
+	"github.com/infraboard/shipdeck/server/mdeploy/traffic/dye"
 
 	"github.com/google/uuid"
 	"github.com/infraboard/mcube/v2/exception"
@@ -35,26 +36,28 @@ type ReleaseProgram struct {
 	Status     PROGRAM_STATUS  `json:"status" gorm:"column:status;type:varchar(32);index" description:"状态"`
 	ReleaseTag string          `json:"release_tag" gorm:"column:release_tag;type:varchar(128);index" description:"发布标签"`
 	Members    []ProgramMember `json:"members" gorm:"column:members;serializer:json;type:json" description:"成员列表"`
+	DyePolicy  *dye.Policy     `json:"dye_policy,omitempty" gorm:"column:dye_policy;serializer:json;type:json" description:"入口准入"`
 }
 
 func (r *ReleaseProgram) TableName() string { return "mdeploy_release_programs" }
 
 type CreateReleaseProgramSpec struct {
-	Namespace     string `json:"namespace" gorm:"column:namespace;type:varchar(100);index" description:"所属空间 code"`
-	CreateBy      string `json:"create_by" gorm:"column:create_by;type:varchar(60)" description:"创建人"`
-	EnvironmentId string `json:"environment_id" gorm:"column:environment_id;type:varchar(64);index" description:"环境 Id"`
-	SessionType   releasesession.SESSION_TYPE `json:"session_type" gorm:"column:session_type;type:varchar(32);index" description:"会话类型"`
-	Remark        string `json:"remark,omitempty" gorm:"column:remark;type:varchar(512)" description:"备注"`
-	ArtifactId    string `json:"artifact_id,omitempty" gorm:"column:artifact_id;type:varchar(64)" description:"制品 Id"`
-	ArtifactRef   string `json:"artifact_ref,omitempty" gorm:"column:artifact_ref;type:varchar(512)" description:"制品引用"`
-	ArtifactTag   string `json:"artifact_tag,omitempty" gorm:"column:artifact_tag;type:varchar(128)" description:"制品标签"`
-	EntryServiceId string `json:"entry_service_id,omitempty" gorm:"column:entry_service_id;type:varchar(64)" description:"入口服务 Id"`
-	EntryLaneId    string `json:"entry_lane_id,omitempty" gorm:"column:entry_lane_id;type:varchar(128)" description:"入口泳道 Id"`
-	BlueprintRunId string `json:"blueprint_run_id,omitempty" gorm:"column:blueprint_run_id;type:varchar(64);index" description:"蓝图运行 Id"`
-	ApplicationReleaseId string `json:"application_release_id,omitempty" gorm:"column:application_release_id;type:varchar(64);index" description:"应用发版单 Id"`
-	PipelineTaskId string `json:"pipeline_task_id,omitempty" gorm:"column:pipeline_task_id;type:varchar(100);index" description:"流水线任务 Id"`
-	TaskId         string `json:"task_id,omitempty" gorm:"column:task_id;type:varchar(100);index" description:"任务 Id"`
-	PipelineWaitToken string `json:"pipeline_wait_token,omitempty" gorm:"column:pipeline_wait_token;type:varchar(128)" description:"流水线等待令牌"`
+	Namespace            string                      `json:"namespace" gorm:"column:namespace;type:varchar(100);index" description:"所属空间 code"`
+	CreateBy             string                      `json:"create_by" gorm:"column:create_by;type:varchar(60)" description:"创建人"`
+	EnvironmentId        string                      `json:"environment_id" gorm:"column:environment_id;type:varchar(64);index" description:"环境 Id"`
+	SessionType          releasesession.SESSION_TYPE `json:"session_type" gorm:"column:session_type;type:varchar(32);index" description:"会话类型"`
+	Remark               string                      `json:"remark,omitempty" gorm:"column:remark;type:varchar(512)" description:"备注"`
+	ArtifactId           string                      `json:"artifact_id,omitempty" gorm:"column:artifact_id;type:varchar(64)" description:"制品 Id"`
+	ArtifactRef          string                      `json:"artifact_ref,omitempty" gorm:"column:artifact_ref;type:varchar(512)" description:"制品引用"`
+	ArtifactTag          string                      `json:"artifact_tag,omitempty" gorm:"column:artifact_tag;type:varchar(128)" description:"制品标签"`
+	EntryServiceId       string                      `json:"entry_service_id,omitempty" gorm:"column:entry_service_id;type:varchar(64)" description:"入口服务 Id"`
+	EntryLaneId          string                      `json:"entry_lane_id,omitempty" gorm:"column:entry_lane_id;type:varchar(128)" description:"入口泳道 Id"`
+	BlueprintRunId       string                      `json:"blueprint_run_id,omitempty" gorm:"column:blueprint_run_id;type:varchar(64);index" description:"蓝图运行 Id"`
+	ApplicationReleaseId string                      `json:"application_release_id,omitempty" gorm:"column:application_release_id;type:varchar(64);index" description:"应用发版单 Id"`
+	ReleasePhase         string                      `json:"release_phase,omitempty" gorm:"-" description:"发版单发布阶段，传给成员会话"`
+	PipelineTaskId       string                      `json:"pipeline_task_id,omitempty" gorm:"column:pipeline_task_id;type:varchar(100);index" description:"流水线任务 Id"`
+	TaskId               string                      `json:"task_id,omitempty" gorm:"column:task_id;type:varchar(100);index" description:"任务 Id"`
+	PipelineWaitToken    string                      `json:"pipeline_wait_token,omitempty" gorm:"column:pipeline_wait_token;type:varchar(128)" description:"流水线等待令牌"`
 }
 
 type ProgramMember struct {
@@ -95,11 +98,11 @@ type ProgramMemberSpec struct {
 
 type QueryReleaseProgramRequest struct {
 	*request.PageRequest
-	Namespace     string         `json:"namespace" form:"namespace" description:"所属空间 code"`
-	EnvironmentId      string         `json:"environment_id" form:"environment_id" description:"环境 Id"`
-	Status             PROGRAM_STATUS `json:"status" form:"status" description:"状态"`
-	PipelineTaskId     string         `json:"pipeline_task_id" form:"pipeline_task_id" description:"流水线运行 Id"`
-	Keywords           string         `json:"keywords" form:"keywords" description:"关键词"`
+	Namespace      string         `json:"namespace" form:"namespace" description:"所属空间 code"`
+	EnvironmentId  string         `json:"environment_id" form:"environment_id" description:"环境 Id"`
+	Status         PROGRAM_STATUS `json:"status" form:"status" description:"状态"`
+	PipelineTaskId string         `json:"pipeline_task_id" form:"pipeline_task_id" description:"流水线运行 Id"`
+	Keywords       string         `json:"keywords" form:"keywords" description:"关键词"`
 }
 
 type DescribeReleaseProgramRequest struct {
@@ -113,6 +116,14 @@ type CompleteReleaseProgramRequest struct {
 	Operator         string `json:"-"`
 	Remark           string `json:"remark,omitempty" description:"备注"`
 	Force            bool   `json:"force,omitempty" description:"force"`
+}
+
+type UpdateDyePolicyRequest struct {
+	ReleaseProgramId string      `json:"release_program_id" description:"release program Id"`
+	Namespace        string      `json:"-"`
+	Operator         string      `json:"-"`
+	Clear            bool        `json:"clear,omitempty" description:"撤掉准入，恢复为所有请求盖标"`
+	Policy           *dye.Policy `json:"policy,omitempty" description:"入口准入"`
 }
 
 type SyncEntryGatewayRequest struct {

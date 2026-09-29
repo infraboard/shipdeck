@@ -165,6 +165,23 @@
                       </template>
                     </a-row>
                   </div>
+                  <template v-if="editForm.deployVerify.length">
+                    <a-divider orientation="left">发布验证</a-divider>
+                    <p class="rule-hint">
+                      只在生产环境生效。认测试或集成环境里、正式阶段公网入口的成功证据。预发和灰度不算，压测数字不当成容量。
+                    </p>
+                    <p v-if="!verifyCatalogReady" class="rule-hint">当前接口还不能保存这些选项。重新编译服务后再勾选。</p>
+                    <div
+                      v-for="rule in editForm.deployVerify"
+                      :key="rule.kind"
+                      class="rule-block"
+                    >
+                      <a-checkbox v-model="rule.require" :disabled="!verifyCatalogReady">
+                        {{ deployVerifyKindLabel(rule.kind) }}
+                      </a-checkbox>
+                      <code>{{ rule.kind }}</code>
+                    </div>
+                  </template>
                 </a-form>
               </div>
             </a-tab-pane>
@@ -180,20 +197,26 @@ import { ref, onMounted } from 'vue'
 import { Message } from '@arco-design/web-vue'
 import API from '@/api'
 import {
+  ARTIFACT_DEPLOY_VERIFY_KIND_OPTIONS,
   ARTIFACT_EVIDENCE_KIND_OPTIONS,
+  deployVerifyKindLabel,
   ensureArtifactCatalog,
   evidenceKindLabel,
+  mergeQualityRules,
+  splitQualityRules,
 } from '@/utils/artifact'
 import { criticalityLabel, ensureApplicationCatalog } from '@/utils/application'
 
 const loading = ref(false)
 const saving = ref(false)
+const verifyCatalogReady = ref(false)
 const profiles = ref([])
 const activeCrit = ref('medium')
 const editForm = ref({
   name: '',
   enabled: true,
   rules: [],
+  deployVerify: [],
 })
 
 const kindLabel = (k) => evidenceKindLabel(k) || k
@@ -230,10 +253,12 @@ const ensureRules = (rules) => {
 }
 
 const loadProfileIntoForm = (p) => {
+  const split = splitQualityRules(p?.rules)
   editForm.value = {
     name: p?.name || '',
     enabled: p?.enabled !== false,
-    rules: ensureRules(p?.rules),
+    rules: ensureRules(split.rules),
+    deployVerify: split.deployVerify,
   }
 }
 
@@ -246,6 +271,7 @@ const load = async () => {
   try {
     loading.value = true
     await Promise.all([ensureArtifactCatalog(), ensureApplicationCatalog()])
+    verifyCatalogReady.value = ARTIFACT_DEPLOY_VERIFY_KIND_OPTIONS.length > 0
     const res = await API.flow.ArtifactQualityProfiles()
     profiles.value = res?.items || []
     if (!profiles.value.find((p) => p.criticality === activeCrit.value) && profiles.value[0]) {
@@ -265,7 +291,7 @@ const handleSave = async () => {
     const payload = {
       name: editForm.value.name,
       enabled: editForm.value.enabled,
-      rules: editForm.value.rules.map((r) => {
+      rules: mergeQualityRules(editForm.value.rules, editForm.value.deployVerify).map((r) => {
         const out = { kind: r.kind, require: !!r.require }
         if (r.max_failed != null && r.max_failed !== '') out.max_failed = Number(r.max_failed)
         if (r.min_pass_rate != null && r.min_pass_rate !== '') out.min_pass_rate = Number(r.min_pass_rate)

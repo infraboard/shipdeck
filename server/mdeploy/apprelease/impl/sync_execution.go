@@ -28,15 +28,8 @@ func (i *ApplicationReleaseServiceImpl) syncExecutionTerminal(ctx context.Contex
 	sessionID := strings.TrimSpace(in.ReleaseSessionId)
 	idx := -1
 	for j := range rel.Stages {
-		ref := rel.Stages[j].ExecutionRef
-		if ref == nil {
-			continue
-		}
-		if programID != "" && strings.TrimSpace(ref.ReleaseProgramId) == programID {
-			idx = j
-			break
-		}
-		if sessionID != "" && strings.TrimSpace(ref.ReleaseSessionId) == sessionID {
+		if executionRefMatches(rel.Stages[j].ExecutionRef, sessionID, programID) ||
+			phaseExecutionMatches(&rel.Stages[j], sessionID, programID) {
 			idx = j
 			break
 		}
@@ -48,6 +41,19 @@ func (i *ApplicationReleaseServiceImpl) syncExecutionTerminal(ctx context.Contex
 	stage := &rel.Stages[idx]
 	if stage.Status == apprelease.STAGE_STATUS_PASSED ||
 		stage.Status == apprelease.STAGE_STATUS_SKIPPED {
+		return nil
+	}
+	if len(stage.Phases) > 0 {
+		if !markPhaseTerminal(stage, sessionID, programID, in.Outcome == apprelease.ExecutionTerminalVerified) {
+			return nil
+		}
+		rel.Stages[idx] = *stage
+		rel.CurrentStageKey = stage.StageKey
+		touch(rel)
+		if err := datasource.DBFromCtx(ctx).Where("id = ?", rel.Id).Save(rel).Error; err != nil {
+			log.Sub(i.Name()).Warn().Err(err).Msg("sync execution terminal: save failed")
+			return err
+		}
 		return nil
 	}
 

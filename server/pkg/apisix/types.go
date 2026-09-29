@@ -83,6 +83,59 @@ type Upstream struct {
 	Scheme string            `json:"scheme,omitempty"`
 	Nodes  Nodes             `json:"nodes,omitempty"`
 	Labels map[string]string `json:"labels,omitempty"`
+	Checks *UpstreamChecks   `json:"checks,omitempty"`
+}
+
+// UpstreamChecks 主动健康检查。http_path 打到节点，不经过路由前缀。
+type UpstreamChecks struct {
+	Active *UpstreamActiveCheck `json:"active,omitempty"`
+}
+
+// UpstreamActiveCheck APISIX upstream.checks.active。
+type UpstreamActiveCheck struct {
+	Type         string                `json:"type,omitempty"`
+	HTTPPath     string                `json:"http_path,omitempty"`
+	Timeout      int                   `json:"timeout,omitempty"`
+	Concurrency  int                   `json:"concurrency,omitempty"`
+	Healthy      *UpstreamCheckOutcome `json:"healthy,omitempty"`
+	Unhealthy    *UpstreamCheckOutcome `json:"unhealthy,omitempty"`
+}
+
+// UpstreamCheckOutcome 连续成功或失败后如何标记节点。
+type UpstreamCheckOutcome struct {
+	Interval     int   `json:"interval,omitempty"`
+	Successes    int   `json:"successes,omitempty"`
+	HTTPFailures int   `json:"http_failures,omitempty"`
+	HTTPStatuses []int `json:"http_statuses,omitempty"`
+}
+
+// HTTPActiveChecks 对节点发 GET path，200 为健康。
+func HTTPActiveChecks(path string) *UpstreamChecks {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return nil
+	}
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	return &UpstreamChecks{
+		Active: &UpstreamActiveCheck{
+			Type:        "http",
+			HTTPPath:    path,
+			Timeout:     2,
+			Concurrency: 1,
+			Healthy: &UpstreamCheckOutcome{
+				Interval:     5,
+				Successes:    2,
+				HTTPStatuses: []int{200},
+			},
+			Unhealthy: &UpstreamCheckOutcome{
+				Interval:     5,
+				HTTPFailures: 3,
+				HTTPStatuses: []int{500, 502, 503, 504},
+			},
+		},
+	}
 }
 
 // Route Admin API route 资源。Plugins / Vars 保持宽松 JSON，避免绑死插件模型。

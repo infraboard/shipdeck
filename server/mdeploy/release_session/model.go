@@ -7,6 +7,7 @@ import (
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 	servicedeploy "github.com/infraboard/shipdeck/server/mdeploy/service_deploy"
 	mtraffic "github.com/infraboard/shipdeck/server/mdeploy/traffic"
+	"github.com/infraboard/shipdeck/server/mdeploy/traffic/dye"
 
 	"github.com/google/uuid"
 	"github.com/infraboard/mcube/v2/exception"
@@ -58,6 +59,7 @@ type CreateReleaseSessionSpec struct {
 
 	BlueprintRunId       string  `json:"blueprint_run_id,omitempty" gorm:"column:blueprint_run_id;type:varchar(64);index" description:"蓝图运行 Id"`
 	ApplicationReleaseId string  `json:"application_release_id,omitempty" gorm:"column:application_release_id;type:varchar(64);index" description:"应用发版单 Id"`
+	ReleasePhase         string  `json:"release_phase,omitempty" gorm:"column:release_phase;type:varchar(16)" description:"发版单里的发布阶段。gray 时办结不切主流量"`
 	PipelineTaskId       string  `json:"pipeline_task_id,omitempty" gorm:"column:pipeline_task_id;type:varchar(100);index" description:"流水线任务 Id"`
 	TaskId               string  `json:"task_id,omitempty" gorm:"column:task_id;type:varchar(100);index" description:"任务 Id"`
 	PipelineWaitToken    string  `json:"pipeline_wait_token,omitempty" gorm:"column:pipeline_wait_token;type:varchar(128)" description:"流水线等待令牌"`
@@ -107,6 +109,7 @@ func (r *CreateReleaseSessionSpec) Normalize() {
 	r.DeployUnitId = strings.TrimSpace(r.DeployUnitId)
 	r.BlueprintRunId = strings.TrimSpace(r.BlueprintRunId)
 	r.ApplicationReleaseId = strings.TrimSpace(r.ApplicationReleaseId)
+	r.ReleasePhase = strings.ToLower(strings.TrimSpace(r.ReleasePhase))
 	r.PipelineTaskId = strings.TrimSpace(r.PipelineTaskId)
 	r.TaskId = strings.TrimSpace(r.TaskId)
 	r.PipelineWaitToken = strings.TrimSpace(r.PipelineWaitToken)
@@ -138,10 +141,24 @@ type SessionProgress struct {
 	DeployIds        []string `json:"deploy_ids,omitempty" description:"deploy ids"`
 	TrafficOpIds     []string `json:"traffic_op_ids,omitempty" description:"traffic op ids"`
 	ActiveSlotRole   string   `json:"active_slot_role,omitempty" description:"active slot role"`
-	// EphemeralGrayUnitId 灰度发布会话自动创建的临时验证槽（办结/取消后释放）
-	EphemeralGrayUnitId string `json:"ephemeral_gray_unit_id,omitempty" description:"EphemeralGrayUnitId 灰度发布会话自动创建的临时验证槽（办结/取消后释放）"`
+	// EphemeralGrayUnitId 灰度发布会话自动创建的临时验证槽。
+	// 普通灰度办结或取消时释放。发版单灰度阶段办结后先留着，等下一阶段打开再释放，验证还要打这个候选。
+	EphemeralGrayUnitId string `json:"ephemeral_gray_unit_id,omitempty" description:"临时灰度验证槽"`
+	WhitelistApplied    bool   `json:"whitelist_applied,omitempty" description:"选定用户已经打到候选"`
 	// UnitSnapshots 会话涉及单元快照（办结前落库，抗 live 删除）
 	UnitSnapshots []UnitSnapshot `json:"unit_snapshots,omitempty" description:"部署单元快照（办结后可见）"`
+}
+
+// ProgramID 所属全链路。旧数据可能只写在 dye_group_id。
+func (s *ReleaseSession) ProgramID() string {
+	if s == nil {
+		return ""
+	}
+	id := strings.TrimSpace(s.Progress.ReleaseProgramId)
+	if id == "" {
+		id = strings.TrimSpace(s.Progress.DyeGroupId)
+	}
+	return id
 }
 
 // UnitSnapshot 发布会话内部署单元终态/过程快照
@@ -176,6 +193,7 @@ type SessionActionSpec struct {
 	WeightPercent    *int                          `json:"weight_percent,omitempty"`
 	Whitelist        *deployunit.TrafficPolicy     `json:"whitelist,omitempty"`
 	Remark           string                        `json:"remark,omitempty" description:"备注"`
+	Dye              *dye.Policy                   `json:"dye,omitempty" description:"入口准入"`
 }
 
 func (r *SessionActionSpec) Normalize() {

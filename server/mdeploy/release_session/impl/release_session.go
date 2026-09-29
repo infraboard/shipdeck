@@ -6,14 +6,17 @@ import (
 	"strings"
 	"time"
 
-	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 	"github.com/infraboard/shipdeck/server/mdeploy/apprelease"
+	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 	"github.com/infraboard/shipdeck/server/mdeploy/discovery"
+	releaseprogram "github.com/infraboard/shipdeck/server/mdeploy/release_program"
+	"github.com/infraboard/shipdeck/server/mdeploy/release_program_notify"
 	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"
 	servicedeploy "github.com/infraboard/shipdeck/server/mdeploy/service_deploy"
 	mtraffic "github.com/infraboard/shipdeck/server/mdeploy/traffic"
-	"github.com/infraboard/shipdeck/server/mdeploy/release_program_notify"
+	"github.com/infraboard/shipdeck/server/mdeploy/traffic/dye"
 
+	"errors"
 	"github.com/infraboard/mcube/v2/exception"
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
 	"github.com/infraboard/mcube/v2/types"
@@ -268,6 +271,17 @@ func (i *ReleaseSessionServiceImpl) CompleteReleaseSession(ctx context.Context, 
 	if err := i.assertCanCompleteSession(ctx, sess); err != nil {
 		return nil, err
 	}
+	phaseName := strings.ToLower(strings.TrimSpace(sess.ReleasePhase))
+	if phaseName == string(apprelease.RELEASE_PHASE_GRAY) {
+		if err := apprelease.GrayPublishReady(sess.Progress.WhitelistApplied); err != nil {
+			return nil, err
+		}
+	}
+	if phaseName == string(apprelease.RELEASE_PHASE_FORMAL) {
+		if err := apprelease.FormalPublishReady(string(sess.SessionType), sess.Progress.CanaryWeight, sess.Progress.ActiveSlotRole); err != nil {
+			return nil, err
+		}
+	}
 	now := time.Now()
 	sess.Status = releasesession.SESSION_STATUS_COMPLETED
 	sess.UpdateAt = &now
@@ -279,8 +293,10 @@ func (i *ReleaseSessionServiceImpl) CompleteReleaseSession(ctx context.Context, 
 	sess.Progress.LastAction = string(releasesession.ACTION_COMPLETE)
 	i.refreshUnitSnapshots(ctx, sess)
 	i.clearGatewayReleaseTag(ctx, sess, in.Operator)
-	if err := i.releaseEphemeralGrayUnit(ctx, sess, in.Operator); err != nil {
-		return nil, err
+	if phaseName != string(apprelease.RELEASE_PHASE_GRAY) {
+		if err := i.releaseEphemeralGrayUnit(ctx, sess, in.Operator); err != nil {
+			return nil, err
+		}
 	}
 	if err := i.saveSession(ctx, sess); err != nil {
 		return nil, err
@@ -467,6 +483,9 @@ func (i *ReleaseSessionServiceImpl) actionContinueBatch(ctx context.Context, ses
 }
 
 func (i *ReleaseSessionServiceImpl) actionSwitchTraffic(ctx context.Context, sess *releasesession.ReleaseSession, in *releasesession.ExecuteSessionActionRequest) (*mtraffic.TrafficOp, error) {
+	if strings.EqualFold(strings.TrimSpace(sess.ReleasePhase), "gray") {
+		return nil, exception.NewBadRequest("灰度阶段不切主流量。选定用户打到候选后即可办结，切流留在正式阶段")
+	}
 	if sess.SessionType != releasesession.SESSION_BLUE_GREEN && sess.SessionType != releasesession.SESSION_GRAY {
 		return nil, exception.NewBadRequest("switch_traffic only for blue_green/gray session")
 	}
@@ -565,12 +584,42 @@ func (i *ReleaseSessionServiceImpl) actionApplyWhitelist(ctx context.Context, se
 	}
 	sess.Progress.TrafficOpIds = append(sess.Progress.TrafficOpIds, top.Id)
 	sess.Progress.LastAction = string(in.Action)
+	sess.Progress.WhitelistApplied = true
+	sess.Progress.PhaseHint = "选定用户已打到候选"
 	sess.Message = top.Message
 	i.refreshUnitSnapshots(ctx, sess)
 	if err := i.saveSession(ctx, sess); err != nil {
 		return nil, err
 	}
 	return top, nil
+}
+
+// programEntryDye 全链路入口盖标只认 Program 上的染色计划，忽略会话请求里自带的策略。
+func (i *ReleaseSessionServiceImpl) programEntryDye(ctx context.Context, sess *releasesession.ReleaseSession) (*dye.Policy, error) {
+	programID := sess.ProgramID()
+	var program releaseprogram.ReleaseProgram
+	q := datasource.DBFromCtx(ctx).Where("id = ?", programID)
+	if ns := strings.TrimSpace(sess.Namespace); ns != "" {
+		q = q.Where("namespace = ?", ns)
+	}
+	if err := q.First(&program).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, exception.NewBadRequest("所属全链路不存在，不能在会话里盖标")
+		}
+		return nil, err
+	}
+	if releaseprogram.FindEntrySessionID(&program) != sess.Id {
+		return nil, exception.NewBadRequest("全链路只在入口盖标，请到全链路工作台写入")
+	}
+	if program.DyePolicy == nil {
+		return nil, exception.NewBadRequest("还没有选择染色策略")
+	}
+	policy := *program.DyePolicy
+	policy.Normalize()
+	if policy.Mode == "" {
+		return nil, exception.NewBadRequest("还没有选择染色策略")
+	}
+	return &policy, nil
 }
 
 func (i *ReleaseSessionServiceImpl) actionSyncGatewayTag(ctx context.Context, sess *releasesession.ReleaseSession, in *releasesession.ExecuteSessionActionRequest) (*mtraffic.TrafficOp, error) {
@@ -584,6 +633,14 @@ func (i *ReleaseSessionServiceImpl) actionSyncGatewayTag(ctx context.Context, se
 	if strings.TrimSpace(sess.LaneId) == "" {
 		return nil, exception.NewBadRequest("lane_id is required for sync_gateway_tag")
 	}
+	dyePolicy := in.Dye
+	if sess.ProgramID() != "" {
+		var planErr error
+		dyePolicy, planErr = i.programEntryDye(ctx, sess)
+		if planErr != nil {
+			return nil, planErr
+		}
+	}
 	top, err := mtraffic.GetService().SyncGatewayReleaseTag(ctx, &mtraffic.SyncGatewayReleaseTagRequest{
 		Namespace:        sess.Namespace,
 		ServiceId:        sess.ServiceId,
@@ -593,6 +650,7 @@ func (i *ReleaseSessionServiceImpl) actionSyncGatewayTag(ctx context.Context, se
 		ReleaseSessionId: sess.Id,
 		Operator:         in.Operator,
 		Remark:           in.Remark,
+		Dye:              dyePolicy,
 	})
 	if err != nil {
 		return nil, err
@@ -600,6 +658,10 @@ func (i *ReleaseSessionServiceImpl) actionSyncGatewayTag(ctx context.Context, se
 	sess.Progress.GatewayTagSynced = top.Executed
 	if !top.Executed {
 		sess.Progress.PhaseHint = "网关染色已登记（未执行 adapter）"
+	} else if dyePolicy != nil && dyePolicy.Mode == dye.ModeMatch {
+		sess.Progress.PhaseHint = "网关入口已按准入盖染色 Header"
+	} else if dyePolicy != nil && dyePolicy.Mode == dye.ModeNone {
+		sess.Progress.PhaseHint = "网关入口未盖染色 Header"
 	} else {
 		sess.Progress.PhaseHint = "网关入口已注入染色 Header"
 	}

@@ -1,8 +1,8 @@
 package api
 
 import (
-	releaseprogram "github.com/infraboard/shipdeck/server/mdeploy/release_program"
 	"github.com/infraboard/shipdeck/server/mcenter/token"
+	releaseprogram "github.com/infraboard/shipdeck/server/mdeploy/release_program"
 
 	"github.com/emicklei/go-restful/v3"
 	"github.com/gin-gonic/gin/binding"
@@ -179,6 +179,25 @@ func (h *ReleaseProgramRestfulApiHandler) CancelReleaseProgram(r *restful.Reques
 		req.Namespace = tk.CurrentNamespace()
 	}
 	out, err := h.svc.CancelReleaseProgram(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
+}
+
+func (h *ReleaseProgramRestfulApiHandler) UpdateDyePolicy(r *restful.Request, w *restful.Response) {
+	req := &releaseprogram.UpdateDyePolicyRequest{ReleaseProgramId: r.PathParameter("id")}
+	if err := r.ReadEntity(req); err != nil {
+		response.Failed(w, err)
+		return
+	}
+	req.ReleaseProgramId = r.PathParameter("id")
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		req.Operator = tk.UserName
+		req.Namespace = tk.CurrentNamespace()
+	}
+	out, err := h.svc.UpdateDyePolicy(r.Request.Context(), req)
 	if err != nil {
 		response.Failed(w, err)
 		return

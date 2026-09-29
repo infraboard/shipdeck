@@ -57,3 +57,39 @@ func TestPatchRouteReleaseTagClearPlugin(t *testing.T) {
 		t.Fatalf("expected proxy-rewrite cleared, got %v", plugins)
 	}
 }
+
+func TestPatchRouteReleaseTagUsesDyeInsteadOfRewrite(t *testing.T) {
+	existing := &apisix.Route{Plugins: map[string]any{
+		"proxy-rewrite": map[string]any{
+			"headers": map[string]any{
+				"set": map[string]any{
+					"x-release-tag": "old",
+					"x-trace-id":    "abc",
+				},
+			},
+		},
+	}}
+	patch := patchRouteReleaseTagWithDye(existing, "rs-new", map[string]any{
+		"tag_header": "x-release-tag",
+		"tag_value":  "rs-new",
+	})
+	plugins, _ := patch["plugins"].(map[string]any)
+	pr := asStringAnyMap(plugins["proxy-rewrite"])
+	set := asStringAnyMap(asStringAnyMap(pr["headers"])["set"])
+	if _, ok := set["x-release-tag"]; ok {
+		t.Fatalf("unconditional stamp should be removed: %v", set)
+	}
+	if set["x-trace-id"] != "abc" {
+		t.Fatalf("other header lost: %v", set)
+	}
+	dyePlugin := asStringAnyMap(plugins["shipdeck-dye"])
+	if dyePlugin["tag_value"] != "rs-new" {
+		t.Fatalf("dye plugin %#v", plugins["shipdeck-dye"])
+	}
+
+	cleared := patchRouteReleaseTagWithDye(&apisix.Route{Plugins: plugins}, "", nil)
+	clearedPlugins, _ := cleared["plugins"].(map[string]any)
+	if _, ok := clearedPlugins["shipdeck-dye"]; !ok || clearedPlugins["shipdeck-dye"] != nil {
+		t.Fatalf("dye plugin should be cleared: %#v", clearedPlugins["shipdeck-dye"])
+	}
+}

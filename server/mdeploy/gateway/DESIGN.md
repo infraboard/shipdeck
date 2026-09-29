@@ -194,6 +194,24 @@ Catalog：`GET /gateway/catalog`（engine / share_mode）。
 | 看这一套网关上所有路由 | `GET /gateway/{id}/routes` |
 | 看这一条泳道怎么切 | 发布会话 + `GET /traffic/observe?lane_id=` |
 
+---
+
+## 4.1 和 Domain（域名 / DNS）的交接
+
+权威设计：[cmdb/domain/DESIGN.md](../../cmdb/domain/DESIGN.md)。
+
+| 动作 | 模块 |
+|------|------|
+| Zone / Record 纳管、Pull 同步、有限写云 | `cmdb/domain` |
+| DNS Provider 接入点登记 | `cmdb/facility` `kind=dns` |
+| Route `hosts[]` 只读列表 | gateway |
+| Host 是否解析到本网关 dataplane | gateway 调 `domain.CheckGatewayHosts` |
+| 改解析规则 | **跳转域名管理**；禁止在路由 Tab 嵌 RR CRUD |
+
+**禁止**：gateway 包内写 DNSPod / 腾讯云 DNS Client；禁止为 DNS 再拆空 Tab。
+
+产品路径：`routes` Tab 增加 DNS 状态摘要（`ok` / `missing` / `drift` / `no_zone`）+ 链到 Zone/Record。
+
 traffic 解析客户端：
 
 ```text

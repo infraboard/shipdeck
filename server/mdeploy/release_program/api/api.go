@@ -146,6 +146,18 @@ func (h *ReleaseProgramRestfulApiHandler) Init() error {
 		Writes(releaseprogram.ReleaseProgramDetail{}).
 		Returns(200, "OK", releaseprogram.ReleaseProgramDetail{}))
 
+	ws.Route(ws.PUT("/{id}/dye_policy").To(h.UpdateDyePolicy).
+		Doc("更新入口准入").
+		Notes("保存全链路入口准入。第一种规则是用户白名单。空规则表示撤掉准入，写入入口时给经过路由的请求都盖标。需鉴权并具备对应权限（见 x-perm）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.RequiredAudit(true)).
+		Param(restful.PathParameter("id", "发布编排 Id")).
+		Reads(releaseprogram.UpdateDyePolicyRequest{}).
+		Writes(releaseprogram.ReleaseProgramDetail{}).
+		Returns(200, "OK", releaseprogram.ReleaseProgramDetail{}))
+
 	ws.Route(ws.POST("/{id}/sync_entry_gateway").To(h.SyncEntryGateway).
 		Doc("同步入口网关染色").
 		Notes("同步入口网关染色。需鉴权并具备对应权限（见 x-perm）。已对 API Key 开放（须 release:write）。").

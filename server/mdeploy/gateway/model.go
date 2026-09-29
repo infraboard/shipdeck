@@ -69,6 +69,15 @@ type GatewayRoute struct {
 	LaneId     string            `json:"lane_id,omitempty" description:"泳道 Id"`
 	ServiceId  string            `json:"service_id,omitempty" description:"服务 Id"`
 	Orphan     bool              `json:"orphan" description:"是否孤儿资源"`
+	// DnsStatus 来自 cmdb/domain.CheckGatewayHosts；无 hosts 或对账失败时可空。
+	DnsStatus *RouteDnsStatus `json:"dns_status,omitempty" description:"DNS 对账摘要（最差 Host）"`
+}
+
+// RouteDnsStatus 路由级 DNS 摘要（不嵌入整表 RR）。
+type RouteDnsStatus struct {
+	Status  string   `json:"status" description:"ok|missing|drift|no_zone|unknown|mixed"`
+	Message string   `json:"message,omitempty" description:"说明"`
+	Hosts   []string `json:"hosts,omitempty" description:"有问题的 Host"`
 }
 
 type GatewayUpstream struct {
@@ -123,26 +132,26 @@ type GatewayRouteMetrics struct {
 }
 
 type CreateGatewayRequest struct {
-	EnvironmentId      string   `json:"environment_id" description:"环境 Id"`
-	Namespace          string   `json:"-" form:"-"`
-	CreateBy           string   `json:"-"`
-	Name               string   `json:"name" description:"名称"`
-	Engine             string   `json:"engine" description:"引擎"`
-	ShareMode          string   `json:"share_mode" description:"共享模式"`
-	Protocol           string   `json:"protocol" description:"protocol"`
-	Host               string   `json:"host" description:"host"`
-	Port               int      `json:"port" description:"port"`
-	Address            string   `json:"address" description:"地址"`
-	ConsoleURL         string   `json:"console_url" description:"控制台 URL"`
-	DataplaneURL       string   `json:"dataplane_url" description:"数据面 URL"`
-	MetricsURL         string   `json:"metrics_url" description:"metrics URL"`
-	AuthType           string   `json:"auth_type" description:"认证类型"`
-	CredentialSecretId string   `json:"credential_secret_id" description:"凭证 Secret Id"`
-	Status             string   `json:"status" description:"状态"`
-	Enabled            *bool    `json:"enabled" description:"是否启用"`
-	Note               string   `json:"note" description:"备注"`
-	Version            string   `json:"version" description:"版本"`
-	HealthcheckURL     string   `json:"healthcheck_url" description:"健康检查 URL"`
+	EnvironmentId      string `json:"environment_id" description:"环境 Id"`
+	Namespace          string `json:"-" form:"-"`
+	CreateBy           string `json:"-"`
+	Name               string `json:"name" description:"名称"`
+	Engine             string `json:"engine" description:"引擎"`
+	ShareMode          string `json:"share_mode" description:"共享模式"`
+	Protocol           string `json:"protocol" description:"protocol"`
+	Host               string `json:"host" description:"host"`
+	Port               int    `json:"port" description:"port"`
+	Address            string `json:"address" description:"地址"`
+	ConsoleURL         string `json:"console_url" description:"控制台 URL"`
+	DataplaneURL       string `json:"dataplane_url" description:"数据面 URL"`
+	MetricsURL         string `json:"metrics_url" description:"metrics URL"`
+	AuthType           string `json:"auth_type" description:"认证类型"`
+	CredentialSecretId string `json:"credential_secret_id" description:"凭证 Secret Id"`
+	Status             string `json:"status" description:"状态"`
+	Enabled            *bool  `json:"enabled" description:"是否启用"`
+	Note               string `json:"note" description:"备注"`
+	Version            string `json:"version" description:"版本"`
+	HealthcheckURL     string `json:"healthcheck_url" description:"健康检查 URL"`
 }
 
 func (r *CreateGatewayRequest) Normalize() {
@@ -247,26 +256,26 @@ func (r *CreateGatewayRequest) ToFacility() *facility.CreateFacilityRequest {
 }
 
 type UpdateGatewayRequest struct {
-	FacilityId         string   `json:"facility_id" description:"设施 Id"`
-	Namespace          string   `json:"-" form:"-"`
-	UpdateBy           string   `json:"-"`
-	Name               string   `json:"name" description:"名称"`
-	Engine             string   `json:"engine" description:"引擎"`
-	ShareMode          string   `json:"share_mode" description:"共享模式"`
-	Protocol           string   `json:"protocol" description:"protocol"`
-	Host               string   `json:"host" description:"host"`
-	Port               int      `json:"port" description:"port"`
-	Address            string   `json:"address" description:"地址"`
-	ConsoleURL         string   `json:"console_url" description:"控制台 URL"`
-	DataplaneURL       string   `json:"dataplane_url" description:"数据面 URL"`
-	MetricsURL         string   `json:"metrics_url" description:"metrics URL"`
-	AuthType           string   `json:"auth_type" description:"认证类型"`
-	CredentialSecretId string   `json:"credential_secret_id" description:"凭证 Secret Id"`
-	Status             string   `json:"status" description:"状态"`
-	Enabled            *bool    `json:"enabled" description:"是否启用"`
-	Note               string   `json:"note" description:"备注"`
-	Version            string   `json:"version" description:"版本"`
-	HealthcheckURL     string   `json:"healthcheck_url" description:"健康检查 URL"`
+	FacilityId         string `json:"facility_id" description:"设施 Id"`
+	Namespace          string `json:"-" form:"-"`
+	UpdateBy           string `json:"-"`
+	Name               string `json:"name" description:"名称"`
+	Engine             string `json:"engine" description:"引擎"`
+	ShareMode          string `json:"share_mode" description:"共享模式"`
+	Protocol           string `json:"protocol" description:"protocol"`
+	Host               string `json:"host" description:"host"`
+	Port               int    `json:"port" description:"port"`
+	Address            string `json:"address" description:"地址"`
+	ConsoleURL         string `json:"console_url" description:"控制台 URL"`
+	DataplaneURL       string `json:"dataplane_url" description:"数据面 URL"`
+	MetricsURL         string `json:"metrics_url" description:"metrics URL"`
+	AuthType           string `json:"auth_type" description:"认证类型"`
+	CredentialSecretId string `json:"credential_secret_id" description:"凭证 Secret Id"`
+	Status             string `json:"status" description:"状态"`
+	Enabled            *bool  `json:"enabled" description:"是否启用"`
+	Note               string `json:"note" description:"备注"`
+	Version            string `json:"version" description:"版本"`
+	HealthcheckURL     string `json:"healthcheck_url" description:"健康检查 URL"`
 }
 
 func (r *UpdateGatewayRequest) Normalize() {

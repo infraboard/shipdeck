@@ -237,7 +237,10 @@ func (c *Client) completeTaskRun(requestID string, req *task.Task) {
 		c.log.Error().Err(sendErr).Msg("创建任务结果消息失败")
 		return
 	}
-	c.writeMessages(out)
+	if err := c.writeMessages(out); err != nil {
+		c.log.Error().Str("task_id", req.Id).Err(err).Msg("发送任务结果失败")
+		return
+	}
 	c.log.Info().Str("task_id", req.Id).Str("request_id", out.GetRequestID()).Str("agent_id", c.AgentId).Msg("任务运行消息已处理")
 }
 

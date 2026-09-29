@@ -5,12 +5,114 @@ import (
 	"strings"
 	"time"
 
+	"github.com/infraboard/shipdeck/server/cmdb/environment"
 	"github.com/infraboard/shipdeck/server/flow/application"
 	"github.com/infraboard/shipdeck/server/flow/artifact"
 
 	"github.com/infraboard/mcube/v2/exception"
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
 )
+
+func environmentType(ctx context.Context, environmentID string) (string, bool) {
+	environmentID = strings.TrimSpace(environmentID)
+	if environmentID == "" {
+		return "", true
+	}
+	if environment.GetService() == nil {
+		return "", false
+	}
+	env, err := environment.GetService().DescribeEnvironment(ctx, environment.NewDescribeEnvironmentRequest(environmentID))
+	if err != nil || env == nil {
+		return "", false
+	}
+	return strings.ToLower(strings.TrimSpace(string(env.Type))), true
+}
+
+type deployVerifyPick struct {
+	matched    map[string]*artifact.EvidenceSummary
+	unresolved map[string]string
+}
+
+func (i *ArtifactServiceImpl) acceptedDeployVerify(ctx context.Context, digest string) deployVerifyPick {
+	pick := deployVerifyPick{
+		matched:    map[string]*artifact.EvidenceSummary{},
+		unresolved: map[string]string{},
+	}
+	digest = strings.TrimSpace(digest)
+	if digest == "" {
+		return pick
+	}
+	type sourceLookup struct {
+		value string
+		known bool
+	}
+	sources := map[string]sourceLookup{}
+	db := datasource.DBFromCtx(ctx)
+	for _, kind := range artifact.DeployVerifyKinds() {
+		var rows []artifact.MiscEvidence
+		err := db.Where("digest = ? AND misc_kind = ? AND status = ?", digest, kind, artifact.EVIDENCE_STATUS_SUCCEEDED).
+			Order("recorded_at DESC").Limit(100).Find(&rows).Error
+		if err != nil {
+			pick.unresolved[kind] = "没读到发布验证记录，不能确认有没有通过"
+			continue
+		}
+		for _, row := range rows {
+			envID, phase, snapshot, targetMode := miscVerifyMeta(row.Payload)
+			var source string
+			resolved := true
+			if envID != "" {
+				look, seen := sources[envID]
+				if !seen {
+					look.value, look.known = environmentType(ctx, envID)
+					sources[envID] = look
+				}
+				source, resolved = artifact.ResolveDeployVerifySource(snapshot, look.value, look.known)
+			}
+			if !resolved {
+				if _, ok := pick.matched[kind]; !ok {
+					pick.unresolved[kind] = "没读到来源环境，不能确认是不是测试或集成"
+				}
+				continue
+			}
+			if !artifact.AcceptDeployVerifyEvidence("prod", kind, string(row.Status), phase, source, targetMode) {
+				continue
+			}
+			pick.matched[kind] = &artifact.EvidenceSummary{
+				Kind:       artifact.EVIDENCE_KIND(kind),
+				Id:         row.Id,
+				Digest:     row.Digest,
+				Status:     row.Status,
+				Summary:    row.Summary,
+				RecordedAt: row.RecordedAt,
+			}
+			delete(pick.unresolved, kind)
+			break
+		}
+	}
+	return pick
+}
+
+func miscVerifyMeta(payload map[string]any) (environmentID, phase, sourceType, targetMode string) {
+	return payloadString(payload, "environment_id"),
+		payloadString(payload, "phase"),
+		payloadString(payload, "environment_type"),
+		payloadString(payload, "target_mode")
+}
+
+func payloadString(payload map[string]any, key string) string {
+	if payload == nil {
+		return ""
+	}
+	v, ok := payload[key]
+	if !ok || v == nil {
+		return ""
+	}
+	s, ok := v.(string)
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(s)
+}
 
 func (i *ArtifactServiceImpl) GetQualityEnvSettings(ctx context.Context, in *artifact.GetQualityEnvSettingsRequest) (*artifact.ArtifactQualityEnvSettings, error) {
 	if in == nil {
@@ -136,6 +238,48 @@ func (i *ArtifactServiceImpl) EvaluateQuality(ctx context.Context, in *artifact.
 	}
 	// Latest 已优先 succeeded；评估直接使用，避免 History 窗口漏掉成功证据
 	latest := bundle.Latest
+	if latest == nil {
+		latest = map[string]*artifact.EvidenceSummary{}
+	}
+	targetType, known := environmentType(ctx, envID)
+	switch {
+	case !known:
+		for _, rule := range profile.Rules {
+			if !artifact.IsDeployVerifyKind(string(rule.Kind)) || !rule.Require {
+				continue
+			}
+			latest[string(rule.Kind)] = &artifact.EvidenceSummary{
+				Kind:    rule.Kind,
+				Status:  artifact.EVIDENCE_STATUS_FAILED,
+				Summary: "没读到目标环境类型，不能确认是不是生产",
+			}
+		}
+	case !strings.EqualFold(targetType, "prod"):
+		profile = artifact.ProfileWithoutDeployVerify(profile)
+	default:
+		pick := i.acceptedDeployVerify(ctx, art.Digest)
+		for kind, ev := range pick.matched {
+			latest[kind] = ev
+		}
+		if profile != nil {
+			for _, rule := range profile.Rules {
+				kind := string(rule.Kind)
+				if !artifact.IsDeployVerifyKind(kind) || !rule.Require {
+					continue
+				}
+				if _, ok := latest[kind]; ok {
+					continue
+				}
+				if msg := pick.unresolved[kind]; msg != "" {
+					latest[kind] = &artifact.EvidenceSummary{
+						Kind:    rule.Kind,
+						Status:  artifact.EVIDENCE_STATUS_FAILED,
+						Summary: msg,
+					}
+				}
+			}
+		}
+	}
 
 	eval := &artifact.ArtifactQualityEval{
 		ArtifactId:    art.Id,

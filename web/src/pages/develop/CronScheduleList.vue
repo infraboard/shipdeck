@@ -80,7 +80,13 @@
                   <a class="primary-link" href="javascript:;" @click.prevent="goDetail(record)">
                     {{ record.name }}
                   </a>
-                  <div class="muted-text">{{ record.cron_expr }}</div>
+                  <div class="muted-text">
+                    {{ record.cron_expr }}
+                    <template v-if="record.namespace && record.namespace !== 'default'">
+                      · <code>{{ record.namespace }}</code>
+                    </template>
+                    <template v-if="record.is_public"> · 公开</template>
+                  </div>
                 </div>
               </template>
               <template #enabled="{ record }">

@@ -172,12 +172,26 @@ func (i *TaskServiceImpl) expandSecretInputParams(ctx context.Context, in *task.
 		ResourceName:        resourceName,
 		ResourceNameAliases: aliases,
 		Params:              in.InputParams,
+		// 资产同步 / 定时资源同步会同时注入 delivery（devops_api_token）与 ops（cloud_account）Secret
+		AllowCrossDomain: allowTaskSecretCrossDomain(in),
 	})
 	if err != nil {
 		return err
 	}
 	in.InputParams = expanded
 	return nil
+}
+
+func allowTaskSecretCrossDomain(in *task.Task) bool {
+	if in == nil || in.Label == nil {
+		return false
+	}
+	switch strings.TrimSpace(in.Label["source"]) {
+	case "asset_sync", "cron_schedule":
+		return true
+	default:
+		return false
+	}
 }
 
 // restoreSecretInputParamsTemplate 仅把仍含 Secret 引用的键还原为模板，避免明文入库。

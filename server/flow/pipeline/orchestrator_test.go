@@ -30,12 +30,16 @@ func (m *memRunner) RunTask(ctx context.Context, in *task.Task) (*task.Task, err
 type memStore struct {
 	pipelines int
 	tasks     int
+	saved     []string
 	// claimRejectIDs：ClaimTaskRunning 对这些 id 返回 claimed=false（模拟并发已被领取）
 	claimRejectIDs map[string]bool
 }
 
 func (m *memStore) SaveTask(ctx context.Context, t *task.Task) error {
 	m.tasks++
+	if t != nil {
+		m.saved = append(m.saved, t.Id)
+	}
 	return nil
 }
 
@@ -347,5 +351,40 @@ func TestOrchestratorAdvance_OccupancyKeepsPipelineRunning(t *testing.T) {
 	}
 	if len(p.CurrentRunningTaskIds) != 1 || p.CurrentRunningTaskIds[0] != "1" {
 		t.Fatalf("running=%v", p.CurrentRunningTaskIds)
+	}
+}
+
+func TestAdvanceDoesNotRewriteUnchangedSiblings(t *testing.T) {
+	ignore := false
+	p := NewPipelineTask(NewRunPipelineRequest())
+	p.Tasks = []*task.Task{
+		{TaskSpec: task.TaskSpec{Id: "push", Name: "push_0", IgnoreError: &ignore}, TaskStatus: task.TaskStatus{Status: task.STATUS_SUCCESS}},
+		{TaskSpec: task.TaskSpec{Id: "reg", Name: "register_0", DependsTasks: []string{"push_0"}, WhenCondition: "never", IgnoreError: &ignore}, TaskStatus: task.TaskStatus{Status: task.STATUS_PENDDING}},
+		{TaskSpec: task.TaskSpec{Id: "sibling", Name: "push_1", IgnoreError: &ignore}, TaskStatus: task.TaskStatus{Status: task.STATUS_RUNNING}},
+	}
+	p.MarkedRunning()
+
+	store := &memStore{}
+	orch := &Orchestrator{Runner: &memRunner{}, Tasks: store, Pipelines: store}
+	if err := orch.Advance(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	reg := p.GetTaskById("reg")
+	if reg.Status != task.STATUS_SKIP {
+		t.Fatalf("when=never should skip register, got %s", reg.Status)
+	}
+	for _, id := range store.saved {
+		if id == "push" || id == "sibling" {
+			t.Fatalf("unchanged task %s was saved: %v", id, store.saved)
+		}
+	}
+	found := false
+	for _, id := range store.saved {
+		if id == "reg" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("skipped register was not persisted: %v", store.saved)
 	}
 }

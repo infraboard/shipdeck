@@ -14,6 +14,7 @@ const (
 	SurfacePipelineTaskFailed Surface = "pipeline_task_failed"
 	SurfaceReleaseSession     Surface = "release_session"
 	SurfaceArtifactQuality    Surface = "artifact_quality"
+	SurfaceVerifyReport       Surface = "verify_report"
 	SurfaceAlertChange        Surface = "alert_change"
 	SurfaceGeneric            Surface = "generic"
 	SurfaceChatOps            Surface = "chatops"
@@ -25,7 +26,7 @@ func ParseSurface(v string) (Surface, error) {
 	s := Surface(strings.TrimSpace(v))
 	switch s {
 	case SurfacePipelineTaskFailed, SurfaceReleaseSession, SurfaceArtifactQuality,
-		SurfaceAlertChange, SurfaceGeneric, SurfaceChatOps:
+		SurfaceVerifyReport, SurfaceAlertChange, SurfaceGeneric, SurfaceChatOps:
 		return s, nil
 	default:
 		return "", fmt.Errorf("unsupported surface: %s", v)

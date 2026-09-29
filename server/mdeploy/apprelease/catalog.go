@@ -3,21 +3,22 @@ package apprelease
 import "github.com/infraboard/shipdeck/server/pkg/catalog"
 
 type ApplicationReleaseCatalog struct {
-	Statuses           []*catalog.Option `json:"statuses"`
-	Outcomes           []*catalog.Option `json:"outcomes"`
-	StageStatuses      []*catalog.Option `json:"stage_statuses"`
-	Admissions         []*catalog.Option `json:"admissions"`
-	PathProfiles       []*catalog.Option `json:"path_profiles"`
-	ChangeKinds        []*catalog.Option `json:"change_kinds"`
-	TrackKeys          []*catalog.Option `json:"track_keys"`
-	TrackStatuses      []*catalog.Option `json:"track_statuses"`
-	ExecutionModes     []*catalog.Option `json:"execution_modes"`
-	RemediationModes   []*catalog.Option `json:"remediation_modes"`
-	RemediationStatuses []*catalog.Option `json:"remediation_statuses"`
+	Statuses                  []*catalog.Option `json:"statuses"`
+	Outcomes                  []*catalog.Option `json:"outcomes"`
+	StageStatuses             []*catalog.Option `json:"stage_statuses"`
+	Admissions                []*catalog.Option `json:"admissions"`
+	PathProfiles              []*catalog.Option `json:"path_profiles"`
+	ChangeKinds               []*catalog.Option `json:"change_kinds"`
+	TrackKeys                 []*catalog.Option `json:"track_keys"`
+	ReleasePhases             []*catalog.Option `json:"release_phases"`
+	TrackStatuses             []*catalog.Option `json:"track_statuses"`
+	ExecutionModes            []*catalog.Option `json:"execution_modes"`
+	RemediationModes          []*catalog.Option `json:"remediation_modes"`
+	RemediationStatuses       []*catalog.Option `json:"remediation_statuses"`
 	MemberRemediationStatuses []*catalog.Option `json:"member_remediation_statuses"`
-	ApprovalProviders  []*catalog.Option `json:"approval_providers"`
-	ApprovalStatuses   []*catalog.Option `json:"approval_statuses"`
-	CDBlockers         []*catalog.Option `json:"cd_blockers"`
+	ApprovalProviders         []*catalog.Option `json:"approval_providers"`
+	ApprovalStatuses          []*catalog.Option `json:"approval_statuses"`
+	CDBlockers                []*catalog.Option `json:"cd_blockers"`
 }
 
 func DefaultApplicationReleaseCatalog() *ApplicationReleaseCatalog {
@@ -89,9 +90,26 @@ func DefaultApplicationReleaseCatalog() *ApplicationReleaseCatalog {
 				catalog.Hint("同单同时带制品与配置发布号"),
 			),
 		},
+		ReleasePhases: []*catalog.Option{
+			catalog.Opt(string(RELEASE_PHASE_PRE), "预发",
+				catalog.Hint("打本环境的预发单元，不接公网主流量"),
+			),
+			catalog.Opt(string(RELEASE_PHASE_GRAY), "灰度",
+				catalog.Hint("选定用户打到候选，主流量仍是旧版本"),
+			),
+			catalog.Opt(string(RELEASE_PHASE_FORMAL), "正式",
+				catalog.Hint("主流量切到本次版本。不能关闭，排在最后"),
+			),
+		},
 		TrackKeys: []*catalog.Option{
-			catalog.Opt(string(TRACK_KEY_E2E), "功能/E2E",
-				catalog.Hint("业务回归或端到端验证"),
+			catalog.Opt(string(TRACK_KEY_FUNCTIONAL), "功能",
+				catalog.Hint("业务功能，可带桩。按服务，配了套件位置才出现"),
+			),
+			catalog.Opt(string(TRACK_KEY_API), "接口",
+				catalog.Hint("该服务自己的接口契约"),
+			),
+			catalog.Opt(string(TRACK_KEY_E2E), "端到端",
+				catalog.Hint("跨服务的用户旅程，对着环境入口或候选"),
 			),
 			catalog.Opt(string(TRACK_KEY_LOADTEST), "压测",
 				catalog.Hint("性能/容量验证（可并行环境，本切片仅手工决裁）"),

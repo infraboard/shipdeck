@@ -832,6 +832,8 @@ mflow_artifact_evidence_misc
 
 新能力若开始要做列级阈值 / 高频筛选 → **升级为独立分型表**，misc 停写该类 kind。
 
+验证轨（功能 / 接口 / E2E / 集成 / 压测 / 环境侧 DAST）的报告也走这张 misc 表，`misc_kind` 为 `functional` / `api` / `e2e` / `integration` / `loadtest` / `dast`。挂 **digest**，正文在对象存储。对着已部署环境跑的记录必须带 `environment_id` 与 `target_url`，供下一环境门禁按来源环境类型读取。集成测试若调用了本次未发布的服务，那些服务不新写证据行，只记在 payload 的 `peers` 里。不进入核心六项，也不替代 `sast` / `sca` / `image_scan`。生产门禁可以另选 `e2e` / `integration` / `dast` / `loadtest`，只认来源是 test 或 staging、阶段是正式、入口是公网的成功记录。候选或预发入口不算。不改六项默认阈值，也不把压测数字当成生产容量。执行与预填见 [apprelease/DESIGN.md](../../mdeploy/apprelease/DESIGN.md) §4.6.3、§4.6.9、§4.6.10。
+
 #### kind 目录（catalog，非业务表亦可）
 
 `GET /artifact/catalog` 增加 `evidence_kinds[]`：`value` / `label` / `table` / `summary_fields`。前端详情 Tab、门禁配置下拉都走 catalog（**禁止前端写死 OPTIONS**）。

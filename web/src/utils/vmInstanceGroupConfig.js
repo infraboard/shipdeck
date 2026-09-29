@@ -19,6 +19,7 @@ export function extractVmInstanceGroupView(unit) {
     healthcheck: {
       type: hc.type || 'tcp',
       port: hc.port || exp.ports?.[0]?.target_port || exp.ports?.[0]?.port || 8080,
+      path: hc.path || '',
       summary: formatHealthcheckSummary(hc, exp),
     },
     exposure: {
@@ -36,6 +37,11 @@ export function extractVmInstanceGroupView(unit) {
 export function formatHealthcheckSummary(healthcheck = {}, exposure = {}) {
   const type = healthcheck.type || 'tcp'
   const port = healthcheck.port || exposure.ports?.[0]?.target_port || exposure.ports?.[0]?.port
+  const path = String(healthcheck.path || '').trim()
+  if (type === 'http') {
+    const shown = path || '/healthz'
+    return port ? `HTTP ${shown} · 端口 ${port}` : `HTTP ${shown}`
+  }
   if (!port) return `${type.toUpperCase()} 检查`
   return `${type.toUpperCase()} · 端口 ${port}`
 }
@@ -65,6 +71,7 @@ export function buildDefaultVmInstanceGroupYaml({
   memoryRequest = '',
   healthcheckType = 'tcp',
   healthcheckPort = 8080,
+  healthcheckPath = '',
 } = {}) {
   const app = String(name || 'app').trim() || 'app'
   const hg = String(hostGroupId || '').trim()
@@ -75,6 +82,8 @@ export function buildDefaultVmInstanceGroupYaml({
   const reps = Number.isFinite(Number(replicas)) ? Math.max(0, Number(replicas)) : 1
   const hcPort = Number(healthcheckPort) || 8080
   const hcType = String(healthcheckType || 'tcp')
+  const hcPath = String(healthcheckPath || '').trim()
+  const hcPathLine = hcType === 'http' && hcPath ? `\n    path: ${hcPath}` : ''
   const resBlock =
     cpuRequest || memoryRequest
       ? `  resources:
@@ -100,6 +109,6 @@ spec:
     equal: true
 ${resBlock}  healthcheck:
     type: ${hcType}
-    port: ${hcPort}
+    port: ${hcPort}${hcPathLine}
 `
 }

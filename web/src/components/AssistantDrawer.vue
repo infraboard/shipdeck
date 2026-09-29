@@ -141,6 +141,7 @@ const surfaceLabel = computed(() => {
   if (s === 'pipeline_task_failed') return '场景：流水线失败解释'
   if (s === 'release_session') return '场景：发布会话'
   if (s === 'artifact_quality') return '场景：制品门禁'
+  if (s === 'verify_report') return '场景：验证报告'
   if (s === 'alert_change') return '场景：告警变更关联'
   if (s === 'generic') return '场景：全局助手'
   if (s) return `场景：${s}`

@@ -18,6 +18,7 @@ const (
 	AssetSyncLabelSourceValue   = "asset_sync"
 	AssetSyncLabelEnvironmentID = "environment_id"
 	AssetSyncLabelEnvironment   = "environment"
+	AssetSyncLabelEnvironmentNS = "environment_namespace"
 	AssetSyncLabelChannel       = "channel"
 	AssetSyncLabelChannelKind   = "channel_kind"
 	AssetSyncLabelJob           = "job"
@@ -114,6 +115,8 @@ type RunAssetSyncRequest struct {
 	// AgentEnvName Agent 标签环境（agent_lable.env_name）
 	AgentEnvName string `json:"agent_env_name" description:"AgentEnvName Agent 标签环境（agent_lable.env_name）"`
 	DryRun       bool   `json:"dry_run" description:"dry run"`
+	// ExtraInputParams 覆盖/注入 Job 入参（仅当 Job 声明了同名参数时写入，如 facility_ref）
+	ExtraInputParams map[string]string `json:"extra_input_params,omitempty" description:"ExtraInputParams 覆盖/注入 Job 入参"`
 }
 
 func (r *RunAssetSyncRequest) Normalize() {

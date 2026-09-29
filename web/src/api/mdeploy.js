@@ -5,6 +5,8 @@ const DC = '/api/devops-server/v1/deploy_config'
 const MDEPLOY_API = {
   DeployUnitList: (params) => client.get('/api/devops-server/v1/deploy_unit', { params }),
   DeployUnitDetail: (id) => client.get(`/api/devops-server/v1/deploy_unit/${id}`),
+  DeployUnitGatewayCheck: (id) =>
+    client.post(`/api/devops-server/v1/deploy_unit/${id}/gateway_check`, {}),
   DeployUnitCatalog: () => client.get('/api/devops-server/v1/deploy_unit/catalog'),
   CreateDeployUnit: (data) => client.post('/api/devops-server/v1/deploy_unit', data),
   UpdateDeployUnit: (id, data) => client.put(`/api/devops-server/v1/deploy_unit/${id}`, data),
@@ -160,6 +162,8 @@ const MDEPLOY_API = {
     client.post(`/api/devops-server/v1/release_program/${id}/cancel`, data || {}),
   ReleaseProgramSyncEntryGateway: (id, data) =>
     client.post(`/api/devops-server/v1/release_program/${id}/sync_entry_gateway`, data || {}),
+  ReleaseProgramUpdateDyePolicy: (id, data) =>
+    client.put(`/api/devops-server/v1/release_program/${id}/dye_policy`, data || {}),
 
   ReleaseSessionInjectPreview: (id, params) =>
     client.get(`/api/devops-server/v1/release_session/${id}/inject_preview`, { params }),
@@ -263,6 +267,11 @@ const MDEPLOY_API = {
   ApplicationReleaseSetTracks: (id, stageKey, data) =>
     client.put(
       `/api/devops-server/v1/application_release/${id}/stages/${encodeURIComponent(stageKey)}/tracks`,
+      data || {},
+    ),
+  ApplicationReleaseRunTrack: (id, stageKey, trackKey, data) =>
+    client.post(
+      `/api/devops-server/v1/application_release/${id}/stages/${encodeURIComponent(stageKey)}/tracks/${encodeURIComponent(trackKey)}/run`,
       data || {},
     ),
   ApplicationReleaseDecideTrack: (id, stageKey, trackKey, data) =>

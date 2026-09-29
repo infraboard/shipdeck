@@ -4,14 +4,54 @@ import "github.com/infraboard/shipdeck/server/pkg/catalog"
 
 // CatalogResponse 应用/服务字典（GET /application/catalog）。
 type CatalogResponse struct {
-	Criticalities []*catalog.Option `json:"criticalities" description:"关键级枚举"`
+	Criticalities  []*catalog.Option `json:"criticalities" description:"关键级枚举"`
 	Statuses       []*catalog.Option `json:"statuses" description:"状态枚举"`
+	SuiteLocations []*catalog.Option `json:"suite_locations" description:"套件位置种类。group=application|service；detail 含 critical 或 high 表示该关键级要标出空位置，含 agent 表示可选 Agent 环境"`
 }
 
 func DefaultCatalog() *CatalogResponse {
 	return &CatalogResponse{
-		Criticalities: CriticalityOptions(),
+		Criticalities:  CriticalityOptions(),
 		Statuses:       StatusOptions(),
+		SuiteLocations: SuiteLocationOptions(),
+	}
+}
+
+func SuiteLocationOptions() []*catalog.Option {
+	return []*catalog.Option{
+		catalog.Opt(SUITE_E2E, "端到端",
+			catalog.Group("application"),
+			catalog.Detail("critical"),
+			catalog.Desc("跨服务的用户旅程。目录留空表示还没配；仓库根目录填 ."),
+		),
+		catalog.Opt(SUITE_INTEGRATION, "集成",
+			catalog.Group("application"),
+			catalog.Detail("critical"),
+			catalog.Desc("多个服务一起测。可填本仓库子目录，或另一个仓库地址。"),
+		),
+		catalog.Opt(SUITE_LOADTEST, "压测",
+			catalog.Group("application"),
+			catalog.Detail("high agent"),
+			catalog.Desc("容量与延迟。可指定和构建分开的 Agent 环境。"),
+		),
+		catalog.Opt(SUITE_SECURITY, "安全",
+			catalog.Group("application"),
+			catalog.Detail("high agent"),
+			catalog.Desc("对着环境入口做安全扫描。构建期的代码扫描不在这里。"),
+		),
+		catalog.Opt(SUITE_UNIT_TEST, "单元测试",
+			catalog.Group("service"),
+			catalog.Desc("只告诉构建任务去哪找单测，不进入发版验证。"),
+		),
+		catalog.Opt(SUITE_FUNCTIONAL, "功能",
+			catalog.Group("service"),
+			catalog.Desc("这个服务的业务功能，可以带桩。"),
+		),
+		catalog.Opt(SUITE_API, "接口",
+			catalog.Group("service"),
+			catalog.Detail("critical"),
+			catalog.Desc("这个服务自己的接口契约。"),
+		),
 	}
 }
 

@@ -112,6 +112,21 @@ func (i *ReleaseSessionServiceImpl) provisionEphemeralGrayUnit(ctx context.Conte
 	return i.saveSession(ctx, sess)
 }
 
+// ReleaseHeldGrayUnit 发版单打开下一阶段时，释放灰度阶段办结后仍留着的临时槽。
+func (i *ReleaseSessionServiceImpl) ReleaseHeldGrayUnit(ctx context.Context, namespace, sessionID, operator string) error {
+	sess, err := i.getByID(ctx, sessionID, namespace)
+	if err != nil || sess == nil {
+		return err
+	}
+	if strings.TrimSpace(sess.Progress.EphemeralGrayUnitId) == "" {
+		return nil
+	}
+	if err := i.releaseEphemeralGrayUnit(ctx, sess, operator); err != nil {
+		return err
+	}
+	return i.saveSession(ctx, sess)
+}
+
 // releaseEphemeralGrayUnit 释放灰度旁路与临时单元；失败时保留 EphemeralGrayUnitId 便于重试。
 func (i *ReleaseSessionServiceImpl) releaseEphemeralGrayUnit(ctx context.Context, sess *releasesession.ReleaseSession, operator string) error {
 	if sess == nil {

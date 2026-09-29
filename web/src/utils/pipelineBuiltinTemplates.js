@@ -3,6 +3,7 @@
  * 导入链路与本地文件导入相同：parse → session draft → 新建编辑器。
  */
 import sharedCi from '@pipeline-templates/_shared/ci-image.pipeline.json'
+import artifactPromote from '@pipeline-templates/_shared/artifact-promote.pipeline.json'
 import goCi from '@pipeline-templates/go/ci-image.pipeline.json'
 import javaCi from '@pipeline-templates/java/ci-image.pipeline.json'
 import nodeCi from '@pipeline-templates/node/ci-image.pipeline.json'
@@ -25,6 +26,16 @@ import { parsePipelineImportText } from '@/utils/pipelineImportExport'
 
 /** @type {BuiltinPipelineTemplate[]} */
 export const PIPELINE_BUILTIN_TEMPLATES = [
+  {
+    id: 'artifact-promote',
+    title: '制品晋升',
+    hint: '同一 digest 推仓库再登记到目标环境；一次最多 8 个服务',
+    catalog: '*',
+    catalogLabel: '通用',
+    badge: '晋',
+    accent: '#722ED1',
+    raw: artifactPromote,
+  },
   {
     id: 'shared-ci-image',
     title: '仅镜像 CI（跨语言）',

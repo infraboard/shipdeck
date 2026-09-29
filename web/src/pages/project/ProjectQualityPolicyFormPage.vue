@@ -212,6 +212,23 @@
                         </template>
                       </a-row>
                     </div>
+                    <template v-if="editForm.deployVerify.length">
+                      <a-divider orientation="left">发布验证</a-divider>
+                      <p class="rule-hint">
+                        只在生产环境生效。认测试或集成环境里、正式阶段公网入口的成功证据。预发和灰度不算，压测数字不当成容量。
+                      </p>
+                      <p v-if="!verifyCatalogReady" class="rule-hint">当前接口还不能保存这些选项。重新编译服务后再勾选。</p>
+                      <div
+                        v-for="rule in editForm.deployVerify"
+                        :key="rule.kind"
+                        class="rule-block"
+                      >
+                        <a-checkbox v-model="rule.require" :disabled="!verifyCatalogReady">
+                          {{ deployVerifyKindLabel(rule.kind) }}
+                        </a-checkbox>
+                        <code>{{ rule.kind }}</code>
+                      </div>
+                    </template>
                   </a-form>
                 </div>
               </a-tab-pane>
@@ -232,9 +249,13 @@ import API from '@/api'
 import PermAction from '@/components/PermAction.vue'
 import { useFootprintBack } from '@/composables/useFootprintBack'
 import {
+  ARTIFACT_DEPLOY_VERIFY_KIND_OPTIONS,
   ARTIFACT_EVIDENCE_KIND_OPTIONS,
+  deployVerifyKindLabel,
   ensureArtifactCatalog,
   evidenceKindLabel,
+  mergeQualityRules,
+  splitQualityRules,
 } from '@/utils/artifact'
 import { criticalityLabel, ensureApplicationCatalog } from '@/utils/application'
 
@@ -249,12 +270,13 @@ const { goBack } = useFootprintBack({
 
 const loading = ref(false)
 const submitting = ref(false)
+const verifyCatalogReady = ref(false)
 const namespaceSnapshot = ref(null)
 const mode = ref('inherit')
 const systemBaseline = ref([])
 const profiles = ref([])
 const activeCrit = ref('medium')
-const editForm = ref({ name: '', enabled: true, rules: [] })
+const editForm = ref({ name: '', enabled: true, rules: [], deployVerify: [] })
 
 const nsTag = computed(() => namespaceSnapshot.value?.name || namespaceSnapshot.value?.code || '')
 const submitBlockReason = computed(() => {
@@ -298,12 +320,15 @@ const ensureRules = (rules) => {
 }
 
 const cloneBaselineToProfiles = (baseline) =>
-  (baseline || []).map((p) => ({
-    criticality: p.criticality,
-    name: p.name || '',
-    enabled: p.enabled !== false,
-    rules: ensureRules(p.rules),
-  }))
+  (baseline || []).map((p) => {
+    const split = splitQualityRules(p.rules)
+    return {
+      criticality: p.criticality,
+      name: p.name || '',
+      enabled: p.enabled !== false,
+      rules: mergeQualityRules(ensureRules(split.rules), split.deployVerify),
+    }
+  })
 
 const flushActiveToProfiles = () => {
   const idx = profiles.value.findIndex((p) => p.criticality === activeCrit.value)
@@ -312,15 +337,17 @@ const flushActiveToProfiles = () => {
     ...profiles.value[idx],
     name: editForm.value.name,
     enabled: editForm.value.enabled,
-    rules: editForm.value.rules,
+    rules: mergeQualityRules(editForm.value.rules, editForm.value.deployVerify),
   }
 }
 
 const loadProfileIntoForm = (p) => {
+  const split = splitQualityRules(p?.rules)
   editForm.value = {
     name: p?.name || '',
     enabled: p?.enabled !== false,
-    rules: ensureRules(p?.rules),
+    rules: ensureRules(split.rules),
+    deployVerify: split.deployVerify,
   }
 }
 
@@ -377,6 +404,7 @@ const loadDetail = async () => {
   loading.value = true
   try {
     await Promise.all([ensureArtifactCatalog(), ensureApplicationCatalog()])
+    verifyCatalogReady.value = ARTIFACT_DEPLOY_VERIFY_KIND_OPTIONS.length > 0
     const ns = await API.mcenter.NamespaceDetail(namespaceId.value)
     namespaceSnapshot.value = ns
     const policy = await API.flow.SpaceQualityPolicyDescribe({ namespace: ns.code })
@@ -387,7 +415,7 @@ const loadDetail = async () => {
         criticality: p.criticality,
         name: p.name || '',
         enabled: p.enabled !== false,
-        rules: ensureRules(p.rules),
+        rules: p.rules || [],
       }))
     } else {
       profiles.value = []

@@ -59,7 +59,7 @@ DeployUnit.Target
 
 | 类别 | kind | 计入完整度 |
 |------|------|------------|
-| 推荐 | `kubernetes` / `gateway` / `dns` / `jump_server` / `monitor` / `registry` / `log` / `secret_store` | 是（≥1） |
+| 推荐 | `kubernetes` / `gateway` / `dns`（平台 DNS API 接入，Zone/RR 见 [域名管理](../domain/DESIGN.md)） / `jump_server` / `monitor` / `registry` / `log` / `secret_store` | 是（≥1） |
 | 可选 | `database` / `cache` / `mq` / `artifact` / `ci` / **`object_storage`** | 否 |
 | 其他 | `other` | 否 |
 

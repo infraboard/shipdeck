@@ -82,6 +82,8 @@ const (
 	PermCmdbFacilityManage = "cmdb.facility:manage"
 	PermCmdbResourceRead   = "cmdb.resource:read"
 	PermCmdbResourceManage = "cmdb.resource:manage"
+	PermCmdbDomainRead     = "cmdb.domain:read"
+	PermCmdbDomainManage   = "cmdb.domain:manage"
 
 	PermAiAssistantRead   = "ai.assistant:read"
 	PermAiAssistantChat   = "ai.assistant:chat"

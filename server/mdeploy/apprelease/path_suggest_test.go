@@ -65,6 +65,31 @@ func TestSuggestTargetPathEmpty(t *testing.T) {
 	}
 }
 
+func TestSuggestTargetPathHotfixSkipsPre(t *testing.T) {
+	t.Parallel()
+	envs := []PathEnvCandidate{
+		{Id: "pre", Name: "pre", Type: "pre"},
+		{Id: "s", Name: "staging", Type: "staging"},
+	}
+	res := SuggestTargetPathFromEnvs(PATH_PROFILE_HOTFIX, envs)
+	if len(res.Items) != 1 || res.Items[0].Type != "staging" {
+		t.Fatalf("hotfix should not land on a pre environment: %#v", res.Items)
+	}
+}
+
+func TestSuggestTargetPathSkipsPreEnvironment(t *testing.T) {
+	t.Parallel()
+	envs := []PathEnvCandidate{
+		{Id: "d", Name: "dev", Type: "dev"},
+		{Id: "pre", Name: "pre", Type: "pre"},
+		{Id: "p", Name: "prod", Type: "prod"},
+	}
+	res := SuggestTargetPathFromEnvs(PATH_PROFILE_STANDARD, envs)
+	if len(res.Items) != 2 || res.Items[0].Type != "dev" || res.Items[1].Type != "prod" {
+		t.Fatalf("pre is not a path station: %#v", res.Items)
+	}
+}
+
 func TestSuggestTargetPathCustomOrder(t *testing.T) {
 	t.Parallel()
 	envs := []PathEnvCandidate{

@@ -7,6 +7,7 @@ import API from '@/api'
 import { createCatalogLoader, labelOf, replaceArray } from '@/utils/catalogLoader'
 
 export const SERVICE_CRITICALITY_OPTIONS = reactive([])
+export const SUITE_LOCATION_OPTIONS = reactive([])
 
 const loader = createCatalogLoader(
   () => API.flow.ApplicationCatalog(),
@@ -18,6 +19,7 @@ const loader = createCatalogLoader(
         desc: o.description || o.desc || '',
       })),
     )
+    replaceArray(SUITE_LOCATION_OPTIONS, data.suite_locations || [])
   },
 )
 
@@ -34,6 +36,20 @@ export function criticalityColor(value) {
   const v = String(value || '').trim().toLowerCase() || 'medium'
   const hit = SERVICE_CRITICALITY_OPTIONS.find((o) => o.value === v)
   return hit?.color || 'arcoblue'
+}
+
+export function suiteLocationOptions(group) {
+  return SUITE_LOCATION_OPTIONS.filter((item) => item.group === group)
+}
+
+export function strictestCriticality(levels) {
+  const rank = { low: 1, medium: 2, high: 3, critical: 4 }
+  let best = ''
+  for (const raw of levels || []) {
+    const level = String(raw || '').trim().toLowerCase()
+    if ((rank[level] || 0) > (rank[best] || 0)) best = level
+  }
+  return best || 'medium'
 }
 
 export function criticalityDesc(value) {

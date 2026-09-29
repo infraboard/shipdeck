@@ -7,8 +7,8 @@ import (
 )
 
 const (
-	blockerSessionTypeAmbiguous  = "session_type_ambiguous"
-	blockerShapeSessionMismatch   = "shape_session_mismatch"
+	blockerSessionTypeAmbiguous = "session_type_ambiguous"
+	blockerShapeSessionMismatch = "shape_session_mismatch"
 )
 
 // OpenSessionArchive 开执行用的单元档案（不依赖 DeployUnit 避免循环）。

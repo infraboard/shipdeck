@@ -67,10 +67,26 @@ func (o *Orchestrator) Advance(ctx context.Context, p *PipelineTask) error {
 		}
 
 		evalCtx := &dag.EvalContext{Params: p.Params.ToAnyMap()}
+		before := make(map[string]task.STATUS, len(p.Tasks))
+		for _, t := range p.Tasks {
+			if t == nil {
+				continue
+			}
+			before[t.Id] = t.Status
+		}
 		next := d.GetNextRunnableTasks(evalCtx)
 
-		// when 评估可能导致部分节点变为 skipped，需落库
-		if err := o.persistTaskStatuses(ctx, p.Tasks); err != nil {
+		// when 评估只改本轮被跳过的节点。全量 Save 会用这份过期快照盖掉并行步骤刚写入的终态和输出。
+		changed := make([]*task.Task, 0)
+		for _, t := range p.Tasks {
+			if t == nil {
+				continue
+			}
+			if before[t.Id] != t.Status {
+				changed = append(changed, t)
+			}
+		}
+		if err := o.persistTaskStatuses(ctx, changed); err != nil {
 			return err
 		}
 

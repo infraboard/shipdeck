@@ -41,6 +41,9 @@ func shouldOfferSyncGatewayTag(sess *ReleaseSession) bool {
 	if !sessionTypesWithReleaseTag(sess.SessionType) {
 		return false
 	}
+	if sess.ProgramID() != "" {
+		return false
+	}
 	return strings.TrimSpace(sess.Progress.ReleaseTag) != "" && strings.TrimSpace(sess.LaneId) != ""
 }
 

@@ -397,7 +397,7 @@ func renderProbeBlock(ks map[string]any, targetPort int) string {
 	}
 	var lines []string
 	if probeEnabled(raw, "readiness") {
-		path := probePath(raw, "readiness", "/health")
+		path := probePath(raw, "readiness", DefaultProbePath)
 		port := probePort(raw, "readiness", targetPort)
 		lines = append(lines, fmt.Sprintf(`          readinessProbe:
             httpGet:
@@ -408,7 +408,7 @@ func renderProbeBlock(ks map[string]any, targetPort int) string {
 `, path, port))
 	}
 	if probeEnabled(raw, "liveness") {
-		path := probePath(raw, "liveness", "/health")
+		path := probePath(raw, "liveness", DefaultProbePath)
 		port := probePort(raw, "liveness", targetPort)
 		lines = append(lines, fmt.Sprintf(`          livenessProbe:
             httpGet:

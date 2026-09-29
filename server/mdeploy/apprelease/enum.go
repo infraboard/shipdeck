@@ -21,11 +21,31 @@ const (
 type TRACK_KEY string
 
 const (
+	TRACK_KEY_FUNCTIONAL  TRACK_KEY = "functional"
+	TRACK_KEY_API         TRACK_KEY = "api"
 	TRACK_KEY_E2E         TRACK_KEY = "e2e"
 	TRACK_KEY_LOADTEST    TRACK_KEY = "loadtest"
 	TRACK_KEY_SECURITY    TRACK_KEY = "security"
 	TRACK_KEY_INTEGRATION TRACK_KEY = "integration"
 	TRACK_KEY_CUSTOM      TRACK_KEY = "custom"
+)
+
+// RELEASE_PHASE 环境里面的发布阶段。正式不能关，排在最后。
+type RELEASE_PHASE string
+
+const (
+	RELEASE_PHASE_PRE    RELEASE_PHASE = "pre"
+	RELEASE_PHASE_GRAY   RELEASE_PHASE = "gray"
+	RELEASE_PHASE_FORMAL RELEASE_PHASE = "formal"
+)
+
+// TRACK_STEP 验证轨挂在哪一个发布阶段。空和 stage 读作正式（旧单）。
+type TRACK_STEP string
+
+const (
+	TRACK_STEP_STAGE  TRACK_STEP = "stage"
+	TRACK_STEP_GRAY   TRACK_STEP = "gray"
+	TRACK_STEP_FORMAL TRACK_STEP = "formal"
 )
 
 // TRACK_STATUS 验证轨状态

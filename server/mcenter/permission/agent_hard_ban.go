@@ -42,7 +42,7 @@ func IsAgentHardBanPerm(code string) bool {
 // AgentDebugExtraPerms Debug 运行时注入的全局只读（不进空间角色包，避免打破 scheme1 作用域拆分）。
 // 供 MCP 列环境 / resolve_facility；不含 cmdb.*:manage。
 func AgentDebugExtraPerms() []string {
-	return []string{PermCmdbEnvRead, PermCmdbFacilityRead, PermCmdbResourceRead}
+	return []string{PermCmdbEnvRead, PermCmdbFacilityRead, PermCmdbResourceRead, PermCmdbDomainRead}
 }
 
 // IntersectAgentHardBan 返回 codes 中命中硬禁的子集。

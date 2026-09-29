@@ -37,6 +37,7 @@ export function parseVmInstanceGroupYaml(yamlText) {
     healthcheck: {
       type: hc.type || 'tcp',
       port: hc.port || 8080,
+      path: hc.path || '',
     },
   }
 }
@@ -57,6 +58,7 @@ export function renderVmInstanceGroupYaml(unit, visual) {
     memoryRequest: visual.resources?.memory_request,
     healthcheckType: visual.healthcheck?.type || 'tcp',
     healthcheckPort: visual.healthcheck?.port || visual.exposure?.target_port || 8080,
+    healthcheckPath: visual.healthcheck?.path || '',
   })
 }
 
@@ -67,10 +69,11 @@ export function applyYamlToVisual(visualModel, _unit, yamlText) {
   visualModel.artifact_tag = parsed.artifact_tag
   Object.assign(visualModel.resources, parsed.resources)
   if (!visualModel.healthcheck) {
-    visualModel.healthcheck = { type: 'tcp', port: 8080 }
+    visualModel.healthcheck = { type: 'tcp', port: 8080, path: '' }
   }
   visualModel.healthcheck.type = parsed.healthcheck.type
   visualModel.healthcheck.port = parsed.healthcheck.port
+  visualModel.healthcheck.path = parsed.healthcheck.path || ''
   return { ok: true }
 }
 

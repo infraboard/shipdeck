@@ -30,6 +30,9 @@ func (stubAdmin) PutUpstream(context.Context, string, *apisix.Upstream) (*apisix
 func (stubAdmin) SetUpstreamNodes(context.Context, string, apisix.Nodes) (*apisix.Upstream, error) {
 	return nil, nil
 }
+func (stubAdmin) SetUpstreamChecks(context.Context, string, *apisix.UpstreamChecks) (*apisix.Upstream, error) {
+	return nil, nil
+}
 func (stubAdmin) DeleteUpstream(context.Context, string) error { return nil }
 
 func TestResolveAdminClient_YamlFallbackWhenNoShared(t *testing.T) {

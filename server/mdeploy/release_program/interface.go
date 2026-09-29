@@ -20,6 +20,7 @@ type Service interface {
 	CompleteReleaseProgram(context.Context, *CompleteReleaseProgramRequest) (*ReleaseProgramDetail, error)
 	CancelReleaseProgram(context.Context, *CancelReleaseProgramRequest) (*ReleaseProgramDetail, error)
 	SyncEntryGateway(context.Context, *SyncEntryGatewayRequest) (*ReleaseProgramDetail, error)
+	UpdateDyePolicy(context.Context, *UpdateDyePolicyRequest) (*ReleaseProgramDetail, error)
 	ReconcileProgramStatus(context.Context, string, string) error
 	GetCatalog(context.Context, string) (*ReleaseProgramCatalog, error)
 	CreateLinkTemplate(context.Context, *CreateLinkTemplateRequest) (*LinkTemplate, error)

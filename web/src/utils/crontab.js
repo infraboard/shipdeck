@@ -103,6 +103,7 @@ export function defaultScheduleForm() {
     target: {
       job_id: '',
       job_name: '',
+      namespace: '',
       env_name: '',
       template_id: '',
       policy_id: '',
@@ -139,6 +140,7 @@ export function hydrateScheduleForm(detail) {
       ...target,
       job_id: target.job_id || '',
       job_name: target.job_name || '',
+      namespace: target.namespace || '',
       env_name: target.env_name || target.agent_label?.env_name || '',
       template_id: target.template_id || '',
       policy_id: target.policy_id || '',
@@ -154,13 +156,14 @@ export function hydrateScheduleForm(detail) {
   }
 }
 
-export function buildSchedulePayload(form) {
+export function buildSchedulePayload(form, opts = {}) {
   const targetType = form.target_type
   let target = {}
   if (targetType === 'job') {
     target = {
       job_id: form.target.job_id || undefined,
       job_name: form.target.job_name || undefined,
+      namespace: form.target.namespace || undefined,
       env_name: form.target.env_name,
       timeout_second: form.target.timeout_second || undefined,
       description: form.target.description || undefined,
@@ -185,7 +188,7 @@ export function buildSchedulePayload(form) {
         : form.target.agent_label || {},
     }
   }
-  return {
+  const payload = {
     name: form.name,
     description: form.description,
     enabled: !!form.enabled,
@@ -194,9 +197,47 @@ export function buildSchedulePayload(form) {
     timezone: form.timezone || 'UTC',
     target_type: targetType,
     target,
-    labels: form.labels || {},
+    labels: { ...(form.labels || {}) },
     overlap_policy: form.overlap_policy || 'forbid',
     misfire_policy: form.misfire_policy || 'skip',
     max_catch_up: Number(form.max_catch_up) || 5,
   }
+
+  // 资源同步 Job → 系统空间公开定时任务（与系统 Job 同层）
+  if (isResourceSyncJobTarget(form, opts.job)) {
+    payload.namespace = 'system'
+    payload.is_public = true
+    payload.labels = {
+      ...payload.labels,
+      purpose: 'resource_sync',
+      plugin:
+        opts.job?.labels?.plugin ||
+        opts.job?.name ||
+        form.target?.job_name ||
+        payload.labels.plugin ||
+        '',
+      environment_namespace:
+        opts.agentNamespace ||
+        payload.labels.environment_namespace ||
+        'default',
+    }
+    if (!payload.labels.plugin) delete payload.labels.plugin
+    if (payload.target && !payload.target.namespace) {
+      payload.target.namespace = 'system'
+    }
+  }
+
+  return payload
+}
+
+/** 系统空间 resource_sync Job（域名/资产同步） */
+export function isResourceSyncJobTarget(form, job) {
+  const purpose =
+    job?.labels?.purpose ||
+    form?.labels?.purpose ||
+    ''
+  if (String(purpose).trim() === 'resource_sync') return true
+  const jobNS = String(job?.namespace || form?.target?.namespace || '').trim()
+  const name = String(job?.name || form?.target?.job_name || '')
+  return jobNS === 'system' && /_sync$/.test(name)
 }

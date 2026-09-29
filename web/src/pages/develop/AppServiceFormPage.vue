@@ -155,6 +155,13 @@
                 </a-form-item>
               </a-col>
               <a-col :span="24">
+                <SuiteLocationFields
+                  v-model="form.suite_locations"
+                  :options="serviceSuiteOptions"
+                  :criticality="form.criticality || 'medium'"
+                />
+              </a-col>
+              <a-col :span="24">
                 <a-form-item label="构建命令" field="build_command">
                   <a-input
                     v-model="form.build_command"
@@ -194,8 +201,12 @@
                 </a-form-item>
               </a-col>
               <a-col :span="24">
-                <a-form-item label="健康检查" field="health_check">
-                  <a-input v-model="form.health_check" placeholder="如 /healthz" allow-clear />
+                <a-form-item
+                  label="健康检查"
+                  field="health_check"
+                  extra="留空则使用 /healthz。填写后，工作负载就绪检查和网关主动检查都走这条路径。给人打开的仍是部署单元上的业务地址。"
+                >
+                  <a-input v-model="form.health_check" placeholder="留空则 /healthz" allow-clear />
                 </a-form-item>
               </a-col>
               <a-col :span="24">
@@ -231,12 +242,14 @@ import { Message } from '@arco-design/web-vue'
 import { IconLeft } from '@arco-design/web-vue/es/icon'
 import API from '@/api'
 import PermAction from '@/components/PermAction.vue'
+import SuiteLocationFields from '@/components/SuiteLocationFields.vue'
 import { useFootprintBack } from '@/composables/useFootprintBack'
 import { SERVICE_LANGUAGE_OPTIONS, techStackOptions } from '@/utils/serviceLanguage'
 import {
   SERVICE_CRITICALITY_OPTIONS,
   ensureApplicationCatalog,
   criticalityDesc,
+  suiteLocationOptions,
 } from '@/utils/application'
 
 const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]*$/
@@ -289,8 +302,11 @@ const form = ref({
   artifact_path: '',
   port: undefined,
   health_check: '',
+  suite_locations: [],
   status: 'active',
 })
+
+const serviceSuiteOptions = computed(() => suiteLocationOptions('service'))
 
 const heroTitle = computed(() => {
   if (editMode.value) {
@@ -348,6 +364,7 @@ const fillFormFromClone = (data) => {
     artifact_path: data.artifact_path || '',
     port: data.port ?? undefined,
     health_check: data.health_check || '',
+    suite_locations: Array.isArray(data.suite_locations) ? data.suite_locations : [],
     status: 'active',
   }
 }
@@ -374,6 +391,7 @@ const fillForm = (data) => {
     artifact_path: data.artifact_path || '',
     port: data.port ?? undefined,
     health_check: data.health_check || '',
+    suite_locations: Array.isArray(data.suite_locations) ? data.suite_locations : [],
     status: data.status || 'active',
   }
 }
@@ -454,6 +472,7 @@ const handleSubmit = async () => {
       artifact_path: form.value.artifact_path.trim(),
       port: form.value.port || null,
       health_check: form.value.health_check.trim(),
+      suite_locations: form.value.suite_locations || [],
     }
 
     if (editMode.value) {

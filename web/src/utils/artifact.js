@@ -15,6 +15,7 @@ export const ARTIFACT_CRITICALITY_OPTIONS = []
 export const ARTIFACT_VULN_FILTER_OPTIONS = []
 export const ARTIFACT_VULN_HIST_OPTIONS = []
 export const ARTIFACT_CORE_EVIDENCE_KIND_OPTIONS = []
+export const ARTIFACT_DEPLOY_VERIFY_KIND_OPTIONS = []
 
 const loader = createCatalogLoader(
   () => API.flow.ArtifactCatalog(),
@@ -30,6 +31,7 @@ const loader = createCatalogLoader(
     replaceArray(ARTIFACT_VULN_FILTER_OPTIONS, data?.vuln_filters)
     replaceArray(ARTIFACT_VULN_HIST_OPTIONS, data?.vuln_hist)
     replaceArray(ARTIFACT_CORE_EVIDENCE_KIND_OPTIONS, data?.core_evidence_kinds)
+    replaceArray(ARTIFACT_DEPLOY_VERIFY_KIND_OPTIONS, data?.deploy_verify_kinds)
   },
 )
 
@@ -46,7 +48,123 @@ export function artifactStatusLabel(v) {
 }
 
 export function evidenceKindLabel(v) {
-  return labelOf(ARTIFACT_EVIDENCE_KIND_OPTIONS, v) || v || ''
+  return labelOf(ARTIFACT_EVIDENCE_KIND_OPTIONS, v) || labelOf(ARTIFACT_DEPLOY_VERIFY_KIND_OPTIONS, v) || v || ''
+}
+
+const DEPLOY_VERIFY_FALLBACK = [
+  { value: 'e2e', label: '端到端' },
+  { value: 'integration', label: '集成' },
+  { value: 'dast', label: '安全' },
+  { value: 'loadtest', label: '压测' },
+]
+
+export function deployVerifyKindLabel(v) {
+  const hit = ARTIFACT_DEPLOY_VERIFY_KIND_OPTIONS.find((item) => item.value === v)
+  if (hit?.label) return hit.label
+  const fallback = DEPLOY_VERIFY_FALLBACK.find((item) => item.value === v)
+  return fallback?.label || v || ''
+}
+
+const VERIFY_MISC_LABEL = {
+  functional: '功能',
+  api: '接口',
+  e2e: '端到端',
+  integration: '集成',
+  loadtest: '压测',
+  dast: '安全',
+}
+
+const ENV_TYPE_LABEL = {
+  dev: '开发',
+  test: '测试',
+  staging: '预发',
+  prod: '生产',
+  dr: '灾备',
+}
+
+export function verifyMiscKindLabel(kind) {
+  return VERIFY_MISC_LABEL[kind] || deployVerifyKindLabel(kind) || kind || '验证'
+}
+
+function verifyCases(payload) {
+  const raw = payload?.cases
+  if (!Array.isArray(raw)) return []
+  return raw
+    .map((item) => ({
+      name: String(item?.name || '').trim(),
+      method: String(item?.method || 'GET').trim(),
+      url: String(item?.url || '').trim(),
+      displayUrl: String(item?.url || '').trim().replaceAll('/', '/\u200b'),
+      expect: String(item?.expect || '').trim(),
+      actual: String(item?.actual || '').trim(),
+      passed: item?.passed === true || item?.passed === 1 || item?.passed === '1',
+      elapsedMs: Number(item?.elapsed_ms) || 0,
+      detail: String(item?.detail || '').trim(),
+    }))
+    .filter((item) => item.url || item.name)
+}
+
+/** 把一条 misc 验证证据整理成可读报告。有用例时列出每条接口的结果和执行日志。 */
+export function verifyEvidenceReport(ev) {
+  const metrics = ev?.metrics || {}
+  const payload = metrics.payload && typeof metrics.payload === 'object' ? metrics.payload : {}
+  const kind = metrics.misc_kind || payload.track_key || ''
+  const text = String(payload.report || ev?.summary || '').trim()
+  const cases = verifyCases(payload)
+  const log = String(payload.log || '').trim()
+  const passed = cases.filter((item) => item.passed).length
+  const failed = cases.length - passed
+  const headline = cases.length
+    ? `通过 ${passed}，失败 ${failed}`
+    : text.split('\n').find((line) => line.trim()) || '已上报'
+  return {
+    id: ev?.id || '',
+    kind,
+    title: `${verifyMiscKindLabel(kind)}报告`,
+    text,
+    cases,
+    passed,
+    failed,
+    log,
+    headline,
+    targetUrl: payload.target_url || '',
+    phase: payload.phase || '',
+    environmentType: ENV_TYPE_LABEL[payload.environment_type] || payload.environment_type || '',
+    gitSha: String(payload.git_sha || '').slice(0, 12),
+    tool: ev?.tool || '',
+    recordedAt: ev?.recorded_at || '',
+    pipelineTaskId: ev?.pipeline_task_id || '',
+  }
+}
+
+function deployVerifyOptionRows() {
+  return ARTIFACT_DEPLOY_VERIFY_KIND_OPTIONS.length ? ARTIFACT_DEPLOY_VERIFY_KIND_OPTIONS : DEPLOY_VERIFY_FALLBACK
+}
+
+export function splitQualityRules(rules) {
+  const options = deployVerifyOptionRows()
+  const keys = new Set(options.map((item) => item.value).filter(Boolean))
+  const kept = []
+  const chosen = {}
+  for (const rule of rules || []) {
+    if (keys.has(rule.kind)) chosen[rule.kind] = !!rule.require
+    else kept.push(rule)
+  }
+  return {
+    rules: kept,
+    deployVerify: options.map((item) => ({
+      kind: item.value,
+      require: !!chosen[item.value],
+    })),
+  }
+}
+
+export function mergeQualityRules(rules, deployVerify) {
+  const allowed = new Set(ARTIFACT_DEPLOY_VERIFY_KIND_OPTIONS.map((item) => item.value).filter(Boolean))
+  const extra = (deployVerify || [])
+    .filter((rule) => rule.require && allowed.has(rule.kind))
+    .map((rule) => ({ kind: rule.kind, require: true }))
+  return [...(rules || []), ...extra]
 }
 
 export function evidenceStatusLabel(v) {

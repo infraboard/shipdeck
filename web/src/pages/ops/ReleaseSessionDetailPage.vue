@@ -169,6 +169,7 @@
                   >
                     {{ shortId(session.progress.release_program_id) }}
                   </router-link>
+                  <div class="muted">入口盖标在全链路工作台，这个会话不再单独写入。</div>
                 </div>
               </div>
               <div v-if="showActiveSlot" class="detail-field">
@@ -619,13 +620,12 @@
                         <div v-if="active && !unit._snapshotOnly && unitDeployNeedsAction(unit.id)" class="unit-card-foot is-attention">
                           <a-button
                             type="primary"
-                            size="small"
                             :disabled="acting"
                             @click="handleUnitDeployAction(unit.id)"
                           >
                             {{ unitDeployActionLabel(unit.id) }}
                           </a-button>
-                          <a-button type="text" size="small" class="unit-detail-link" @click="goUnitDetail(unit.id)">
+                          <a-button type="text" class="unit-detail-link" @click="goUnitDetail(unit.id)">
                             详情
                             <icon-right />
                           </a-button>
@@ -634,7 +634,6 @@
                           <a-button
                             v-if="canUnitDeploy"
                             type="primary"
-                            size="small"
                             :disabled="acting"
                             @click="openRollForUnit(unit.id, 'deploy.roll')"
                           >
@@ -644,13 +643,12 @@
                           <a-button
                             v-if="canUnitConfig"
                             type="outline"
-                            size="small"
                             :disabled="acting"
                             @click="openRollForUnit(unit.id, 'deploy.config_only')"
                           >
                             仅配置
                           </a-button>
-                          <a-button type="text" size="small" class="unit-detail-link" @click="goUnitDetail(unit.id)">
+                          <a-button type="text" class="unit-detail-link" @click="goUnitDetail(unit.id)">
                             详情
                             <icon-right />
                           </a-button>
@@ -2499,6 +2497,7 @@ watch(
 
 .unit-card-body {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 12px;
   padding: 16px 16px 12px;
@@ -2606,11 +2605,18 @@ watch(
 
 .unit-card-foot {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 8px;
-  padding: 10px 16px 12px;
+  box-sizing: border-box;
+  min-height: 56px;
+  margin-top: auto;
+  padding: 12px 16px;
   border-top: 1px solid var(--color-border-2);
+}
+
+.unit-card-foot :deep(.arco-btn) {
+  height: 32px;
 }
 
 .unit-detail-link {

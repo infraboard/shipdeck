@@ -212,6 +212,11 @@ func (i *TrafficServiceImpl) SyncGatewayReleaseTag(ctx context.Context, in *traf
 	tag := strings.TrimSpace(in.ReleaseTag)
 	if in.Clear {
 		tag = ""
+	} else {
+		tag, err = traffic.ApplyEntryDye(route, in.Dye, tag)
+		if err != nil {
+			return nil, err
+		}
 	}
 	executed, err := traffic.ExecuteSyncReleaseTagHeader(ctx, route, tag)
 	if err != nil {
@@ -233,6 +238,8 @@ func (i *TrafficServiceImpl) SyncGatewayReleaseTag(ctx context.Context, in *traf
 	if executed {
 		if tag == "" {
 			top.Message = fmt.Sprintf("adapter: cleared %s on serving route via %s", traffic.ReleaseTagHeaderName, route.Provider)
+		} else if route.Dye != nil {
+			top.Message = fmt.Sprintf("adapter: %s=%s after dye admit via %s", traffic.ReleaseTagHeaderName, tag, route.Provider)
 		} else {
 			top.Message = fmt.Sprintf("adapter: set %s=%s on serving route via %s", traffic.ReleaseTagHeaderName, tag, route.Provider)
 		}
@@ -495,20 +502,20 @@ func (i *TrafficServiceImpl) RestoreBaselineServing(ctx context.Context, in *tra
 			Namespace:     in.Namespace,
 			ServiceId:     in.ServiceId,
 			EnvironmentId: in.EnvironmentId,
-			LaneId:         plan.LaneId,
-			WeightPercent:  0,
-			Operator:       in.Operator,
-			Remark:         in.Remark,
+			LaneId:        plan.LaneId,
+			WeightPercent: 0,
+			Operator:      in.Operator,
+			Remark:        in.Remark,
 		})
 	case traffic.RestoreSwitchSlot:
 		return i.SwitchTraffic(ctx, &traffic.SwitchTrafficRequest{
 			Namespace:     in.Namespace,
 			ServiceId:     in.ServiceId,
 			EnvironmentId: in.EnvironmentId,
-			LaneId:         plan.LaneId,
+			LaneId:        plan.LaneId,
 			ToSlotRole:    plan.ToSlotRole,
-			Operator:       in.Operator,
-			Remark:         in.Remark,
+			Operator:      in.Operator,
+			Remark:        in.Remark,
 		})
 	default:
 		return nil, nil

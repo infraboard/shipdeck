@@ -6,6 +6,8 @@ export const RELEASE_PROGRAM_STATUS_OPTIONS = reactive([])
 export const RELEASE_PROGRAM_PHASE_OPTIONS = reactive([])
 export const RELEASE_PROGRAM_MEMBER_STATUS_OPTIONS = reactive([])
 export const RELEASE_PROGRAM_LINK_TEMPLATES = reactive([])
+export const DYE_IDENTITY_OPTIONS = reactive([])
+export const DYE_STRATEGY_OPTIONS = reactive([])
 
 const loader = createCatalogLoader(
   () => API.mdeploy.ReleaseProgramCatalog(),
@@ -13,12 +15,23 @@ const loader = createCatalogLoader(
     replaceOptions(RELEASE_PROGRAM_STATUS_OPTIONS, data.statuses)
     replaceOptions(RELEASE_PROGRAM_PHASE_OPTIONS, data.phases)
     replaceOptions(RELEASE_PROGRAM_MEMBER_STATUS_OPTIONS, data.member_statuses)
+    replaceOptions(DYE_IDENTITY_OPTIONS, data.dye_identities)
+    replaceStrategyOptions(DYE_STRATEGY_OPTIONS, data.dye_strategies)
     replaceLinkTemplates(RELEASE_PROGRAM_LINK_TEMPLATES, data.link_templates)
   },
 )
 
 function replaceOptions(target, items) {
   target.splice(0, target.length, ...(items || []).map((o) => ({ value: o.value, label: o.label })))
+}
+
+function replaceStrategyOptions(target, items) {
+  target.splice(0, target.length, ...(items || []).map((o) => ({
+    value: o.value,
+    label: o.label,
+    description: o.description || '',
+    disabled: !!o.disabled,
+  })))
 }
 
 function replaceLinkTemplates(target, items) {

@@ -16,6 +16,7 @@ import (
 	releaseprogram "github.com/infraboard/shipdeck/server/mdeploy/release_program"
 	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"
 	servicedeploy "github.com/infraboard/shipdeck/server/mdeploy/service_deploy"
+	spacereleasepolicy "github.com/infraboard/shipdeck/server/mdeploy/space_release_policy"
 	mtraffic "github.com/infraboard/shipdeck/server/mdeploy/traffic"
 
 	"github.com/google/uuid"
@@ -50,7 +51,7 @@ func (i *ApplicationReleaseServiceImpl) CreateApplicationRelease(ctx context.Con
 		ins.Name = defaultReleaseName(ins)
 	}
 	ins.Members = append([]apprelease.ReleaseMember(nil), members...)
-	ins.Stages = expandTargetPath(in.TargetPath)
+	ins.Stages = i.withDefaultTracks(ctx, ins.PathProfile, ins.Namespace, ins.Members, expandTargetPath(in.TargetPath))
 	ins.Status = apprelease.RELEASE_STATUS_DRAFT
 
 	patterns, err := apprelease.ResolveAllowedChangeRefPatterns(ctx, ins.Namespace)
@@ -234,7 +235,7 @@ func (i *ApplicationReleaseServiceImpl) UpdateApplicationRelease(ctx context.Con
 		}
 	}
 	if isDraft && in.TargetPath != nil {
-		rel.Stages = expandTargetPath(*in.TargetPath)
+		rel.Stages = i.withDefaultTracks(ctx, rel.PathProfile, rel.Namespace, rel.Members, expandTargetPath(*in.TargetPath))
 		rel.CurrentStageKey = ""
 		rel.CreateApplicationReleaseSpec.TargetPath = append([]apprelease.TargetPathItem(nil), (*in.TargetPath)...)
 	}
@@ -659,6 +660,11 @@ func (i *ApplicationReleaseServiceImpl) OpenExecution(ctx context.Context, in *a
 		return nil, err
 	}
 
+	phase, err := prepareOpenPhase(ctx, rel, stage, in)
+	if err != nil {
+		return nil, err
+	}
+
 	fullLink := in.ExecutionMode == apprelease.EXECUTION_MODE_FULL_LINK
 	targetService := strings.TrimSpace(in.ServiceId)
 	if !fullLink {
@@ -669,7 +675,16 @@ func (i *ApplicationReleaseServiceImpl) OpenExecution(ctx context.Context, in *a
 		targetService = sid
 	}
 
-	abandonedSession, abandonedProgram, err := prepareStageForOpen(stage, in.Force, targetService, fullLink)
+	if err := assertRolloutPath(stage, phase, fullLink); err != nil {
+		return nil, err
+	}
+
+	var abandonedSession, abandonedProgram string
+	if phase != nil {
+		abandonedSession, abandonedProgram, err = preparePhaseForOpen(phase, in.Force, targetService, fullLink)
+	} else {
+		abandonedSession, abandonedProgram, err = prepareStageForOpen(stage, in.Force, targetService, fullLink)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -697,9 +712,9 @@ func (i *ApplicationReleaseServiceImpl) OpenExecution(ctx context.Context, in *a
 	}
 
 	if in.ExecutionMode == apprelease.EXECUTION_MODE_FULL_LINK {
-		return i.openFullLinkExecution(ctx, rel, idx, stage, in, abandonedSession, abandonedProgram)
+		return i.openFullLinkExecution(ctx, rel, idx, stage, phase, in, abandonedSession, abandonedProgram)
 	}
-	return i.openSingleExecution(ctx, rel, idx, stage, in, abandonedSession, abandonedProgram)
+	return i.openSingleExecution(ctx, rel, idx, stage, phase, in, abandonedSession, abandonedProgram)
 }
 
 func (i *ApplicationReleaseServiceImpl) openSingleExecution(
@@ -707,6 +722,7 @@ func (i *ApplicationReleaseServiceImpl) openSingleExecution(
 	rel *apprelease.ApplicationRelease,
 	idx int,
 	stage *apprelease.ReleaseStage,
+	phase *apprelease.ReleasePhase,
 	in *apprelease.OpenExecutionRequest,
 	abandonedSession, abandonedProgram string,
 ) (*apprelease.ApplicationReleaseDetail, error) {
@@ -717,7 +733,11 @@ func (i *ApplicationReleaseServiceImpl) openSingleExecution(
 
 	sessionType := releasesession.SESSION_TYPE(strings.TrimSpace(in.SessionType))
 	arch := apprelease.OpenSessionArchive{}
-	if unit, uerr := findDeployUnitForMember(ctx, deployunit.GetService(), rel.Namespace, serviceID, stage.EnvironmentId); uerr == nil && unit != nil {
+	unit, uerr := findDeployUnitForMember(ctx, deployunit.GetService(), rel.Namespace, serviceID, stage.EnvironmentId)
+	if uerr != nil {
+		return nil, uerr
+	}
+	if unit != nil {
 		arch.ReleaseShape = string(unit.ReleaseShape)
 		arch.Platform = string(unit.Platform)
 		arch.Kind = string(unit.Kind)
@@ -725,6 +745,12 @@ func (i *ApplicationReleaseServiceImpl) openSingleExecution(
 		if strings.TrimSpace(in.LaneId) == "" {
 			in.LaneId = unit.LaneId
 		}
+	} else if phase == nil || phase.Phase != string(apprelease.RELEASE_PHASE_PRE) {
+		return nil, exception.NewBadRequest("缺少部署单元，请先到部署单元向导创建")
+	}
+	if unit != nil && strings.TrimSpace(binding.DeployUnitId) == "" &&
+		(phase == nil || phase.Phase != string(apprelease.RELEASE_PHASE_PRE)) {
+		binding.DeployUnitId = unit.Id
 	}
 	resolved, inferErr := apprelease.ResolveOpenSessionType(string(sessionType), arch)
 	if inferErr != nil {
@@ -732,6 +758,22 @@ func (i *ApplicationReleaseServiceImpl) openSingleExecution(
 	}
 	sessionType = releasesession.SESSION_TYPE(resolved)
 
+	if phase != nil && phase.Phase == string(apprelease.RELEASE_PHASE_PRE) {
+		sessionType = releasesession.SESSION_DIRECT
+		unitID, reason := preReleaseUnitID(ctx, rel.Namespace, serviceID, stage.EnvironmentId)
+		if reason != "" {
+			return nil, exception.NewBadRequest("%s", reason)
+		}
+		binding.DeployUnitId = unitID
+	}
+	if phase != nil && phase.Phase == string(apprelease.RELEASE_PHASE_GRAY) {
+		sessionType = releasesession.SESSION_GRAY
+	}
+	// 直发/逐台才带部署单元。金丝雀、蓝绿、灰度按泳道开，带上单元会被会话校验拒绝。
+	sessionUnitID := ""
+	if sessionType == releasesession.SESSION_DIRECT || sessionType == releasesession.SESSION_SEQUENTIAL {
+		sessionUnitID = strings.TrimSpace(binding.DeployUnitId)
+	}
 	sessReq := &releasesession.CreateReleaseSessionRequest{
 		CreateReleaseSessionSpec: releasesession.CreateReleaseSessionSpec{
 			Namespace:            rel.Namespace,
@@ -739,8 +781,9 @@ func (i *ApplicationReleaseServiceImpl) openSingleExecution(
 			ServiceId:            serviceID,
 			EnvironmentId:        stage.EnvironmentId,
 			SessionType:          sessionType,
+			ReleasePhase:         phaseKey(phase),
 			LaneId:               strings.TrimSpace(in.LaneId),
-			DeployUnitId:         strings.TrimSpace(binding.DeployUnitId),
+			DeployUnitId:         sessionUnitID,
 			ArtifactId:           strings.TrimSpace(binding.ArtifactId),
 			ConfigReleaseNo:      binding.ConfigReleaseNo,
 			ApplicationReleaseId: rel.Id,
@@ -752,27 +795,31 @@ func (i *ApplicationReleaseServiceImpl) openSingleExecution(
 		return nil, err
 	}
 
-	updatedBindings := make([]apprelease.ServiceBinding, len(stage.Bindings))
-	copy(updatedBindings, stage.Bindings)
-	found := false
-	for i := range updatedBindings {
-		if updatedBindings[i].ServiceId == serviceID {
-			updatedBindings[i].SessionId = sess.Id
-			if updatedBindings[i].DeployUnitId == "" {
-				updatedBindings[i].DeployUnitId = sess.DeployUnitId
+	ref := &apprelease.ExecutionRef{ReleaseSessionId: sess.Id}
+	if phase == nil {
+		updatedBindings := make([]apprelease.ServiceBinding, len(stage.Bindings))
+		copy(updatedBindings, stage.Bindings)
+		found := false
+		for i := range updatedBindings {
+			if updatedBindings[i].ServiceId == serviceID {
+				updatedBindings[i].SessionId = sess.Id
+				if updatedBindings[i].DeployUnitId == "" {
+					updatedBindings[i].DeployUnitId = sess.DeployUnitId
+				}
+				found = true
+				break
 			}
-			found = true
-			break
 		}
+		if !found {
+			b := *binding
+			b.ServiceId = serviceID
+			b.SessionId = sess.Id
+			updatedBindings = append(updatedBindings, b)
+		}
+		stage.Bindings = updatedBindings
 	}
-	if !found {
-		b := *binding
-		b.ServiceId = serviceID
-		b.SessionId = sess.Id
-		updatedBindings = append(updatedBindings, b)
-	}
-	stage.Bindings = updatedBindings
 	stage.Status = apprelease.STAGE_STATUS_RELEASING
+	rememberPhaseSession(stage, phase, serviceID, sess.Id, binding.DeployUnitId, ref)
 	stage.ExecutionRef = &apprelease.ExecutionRef{ReleaseSessionId: sess.Id}
 	rel.Stages[idx] = *stage
 	rel.CurrentStageKey = stage.StageKey
@@ -792,6 +839,9 @@ func (i *ApplicationReleaseServiceImpl) openSingleExecution(
 		msg = "open-execution single session (force re-open)"
 	}
 	apprelease.RecordReleaseEvent(ctx, rel, apprelease.EventTypeExecutionOpened, msg, in.Operator, extras)
+	if phase != nil && phase.Phase != string(apprelease.RELEASE_PHASE_GRAY) {
+		i.releaseFinishedGraySlots(ctx, rel.Namespace, stage, in.Operator)
+	}
 	return i.hydrateDetail(ctx, rel), nil
 }
 
@@ -800,6 +850,7 @@ func (i *ApplicationReleaseServiceImpl) openFullLinkExecution(
 	rel *apprelease.ApplicationRelease,
 	idx int,
 	stage *apprelease.ReleaseStage,
+	phase *apprelease.ReleasePhase,
 	in *apprelease.OpenExecutionRequest,
 	abandonedSession, abandonedProgram string,
 ) (*apprelease.ApplicationReleaseDetail, error) {
@@ -822,6 +873,9 @@ func (i *ApplicationReleaseServiceImpl) openFullLinkExecution(
 		return nil, inferErr
 	}
 	sessionType = releasesession.SESSION_TYPE(resolved)
+	if phase != nil && phase.Phase == string(apprelease.RELEASE_PHASE_GRAY) {
+		sessionType = releasesession.SESSION_GRAY
+	}
 	if !discovery.SessionTypesWithReleaseTag(sessionType) {
 		return nil, exception.NewBadRequest("full_link session_type must be canary, gray, or blue_green")
 	}
@@ -851,6 +905,7 @@ func (i *ApplicationReleaseServiceImpl) openFullLinkExecution(
 			EntryServiceId:       entryServiceID,
 			EntryLaneId:          entryLaneID,
 			ApplicationReleaseId: rel.Id,
+			ReleasePhase:         phaseKey(phase),
 		},
 		Members: members,
 	}
@@ -859,17 +914,32 @@ func (i *ApplicationReleaseServiceImpl) openFullLinkExecution(
 		return nil, err
 	}
 
-	updatedBindings := make([]apprelease.ServiceBinding, len(stage.Bindings))
-	copy(updatedBindings, stage.Bindings)
-	for _, pm := range detail.Members {
-		for j := range updatedBindings {
-			if updatedBindings[j].ServiceId == pm.ServiceId {
-				updatedBindings[j].SessionId = pm.SessionId
-				break
+	ref := &apprelease.ExecutionRef{ReleaseProgramId: detail.Id}
+	if phase == nil {
+		updatedBindings := make([]apprelease.ServiceBinding, len(stage.Bindings))
+		copy(updatedBindings, stage.Bindings)
+		for _, pm := range detail.Members {
+			for j := range updatedBindings {
+				if updatedBindings[j].ServiceId == pm.ServiceId {
+					updatedBindings[j].SessionId = pm.SessionId
+					break
+				}
+			}
+		}
+		stage.Bindings = updatedBindings
+	} else {
+		phase.Rollout = string(apprelease.EXECUTION_MODE_FULL_LINK)
+		phase.Status = apprelease.STAGE_STATUS_RELEASING
+		phase.ExecutionRef = ref
+		for _, pm := range detail.Members {
+			for j := range phase.Members {
+				if phase.Members[j].ServiceId == pm.ServiceId {
+					phase.Members[j].SessionId = pm.SessionId
+					break
+				}
 			}
 		}
 	}
-	stage.Bindings = updatedBindings
 	stage.Status = apprelease.STAGE_STATUS_RELEASING
 	stage.ExecutionRef = &apprelease.ExecutionRef{ReleaseProgramId: detail.Id}
 	rel.Stages[idx] = *stage
@@ -889,6 +959,9 @@ func (i *ApplicationReleaseServiceImpl) openFullLinkExecution(
 		flMsg = "open-execution full_link program (force re-open)"
 	}
 	apprelease.RecordReleaseEvent(ctx, rel, apprelease.EventTypeExecutionOpened, flMsg, in.Operator, flExtras)
+	if phase != nil && phase.Phase != string(apprelease.RELEASE_PHASE_GRAY) {
+		i.releaseFinishedGraySlots(ctx, rel.Namespace, stage, in.Operator)
+	}
 	return i.hydrateDetail(ctx, rel), nil
 }
 
@@ -1181,7 +1254,9 @@ func (i *ApplicationReleaseServiceImpl) CreateRemediation(ctx context.Context, i
 			stage.StageKey,
 		)
 	}
-	// 关单后仍允许补救（维护回上一版）；不检查 rel.Status。正向 releasing 已在上拦。
+	if err := apprelease.ClosedReleaseRemediationError(rel.Status); err != nil {
+		return nil, err
+	}
 	if err := i.assertNoConcurrentStageLock(ctx, rel, stage.EnvironmentId); err != nil {
 		return nil, err
 	}
@@ -1638,6 +1713,110 @@ func defaultReleaseName(rel *apprelease.ApplicationRelease) string {
 	return time.Now().Format("2006-01-02") + " 发版"
 }
 
+func (i *ApplicationReleaseServiceImpl) withDefaultTracks(ctx context.Context, profile apprelease.PATH_PROFILE, namespace string, members []apprelease.ReleaseMember, stages []apprelease.ReleaseStage) []apprelease.ReleaseStage {
+	maxCrit := ""
+	if crits, err := loadMemberCriticalities(ctx, namespace, members); err == nil {
+		levels := make([]string, 0, len(crits))
+		for _, c := range crits {
+			levels = append(levels, string(c))
+		}
+		maxCrit = apprelease.StrictestCriticality(levels)
+	}
+	located := suiteLocatedForMembers(ctx, namespace, members)
+	var plans []apprelease.PhasePlan
+	if policy, err := spacereleasepolicy.GetService().DescribeByNamespace(ctx, namespace); err == nil && policy != nil {
+		for _, item := range policy.ReleasePhasePlans {
+			plans = append(plans, apprelease.PhasePlan{EnvType: item.EnvType, Phases: item.Phases})
+		}
+	}
+	for idx := range stages {
+		envID := strings.TrimSpace(stages[idx].EnvironmentId)
+		if envID == "" {
+			continue
+		}
+		env, err := environment.GetService().DescribeEnvironment(ctx, environment.NewDescribeEnvironmentRequest(envID))
+		if err != nil || env == nil {
+			continue
+		}
+		keys, err := apprelease.EffectiveReleasePhases(profile, string(env.Type), plans)
+		if err != nil || len(keys) == 0 {
+			continue
+		}
+		phases := make([]apprelease.ReleasePhase, 0, len(keys))
+		for _, key := range keys {
+			membersOfPhase := make([]apprelease.PhaseMember, 0, len(members))
+			for _, m := range members {
+				if id := strings.TrimSpace(m.ServiceId); id != "" {
+					membersOfPhase = append(membersOfPhase, apprelease.PhaseMember{ServiceId: id})
+				}
+			}
+			phases = append(phases, apprelease.ReleasePhase{
+				Phase:   key,
+				Status:  apprelease.STAGE_STATUS_PENDING,
+				Members: membersOfPhase,
+				Tracks:  apprelease.TracksForPhase(profile, string(env.Type), key, maxCrit, located),
+			})
+		}
+		stages[idx].Phases = phases
+		stages[idx].Tracks = nil
+	}
+	return stages
+}
+
+func suiteLocatedForMembers(ctx context.Context, namespace string, members []apprelease.ReleaseMember) map[string]bool {
+	if len(members) == 0 {
+		return nil
+	}
+	serviceIDs := make([]string, 0, len(members))
+	appIDs := make([]string, 0, len(members))
+	seenSvc := map[string]struct{}{}
+	seenApp := map[string]struct{}{}
+	for _, m := range members {
+		if sid := strings.TrimSpace(m.ServiceId); sid != "" {
+			if _, ok := seenSvc[sid]; !ok {
+				seenSvc[sid] = struct{}{}
+				serviceIDs = append(serviceIDs, sid)
+			}
+		}
+		if aid := strings.TrimSpace(m.ApplicationId); aid != "" {
+			if _, ok := seenApp[aid]; !ok {
+				seenApp[aid] = struct{}{}
+				appIDs = append(appIDs, aid)
+			}
+		}
+	}
+	db := datasource.DBFromCtx(ctx)
+	var services []*application.AppService
+	if len(serviceIDs) > 0 {
+		q := db.Where("id IN ?", serviceIDs)
+		if ns := strings.TrimSpace(namespace); ns != "" {
+			q = q.Where("namespace = ?", ns)
+		}
+		if err := q.Find(&services).Error; err != nil {
+			return nil
+		}
+		for _, svc := range services {
+			if aid := strings.TrimSpace(svc.ApplicationId); aid != "" {
+				if _, ok := seenApp[aid]; !ok {
+					seenApp[aid] = struct{}{}
+					appIDs = append(appIDs, aid)
+				}
+			}
+		}
+	}
+	var apps []*application.Application
+	if len(appIDs) > 0 {
+		q := db.Where("id IN ?", appIDs)
+		if ns := strings.TrimSpace(namespace); ns != "" {
+			q = q.Where("namespace = ?", ns)
+		}
+		if err := q.Find(&apps).Error; err != nil {
+			return nil
+		}
+	}
+	return application.MergeLocatedKinds(apps, services)
+}
+
 func expandTargetPath(path []apprelease.TargetPathItem) []apprelease.ReleaseStage {
 	items := append([]apprelease.TargetPathItem(nil), path...)
 	sort.SliceStable(items, func(i, j int) bool { return items[i].Order < items[j].Order })
@@ -1711,7 +1890,7 @@ func prepareStageForOpen(stage *apprelease.ReleaseStage, force bool, targetServi
 
 	if fullLink {
 		if abandonedProgram == "" {
-			// 阶段上已有单服务会话：允许再开全链路，不冲掉已开成员
+			// 已有各自发布的会话由 AssertOneRolloutPath 拒绝，到不了这里。
 			return "", "", nil
 		}
 		if !force {
@@ -1930,6 +2109,16 @@ func resetStageForRetreat(stage *apprelease.ReleaseStage) {
 		stage.Bindings[i].SessionId = ""
 	}
 	stage.Tracks = apprelease.ResetStageTracksOnRetreat(stage.Tracks)
+	for i := range stage.Phases {
+		stage.Phases[i].Status = apprelease.STAGE_STATUS_PENDING
+		stage.Phases[i].Rollout = ""
+		stage.Phases[i].ExecutionRef = nil
+		stage.Phases[i].Tracks = apprelease.ResetStageTracksOnRetreat(stage.Phases[i].Tracks)
+		for j := range stage.Phases[i].Members {
+			stage.Phases[i].Members[j].SessionId = ""
+			stage.Phases[i].Members[j].Status = ""
+		}
+	}
 }
 
 func (i *ApplicationReleaseServiceImpl) SetStageTracks(ctx context.Context, in *apprelease.SetStageTracksRequest) (*apprelease.ApplicationRelease, error) {
@@ -1957,16 +2146,21 @@ func (i *ApplicationReleaseServiceImpl) SetStageTracks(ctx context.Context, in *
 	if err != nil {
 		return nil, err
 	}
+	phase, prevTracks, err := tracksForRun(stage, in.Phase)
+	if err != nil {
+		return nil, err
+	}
 	// 保留已决裁状态（同 key）；新轨默认 pending
 	prevByKey := map[string]apprelease.ReleaseStageTrack{}
-	for _, t := range stage.Tracks {
-		prevByKey[t.TrackKey] = t
+	for _, t := range prevTracks {
+		prevByKey[apprelease.TrackIdentity(t.Step, t.TrackKey)] = t
 	}
 	for i := range tracks {
-		if old, ok := prevByKey[tracks[i].TrackKey]; ok {
+		if old, ok := prevByKey[apprelease.TrackIdentity(tracks[i].Step, tracks[i].TrackKey)]; ok {
 			tracks[i].Status = old.Status
 			tracks[i].DecidedBy = old.DecidedBy
 			tracks[i].DecidedAt = old.DecidedAt
+			tracks[i].Runs = old.Runs
 			if tracks[i].Note == "" {
 				tracks[i].Note = old.Note
 			}
@@ -1979,7 +2173,11 @@ func (i *ApplicationReleaseServiceImpl) SetStageTracks(ctx context.Context, in *
 			tracks[i].DecidedAt = nil
 		}
 	}
-	stage.Tracks = tracks
+	if phase != nil {
+		phase.Tracks = tracks
+	} else {
+		stage.Tracks = tracks
+	}
 	rel.Stages[idx] = *stage
 	touch(rel)
 	if err := datasource.DBFromCtx(ctx).Where("id = ?", rel.Id).Save(rel).Error; err != nil {
@@ -2009,11 +2207,19 @@ func (i *ApplicationReleaseServiceImpl) DecideStageTrack(ctx context.Context, in
 	if stage.Status == apprelease.STAGE_STATUS_PASSED {
 		return nil, exception.NewBadRequest("cannot decide tracks on a passed stage")
 	}
-	tracks, err := apprelease.ApplyTrackDecision(stage.Tracks, in.TrackKey, in.Status, in.Operator, in.Remark)
+	phase, prevTracks, err := tracksForRun(stage, in.Phase)
 	if err != nil {
 		return nil, err
 	}
-	stage.Tracks = tracks
+	tracks, err := apprelease.ApplyTrackDecision(prevTracks, in.TrackKey, in.Status, in.Operator, in.Remark)
+	if err != nil {
+		return nil, err
+	}
+	if phase != nil {
+		phase.Tracks = tracks
+	} else {
+		stage.Tracks = tracks
+	}
 	rel.Stages[idx] = *stage
 	touch(rel)
 	if err := datasource.DBFromCtx(ctx).Where("id = ?", rel.Id).Save(rel).Error; err != nil {

@@ -783,6 +783,16 @@
                               <dt>准入</dt>
                               <dd>{{ releaseProviderLabel }}</dd>
                             </div>
+                            <div class="delivery-hub-fact">
+                              <dt>发布阶段</dt>
+                              <dd>{{ releasePhaseSummary }}</dd>
+                            </div>
+                            <div class="delivery-hub-fact">
+                              <dt>回归账号</dt>
+                              <dd :class="{ 'is-muted': !verifyAccountNames }">
+                                {{ verifyAccountNames || '未绑定' }}
+                              </dd>
+                            </div>
                           </dl>
                           <div class="delivery-chip-row">
                             <span
@@ -1831,6 +1841,7 @@ import {
 import {
   applicationReleaseApprovalProviderLabel,
   applicationReleasePathProfileLabel,
+  applicationReleasePhaseLabel,
   ensureApplicationReleaseCatalog,
 } from '@/utils/applicationRelease'
 import { ensureDeployStatsCatalog, formatCount } from '@/utils/deployStats'
@@ -1897,7 +1908,8 @@ const releasePolicyConfigured = computed(
       releasePolicy.value?.notify_webhook_url ||
       releasePolicy.value?.default_path_profile ||
       (releasePolicy.value?.standard_path_types || []).length ||
-      (releasePolicy.value?.hotfix_path_types || []).length
+      (releasePolicy.value?.hotfix_path_types || []).length ||
+      (releasePolicy.value?.verify_accounts || []).length
     ),
 )
 const buildPolicySummary = computed(() => (buildPolicyConfigured.value ? '已配置' : '未配置'))
@@ -1910,6 +1922,21 @@ const qualityPolicySummary = computed(() => {
     return n > 0 ? `加严 ${n} 档` : '空间加严'
   }
   return '沿用系统'
+})
+const releasePhaseSummary = computed(() => {
+  const plans = releasePolicy.value?.release_phase_plans || []
+  const text = (envType, fallback) => {
+    const row = plans.find((item) => item.env_type === envType)
+    const phases = row?.phases?.length ? row.phases : fallback
+    return phases.map((phase) => applicationReleasePhaseLabel(phase)).join(' → ')
+  }
+  return `生产：${text('prod', ['pre', 'gray', 'formal'])}；开发 / 测试：${text('test', ['formal'])}`
+})
+const verifyAccountNames = computed(() => {
+  const names = (releasePolicy.value?.verify_accounts || [])
+    .map((item) => String(item?.name || '').trim())
+    .filter(Boolean)
+  return [...new Set(names)].join('、')
 })
 const releaseProviderLabel = computed(() =>
   applicationReleaseApprovalProviderLabel(releasePolicy.value?.approval_provider || 'builtin'),
@@ -1929,7 +1956,7 @@ const releasePathStations = computed(() => {
       : releasePolicy.value?.standard_path_types
   if (Array.isArray(custom) && custom.length) return custom.map(String)
   if (profile === 'hotfix') return ['test', 'prod']
-  return ['dev', 'test', 'staging', 'pre', 'prod', 'dr']
+  return ['dev', 'test', 'staging', 'prod', 'dr']
 })
 const releaseFeatureChips = computed(() => {
   const p = releasePolicy.value

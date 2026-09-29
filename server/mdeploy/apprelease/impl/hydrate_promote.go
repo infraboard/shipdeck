@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/infraboard/shipdeck/server/flow/artifact"
 	"github.com/infraboard/shipdeck/server/flow/pipeline"
 	"github.com/infraboard/shipdeck/server/mdeploy/apprelease"
 	releaseprogram "github.com/infraboard/shipdeck/server/mdeploy/release_program"
@@ -25,6 +26,11 @@ func (i *ApplicationReleaseServiceImpl) DescribeApplicationRelease(ctx context.C
 	if err != nil {
 		return nil, err
 	}
+	if i.settleVerifyRuns(ctx, rel) {
+		if saved, serr := saveRelease(ctx, rel); serr == nil && saved != nil {
+			rel = saved
+		}
+	}
 	return i.hydrateDetail(ctx, rel), nil
 }
 
@@ -33,6 +39,7 @@ func (i *ApplicationReleaseServiceImpl) hydrateDetail(ctx context.Context, rel *
 	if rel == nil {
 		return out
 	}
+	i.annotatePhaseUnits(ctx, rel)
 	rsSvc := releasesession.GetService()
 	rpSvc := releaseprogram.GetService()
 	plSvc := pipeline.GetService()
@@ -83,9 +90,14 @@ func (i *ApplicationReleaseServiceImpl) hydrateDetail(ctx context.Context, rel *
 			programSnaps[id] = apprelease.ProgramExecSnap{}
 			return
 		}
+		mode, rule, count := apprelease.DyeAdmitSnap(prog.DyePolicy)
 		programSnaps[id] = apprelease.ProgramExecSnap{
-			Status:      string(prog.Status),
-			SessionType: string(prog.SessionType),
+			Status:             string(prog.Status),
+			SessionType:        string(prog.SessionType),
+			DyeMode:            mode,
+			DyeRule:            rule,
+			DyeCount:           count,
+			EntryGatewaySynced: prog.Summary.EntryGatewaySynced,
 		}
 	}
 
@@ -107,7 +119,13 @@ func (i *ApplicationReleaseServiceImpl) hydrateDetail(ctx context.Context, rel *
 			}
 			if view.ReleaseProgramId != "" {
 				loadProgram(view.ReleaseProgramId)
-				view.ProgramStatus = programSnaps[view.ReleaseProgramId].Status
+				snap := programSnaps[view.ReleaseProgramId]
+				view.ProgramStatus = snap.Status
+				view.ProgramSessionType = snap.SessionType
+				view.DyeMode = snap.DyeMode
+				view.DyeRule = snap.DyeRule
+				view.DyeCount = snap.DyeCount
+				view.EntryGatewaySynced = snap.EntryGatewaySynced
 			}
 			pipeID := view.PromotePipelineTaskId
 			if pipeID == "" {
@@ -122,6 +140,15 @@ func (i *ApplicationReleaseServiceImpl) hydrateDetail(ctx context.Context, rel *
 		for _, b := range st.Bindings {
 			loadSession(b.SessionId)
 		}
+		for _, ph := range st.Phases {
+			if ph.ExecutionRef != nil {
+				loadSession(ph.ExecutionRef.ReleaseSessionId)
+				loadProgram(ph.ExecutionRef.ReleaseProgramId)
+			}
+			for _, m := range ph.Members {
+				loadSession(m.SessionId)
+			}
+		}
 		out.Executions = append(out.Executions, view)
 	}
 	rems := i.listRemediationsForRelease(ctx, rel.Id, rel.Namespace)
@@ -130,6 +157,23 @@ func (i *ApplicationReleaseServiceImpl) hydrateDetail(ctx context.Context, rel *
 		apprelease.BuildMemberExecutions(rel, sessionSnaps, programSnaps),
 		rems,
 	)
+	for i := range out.Executions {
+		exec := &out.Executions[i]
+		if exec.ReleaseProgramId == "" {
+			continue
+		}
+		var members []apprelease.MemberExecutionView
+		for _, m := range out.MemberExecutions {
+			if m.StageKey != exec.StageKey {
+				continue
+			}
+			if m.ReleasePhase != "" && m.ProgramId != exec.ReleaseProgramId {
+				continue
+			}
+			members = append(members, m)
+		}
+		exec.TrafficText = apprelease.FullLinkTrafficText(exec.ProgramStatus, exec.ProgramSessionType, members)
+	}
 	out.Admissions = i.hydrateAdmissions(ctx, rel)
 	return out
 }
@@ -190,6 +234,26 @@ func (i *ApplicationReleaseServiceImpl) RequestPromote(ctx context.Context, in *
 	}
 	in.TemplateId = templateID
 
+	artSvc := artifact.GetService()
+	imageByArtifact := map[string]string{}
+	for _, b := range src.Bindings {
+		aid := strings.TrimSpace(b.ArtifactId)
+		if aid == "" {
+			continue
+		}
+		art, err := artSvc.DescribeArtifact(ctx, &artifact.DescribeArtifactRequest{
+			ArtifactId: aid,
+			Namespace:  rel.Namespace,
+		})
+		if err != nil {
+			return nil, err
+		}
+		imageByArtifact[aid] = promoteImageRef(art.Repository, art.Tag, art.URI)
+	}
+	laneParams, err := promoteLaneParams(src.Bindings, imageByArtifact)
+	if err != nil {
+		return nil, err
+	}
 	params := pipeline.PipelineRunParams{}
 	params = append(params,
 		&pipeline.PipelineRunParam{Name: "application_release_id", Value: rel.Id},
@@ -199,18 +263,7 @@ func (i *ApplicationReleaseServiceImpl) RequestPromote(ctx context.Context, in *
 		&pipeline.PipelineRunParam{Name: "target_stage_key", Value: tgt.StageKey},
 		&pipeline.PipelineRunParam{Name: "target_environment_id", Value: tgt.EnvironmentId},
 	)
-	for i, b := range src.Bindings {
-		if aid := strings.TrimSpace(b.ArtifactId); aid != "" {
-			params = append(params, &pipeline.PipelineRunParam{
-				Name:  fmt.Sprintf("source_artifact_id_%d", i),
-				Value: aid,
-			})
-			params = append(params, &pipeline.PipelineRunParam{
-				Name:  fmt.Sprintf("source_service_id_%d", i),
-				Value: b.ServiceId,
-			})
-		}
-	}
+	params = append(params, laneParams...)
 	for k, v := range in.Params {
 		k = strings.TrimSpace(k)
 		if k == "" {

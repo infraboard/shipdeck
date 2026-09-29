@@ -47,6 +47,12 @@ const DEFAULT_APP = {
           perm: 'ui.cmdb:env',
         },
         {
+          key: 'DomainZoneList',
+          icon: 'IconLink',
+          title: '域名管理',
+          perm: 'ui.cmdb:domain',
+        },
+        {
           key: 'GatewayList',
           icon: 'IconCloud',
           title: '网关管理',

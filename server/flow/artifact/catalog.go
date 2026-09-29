@@ -23,6 +23,7 @@ type CatalogResponse struct {
 	VulnFilters       []*catalog.Option `json:"vuln_filters" description:"严重漏洞数下限"`
 	VulnHist          []*catalog.Option `json:"vuln_hist" description:"窗口严重漏洞分布桶"`
 	CoreEvidenceKinds []*catalog.Option `json:"core_evidence_kinds" description:"门禁六项证据"`
+	DeployVerifyKinds []*catalog.Option `json:"deploy_verify_kinds" description:"生产门禁可选的发布验证"`
 }
 
 func DefaultCatalog() *CatalogResponse {
@@ -41,6 +42,16 @@ func DefaultCatalog() *CatalogResponse {
 		VulnFilters:       VulnFilterOptions(),
 		VulnHist:          VulnHistOptions(),
 		CoreEvidenceKinds: CoreEvidenceKindOptions(),
+		DeployVerifyKinds: DeployVerifyKindOptions(),
+	}
+}
+
+func DeployVerifyKindOptions() []*catalog.Option {
+	return []*catalog.Option{
+		catalog.Opt("e2e", "端到端", catalog.Desc("认测试或集成环境的正式阶段、公网入口。不认预发和灰度")),
+		catalog.Opt("integration", "集成", catalog.Desc("认测试或集成环境的正式阶段、公网入口。不认预发和灰度")),
+		catalog.Opt("dast", "安全", catalog.Desc("环境侧 DAST。认测试或集成环境的正式阶段、公网入口")),
+		catalog.Opt("loadtest", "压测", catalog.Desc("只认有没有成功跑过。不把数字当成生产容量")),
 	}
 }
 

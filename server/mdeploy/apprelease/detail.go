@@ -8,7 +8,7 @@ type ApplicationReleaseDetail struct {
 	Executions       []StageExecutionView  `json:"executions,omitempty" description:"阶段执行面水合"`
 	MemberExecutions []MemberExecutionView `json:"member_executions,omitempty" description:"成员执行面水合（按阶段×服务）"`
 	Admissions       []StageAdmissionView  `json:"admissions,omitempty" description:"阶段准入 Ticket 水合"`
-	Remediations     []*ReleaseRemediation  `json:"remediations,omitempty" description:"本单补救单（新→旧）"`
+	Remediations     []*ReleaseRemediation `json:"remediations,omitempty" description:"本单补救单（新→旧）"`
 }
 
 // StageAdmissionView 单阶段准入 Ticket 摘要（不落库）
@@ -30,6 +30,12 @@ type StageExecutionView struct {
 	SessionVerified       bool   `json:"session_verified,omitempty"`
 	ReleaseProgramId      string `json:"release_program_id,omitempty"`
 	ProgramStatus         string `json:"program_status,omitempty"`
+	ProgramSessionType    string `json:"program_session_type,omitempty"`
+	DyeMode               string `json:"dye_mode,omitempty"`
+	DyeRule               string `json:"dye_rule,omitempty"`
+	DyeCount              int    `json:"dye_count,omitempty"`
+	EntryGatewaySynced    bool   `json:"entry_gateway_synced,omitempty"`
+	TrafficText           string `json:"traffic_text,omitempty"`
 	PipelineTaskId        string `json:"pipeline_task_id,omitempty"`
 	PipelineStatus        string `json:"pipeline_status,omitempty"`
 	PromotePipelineTaskId string `json:"promote_pipeline_task_id,omitempty"`
@@ -40,6 +46,7 @@ type StageExecutionView struct {
 type MemberExecutionView struct {
 	StageKey           string `json:"stage_key"`
 	ServiceId          string `json:"service_id"`
+	ReleasePhase       string `json:"release_phase,omitempty"`
 	SessionId          string `json:"session_id,omitempty"`
 	SessionType        string `json:"session_type,omitempty"`
 	SessionStatus      string `json:"session_status,omitempty"`
@@ -51,7 +58,7 @@ type MemberExecutionView struct {
 	ProgramStatus      string `json:"program_status,omitempty"`
 	ProgramSessionType string `json:"program_session_type,omitempty"`
 	RemediationStatus  string `json:"remediation_status,omitempty"`
-	RollbackDeployId  string `json:"rollback_deploy_id,omitempty"`
+	RollbackDeployId   string `json:"rollback_deploy_id,omitempty"`
 }
 
 // SessionExecSnap Describe 会话后抽出的成员行字段。
@@ -65,10 +72,14 @@ type SessionExecSnap struct {
 	ProgramId      string
 }
 
-// ProgramExecSnap Describe Program 后抽出的成员行字段。
+// ProgramExecSnap Describe Program 后抽出的阶段摘要。
 type ProgramExecSnap struct {
-	Status      string
-	SessionType string
+	Status             string
+	SessionType        string
+	DyeMode            string
+	DyeRule            string
+	DyeCount           int
+	EntryGatewaySynced bool
 }
 
 // BuildMemberExecutions 按阶段×发版成员生成发布进展；sessions/programs 缺省则只带 session_id。
@@ -82,6 +93,30 @@ func BuildMemberExecutions(
 	}
 	out := make([]MemberExecutionView, 0, len(rel.Stages)*len(rel.Members))
 	for _, st := range rel.Stages {
+		if len(st.Phases) > 0 {
+			for _, ph := range st.Phases {
+				programID := ""
+				if ph.ExecutionRef != nil {
+					programID = strings.TrimSpace(ph.ExecutionRef.ReleaseProgramId)
+				}
+				for _, member := range ph.Members {
+					svc := strings.TrimSpace(member.ServiceId)
+					if svc == "" {
+						continue
+					}
+					view := MemberExecutionView{
+						StageKey:     st.StageKey,
+						ServiceId:    svc,
+						ReleasePhase: ph.Phase,
+						SessionId:    strings.TrimSpace(member.SessionId),
+						ProgramId:    programID,
+					}
+					fillMemberExecution(&view, sessions, programs)
+					out = append(out, view)
+				}
+			}
+			continue
+		}
 		bindBySvc := map[string]ServiceBinding{}
 		for _, b := range st.Bindings {
 			bindBySvc[strings.TrimSpace(b.ServiceId)] = b
@@ -95,27 +130,36 @@ func BuildMemberExecutions(
 			if b, ok := bindBySvc[svc]; ok {
 				view.SessionId = strings.TrimSpace(b.SessionId)
 			}
-			if view.SessionId != "" {
-				if snap, ok := sessions[view.SessionId]; ok {
-					view.SessionType = snap.Type
-					view.SessionStatus = snap.Status
-					view.SessionVerified = snap.Verified
-					view.PhaseHint = snap.PhaseHint
-					view.CanaryWeight = snap.CanaryWeight
-					view.ActiveSlotRole = snap.ActiveSlotRole
-					view.ProgramId = strings.TrimSpace(snap.ProgramId)
-				}
-			}
-			if view.ProgramId != "" {
-				if prog, ok := programs[view.ProgramId]; ok {
-					view.ProgramStatus = prog.Status
-					view.ProgramSessionType = prog.SessionType
-				}
-			}
+			fillMemberExecution(&view, sessions, programs)
 			out = append(out, view)
 		}
 	}
 	return OverlayMemberRemediations(out, nil)
+}
+
+func fillMemberExecution(view *MemberExecutionView, sessions map[string]SessionExecSnap, programs map[string]ProgramExecSnap) {
+	if view == nil {
+		return
+	}
+	if view.SessionId != "" {
+		if snap, ok := sessions[view.SessionId]; ok {
+			view.SessionType = snap.Type
+			view.SessionStatus = snap.Status
+			view.SessionVerified = snap.Verified
+			view.PhaseHint = snap.PhaseHint
+			view.CanaryWeight = snap.CanaryWeight
+			view.ActiveSlotRole = snap.ActiveSlotRole
+			if id := strings.TrimSpace(snap.ProgramId); id != "" {
+				view.ProgramId = id
+			}
+		}
+	}
+	if view.ProgramId != "" {
+		if prog, ok := programs[view.ProgramId]; ok {
+			view.ProgramStatus = prog.Status
+			view.ProgramSessionType = prog.SessionType
+		}
+	}
 }
 
 // OverlayMemberRemediations 用各阶段最新补救单覆盖成员行（已回滚 ≠ 正向已办结）。
@@ -149,6 +193,9 @@ func OverlayMemberRemediations(views []MemberExecutionView, rems []*ReleaseRemed
 		bySvc[stageKey] = m
 	}
 	for i := range views {
+		if views[i].ReleasePhase != "" && views[i].ReleasePhase != string(RELEASE_PHASE_FORMAL) {
+			continue
+		}
 		stageMap, ok := bySvc[views[i].StageKey]
 		if !ok {
 			continue

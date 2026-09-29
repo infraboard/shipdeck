@@ -105,6 +105,12 @@
               </a-col>
             </a-row>
 
+            <SuiteLocationFields
+              v-model="form.suite_locations"
+              :options="appSuiteOptions"
+              :criticality="appSuiteCriticality"
+            />
+
             <template v-if="!editMode">
               <h3 class="form-section-title">服务模式</h3>
               <a-form-item field="service_mode">
@@ -212,6 +218,27 @@
                       </a-form-item>
                     </a-col>
                     <a-col :span="24">
+                      <a-form-item label="业务关键级">
+                        <a-select v-model="svc.criticality" placeholder="按业务受损程度选择" allow-search>
+                          <a-option
+                            v-for="item in SERVICE_CRITICALITY_OPTIONS"
+                            :key="item.value"
+                            :value="item.value"
+                            :label="item.label"
+                          >
+                            {{ item.label }}
+                          </a-option>
+                        </a-select>
+                      </a-form-item>
+                    </a-col>
+                    <a-col :span="24">
+                      <SuiteLocationFields
+                        v-model="svc.suite_locations"
+                        :options="serviceSuiteOptions"
+                        :criticality="svc.criticality || 'medium'"
+                      />
+                    </a-col>
+                    <a-col :span="24">
                       <a-form-item label="构建命令">
                         <a-input
                           v-model="svc.build_command"
@@ -256,7 +283,11 @@
                     </a-col>
                     <a-col :span="24">
                       <a-form-item label="健康检查">
-                        <a-input v-model="svc.health_check" placeholder="如 /healthz" allow-clear />
+                        <a-input
+                          v-model="svc.health_check"
+                          placeholder="留空则 /healthz"
+                          allow-clear
+                        />
                       </a-form-item>
                     </a-col>
                     <a-col :span="24">
@@ -304,7 +335,14 @@ import { Message, Modal } from '@arco-design/web-vue'
 import { IconLeft, IconPlus } from '@arco-design/web-vue/es/icon'
 import API from '@/api'
 import PermAction from '@/components/PermAction.vue'
+import SuiteLocationFields from '@/components/SuiteLocationFields.vue'
 import { useFootprintBack } from '@/composables/useFootprintBack'
+import {
+  SERVICE_CRITICALITY_OPTIONS,
+  ensureApplicationCatalog,
+  strictestCriticality,
+  suiteLocationOptions,
+} from '@/utils/application'
 import { SERVICE_LANGUAGE_OPTIONS, techStackOptions } from '@/utils/serviceLanguage'
 
 const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]*$/
@@ -318,7 +356,15 @@ const submitting = ref(false)
 const secretLoading = ref(false)
 const secretOptions = ref([])
 const serviceDrafts = ref([])
+const existingServiceCriticalities = ref([])
 let serviceKeySeq = 0
+
+const appSuiteOptions = computed(() => suiteLocationOptions('application'))
+const serviceSuiteOptions = computed(() => suiteLocationOptions('service'))
+const appSuiteCriticality = computed(() => {
+  if (editMode.value) return strictestCriticality(existingServiceCriticalities.value)
+  return strictestCriticality(serviceDrafts.value.map((svc) => svc.criticality))
+})
 
 const appId = computed(() => route.params.id)
 const editMode = computed(() => !!appId.value)
@@ -330,6 +376,7 @@ const form = ref({
   repo_url: '',
   repo_branch: 'main',
   repo_secret_id: undefined,
+  suite_locations: [],
   service_mode: 'single',
   status: 'active',
 })
@@ -355,6 +402,8 @@ const emptyServiceDraft = (path = '') => ({
   artifact_path: '',
   port: undefined,
   health_check: '',
+  criticality: 'medium',
+  suite_locations: [],
 })
 
 const onLanguageChange = (svc, language) => {
@@ -447,9 +496,12 @@ const loadDetail = async () => {
       repo_url: data.repo_url || '',
       repo_branch: data.repo_branch || 'main',
       repo_secret_id: data.repo_secret_id || undefined,
+      suite_locations: Array.isArray(data.suite_locations) ? data.suite_locations : [],
       service_mode: 'single',
       status: data.status || 'active',
     }
+    const listed = await API.flow.AppServiceList(appId.value, { page_size: 200, page_number: 1 })
+    existingServiceCriticalities.value = (listed?.items || []).map((svc) => svc.criticality || 'medium')
   } finally {
     loading.value = false
   }
@@ -525,6 +577,8 @@ const validateCreatePayload = () => {
       artifact_path: (svc.artifact_path || '').trim(),
       port: svc.port || null,
       health_check: (svc.health_check || '').trim(),
+      criticality: svc.criticality || 'medium',
+      suite_locations: Array.isArray(svc.suite_locations) ? svc.suite_locations : [],
     })
   }
 
@@ -535,6 +589,7 @@ const validateCreatePayload = () => {
     repo_url: form.value.repo_url.trim(),
     repo_branch: form.value.repo_branch.trim() || 'main',
     repo_secret_id: form.value.repo_secret_id || '',
+    suite_locations: form.value.suite_locations || [],
     create_default_service: false,
     services,
   }
@@ -558,6 +613,7 @@ const handleSubmit = async () => {
         repo_url: form.value.repo_url.trim(),
         repo_branch: form.value.repo_branch.trim() || 'main',
         repo_secret_id: form.value.repo_secret_id || '',
+        suite_locations: form.value.suite_locations || [],
         status: form.value.status,
       })
       Message.success('已保存')
@@ -584,7 +640,7 @@ onMounted(async () => {
   if (!editMode.value) {
     ensureSingleDefaultDraft()
   }
-  await Promise.all([loadSecrets(), loadDetail()])
+  await Promise.all([loadSecrets(), loadDetail(), ensureApplicationCatalog()])
 })
 </script>
 

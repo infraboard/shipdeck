@@ -136,6 +136,9 @@ func (i *ApplicationServiceImpl) UpdateApplication(ctx context.Context, in *appl
 	ins.RepoURL = in.RepoURL
 	ins.RepoBranch = in.RepoBranch
 	ins.RepoSecretId = in.RepoSecretId
+	if in.SuiteLocations != nil {
+		ins.SuiteLocations = in.SuiteLocations
+	}
 	ins.Labels = in.Labels
 	if in.Status != "" {
 		ins.Status = in.Status
@@ -342,6 +345,9 @@ func (i *ApplicationServiceImpl) UpdateService(ctx context.Context, in *applicat
 	ins.ArtifactPath = in.ArtifactPath
 	ins.Port = in.Port
 	ins.HealthCheck = in.HealthCheck
+	if in.SuiteLocations != nil {
+		ins.SuiteLocations = in.SuiteLocations
+	}
 	ins.Labels = in.Labels
 	ins.Extension = in.Extension
 	if in.Status != "" {

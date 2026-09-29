@@ -104,6 +104,29 @@
             </div>
 
             <div class="form-section-head">
+              <h3 class="form-section-title">发布阶段</h3>
+              <p class="form-section-desc">
+                每一行是一种环境。预发和灰度是这个环境里面的步骤，不是单独的环境。集成也是环境，不是一步。正式不能关，排在最后。热修不读这里，只有正式。
+              </p>
+            </div>
+            <div v-for="env in phaseEnvTypes" :key="env.value" class="phase-plan-row">
+              <span class="phase-plan-env">{{ env.label }}</span>
+              <a-checkbox
+                v-for="phase in optionalPhases"
+                :key="phase.value"
+                :model-value="phaseOn(env.value, phase.value)"
+                @change="(on) => togglePhase(env.value, phase.value, on)"
+              >
+                {{ phase.label }}
+              </a-checkbox>
+              <a-tooltip content="正式不能关闭，并且排在最后">
+                <span class="disabled-btn-wrap">
+                  <a-checkbox :model-value="true" disabled>正式</a-checkbox>
+                </span>
+              </a-tooltip>
+            </div>
+
+            <div class="form-section-head">
               <h3 class="form-section-title">制品与变更</h3>
               <p class="form-section-desc">
                 晋升模板用于发版详情「触发晋升」预填；变更引用正则配置后启动发版强制必填。
@@ -152,7 +175,7 @@
                 <div class="governance-switch-main">
                   <span class="governance-switch-label">核心服务 SoD：审批 / 执行角色互斥</span>
                   <span class="governance-switch-desc">
-                    默认关。开启前请先在各生产/预发环境把审批与执行角色拆开。
+                    默认关。开启前请先在各生产环境把审批与执行角色拆开。
                   </span>
                 </div>
                 <a-switch v-model="form.require_critical_sod_disjoint" />
@@ -221,6 +244,42 @@
                 allow-clear
               />
             </a-form-item>
+
+            <div class="form-section-head">
+              <h3 class="form-section-title">回归账号</h3>
+              <p class="form-section-desc">
+                只选已有凭证，不在这里写密码。契约里的名字会在运行时变成同名环境变量。测试、预发、生产各用各的。
+              </p>
+            </div>
+            <div v-for="(row, idx) in form.verify_accounts" :key="idx" class="form-grid-2">
+              <a-form-item label="环境类型">
+                <a-select
+                  v-model="row.env_type"
+                  :options="verifyEnvOptions"
+                  placeholder="选择环境类型"
+                />
+              </a-form-item>
+              <a-form-item label="契约名">
+                <a-input v-model="row.name" placeholder="如 regression_user" allow-clear />
+              </a-form-item>
+              <a-form-item label="凭证">
+                <a-select
+                  v-model="row.secret_id"
+                  :options="secretOptions"
+                  :loading="secretsLoading"
+                  placeholder="选择交付域凭证"
+                  allow-search
+                />
+              </a-form-item>
+              <a-form-item label=" ">
+                <a-button type="text" status="danger" @click="form.verify_accounts.splice(idx, 1)">
+                  移除
+                </a-button>
+              </a-form-item>
+            </div>
+            <a-button type="outline" @click="form.verify_accounts.push({ env_type: undefined, name: '', secret_id: undefined })">
+              添加账号
+            </a-button>
           </a-form>
         </div>
 
@@ -270,8 +329,14 @@ import PermAction from '@/components/PermAction.vue'
 import { useFootprintBack } from '@/composables/useFootprintBack'
 import {
   APPLICATION_RELEASE_APPROVAL_PROVIDER_OPTIONS,
+  APPLICATION_RELEASE_PHASE_OPTIONS,
   ensureApplicationReleaseCatalog,
 } from '@/utils/applicationRelease'
+import {
+  ensureEnvironmentCatalog,
+  ENV_TYPE_OPTIONS,
+  VERIFY_ACCOUNT_ENV_OPTIONS,
+} from '@/utils/environment'
 
 const route = useRoute()
 const namespaceId = computed(() => route.params.id)
@@ -284,7 +349,9 @@ const { goBack } = useFootprintBack({
 const loading = ref(false)
 const submitting = ref(false)
 const templatesLoading = ref(false)
+const secretsLoading = ref(false)
 const templateOptions = ref([])
+const secretOptions = ref([])
 const namespaceSnapshot = ref(null)
 
 const form = ref({
@@ -300,6 +367,50 @@ const form = ref({
   default_path_profile: undefined,
   standard_path_types: '',
   hotfix_path_types: '',
+  verify_accounts: [],
+  release_phase_plans: [],
+})
+
+const envTypeOptions = computed(() =>
+  ENV_TYPE_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label })),
+)
+const phaseEnvTypes = computed(() => envTypeOptions.value.filter((env) => env.value !== 'pre'))
+const optionalPhases = computed(() => {
+  const fromCatalog = APPLICATION_RELEASE_PHASE_OPTIONS.filter((opt) => opt.value !== 'formal').map(
+    (opt) => ({ value: opt.value, label: opt.label }),
+  )
+  if (fromCatalog.length) return fromCatalog
+  return [
+    { value: 'pre', label: '预发' },
+    { value: 'gray', label: '灰度' },
+  ]
+})
+const defaultPhaseList = (envType) =>
+  envType === 'prod' ? ['pre', 'gray', 'formal'] : ['formal']
+const phasesOf = (envType) => {
+  const row = (form.value.release_phase_plans || []).find((item) => item.env_type === envType)
+  return row?.phases?.length ? row.phases : defaultPhaseList(envType)
+}
+const phaseOn = (envType, phase) => phasesOf(envType).includes(phase)
+const togglePhase = (envType, phase, on) => {
+  const plans = phaseEnvTypes.value.map((env) => {
+    const current = new Set(phasesOf(env.value))
+    if (env.value === envType) {
+      if (on) current.add(phase)
+      else current.delete(phase)
+    }
+    current.add('formal')
+    const order = ['pre', 'gray', 'formal'].filter((key) => current.has(key))
+    return { env_type: env.value, phases: order }
+  })
+  form.value.release_phase_plans = plans
+}
+
+const verifyEnvOptions = computed(() => {
+  const dedicated = VERIFY_ACCOUNT_ENV_OPTIONS.length
+    ? VERIFY_ACCOUNT_ENV_OPTIONS
+    : ENV_TYPE_OPTIONS.filter((opt) => ['test', 'pre', 'prod'].includes(opt.value))
+  return dedicated.map((opt) => ({ value: opt.value, label: opt.label }))
 })
 
 const nsTag = computed(
@@ -314,7 +425,7 @@ const pathProfileCards = [
     value: 'standard',
     label: '标准 standard',
     tagline: '完整主轴，日常发版默认',
-    examplePath: 'dev → test → staging → pre → prod → dr',
+    examplePath: 'dev → test → staging → prod → dr',
   },
   {
     value: 'hotfix',
@@ -348,7 +459,7 @@ const previewStations = computed(() => {
   if (custom.length) return custom
   return profile === 'hotfix'
     ? ['test', 'prod']
-    : ['dev', 'test', 'staging', 'pre', 'prod', 'dr']
+    : ['dev', 'test', 'staging', 'prod', 'dr']
 })
 
 const asideChecks = computed(() => [
@@ -409,6 +520,15 @@ const fillForm = (policy) => {
     default_path_profile: defProfile === 'hotfix' ? 'hotfix' : defProfile === 'standard' ? 'standard' : undefined,
     standard_path_types: patternsToText(policy?.standard_path_types),
     hotfix_path_types: patternsToText(policy?.hotfix_path_types),
+    verify_accounts: (policy?.verify_accounts || []).map((item) => ({
+      env_type: item.env_type,
+      name: item.name,
+      secret_id: item.secret_id,
+    })),
+    release_phase_plans: (policy?.release_phase_plans || []).map((item) => ({
+      env_type: item.env_type,
+      phases: item.phases || [],
+    })),
   }
 }
 
@@ -459,6 +579,19 @@ const handleSubmit = async () => {
     default_path_profile: String(form.value.default_path_profile || '').trim(),
     standard_path_types: textToPatterns(form.value.standard_path_types),
     hotfix_path_types: textToPatterns(form.value.hotfix_path_types),
+    verify_accounts: (form.value.verify_accounts || [])
+      .map((item) => ({
+        env_type: String(item.env_type || '').trim(),
+        name: String(item.name || '').trim(),
+        secret_id: String(item.secret_id || '').trim(),
+      }))
+      .filter((item) => item.env_type || item.name || item.secret_id),
+    release_phase_plans: phaseEnvTypes.value.length
+      ? phaseEnvTypes.value.map((env) => ({
+          env_type: env.value,
+          phases: phasesOf(env.value),
+        }))
+      : form.value.release_phase_plans || [],
   }
   const typedSecret = String(form.value.approval_webhook_secret || '').trim()
   if (payload.approval_provider === 'webhook') {
@@ -482,16 +615,46 @@ const handleSubmit = async () => {
   }
 }
 
+const loadSecrets = async () => {
+  secretsLoading.value = true
+  try {
+    const resp = await API.flow.SecretList({ page_size: 200, page_number: 1, domain: 'delivery' })
+    secretOptions.value = (resp?.items || []).map((item) => ({
+      value: item.id,
+      label: item.secret_name || item.name || item.id,
+    }))
+  } catch {
+    secretOptions.value = []
+  } finally {
+    secretsLoading.value = false
+  }
+}
+
 onMounted(async () => {
   await Promise.all([
     ensureApplicationReleaseCatalog(),
+    ensureEnvironmentCatalog(),
     loadDetail(),
     loadTemplates(),
+    loadSecrets(),
   ])
 })
 </script>
 
 <style scoped>
+.phase-plan-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.phase-plan-env {
+  min-width: 48px;
+}
+.disabled-btn-wrap {
+  display: inline-block;
+}
 .form-spin {
   display: block;
   width: 100%;

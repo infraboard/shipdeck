@@ -40,6 +40,14 @@ const router = createRouter({
         title: '登录已过期',
       },
     },
+    {
+      path: '/service-unavailable',
+      name: 'ServiceUnavailablePage',
+      component: () => import('@/pages/error/ServiceUnavailablePage.vue'),
+      meta: {
+        title: '服务暂时不可用',
+      },
+    },
     // 工作台
     {
       path: '/dashboard',
@@ -1407,6 +1415,35 @@ const router = createRouter({
           },
         },
         {
+          path: 'domains',
+          name: 'DomainZoneList',
+          component: () => import('@/pages/ops/DomainZoneListPage.vue'),
+          meta: {
+            title: '域名管理',
+            parentTitle: '资产中心',
+          },
+        },
+        {
+          path: 'domains/create',
+          name: 'DomainZoneCreate',
+          component: () => import('@/pages/ops/DomainZoneFormPage.vue'),
+          meta: {
+            title: '纳管 Zone',
+            parentTitle: '域名管理',
+            activeMenu: 'DomainZoneList',
+          },
+        },
+        {
+          path: 'domains/:id',
+          name: 'DomainZoneDetail',
+          component: () => import('@/pages/ops/DomainZoneDetailPage.vue'),
+          meta: {
+            title: 'Zone 详情',
+            parentTitle: '域名管理',
+            activeMenu: 'DomainZoneList',
+          },
+        },
+        {
           path: 'gateways/create',
           name: 'GatewayCreate',
           component: () => import('@/pages/ops/GatewayFormPage.vue'),
@@ -1523,6 +1560,16 @@ const router = createRouter({
           component: () => import('@/pages/ops/ReleaseProgramDetailPage.vue'),
           meta: {
             title: '全链路发布工作台',
+            parentTitle: '全链路发布',
+            activeMenu: 'ReleaseProgramList',
+          },
+        },
+        {
+          path: 'release-programs/:id/dye',
+          name: 'ReleaseProgramDye',
+          component: () => import('@/pages/ops/ReleaseProgramDyePage.vue'),
+          meta: {
+            title: '染色策略',
             parentTitle: '全链路发布',
             activeMenu: 'ReleaseProgramList',
           },

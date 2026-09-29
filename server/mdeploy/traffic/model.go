@@ -6,6 +6,7 @@ import (
 	"time"
 
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
+	"github.com/infraboard/shipdeck/server/mdeploy/traffic/dye"
 
 	"github.com/google/uuid"
 	"github.com/infraboard/mcube/v2/exception"
@@ -213,15 +214,16 @@ func (r *ApplyWhitelistRequest) Normalize() {
 }
 
 type SyncGatewayReleaseTagRequest struct {
-	Namespace        string `json:"namespace" description:"所属空间 code"`
-	ServiceId        string `json:"service_id" description:"服务 Id"`
-	EnvironmentId    string `json:"environment_id" description:"环境 Id"`
-	LaneId           string `json:"lane_id" description:"泳道 Id"`
-	ReleaseTag       string `json:"release_tag" description:"发布标签"`
-	Clear            bool   `json:"clear,omitempty"`
-	ReleaseSessionId string `json:"release_session_id,omitempty"`
-	Operator         string `json:"-"`
-	Remark           string `json:"remark,omitempty" description:"备注"`
+	Namespace        string      `json:"namespace" description:"所属空间 code"`
+	ServiceId        string      `json:"service_id" description:"服务 Id"`
+	EnvironmentId    string      `json:"environment_id" description:"环境 Id"`
+	LaneId           string      `json:"lane_id" description:"泳道 Id"`
+	ReleaseTag       string      `json:"release_tag" description:"发布标签"`
+	Clear            bool        `json:"clear,omitempty"`
+	ReleaseSessionId string      `json:"release_session_id,omitempty"`
+	Operator         string      `json:"-"`
+	Remark           string      `json:"remark,omitempty" description:"备注"`
+	Dye              *dye.Policy `json:"dye,omitempty" description:"入口准入；空则给经过路由的请求都盖标"`
 }
 
 func (r *SyncGatewayReleaseTagRequest) Validate() error {

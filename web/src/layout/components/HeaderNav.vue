@@ -75,6 +75,7 @@
           v-if="showReviewBell"
           trigger="click"
           position="br"
+          content-class="bell-dropdown-popup"
           :popup-visible="bellOpen"
           @popup-visible-change="onBellVisible"
         >
@@ -87,11 +88,9 @@
             <div class="bell-panel" @click.stop>
               <div class="bell-panel-head">
                 <span>待处理审批</span>
-                <a-tag v-if="bellBadgeCount > 0" size="small" color="orangered">
-                  {{ bellBadgeCount }}
-                </a-tag>
+                <span v-if="bellBadgeCount > 0" class="bell-panel-count">{{ bellBadgeCount }}</span>
               </div>
-              <a-spin :loading="bellLoading" class="bell-spin">
+              <a-spin :loading="bellLoading" class="bell-spin" :class="{ 'is-loading': bellLoading }">
                 <p v-if="bellInboxEmpty" class="bell-empty">没有待你处理的审批</p>
                 <template v-else>
                   <template v-if="canReviewExecution() && bellExecItems.length">
@@ -168,7 +167,6 @@
                 <a-button
                   v-if="canReviewExecution() && pendingExecutionCount > 0"
                   type="text"
-                  long
                   @click="goExecutionInbox()"
                 >
                   执行审批全部
@@ -176,7 +174,6 @@
                 <a-button
                   v-if="canReview() && pendingAccessCount > 0"
                   type="text"
-                  long
                   @click="goAccessInbox"
                 >
                   权限申请全部
@@ -851,9 +848,14 @@ const handleMenuClick = (menuItem) => {
 }
 
 .bell-panel {
-  width: 360px;
-  max-width: 90vw;
+  width: 320px;
+  max-width: calc(100vw - 24px);
+  max-height: 360px;
   padding: 0;
+  background: #fff;
+  border: 1px solid var(--color-border-2);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+  overflow: hidden;
 }
 
 .bell-panel-head {
@@ -861,15 +863,31 @@ const handleMenuClick = (menuItem) => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 12px 14px;
+  height: 40px;
+  padding: 0 12px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--color-text-1);
   border-bottom: 1px solid var(--color-border-2);
 }
 
+.bell-panel-count,
+.bell-section-count {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-3);
+  line-height: 1;
+}
+
 .bell-spin {
   display: block;
-  min-height: 80px;
+  min-height: 0;
+}
+
+.bell-spin.is-loading {
+  min-height: 72px;
 }
 
 .bell-section-title {
@@ -877,49 +895,53 @@ const handleMenuClick = (menuItem) => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 14px 4px;
+  height: 32px;
+  padding: 0 12px;
   font-size: 12px;
   font-weight: 600;
   color: var(--color-text-3);
 }
 
-.bell-section-count {
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-
 .bell-empty {
   margin: 0;
-  padding: 28px 14px;
+  padding: 20px 12px;
   text-align: center;
   font-size: 13px;
   color: var(--color-text-3);
 }
 
 .bell-overflow {
-  display: block;
+  display: flex;
+  align-items: center;
   width: 100%;
-  padding: 8px 14px 12px;
+  height: 32px;
+  padding: 0 12px;
   border: none;
   background: transparent;
   color: rgb(var(--primary-6));
-  font-size: 13px;
+  font-size: 12px;
   cursor: pointer;
+  text-align: left;
 }
 
 .bell-list {
-  max-height: 320px;
+  max-height: 192px;
   overflow-y: auto;
 }
 
 .bell-item {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 10px 14px;
+  min-height: 48px;
+  padding: 6px 4px 6px 12px;
   border-bottom: 1px solid var(--color-border-1);
   background: transparent;
+
+  &:last-child {
+    border-bottom: none;
+  }
 
   &:hover {
     background: var(--color-fill-1);
@@ -939,18 +961,21 @@ const handleMenuClick = (menuItem) => {
 .bell-item-actions {
   flex-shrink: 0;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  flex-direction: row;
+  align-items: center;
 }
 
 .bell-item-main {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
 
 .bell-item-who {
+  font-size: 13px;
   font-weight: 500;
+  line-height: 1.3;
   color: var(--color-text-1);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -959,6 +984,7 @@ const handleMenuClick = (menuItem) => {
 
 .bell-item-role {
   font-size: 12px;
+  line-height: 1.3;
   color: var(--color-text-2);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -975,8 +1001,20 @@ const handleMenuClick = (menuItem) => {
 }
 
 .bell-panel-foot {
+  display: flex;
   border-top: 1px solid var(--color-border-2);
-  padding: 4px;
+  padding: 0;
+
+  :deep(.arco-btn) {
+    flex: 1;
+    height: 40px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+
+  :deep(.arco-btn + .arco-btn) {
+    border-left: 1px solid var(--color-border-2);
+  }
 }
 
 .api-doc-panel {

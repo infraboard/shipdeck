@@ -342,7 +342,9 @@ Webhook Adapter 保留，不再注册到 `ingress`（或 ingress 显式 noop）�
 - mdeploy 直连 APISIX Dashboard / 改 etcd
 - 同一 APISIX 实例上再写 Gateway API HTTPRoute
 - 按就绪副本自动注册 node（第一期）
-- 把 APISIX 当发布编排器（无自动爬坡、无健康自动切回）
+- 把 APISIX 当发布编排器（无自动爬坡、无按健康自动把发布切回上一档）
+- 未配置探测路径时，不给 Upstream 加主动健康检查。服务 `health_check` 或单元已开启的 HTTP 探针路径存在时，创建或补写 `checks.active.http_path`（打到节点，200 为健康）。这只摘除失败节点，不回滚发布
+- 部署单元「测试连通」从数据面打本单元已发布路由（见 deploy_unit README）。全链路不在一次点击里串联下游
 - 四层端口转发以外的 TCP/UDP Route（第一期只 HTTP）
 
 ---
@@ -374,3 +376,14 @@ Webhook / 云 LB 不在本分期删除。
 | 2026-08 | 实施 F：网关↔泳道↔部署单元互链；Ensure 不覆盖 canary 权重；创建时节点/网关校验 |
 | 2026-09 | 收口：设施空地址禁 yaml fallback；TrafficOp.Executed；promote 0%；会话页网关联；traffic smoke |
 | 2026-09 | P2：legacy backend_ref URL warning；Webhook Observe 不标 executed；文档与 pkg/apisix README 同步 |
+| 2026-09 | 显式探测路径才写 Upstream 主动检查（默认 `/healthz` 只展示，不摘节点） |
+| 2026-09 | §14 入口准入插件：先判定再盖 `x-release-tag`；第一种是用户白名单 |
+| 2026-09 | 入口身份在网关进程内缓存 token→uid，请求路径不访问用户系统 |
+| 2026-09 | 入口染色策略目录定稿（DYE_STRATEGY.md）：未选择不盖标；用户/IP/UA/租户等只决定是否盖 `x-release-tag` |
+| 2026-09 | 染色计划 mode + `user_id` 落地：未选择不盖标；摘要卡 + 独立编辑页；其余策略在目录中禁用 |
+
+## 14. 入口染色策略
+
+策略只决定哪些请求进入这次全链路。命中之后才盖 `x-release-tag`，头名和取值都不能改。完整目录、和权重金丝雀 / 单服务灰度白名单的分界、页面归属，见 [DYE_STRATEGY.md](DYE_STRATEGY.md)。
+
+`none` / `all` / `user_id` 已按该文档落地：未选择不盖标，`all` 必须显式选择。其余策略在 catalog 里可见但尚未开放。会话页单独的 `sync_gateway_tag` 仍可能无条件盖标，不走这份计划。

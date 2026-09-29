@@ -49,6 +49,10 @@
             </p>
           </div>
           <div class="detail-hero-actions">
+            <a-button @click="openDeployTab">
+              <template #icon><icon-launch /></template>
+              部署
+            </a-button>
             <a-button @click="goAppDetail">
               <template #icon><icon-apps /></template>
               应用详情
@@ -95,71 +99,6 @@
                 <div class="detail-tab-panel">
                   <div class="detail-blocks">
                     <section class="detail-block">
-                      <div class="env-units-head">
-                        <h3 class="detail-block-title">各环境部署</h3>
-                        <a
-                          class="app-inline-link"
-                          href="javascript:;"
-                          @click.prevent="goUnitList()"
-                        >
-                          在服务部署中查看全部
-                        </a>
-                      </div>
-                      <p class="env-units-hint">
-                        发版看上方「发布就绪」；这里看这个服务在各环境是否还活着。
-                      </p>
-                      <a-spin :loading="unitsLoading" class="env-units-spin">
-                        <a-empty
-                          v-if="!envGroups.length && !unitsLoading"
-                          description="还没有部署单元"
-                        >
-                          <a-button type="primary" @click="goUnitList()">
-                            去服务部署
-                          </a-button>
-                        </a-empty>
-                        <div v-else-if="envGroups.length" class="env-unit-groups">
-                          <div
-                            v-for="group in envGroups"
-                            :key="group.environment_id || group.env_name"
-                            class="env-unit-row"
-                          >
-                            <a
-                              class="env-unit-env"
-                              href="javascript:;"
-                              @click.prevent="goUnitList(group.environment_id)"
-                            >
-                              {{ group.env_name || '环境' }}
-                            </a>
-                            <div class="env-unit-chips">
-                              <a
-                                v-for="u in group.units"
-                                :key="u.id"
-                                class="env-unit-chip"
-                                href="javascript:;"
-                                @click.prevent="goUnit(u)"
-                              >
-                                <a-tag size="small" :color="deployUnitHealthColor(u.health)">
-                                  {{ deployUnitHealthLabel(u.health) }}
-                                </a-tag>
-                                <span class="env-unit-name">{{ u.name }}</span>
-                                <a-tag
-                                  v-if="u.traffic_binding || u.lane_id"
-                                  size="small"
-                                  :color="u.traffic_binding?.is_active ? 'green' : 'gray'"
-                                >
-                                  {{ u.traffic_binding?.is_active ? '承接' : '未承接' }}
-                                </a-tag>
-                              </a>
-                            </div>
-                          </div>
-                          <p v-if="unitTotal > unitItems.length" class="env-units-more">
-                            共 {{ unitTotal }} 个单元，其余在服务部署列表查看。
-                          </p>
-                        </div>
-                      </a-spin>
-                    </section>
-
-                    <section class="detail-block">
                       <h3 class="detail-block-title">服务信息</h3>
                       <div class="detail-fields">
                         <div class="detail-field is-full">
@@ -203,12 +142,15 @@
                         </div>
                         <div class="detail-field">
                           <div class="detail-field-label">健康检查</div>
-                          <div
-                            class="detail-field-value"
-                            :class="{ 'is-muted': !detail.health_check }"
-                          >
-                            <code v-if="detail.health_check">{{ detail.health_check }}</code>
-                            <template v-else>-</template>
+                          <div class="detail-field-value">
+                            <code>{{ detail.health_check || '/healthz' }}</code>
+                            <div class="crit-desc">
+                              {{
+                                detail.health_check
+                                  ? '已配置。工作负载就绪检查与网关主动检查都走这条路径。'
+                                  : '未填写，使用默认 /healthz。网关要等这里或部署单元写了路径，才会按它摘除节点。'
+                              }}
+                            </div>
                           </div>
                         </div>
                         <div class="detail-field">
@@ -317,6 +259,159 @@
                 </div>
               </a-tab-pane>
 
+              <a-tab-pane key="deploy" title="部署信息">
+                <div class="detail-tab-panel">
+                  <DetailTabOverviewShell
+                    title="各环境部署"
+                    subtitle="看这个服务在每个环境的单元、健康、流量和访问地址。名称进入单元详情。"
+                  >
+                    <template #actions>
+                      <a-button :loading="unitsLoading" @click="loadUnits">
+                        <template #icon><icon-refresh /></template>
+                        刷新
+                      </a-button>
+                      <a-button type="outline" @click="goUnitList()">
+                        服务部署列表
+                      </a-button>
+                    </template>
+                    <template #metrics>
+                      <DetailTabMetricChip label="环境" :value="envGroups.length" highlight>
+                        <template #icon><icon-cloud /></template>
+                      </DetailTabMetricChip>
+                      <DetailTabMetricChip label="部署单元" :value="unitTotal">
+                        <template #icon><icon-storage /></template>
+                      </DetailTabMetricChip>
+                      <DetailTabMetricChip label="健康" :value="healthyUnitCount">
+                        <template #icon><icon-check-circle /></template>
+                      </DetailTabMetricChip>
+                      <DetailTabStatusPanel label="流量">
+                        <a-tag v-if="servingUnitCount" size="small" color="green">
+                          承接 {{ servingUnitCount }}
+                        </a-tag>
+                        <a-tag v-if="attentionUnitCount" size="small" color="orangered">
+                          需关注 {{ attentionUnitCount }}
+                        </a-tag>
+                        <span v-if="!unitItems.length" class="is-muted deploy-status-hint">
+                          还没有部署单元
+                        </span>
+                        <span
+                          v-else-if="!attentionUnitCount && healthyUnitCount === unitItems.length"
+                          class="is-muted deploy-status-hint"
+                        >
+                          全部健康
+                        </span>
+                      </DetailTabStatusPanel>
+                    </template>
+                  </DetailTabOverviewShell>
+
+                  <div class="detail-block deploy-table-block">
+                    <a-table
+                      :data="deployRows"
+                      :columns="deployColumns"
+                      :loading="unitsLoading"
+                      :pagination="false"
+                      :bordered="false"
+                      row-key="id"
+                      size="small"
+                    >
+                      <template #empty>
+                        <a-empty description="还没有部署单元">
+                          <a-button type="primary" @click="goUnitList()">
+                            去服务部署
+                          </a-button>
+                        </a-empty>
+                      </template>
+                      <template #env="{ record }">
+                        <a
+                          class="primary-link"
+                          href="javascript:;"
+                          @click.prevent="goUnitList(record.environment_id)"
+                        >
+                          {{ record.env_name || '环境' }}
+                        </a>
+                      </template>
+                      <template #name="{ record }">
+                        <div class="name-cell">
+                          <a class="primary-link" href="javascript:;" @click.prevent="goUnit(record)">
+                            {{ record.name }}
+                          </a>
+                          <span v-if="unitLaneHint(record)" class="muted-text">
+                            {{ unitLaneHint(record) }}
+                          </span>
+                        </div>
+                      </template>
+                      <template #health="{ record }">
+                        <a-tag size="small" :color="deployUnitHealthColor(record.health)">
+                          {{ deployUnitHealthLabel(record.health) }}
+                        </a-tag>
+                      </template>
+                      <template #replicas="{ record }">
+                        <span class="deploy-replicas">
+                          {{ record.ready_replicas ?? 0 }} / {{ record.desired_replicas ?? 0 }}
+                        </span>
+                      </template>
+                      <template #traffic="{ record }">
+                        <a-tag
+                          v-if="record.traffic_binding || record.lane_id"
+                          size="small"
+                          :color="record.traffic_binding?.is_active ? 'green' : 'gray'"
+                        >
+                          {{ record.traffic_binding?.is_active ? '承接' : '未承接' }}
+                        </a-tag>
+                        <span v-else class="muted-text">—</span>
+                      </template>
+                      <template #access="{ record }">
+                        <a
+                          v-if="record.access?.url"
+                          class="deploy-access"
+                          :href="record.access.url"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          {{ record.access.url }}
+                        </a>
+                        <span v-else class="muted-text">{{ accessEmptyLabel(record) }}</span>
+                      </template>
+                      <template #profile="{ record }">
+                        <div class="name-cell">
+                          <span>{{ deployUnitReleaseShapeLabel(record.release_shape) || '-' }}</span>
+                          <span v-if="record.slot_role" class="muted-text">
+                            {{ deployUnitSlotRoleLabel(record.slot_role) }}
+                          </span>
+                        </div>
+                      </template>
+                      <template #phase="{ record }">
+                        <a-tag size="small" :color="deployUnitPhaseColor(record.phase || 'pending')">
+                          {{ deployUnitPhaseLabel(record.phase || 'pending') }}
+                        </a-tag>
+                      </template>
+                      <template #last_release="{ record }">
+                        <a
+                          v-if="record.last_release && lastReleaseListRoute(record)"
+                          class="last-release-cell"
+                          href="javascript:;"
+                          @click.prevent="goLastRelease(record)"
+                        >
+                          <a-tag size="small" :color="deployUnitLastReleaseColor(record.last_release.outcome)">
+                            {{ deployUnitLastReleaseLabel(record.last_release.outcome) }}
+                          </a-tag>
+                          <span v-if="record.last_release.completed_at" class="last-release-time">
+                            {{ formatDeployUnitRelativeTime(record.last_release.completed_at) }}
+                          </span>
+                        </a>
+                        <span v-else-if="record.last_release" class="muted-text">
+                          {{ deployUnitLastReleaseLabel(record.last_release.outcome) }}
+                        </span>
+                        <span v-else class="muted-text">尚未发布</span>
+                      </template>
+                    </a-table>
+                    <p v-if="unitTotal > unitItems.length" class="deploy-more">
+                      共 {{ unitTotal }} 个单元，这里展示前 {{ unitItems.length }} 个，其余到服务部署列表查看。
+                    </p>
+                  </div>
+                </div>
+              </a-tab-pane>
+
               <a-tab-pane key="events" title="操作记录">
                 <div class="detail-tab-panel">
                   <OperationLogPanel
@@ -338,10 +433,23 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { IconApps, IconCopy, IconEdit, IconLeft } from '@arco-design/web-vue/es/icon'
+import {
+  IconApps,
+  IconCheckCircle,
+  IconCloud,
+  IconCopy,
+  IconEdit,
+  IconLaunch,
+  IconLeft,
+  IconRefresh,
+  IconStorage,
+} from '@arco-design/web-vue/es/icon'
 import API from '@/api'
 import OperationLogPanel from '@/components/OperationLogPanel.vue'
 import PermAction from '@/components/PermAction.vue'
+import DetailTabMetricChip from '@/components/shared/DetailTabMetricChip.vue'
+import DetailTabOverviewShell from '@/components/shared/DetailTabOverviewShell.vue'
+import DetailTabStatusPanel from '@/components/shared/DetailTabStatusPanel.vue'
 import { useFootprintBack } from '@/composables/useFootprintBack'
 import { useTabAnchor } from '@/composables/useTabAnchor'
 import { languageLabel, techStackLabel } from '@/utils/serviceLanguage'
@@ -355,8 +463,16 @@ import { applicationReleaseOpenBlockers } from '@/utils/applicationRelease'
 import {
   deployUnitHealthColor,
   deployUnitHealthLabel,
+  deployUnitLastReleaseColor,
+  deployUnitLastReleaseLabel,
+  deployUnitPhaseColor,
+  deployUnitPhaseLabel,
+  deployUnitReleaseShapeLabel,
+  deployUnitSlotRoleLabel,
   ensureDeployUnitCatalog,
+  formatDeployUnitRelativeTime,
   groupDeployUnitsByEnvironment,
+  lastReleaseListRoute,
 } from '@/utils/deployUnit'
 
 const route = useRoute()
@@ -374,13 +490,35 @@ const { goBack } = useFootprintBack({
 const loading = ref(false)
 const detail = ref(null)
 const app = ref(null)
-const { activeTab } = useTabAnchor(['basic', 'events'])
+const { activeTab } = useTabAnchor(['basic', 'deploy', 'events'])
 const cdChip = ref({ ready: 0, missing: 0, lane: 0, other: 0, total: 0 })
 const unitsLoading = ref(false)
 const unitItems = ref([])
 const unitTotal = ref(0)
 
 const envGroups = computed(() => groupDeployUnitsByEnvironment(unitItems.value))
+const deployRows = computed(() => envGroups.value.flatMap((group) => group.units))
+const healthyUnitCount = computed(
+  () => unitItems.value.filter((unit) => unit.health === 'healthy').length,
+)
+const servingUnitCount = computed(
+  () => unitItems.value.filter((unit) => unit.traffic_binding?.is_active).length,
+)
+const attentionUnitCount = computed(
+  () => unitItems.value.filter((unit) => unit.health === 'degraded' || unit.health === 'failed').length,
+)
+
+const deployColumns = [
+  { title: '环境', slotName: 'env', width: 120 },
+  { title: '部署单元', slotName: 'name', width: 220 },
+  { title: '健康', slotName: 'health', width: 88 },
+  { title: '就绪', slotName: 'replicas', width: 88 },
+  { title: '流量', slotName: 'traffic', width: 88 },
+  { title: '访问地址', slotName: 'access', width: 240 },
+  { title: '发布形态', slotName: 'profile', width: 160 },
+  { title: '运行态', slotName: 'phase', width: 100 },
+  { title: '最近发布', slotName: 'last_release', width: 108 },
+]
 
 const serviceListLabel = computed(
   () => detail.value?.display_name || detail.value?.name || '',
@@ -434,6 +572,30 @@ const goReleaseHub = () => {
   })
 }
 
+const openDeployTab = () => {
+  activeTab.value = 'deploy'
+}
+
+const unitLaneHint = (record) => {
+  const parts = []
+  if (record?.slot_role) parts.push(deployUnitSlotRoleLabel(record.slot_role))
+  if (record?.lane_id) parts.push(record.lane_id)
+  return parts.join(' · ')
+}
+
+const accessEmptyLabel = (record) => {
+  const blocker = record?.access?.blocker
+  if (blocker === 'not_applicable') return '无南北向入口'
+  if (blocker === 'gateway_missing') return '环境还没有网关'
+  if (blocker === 'exposure_off') return '未对外暴露'
+  return '—'
+}
+
+const goLastRelease = (record) => {
+  const to = lastReleaseListRoute(record)
+  if (to) router.push(to)
+}
+
 const goUnit = (record) => {
   if (!record?.id) return
   router.push({ name: 'DeployUnitDetail', params: { id: record.id } })
@@ -454,7 +616,7 @@ const loadUnits = async () => {
     await ensureDeployUnitCatalog()
     const resp = await API.mdeploy.DeployUnitList({
       service_id: serviceId.value,
-      page_size: 50,
+      page_size: 100,
       page_number: 1,
     })
     unitItems.value = resp?.items || []
@@ -561,91 +723,67 @@ onMounted(() => {
   color: var(--color-text-3);
 }
 
-.env-units-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 6px;
+.deploy-table-block {
+  padding: 0;
+  overflow: hidden;
 }
 
-.env-units-head .detail-block-title {
-  margin: 0;
-}
-
-.env-units-hint {
-  margin: 0 0 12px;
+.deploy-status-hint {
   font-size: 12px;
-  line-height: 18px;
+}
+
+.deploy-replicas {
+  font-variant-numeric: tabular-nums;
+}
+
+.deploy-access {
+  display: inline-block;
+  max-width: 220px;
+  overflow: hidden;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  color: rgb(var(--link-6));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-decoration: none;
+  vertical-align: bottom;
+}
+
+.deploy-access:hover {
+  text-decoration: underline;
+}
+
+.deploy-more {
+  margin: 0;
+  padding: 10px 16px 12px;
+  font-size: 12px;
   color: var(--color-text-3);
 }
 
-.env-units-spin {
-  display: block;
-  min-height: 48px;
+.muted-text {
+  color: var(--color-text-3);
+  font-size: 12px;
 }
 
-.env-unit-groups {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.env-unit-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-
-.env-unit-env {
-  flex: 0 0 96px;
-  padding-top: 6px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--color-text-1);
-  text-decoration: none;
-}
-
-.env-unit-env:hover {
-  color: rgb(var(--link-6));
-}
-
-.env-unit-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  min-width: 0;
-}
-
-.env-unit-chip {
+.last-release-cell {
   display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 100%;
-  padding: 4px 8px;
-  border: 1px solid var(--color-border-2);
-  background: var(--color-fill-1);
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
   color: inherit;
   text-decoration: none;
 }
 
-.env-unit-chip:hover {
-  border-color: rgb(var(--primary-6));
+.last-release-cell :deep(.arco-tag) {
+  margin: 0;
 }
 
-.env-unit-name {
-  max-width: 220px;
-  overflow: hidden;
-  font-size: 13px;
-  color: var(--color-text-1);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.env-units-more {
-  margin: 4px 0 0;
-  font-size: 12px;
+.last-release-time {
   color: var(--color-text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  white-space: nowrap;
 }
 
 @media (max-width: 768px) {

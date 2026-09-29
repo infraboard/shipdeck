@@ -6,12 +6,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/infraboard/shipdeck/server/cmdb/domain"
 	"github.com/infraboard/shipdeck/server/cmdb/environment"
 	"github.com/infraboard/shipdeck/server/cmdb/facility"
 	"github.com/infraboard/shipdeck/server/flow/secret"
+	"github.com/infraboard/shipdeck/server/mcenter/namespace"
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 	"github.com/infraboard/shipdeck/server/mdeploy/gateway"
-	"github.com/infraboard/shipdeck/server/mcenter/namespace"
 	"github.com/infraboard/shipdeck/server/pkg/apisix"
 
 	"github.com/infraboard/mcube/v2/exception"
@@ -476,16 +477,22 @@ func (i *GatewayServiceImpl) ListRoutes(ctx context.Context, id, viewerNS string
 	}
 	live := gateway.BuildRouteLiveIndex(refs)
 	out := make([]gateway.GatewayRoute, 0, len(routes))
+	allHosts := make([]string, 0)
+	for _, r := range routes {
+		allHosts = append(allHosts, gateway.RouteHosts(r.Host, r.Hosts)...)
+	}
+	dnsByHost := i.loadRouteDNSByHost(ctx, fac.Id, allHosts)
 	for _, r := range routes {
 		labels := r.Labels
 		laneID := gateway.LaneIDFromLabels(labels)
 		svcID := gateway.ServiceIDFromLabels(labels)
 		managed := gateway.IsManaged(labels)
+		hosts := gateway.RouteHosts(r.Host, r.Hosts)
 		item := gateway.GatewayRoute{
 			Id:         strings.TrimSpace(r.ID),
 			Name:       r.Name,
 			URI:        gateway.RouteURI(r.URI, r.URIs),
-			Hosts:      gateway.RouteHosts(r.Host, r.Hosts),
+			Hosts:      hosts,
 			UpstreamId: r.UpstreamID,
 			Priority:   r.Priority,
 			Status:     r.Status,
@@ -494,10 +501,91 @@ func (i *GatewayServiceImpl) ListRoutes(ctx context.Context, id, viewerNS string
 			LaneId:     laneID,
 			ServiceId:  svcID,
 			Orphan:     gateway.IsOrphanManagedRoute(managed, laneID, svcID, live),
+			DnsStatus:  summarizeRouteDNS(hosts, dnsByHost),
 		}
 		out = append(out, item)
 	}
 	return out, probe, nil
+}
+
+func (i *GatewayServiceImpl) loadRouteDNSByHost(ctx context.Context, gatewayFacilityID string, hosts []string) map[string]domain.HostCheckItem {
+	out := map[string]domain.HostCheckItem{}
+	if len(hosts) == 0 {
+		return out
+	}
+	defer func() {
+		if rec := recover(); rec != nil && i != nil && i.log != nil {
+			i.log.Warn().Interface("panic", rec).Msg("CheckGatewayHosts panic; dns_status omitted")
+		}
+	}()
+	report, err := domain.GetService().CheckGatewayHosts(ctx, &domain.CheckGatewayHostsRequest{
+		GatewayFacilityId: gatewayFacilityID,
+		Hosts:             hosts,
+	})
+	if err != nil {
+		if i != nil && i.log != nil {
+			i.log.Warn().Err(err).Str("gateway_facility_id", gatewayFacilityID).Msg("CheckGatewayHosts failed; dns_status omitted")
+		}
+		return out
+	}
+	if report == nil {
+		return out
+	}
+	for _, it := range report.Items {
+		out[it.Host] = it
+	}
+	return out
+}
+
+// summarizeRouteDNS 取路由上各 Host 对账的最差状态（摘要，不嵌 RR 表）。
+func summarizeRouteDNS(hosts []string, byHost map[string]domain.HostCheckItem) *gateway.RouteDnsStatus {
+	if len(hosts) == 0 || len(byHost) == 0 {
+		return nil
+	}
+	rank := map[domain.HOST_CHECK_STATUS]int{
+		domain.HOST_OK:      0,
+		domain.HOST_UNKNOWN: 1,
+		domain.HOST_NO_ZONE: 2,
+		domain.HOST_MISSING: 3,
+		domain.HOST_DRIFT:   4,
+	}
+	worst := domain.HOST_OK
+	var problems []string
+	var msg string
+	statuses := map[domain.HOST_CHECK_STATUS]struct{}{}
+	for _, h := range hosts {
+		it, ok := byHost[domain.NormalizeHostname(h)]
+		if !ok {
+			continue
+		}
+		statuses[it.Status] = struct{}{}
+		if rank[it.Status] > rank[worst] {
+			worst = it.Status
+			msg = it.Message
+		}
+		if it.Status != domain.HOST_OK {
+			problems = append(problems, it.Host)
+		}
+	}
+	if len(statuses) == 0 {
+		return nil
+	}
+	status := string(worst)
+	if len(statuses) > 1 && worst != domain.HOST_OK {
+		// 多 Host 且存在问题：若不全是同一状态，标 mixed 但仍保留最差说明
+		uniq := 0
+		for range statuses {
+			uniq++
+		}
+		if uniq > 1 {
+			status = "mixed"
+		}
+	}
+	return &gateway.RouteDnsStatus{
+		Status:  status,
+		Message: msg,
+		Hosts:   problems,
+	}
 }
 
 func (i *GatewayServiceImpl) ListUpstreams(ctx context.Context, id, viewerNS string) ([]gateway.GatewayUpstream, *gateway.GatewayProbe, error) {

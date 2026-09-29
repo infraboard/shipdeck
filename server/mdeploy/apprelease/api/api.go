@@ -221,6 +221,20 @@ func (h *ApplicationReleaseRestfulApiHandler) Init() error {
 		Writes(apprelease.ApplicationRelease{}).
 		Returns(200, "OK", apprelease.ApplicationRelease{}))
 
+	ws.Route(ws.POST("/{id}/stages/{stage_key}/tracks/{track_key}/run").To(h.RunTrack).
+		Doc("跑一条验证轨：已有证据则通过，否则启动套件验证").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
+		Param(restful.PathParameter("id", "发版单 Id")).
+		Param(restful.PathParameter("stage_key", "阶段键")).
+		Param(restful.PathParameter("track_key", "验证轨 key")).
+		Reads(apprelease.RunStageTrackRequest{}).
+		Writes(apprelease.ApplicationRelease{}).
+		Returns(200, "OK", apprelease.ApplicationRelease{}))
+
 	ws.Route(ws.POST("/{id}/stages/{stage_key}/tracks/{track_key}/decide").To(h.DecideTrack).
 		Doc("决裁阶段验证轨（手工通过/跳过/失败）").
 		Metadata(restfulspec.KeyOpenAPITags, tags).

@@ -53,6 +53,22 @@ func (c *Client) DeleteUpstream(ctx context.Context, id string) error {
 	return err
 }
 
+// SetUpstreamChecks 只写主动健康检查，不改节点与标签。
+func (c *Client) SetUpstreamChecks(ctx context.Context, id string, checks *UpstreamChecks) (*Upstream, error) {
+	if checks == nil || checks.Active == nil {
+		return nil, fmt.Errorf("upstream checks are required")
+	}
+	path, err := resourcePath("upstreams", id)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := c.do(ctx, http.MethodPatch, path, map[string]any{"checks": checks})
+	if err != nil {
+		return nil, err
+	}
+	return decodeResource[Upstream](raw)
+}
+
 // SetUpstreamNodes 只改权重节点，不覆盖 name/type/labels。
 func (c *Client) SetUpstreamNodes(ctx context.Context, id string, nodes Nodes) (*Upstream, error) {
 	if len(nodes) == 0 {

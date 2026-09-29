@@ -29,3 +29,25 @@ func TestComposeAccessMissingGateway(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+func TestAttachProbeKeepsBusinessURL(t *testing.T) {
+	acc := ComposeAccess(ExposureSpec{PathPrefix: "/routes"}, "http://127.0.0.1:9080", true)
+	AttachProbe(&acc, ResolveProbePath("", ""))
+	if acc.URL != "http://127.0.0.1:9080/routes" {
+		t.Fatalf("url=%s", acc.URL)
+	}
+	if acc.ProbePath != DefaultProbePath || acc.ProbeSource != ProbeSourceDefault || acc.ProbeEnforced {
+		t.Fatalf("%+v", acc)
+	}
+	if acc.ProbeURL != "" {
+		t.Fatalf("probe url should stay off a prefixed route, got %s", acc.ProbeURL)
+	}
+}
+
+func TestAttachProbeVisibleWhenPrefixCoversPath(t *testing.T) {
+	acc := ComposeAccess(ExposureSpec{PathPrefix: "/"}, "http://127.0.0.1:9080", true)
+	AttachProbe(&acc, ResolveProbePath("", "/healthz"))
+	if acc.ProbeURL != "http://127.0.0.1:9080/healthz" || !acc.ProbeEnforced || acc.ProbeSource != ProbeSourceService {
+		t.Fatalf("%+v", acc)
+	}
+}

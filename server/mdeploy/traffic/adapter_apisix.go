@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
+	"github.com/infraboard/shipdeck/server/mdeploy/traffic/dye"
 	"github.com/infraboard/shipdeck/server/pkg/apisix"
 
 	"github.com/infraboard/mcube/v2/exception"
@@ -115,9 +116,31 @@ func (a APISIXAdapter) SyncReleaseTagHeader(ctx context.Context, route *RouteCon
 	if existing != nil && !IsManagedLabels(existing.Labels) {
 		return exception.NewBadRequest("route %s 已存在且不是 mdeploy 管理对象，拒绝覆盖", routeID)
 	}
-	patch := patchRouteReleaseTag(existing, releaseTag)
+	dyeInner, err := dyeInnerForRoute(route, releaseTag)
+	if err != nil {
+		return err
+	}
+	patch := patchRouteReleaseTagWithDye(existing, releaseTag, dyeInner)
 	_, err = cli.PatchRoute(ctx, routeID, patch)
 	return err
+}
+
+func dyeInnerForRoute(route *RouteContext, releaseTag string) (map[string]any, error) {
+	if route == nil || route.Dye == nil || strings.TrimSpace(releaseTag) == "" {
+		return nil, nil
+	}
+	policy := *route.Dye
+	policy.TagHeader = ReleaseTagHeaderName
+	policy.TagValue = strings.TrimSpace(releaseTag)
+	rendered, err := dye.RenderRoutePlugin(policy)
+	if err != nil {
+		return nil, err
+	}
+	inner, _ := rendered[dye.PluginNameShipdeckDye].(map[string]any)
+	if inner == nil {
+		return nil, exception.NewBadRequest("shipdeck-dye 配置为空")
+	}
+	return inner, nil
 }
 
 func (a APISIXAdapter) Observe(ctx context.Context, route *RouteContext) (map[string]int, error) {
@@ -199,12 +222,18 @@ func (a APISIXAdapter) ensureUpstream(ctx context.Context, cli AdminClient, id s
 	if err != nil && !apisix.IsNotFound(err) {
 		return err
 	}
+	checks := upstreamChecksForRoute(ctx, route)
 	if existing != nil {
 		if !IsManagedLabels(existing.Labels) {
 			return exception.NewBadRequest("upstream %s 已存在且不是 mdeploy 管理对象，拒绝覆盖", id)
 		}
 		if syncNodes {
-			_, err = cli.SetUpstreamNodes(ctx, id, nodes)
+			if _, err = cli.SetUpstreamNodes(ctx, id, nodes); err != nil {
+				return err
+			}
+		}
+		if checks != nil && existing.Checks == nil {
+			_, err = cli.SetUpstreamChecks(ctx, id, checks)
 			return err
 		}
 		return nil
@@ -215,8 +244,36 @@ func (a APISIXAdapter) ensureUpstream(ctx context.Context, cli AdminClient, id s
 		Type:   "roundrobin",
 		Nodes:  nodes,
 		Labels: ManagedLabels(route.LaneId, route.ServiceId),
+		Checks: checks,
 	})
 	return err
+}
+
+// upstreamChecksForRoute 仅在服务或单元显式配置了探测路径时下发主动检查。
+func upstreamChecksForRoute(ctx context.Context, route *RouteContext) *apisix.UpstreamChecks {
+	if route == nil {
+		return nil
+	}
+	unitPath := ""
+	for _, u := range route.Units {
+		if p := deployunit.UnitExplicitProbePath(u); p != "" {
+			unitPath = p
+			break
+		}
+	}
+	svcPath := ""
+	if LookupServiceHealth != nil && strings.TrimSpace(route.ServiceId) != "" {
+		svcPath = LookupServiceHealth(ctx, route.ServiceId)
+	}
+	probe := deployunit.ResolveProbePath(unitPath, svcPath)
+	if !probe.GatewayCheck {
+		return nil
+	}
+	path := probe.Path
+	if path == "" {
+		path = probe.AbsoluteURL
+	}
+	return apisix.HTTPActiveChecks(path)
 }
 
 func (a APISIXAdapter) ensureServingRoute(ctx context.Context, cli AdminClient, id string, route *RouteContext, uri string, hosts []string) error {

@@ -3,6 +3,7 @@ package traffic
 import (
 	"strings"
 
+	"github.com/infraboard/shipdeck/server/mdeploy/traffic/dye"
 	"github.com/infraboard/shipdeck/server/pkg/apisix"
 )
 
@@ -71,9 +72,41 @@ func asStringAnyMap(v any) map[string]any {
 }
 
 func patchRouteReleaseTag(existing *apisix.Route, tag string) map[string]any {
-	plugins := mergeReleaseTagHeaderPlugins(nil, tag)
+	return patchRouteReleaseTagWithDye(existing, tag, nil)
+}
+
+// patchRouteReleaseTagWithDye 在 dyeInner 非空时改由 shipdeck-dye 盖标，并清掉无条件的 proxy-rewrite 盖标。
+// dyeInner 为空时恢复无条件盖标，并删掉已经下发的 shipdeck-dye。
+func patchRouteReleaseTagWithDye(existing *apisix.Route, tag string, dyeInner map[string]any) map[string]any {
+	var base map[string]any
+	hadRewrite := false
+	hadDye := false
 	if existing != nil {
-		plugins = mergeReleaseTagHeaderPlugins(existing.Plugins, tag)
+		base = existing.Plugins
+		if existing.Plugins != nil {
+			_, hadRewrite = existing.Plugins[proxyRewritePlugin]
+			_, hadDye = existing.Plugins[dye.PluginNameShipdeckDye]
+		}
+	}
+	if dyeInner != nil {
+		plugins := mergeReleaseTagHeaderPlugins(base, "")
+		if plugins == nil {
+			plugins = map[string]any{}
+		}
+		if hadRewrite {
+			if _, ok := plugins[proxyRewritePlugin]; !ok {
+				plugins[proxyRewritePlugin] = nil
+			}
+		}
+		plugins[dye.PluginNameShipdeckDye] = dyeInner
+		return map[string]any{"plugins": plugins}
+	}
+	plugins := mergeReleaseTagHeaderPlugins(base, tag)
+	if hadDye {
+		if plugins == nil {
+			plugins = map[string]any{}
+		}
+		plugins[dye.PluginNameShipdeckDye] = nil
 	}
 	if plugins == nil {
 		// APISIX Admin PATCH：用 plugins.proxy-rewrite=null 删除插件；勿把 null 放在顶层。

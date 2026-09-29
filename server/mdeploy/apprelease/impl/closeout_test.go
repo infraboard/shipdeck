@@ -249,5 +249,3 @@ func TestEnsurePendingSkipsNoneAndPassed(t *testing.T) {
 		t.Fatal("failed should allow re-request")
 	}
 }
-
-

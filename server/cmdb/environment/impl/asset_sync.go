@@ -155,11 +155,12 @@ func (i *EnvironmentServiceImpl) RunAssetSync(ctx context.Context, in *environme
 
 	created := make([]*task.Task, 0, len(matched))
 	for _, j := range matched {
-		input := buildAssetSyncInputParams(j, env, in.Region, secretName, secretMeta, in.DryRun, in.InstanceIDs)
+		input := buildAssetSyncInputParams(j, env, in.Region, secretName, secretMeta, in.DryRun, in.InstanceIDs, in.ExtraInputParams)
 		labels := map[string]string{
 			environment.AssetSyncLabelSource:        environment.AssetSyncLabelSourceValue,
 			environment.AssetSyncLabelEnvironmentID: env.Id,
 			environment.AssetSyncLabelEnvironment:   env.Name,
+			environment.AssetSyncLabelEnvironmentNS: env.Namespace,
 			environment.AssetSyncLabelChannel:       channelKey,
 			environment.AssetSyncLabelChannelKind:   string(in.ChannelKind),
 			environment.AssetSyncLabelJob:           j.Name,
@@ -402,7 +403,7 @@ func jobMatchesAssetSyncChannel(j *job.Job, kind environment.AssetSyncChannelKin
 	}
 }
 
-func buildAssetSyncInputParams(j *job.Job, env *environment.Environment, region, secretName string, secretMeta map[string]string, dryRun bool, instanceIDs []string) map[string]string {
+func buildAssetSyncInputParams(j *job.Job, env *environment.Environment, region, secretName string, secretMeta map[string]string, dryRun bool, instanceIDs []string, extra map[string]string) map[string]string {
 	out := map[string]string{}
 	if j == nil {
 		return out
@@ -449,6 +450,16 @@ func buildAssetSyncInputParams(j *job.Job, env *environment.Environment, region,
 			}
 		}
 		out["instance_ids"] = strings.Join(ids, ",")
+	}
+	for k, v := range extra {
+		k = strings.TrimSpace(k)
+		v = strings.TrimSpace(v)
+		if k == "" || v == "" {
+			continue
+		}
+		if has[k] {
+			out[k] = v
+		}
 	}
 	return out
 }

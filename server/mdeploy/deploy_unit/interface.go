@@ -29,6 +29,8 @@ type Service interface {
 	MarkReleased(context.Context, *MarkReleasedRequest) (*DeployUnit, error)
 	// ObserveWorkload 观测目标侧工作负载（K8s Deployment 等）用于排障展示
 	ObserveWorkload(context.Context, *ObserveWorkloadRequest) (*WorkloadObserveResponse, error)
+	// GatewayCheck 经本单元已发布的网关路由做一次连通测试，不直连节点。
+	GatewayCheck(context.Context, *GatewayCheckRequest) (*GatewayCheckResult, error)
 	DescribeWorkloadConfig(context.Context, *DescribeWorkloadConfigRequest) (*WorkloadConfigResponse, error)
 	ValidateWorkloadConfig(context.Context, *ValidateWorkloadConfigRequest) (*ValidateWorkloadConfigResponse, error)
 	SaveWorkloadConfig(context.Context, *SaveWorkloadConfigRequest) (*WorkloadConfigResponse, error)
@@ -59,14 +61,14 @@ type UpdateDeployUnitRequest struct {
 	Namespace    string `json:"-" form:"-"`
 	UpdateDeployUnitSpec
 	// 可选更新期望态 / 状态（不进 UpdateDeployUnitSpec 列嵌入，避免与创建 Spec 冲突）
-	WorkloadSpec   *WorkloadSpec   `json:"workload_spec,omitempty" description:"可选更新期望态 / 状态（不进 UpdateDeployUnitSpec 列嵌入，避免与创建 Spec 冲突）"`
-	Exposure       *ExposureSpec   `json:"exposure,omitempty" description:"exposure"`
+	WorkloadSpec    *WorkloadSpec    `json:"workload_spec,omitempty" description:"可选更新期望态 / 状态（不进 UpdateDeployUnitSpec 列嵌入，避免与创建 Spec 冲突）"`
+	Exposure        *ExposureSpec    `json:"exposure,omitempty" description:"exposure"`
 	TrafficBinding  *TrafficBinding  `json:"traffic_binding,omitempty" description:"流量绑定"`
 	RegistryBinding *RegistryBinding `json:"registry_binding,omitempty" description:"注册中心绑定"`
 	Status          UNIT_STATUS      `json:"status,omitempty" description:"状态"`
 	// SpecProfile / DeploySpecId 资源画像与选用规格（部署单元固定属性）
-	SpecProfile  string `json:"spec_profile,omitempty" description:"SpecProfile / DeploySpecId 资源画像与选用规格（部署单元固定属性）"`
-	DeploySpecId string `json:"deploy_spec_id,omitempty" description:"deploy spec id（Id）"`
+	SpecProfile         string `json:"spec_profile,omitempty" description:"SpecProfile / DeploySpecId 资源画像与选用规格（部署单元固定属性）"`
+	DeploySpecId        string `json:"deploy_spec_id,omitempty" description:"deploy spec id（Id）"`
 	IntendedSessionType string `json:"intended_session_type,omitempty" description:"multi_slot 放量方式 canary|gray"`
 }
 

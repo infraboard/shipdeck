@@ -37,9 +37,10 @@ const (
 
 // 常见 category（产品细分字符串，允许扩展；不为此建类型树）。
 const (
-	CATEGORY_LIGHTHOUSE = "lighthouse" // 腾讯轻量应用服务器
-	CATEGORY_CVM        = "cvm"        // 腾讯云 CVM
-	CATEGORY_ECS        = "ecs"        // 阿里云 / 华为云等 ECS
+	CATEGORY_LIGHTHOUSE     = "lighthouse"      // 腾讯轻量应用服务器
+	CATEGORY_CVM            = "cvm"             // 腾讯云 CVM
+	CATEGORY_ECS            = "ecs"             // 阿里云 / 华为云等 ECS
+	CATEGORY_TENCENT_DOMAIN = "tencent_domain"  // 腾讯云已购域名（Domain 产品）
 )
 
 // SOURCE 录入来源。

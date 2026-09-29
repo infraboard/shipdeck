@@ -330,6 +330,7 @@ func (i *DeployUnitServiceImpl) QueryDeployUnit(ctx context.Context, in *deployu
 	}
 	i.enrichLaneIntegrityBatch(ctx, set.Items)
 	i.enrichLastReleaseBatch(ctx, set.Items)
+	i.enrichAccessBatch(ctx, set.Items)
 	for _, ins := range set.Items {
 		if ins == nil {
 			continue
@@ -636,11 +637,7 @@ func (i *DeployUnitServiceImpl) enrichLastReleaseAndAccess(ctx context.Context, 
 	if ins == nil {
 		return
 	}
-	serving := deployunit.LooksLikeServing(ins.Exposure, ins.TrafficBinding)
-	url, gwID := resolveGatewayForUnit(ctx, ins)
-	acc := deployunit.ComposeAccess(ins.Exposure, url, serving)
-	acc.GatewayFacilityID = gwID
-	ins.Access = &acc
+	ins.Access = accessForUnit(ctx, ins, nil)
 
 	sessCand := lastReleaseFromSessions(ctx, ins)
 	deployCand := lastReleaseFromDeploys(ctx, ins)
@@ -875,6 +872,88 @@ func (i *DeployUnitServiceImpl) enrichLastReleaseBatch(ctx context.Context, item
 	}
 }
 
+func (i *DeployUnitServiceImpl) enrichAccessBatch(ctx context.Context, items []*deployunit.DeployUnit) {
+	if len(items) == 0 {
+		return
+	}
+	healthBySvc := map[string]string{}
+	gwByKey := map[string][2]string{}
+	for _, ins := range items {
+		if ins == nil {
+			continue
+		}
+		ins.Access = accessForUnit(ctx, ins, &accessLookup{
+			healthBySvc: healthBySvc,
+			gwByKey:     gwByKey,
+		})
+	}
+}
+
+type accessLookup struct {
+	healthBySvc map[string]string
+	gwByKey     map[string][2]string
+}
+
+func accessForUnit(ctx context.Context, ins *deployunit.DeployUnit, cache *accessLookup) *deployunit.AccessView {
+	if ins == nil {
+		return nil
+	}
+	serving := deployunit.LooksLikeServing(ins.Exposure, ins.TrafficBinding)
+	url, gwID := resolveGatewayCached(ctx, ins, cache)
+	acc := deployunit.ComposeAccess(ins.Exposure, url, serving)
+	acc.GatewayFacilityID = gwID
+	probe := deployunit.ResolveProbePath(deployunit.UnitExplicitProbePath(ins), serviceHealthCached(ctx, ins.ServiceId, cache))
+	deployunit.AttachProbe(&acc, probe)
+	return &acc
+}
+
+func serviceHealthCached(ctx context.Context, serviceID string, cache *accessLookup) string {
+	serviceID = strings.TrimSpace(serviceID)
+	if serviceID == "" {
+		return ""
+	}
+	if cache != nil {
+		if v, ok := cache.healthBySvc[serviceID]; ok {
+			return v
+		}
+	}
+	hc := serviceHealthCheck(ctx, serviceID)
+	if cache != nil {
+		cache.healthBySvc[serviceID] = hc
+	}
+	return hc
+}
+
+func serviceHealthCheck(ctx context.Context, serviceID string) string {
+	var row application.AppService
+	err := datasource.DBFromCtx(ctx).Select("health_check").Where("id = ?", serviceID).Take(&row).Error
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(row.HealthCheck)
+}
+
+func resolveGatewayCached(ctx context.Context, ins *deployunit.DeployUnit, cache *accessLookup) (string, string) {
+	if ins == nil {
+		return "", ""
+	}
+	ref := ""
+	if ins.TrafficBinding != nil {
+		ref = strings.TrimSpace(ins.TrafficBinding.GatewayFacilityRef)
+	}
+	key := ins.Namespace + "|" + ins.EnvironmentId + "|" + ref
+	if cache != nil {
+		if v, ok := cache.gwByKey[key]; ok {
+			return v[0], v[1]
+		}
+	}
+	url, id := resolveGatewayForUnit(ctx, ins)
+	if cache != nil {
+		cache.gwByKey[key] = [2]string{url, id}
+	}
+	return url, id
+}
+
 func resolveGatewayForUnit(ctx context.Context, ins *deployunit.DeployUnit) (dataplaneURL, facilityID string) {
 	if ins == nil {
 		return "", ""
@@ -884,9 +963,13 @@ func resolveGatewayForUnit(ctx context.Context, ins *deployunit.DeployUnit) (dat
 	if ins.TrafficBinding != nil {
 		ref = strings.TrimSpace(ins.TrafficBinding.GatewayFacilityRef)
 	}
+	// 只读设施上的数据面地址。不能走 DescribeGateway：它会再查本环境部署单元，列表水合访问入口时会套娃。
 	if ref != "" {
-		if gw, err := gwSvc.DescribeGateway(ctx, ref, ins.Namespace); err == nil && gw != nil {
-			return strings.TrimSpace(gw.DataplaneURL), strings.TrimSpace(gw.FacilityId)
+		fac, err := facility.GetService().DescribeFacility(ctx, facility.NewDescribeFacilityRequest(ref))
+		if err == nil && fac != nil && fac.Kind == facility.KIND_GATEWAY {
+			if gateway.AssertVisibleInNamespace(gateway.FromFacility(fac), ins.Namespace) == nil {
+				return strings.TrimSpace(fac.DataplaneURL), strings.TrimSpace(fac.Id)
+			}
 		}
 		return "", ref
 	}

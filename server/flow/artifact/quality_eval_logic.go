@@ -29,6 +29,17 @@ func evaluateRule(rule QualityRule, ev *EvidenceSummary) QualityEvalReason {
 	if ev == nil || ev.Status != EVIDENCE_STATUS_SUCCEEDED {
 		if rule.Require {
 			r.Passed = false
+			if IsDeployVerifyKind(string(kind)) {
+				r.Expected = "测试或集成环境的正式阶段有成功证据"
+				if ev != nil && strings.TrimSpace(ev.Summary) != "" {
+					r.Message = strings.TrimSpace(ev.Summary)
+					r.Actual = r.Message
+				} else {
+					r.Message = deployVerifyMissingMessage(string(kind))
+					r.Actual = "未上报"
+				}
+				return r
+			}
 			if ev == nil {
 				r.Message = "尚未上报该类证据，请先跑通相关流水线步骤"
 				r.Expected = "需要上报"
@@ -44,6 +55,15 @@ func evaluateRule(rule QualityRule, ev *EvidenceSummary) QualityEvalReason {
 		} else {
 			r.Message = "证据上报未成功（本档位不强制）"
 			r.Actual = evidenceStatusLabel(ev.Status)
+		}
+		return r
+	}
+
+	if IsDeployVerifyKind(string(kind)) {
+		r.Message = "通过"
+		r.Actual = strings.TrimSpace(ev.Summary)
+		if r.Actual == "" {
+			r.Actual = "有成功证据"
 		}
 		return r
 	}

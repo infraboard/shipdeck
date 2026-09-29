@@ -148,8 +148,11 @@ func (r *UpsertSpaceQualityPolicyRequest) Validate() error {
 				return exception.NewBadRequest("invalid criticality: %s", sp.Criticality)
 			}
 			for _, rule := range sp.Rules {
-				if !ValidEvidenceKind(string(rule.Kind)) {
+				if !ValidQualityRuleKind(string(rule.Kind)) {
 					return exception.NewBadRequest("invalid rule kind: %s", rule.Kind)
+				}
+				if IsDeployVerifyKind(string(rule.Kind)) && DeployVerifyRuleHasThreshold(rule) {
+					return exception.NewBadRequest("发布验证只认有没有成功证据，不设数字阈值")
 				}
 			}
 		}

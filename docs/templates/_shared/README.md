@@ -3,6 +3,7 @@
 | 文件 | 说明 |
 |------|------|
 | [ci-image.pipeline.json](./ci-image.pipeline.json) | 跨语言薄模板（无源码证据） |
+| [artifact-promote.pipeline.json](./artifact-promote.pipeline.json) | 跨环境晋升：推同一 digest，再登记到目标环境 |
 
 ## 拓扑
 

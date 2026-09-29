@@ -1,10 +1,10 @@
 package api
 
 import (
-	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
-	servicedeploy "github.com/infraboard/shipdeck/server/mdeploy/service_deploy"
 	"github.com/infraboard/shipdeck/server/mcenter/permission"
 	"github.com/infraboard/shipdeck/server/mcenter/token/middleware"
+	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
+	servicedeploy "github.com/infraboard/shipdeck/server/mdeploy/service_deploy"
 
 	restfulspec "github.com/emicklei/go-restful-openapi/v2"
 	"github.com/emicklei/go-restful/v3"
@@ -62,6 +62,17 @@ func (h *DeployUnitRestfulApiHandler) Init() error {
 		Param(restful.QueryParameter("unhealthy", "仅不健康（降级/失败/未知，或运行中就绪不足）").DataType("boolean")).
 		Writes(DeployUnitSet{}).
 		Returns(200, "OK", DeployUnitSet{}))
+
+	ws.Route(ws.POST("/{id}/gateway_check").To(h.GatewayCheck).
+		Doc("经网关测试本单元连通性").
+		Notes("从数据面访问本单元已发布的路由，确认网关能到达该服务。探测路径只有被这条路由覆盖时才使用，避免打到同网关上的其它服务。全链路只测这一条，不顺着调用链往下打。需 deploy:read。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployDeployRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("id", "部署单元 Id")).
+		Writes(deployunit.GatewayCheckResult{}).
+		Returns(200, "OK", deployunit.GatewayCheckResult{}))
 
 	ws.Route(ws.GET("/{id}/workload-observe").To(h.ObserveWorkload).
 		Doc("观测工作负载状态（K8s Deployment 等）").

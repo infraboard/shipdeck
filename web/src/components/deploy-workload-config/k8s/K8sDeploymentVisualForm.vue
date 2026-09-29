@@ -88,14 +88,16 @@
 
     <div class="form-section-head">
       <div class="form-section-title">健康检查</div>
-      <p class="form-section-desc">配置就绪与存活探针，帮助集群判断实例是否可接收流量。</p>
+      <p class="form-section-desc">
+        路径留空则用服务健康检查，服务也没填则是 /healthz。打开开关后，下次切流会让网关按这条路径检查节点。
+      </p>
     </div>
     <a-form-item label="就绪检查">
       <a-switch v-model="model.probes.readiness.enabled" />
     </a-form-item>
     <div v-if="model.probes.readiness.enabled" class="form-grid">
       <a-form-item label="检查路径">
-        <a-input v-model="model.probes.readiness.path" placeholder="/health" />
+        <a-input v-model="model.probes.readiness.path" placeholder="留空则 /healthz" allow-clear />
       </a-form-item>
       <a-form-item label="检查端口">
         <a-input-number v-model="model.probes.readiness.port" :min="1" :max="65535" style="width: 100%" />
@@ -106,7 +108,7 @@
     </a-form-item>
     <div v-if="model.probes.liveness.enabled" class="form-grid">
       <a-form-item label="检查路径">
-        <a-input v-model="model.probes.liveness.path" placeholder="/health" />
+        <a-input v-model="model.probes.liveness.path" placeholder="留空则 /healthz" allow-clear />
       </a-form-item>
       <a-form-item label="检查端口">
         <a-input-number v-model="model.probes.liveness.port" :min="1" :max="65535" style="width: 100%" />
@@ -123,8 +125,8 @@ const model = defineModel({ type: Object, required: true })
 const ensureProbes = () => {
   if (!model.value.probes) {
     model.value.probes = {
-      readiness: { enabled: false, path: '/health', port: 8080 },
-      liveness: { enabled: false, path: '/health', port: 8080 },
+      readiness: { enabled: false, path: '', port: 8080 },
+      liveness: { enabled: false, path: '', port: 8080 },
     }
   }
 }

@@ -198,12 +198,13 @@ const visualModel = reactive({
     memory_limit: '',
   },
   probes: {
-    readiness: { enabled: false, path: '/health', port: 8080 },
-    liveness: { enabled: false, path: '/health', port: 8080 },
+    readiness: { enabled: false, path: '', port: 8080 },
+    liveness: { enabled: false, path: '', port: 8080 },
   },
   healthcheck: {
     type: 'tcp',
     port: 8080,
+    path: '',
   },
   exposure: {
     enabled: false,
@@ -289,12 +290,12 @@ const initK8sFromConfig = (cfg, u) => {
   visualModel.resources.memory_limit = res.memory_limit || '512Mi'
   visualModel.probes.readiness = {
     enabled: !!probes.readiness?.enabled,
-    path: probes.readiness?.path || '/health',
+    path: probes.readiness?.path || '',
     port: probes.readiness?.port || 8080,
   }
   visualModel.probes.liveness = {
     enabled: !!probes.liveness?.enabled,
-    path: probes.liveness?.path || '/health',
+    path: probes.liveness?.path || '',
     port: probes.liveness?.port || 8080,
   }
   visualModel.exposure.enabled = !!exp.enabled
@@ -331,6 +332,7 @@ const initVmFromConfig = (cfg, u) => {
   visualModel.resources.memory_limit = ''
   visualModel.healthcheck.type = hc.type || 'tcp'
   visualModel.healthcheck.port = hc.port || exp.ports?.[0]?.target_port || 8080
+  visualModel.healthcheck.path = hc.path || ''
   visualModel.exposure.enabled = !!exp.enabled
   visualModel.exposure.type = exp.type || 'host_port'
   visualModel.exposure.port = exp.ports?.[0]?.port || 80

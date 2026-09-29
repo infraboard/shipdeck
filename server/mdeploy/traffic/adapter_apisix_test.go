@@ -128,6 +128,18 @@ func (f *fakeAdmin) PutUpstream(_ context.Context, id string, in *apisix.Upstrea
 	return &out, nil
 }
 
+func (f *fakeAdmin) SetUpstreamChecks(_ context.Context, id string, checks *apisix.UpstreamChecks) (*apisix.Upstream, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	u, ok := f.upstreams[id]
+	if !ok {
+		return nil, notFound()
+	}
+	u.Checks = checks
+	cp := *u
+	return &cp, nil
+}
+
 func (f *fakeAdmin) SetUpstreamNodes(_ context.Context, id string, nodes apisix.Nodes) (*apisix.Upstream, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -205,12 +217,40 @@ func TestAPISIXAdapter_SwitchBlueGreen(t *testing.T) {
 	if !traffic.IsManagedLabels(up.Labels) {
 		t.Fatal("expected managed labels")
 	}
+	if up.Checks != nil {
+		t.Fatal("default probe must not eject nodes")
+	}
 	rt, err := fake.GetRoute(context.Background(), "lane-1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if rt.URI != "/api/*" {
 		t.Fatalf("uri=%s", rt.URI)
+	}
+}
+
+func TestAPISIXAdapter_UpstreamCheckUsesUnitPath(t *testing.T) {
+	fake := newFakeAdmin()
+	ad := traffic.APISIXAdapter{Client: fake}
+	units := sampleLaneUnits()
+	units[0].WorkloadSpec.KindSpec = map[string]any{
+		"probes": map[string]any{
+			"readiness": map[string]any{"enabled": true, "path": "/readyz"},
+		},
+	}
+	old := traffic.LookupServiceHealth
+	traffic.LookupServiceHealth = func(context.Context, string) string { return "/actuator/health" }
+	t.Cleanup(func() { traffic.LookupServiceHealth = old })
+	route := traffic.BuildRouteContext("ns", "svc-1", "env", "lane-1", units)
+	if err := ad.SwitchBlueGreen(context.Background(), route, deployunit.SLOT_BLUE, deployunit.SLOT_GREEN); err != nil {
+		t.Fatal(err)
+	}
+	up, err := fake.GetUpstream(context.Background(), "lane-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if up.Checks == nil || up.Checks.Active == nil || up.Checks.Active.HTTPPath != "/readyz" {
+		t.Fatalf("checks=%+v", up.Checks)
 	}
 }
 

@@ -59,6 +59,12 @@ func (e *Task) InitEmbeddedFields() *Task {
 	if e.AgentLable == nil {
 		e.AgentLable = map[string]string{}
 	}
+	if e.Extras == nil {
+		e.Extras = map[string]string{}
+	}
+	if e.Label == nil {
+		e.Label = map[string]string{}
+	}
 	if e.DependsTasks == nil {
 		e.DependsTasks = []string{}
 	}

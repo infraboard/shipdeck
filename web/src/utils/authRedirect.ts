@@ -5,6 +5,7 @@ const IGNORE_REDIRECT_PATHS = new Set([
   '/product',
   '/login',
   '/session-expired',
+  '/service-unavailable',
 ])
 
 const IGNORE_REDIRECT_NAMES = new Set([
@@ -12,6 +13,7 @@ const IGNORE_REDIRECT_NAMES = new Set([
   'ProductPage',
   'LoginPage',
   'SessionExpiredPage',
+  'ServiceUnavailablePage',
   'NotFoundPage',
 ])
 
@@ -26,6 +28,7 @@ export function isSafeRedirectPath(path: unknown): path is string {
   if (IGNORE_REDIRECT_PATHS.has(pathname)) return false
   if (pathname.startsWith('/login')) return false
   if (pathname.startsWith('/session-expired')) return false
+  if (pathname.startsWith('/service-unavailable')) return false
   return true
 }
 

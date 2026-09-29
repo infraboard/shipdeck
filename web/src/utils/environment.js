@@ -22,6 +22,8 @@ export const ENV_RESOURCE_RELEASE_OPTIONS = reactive([])
 export const ENV_VISIBILITY_OPTIONS = reactive([])
 /** @type {Array<{ value: string, label: string }>} */
 export const ENV_SOD_ROLE_OPTIONS = reactive([])
+/** 回归账号可绑定的环境类型，来自 catalog.verify_account_env_types */
+export const VERIFY_ACCOUNT_ENV_OPTIONS = reactive([])
 
 /** 合法下一跳（不含自身）；由 catalog.status_transitions 填充 */
 export const ENV_STATUS_TRANSITIONS = reactive({
@@ -49,6 +51,7 @@ const loader = createCatalogLoader(
     replaceArray(ENV_RESOURCE_RELEASE_OPTIONS, data.resource_releases)
     replaceArray(ENV_VISIBILITY_OPTIONS, data.visibilities)
     replaceArray(ENV_SOD_ROLE_OPTIONS, data.sod_roles)
+    replaceArray(VERIFY_ACCOUNT_ENV_OPTIONS, data.verify_account_env_types)
     Object.keys(ENV_GOVERNANCE_BY_TYPE).forEach((k) => {
       delete ENV_GOVERNANCE_BY_TYPE[k]
     })

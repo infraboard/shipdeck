@@ -366,7 +366,7 @@
                           <span>更新时间</span>
                         </div>
                         <div
-                          v-for="kind in evidenceKindOrder"
+                          v-for="kind in coreEvidenceKinds"
                           :key="kind"
                           class="evidence-matrix-row"
                           :class="evidenceCardClass(kind)"
@@ -400,14 +400,15 @@
                                 v-if="Object.keys(latestByKind[kind].metrics || {}).length"
                                 class="evidence-metrics"
                               >
-                                <span
-                                  v-for="(val, key) in latestByKind[kind].metrics"
-                                  :key="key"
-                                  class="metric-chip"
-                                  :class="metricChipClass(kind, key, val)"
-                                >
-                                  {{ formatMetricLabel(kind, key, val) }}
-                                </span>
+                                <template v-for="(val, key) in latestByKind[kind].metrics" :key="key">
+                                  <span
+                                    v-if="formatMetricLabel(kind, key, val)"
+                                    class="metric-chip"
+                                    :class="metricChipClass(kind, key, val)"
+                                  >
+                                    {{ formatMetricLabel(kind, key, val) }}
+                                  </span>
+                                </template>
                               </div>
                               <div class="row-tool muted">{{ latestByKind[kind].tool || '-' }}</div>
                               <a-button
@@ -587,6 +588,48 @@
                             }}
                           </div>
                         </div>
+                        <div
+                          v-for="ev in verifyEvidenceRows"
+                          :key="ev.id"
+                          class="evidence-matrix-row is-neutral"
+                        >
+                          <div class="col-kind">
+                            <span class="kind-dot" />
+                            <span class="kind-name">{{ verifyMiscKindLabel(ev.metrics?.misc_kind) }}</span>
+                          </div>
+                          <div class="col-status">
+                            <a-tag size="small" :color="evidenceUploadTagColor(ev)">
+                              {{ evidenceStatusLabel(ev.status) }}
+                            </a-tag>
+                          </div>
+                          <div class="col-body">
+                            <p class="row-summary">{{ verifyEvidenceReport(ev).headline }}</p>
+                            <div class="evidence-metrics">
+                              <span v-if="verifyEvidenceReport(ev).targetUrl" class="metric-chip">
+                                入口 {{ verifyEvidenceReport(ev).targetUrl }}
+                              </span>
+                              <span v-if="verifyEvidenceReport(ev).phase" class="metric-chip">
+                                阶段 {{ applicationReleasePhaseLabel(verifyEvidenceReport(ev).phase) }}
+                              </span>
+                              <span v-if="verifyEvidenceReport(ev).environmentType" class="metric-chip">
+                                {{ verifyEvidenceReport(ev).environmentType }}环境
+                              </span>
+                            </div>
+                            <div class="row-tool muted">{{ ev.tool || '-' }}</div>
+                            <a-button
+                              type="text"
+                              size="mini"
+                              class="report-link"
+                              @click="openVerifyReport(ev)"
+                            >
+                              查看报告
+                            </a-button>
+                          </div>
+                          <div class="col-gate">
+                            <span class="muted">-</span>
+                          </div>
+                          <div class="col-time muted">{{ formatTime(ev.recorded_at) }}</div>
+                        </div>
                       </section>
                     </div>
                   </a-spin>
@@ -649,6 +692,54 @@
       :service-path="repoCtx.servicePath"
     />
     <SbomDrawer v-model:visible="sbomVisible" :evidence-id="sbomEvidenceId" />
+    <a-drawer
+      v-model:visible="verifyReportVisible"
+      :width="720"
+      :footer="false"
+      :title="verifyReport?.title || '验证报告'"
+      unmount-on-close
+    >
+      <template v-if="verifyReport">
+        <div class="track-report-toolbar">
+          <span class="is-muted">用例结果和下面的执行日志来自这次套件命令。</span>
+          <a-button size="small" @click="askVerifyReport">
+            <template #icon><icon-bulb /></template>
+            让助手分析
+          </a-button>
+        </div>
+        <VerifyReportBody :report="verifyReport" />
+        <dl class="verify-report-facts">
+          <div v-if="verifyReport.targetUrl">
+            <dt>入口</dt>
+            <dd>
+              <a :href="verifyReport.targetUrl" target="_blank" rel="noopener noreferrer">
+                {{ verifyReport.targetUrl }}
+              </a>
+            </dd>
+          </div>
+          <div v-if="verifyReport.phase">
+            <dt>阶段</dt>
+            <dd>{{ applicationReleasePhaseLabel(verifyReport.phase) }}</dd>
+          </div>
+          <div v-if="verifyReport.environmentType">
+            <dt>环境</dt>
+            <dd>{{ verifyReport.environmentType }}</dd>
+          </div>
+          <div v-if="verifyReport.gitSha">
+            <dt>提交</dt>
+            <dd><code>{{ verifyReport.gitSha }}</code></dd>
+          </div>
+          <div v-if="verifyReport.tool">
+            <dt>工具</dt>
+            <dd>{{ verifyReport.tool }}</dd>
+          </div>
+          <div v-if="verifyReport.recordedAt">
+            <dt>记录时间</dt>
+            <dd>{{ formatTime(verifyReport.recordedAt) }}</dd>
+          </div>
+        </dl>
+      </template>
+    </a-drawer>
   </div>
 </template>
 
@@ -658,6 +749,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { Message } from '@arco-design/web-vue'
 import { IconBulb, IconCopy, IconLeft, IconRefresh, IconStorage } from '@arco-design/web-vue/es/icon'
 import API from '@/api'
+import VerifyReportBody from '@/components/VerifyReportBody.vue'
 import CoverageDiffDrawer from '@/components/CoverageDiffDrawer.vue'
 import ImageScanDrawer from '@/components/ImageScanDrawer.vue'
 import SastFindingsDrawer from '@/components/SastFindingsDrawer.vue'
@@ -677,12 +769,15 @@ import {
   ensureArtifactCatalog,
   evidenceKindLabel,
   evidenceStatusLabel,
+  verifyEvidenceReport,
+  verifyMiscKindLabel,
   qualityEvalColor,
   qualityEvalLabel,
   qualityOnFailLabel,
   shortDigest,
 } from '@/utils/artifact'
 import { criticalityLabel, ensureApplicationCatalog } from '@/utils/application'
+import { applicationReleasePhaseLabel } from '@/utils/applicationRelease'
 
 const profileSourceLabel = (src) => {
   const v = String(src || '').toLowerCase()
@@ -726,6 +821,27 @@ const route = useRoute()
 const router = useRouter()
 const { goBack } = useFootprintBack({ name: 'AppArtifactList' })
 const assistant = useAssistant()
+
+const askVerifyReport = () => {
+  const art = detail.value
+  const report = verifyReport.value
+  if (!art?.id || !report?.id) {
+    Message.warning('报告未加载')
+    return
+  }
+  assistant.open({
+    namespace: art.namespace || token.value?.namespace_name || 'default',
+    surface: 'verify_report',
+    resource_kind: 'artifact',
+    resource_id: art.id,
+    hints: {
+      evidence_ids: report.id,
+      track_key: report.kind || '',
+      track_label: report.title || '验证报告',
+    },
+    preset_prompt: '看这份验证报告：哪些检查没过，执行日志里的原因是什么，要改哪里才能让报告通过',
+  })
+}
 
 const askAssistant = () => {
   const art = detail.value
@@ -835,6 +951,37 @@ const evidenceKindOrder = computed(() => {
 })
 
 const latestByKind = computed(() => evidenceBundle.value?.latest || {})
+
+const coreEvidenceKinds = computed(() => evidenceKindOrder.value.filter((kind) => kind !== 'misc'))
+
+const verifyEvidenceRows = computed(() => {
+  const order = ['functional', 'api', 'e2e', 'integration', 'loadtest', 'dast']
+  const latest = new Map()
+  for (const ev of evidenceBundle.value?.items || []) {
+    if (ev?.kind !== 'misc') continue
+    const key = ev.metrics?.misc_kind
+    if (!key) continue
+    const prev = latest.get(key)
+    if (!prev || String(ev.recorded_at || '') > String(prev.recorded_at || '')) latest.set(key, ev)
+  }
+  const rows = []
+  for (const key of order) {
+    if (latest.has(key)) rows.push(latest.get(key))
+  }
+  for (const [key, ev] of latest) {
+    if (!order.includes(key)) rows.push(ev)
+  }
+  return rows
+})
+
+const verifyReportVisible = ref(false)
+const verifyReport = ref(null)
+
+function openVerifyReport(ev) {
+  if (!ev) return
+  verifyReport.value = verifyEvidenceReport(ev)
+  verifyReportVisible.value = true
+}
 
 const coverageEvidence = computed(() => latestByKind.value.coverage || null)
 
@@ -980,6 +1127,7 @@ function formatMetric(v) {
   if (typeof v === 'number') {
     return Number.isInteger(v) ? String(v) : v.toFixed(4)
   }
+  if (v && typeof v === 'object') return ''
   return String(v)
 }
 
@@ -996,7 +1144,9 @@ function formatMetricLabel(kind, key, val) {
     }
     if (names[key] && pct != null) return `${names[key]} ${pct}%`
   }
-  return `${key}=${formatMetric(val)}`
+  const text = formatMetric(val)
+  if (!text) return ''
+  return `${key}=${text}`
 }
 
 function metricChipClass(kind, key, val) {
@@ -1126,7 +1276,7 @@ async function loadEvidence() {
   if (!id) return
   evidenceLoading.value = true
   try {
-    evidenceBundle.value = await API.flow.ArtifactEvidenceList(id, { history: false })
+    evidenceBundle.value = await API.flow.ArtifactEvidenceList(id, { history: true })
     evalResult.value = await API.flow.ArtifactQualityEval(id)
   } catch (e) {
     Message.error(e?.message || '加载证据失败')
@@ -1177,6 +1327,16 @@ async function bootstrap() {
 }
 
 onMounted(bootstrap)
+
+watch(
+  () => [route.query.report, evidenceBundle.value],
+  () => {
+    const id = String(route.query.report || '')
+    if (!id || activeTab.value !== 'evidence') return
+    const ev = (evidenceBundle.value?.items || []).find((item) => item.id === id)
+    if (ev) openVerifyReport(ev)
+  },
+)
 
 watch(
   () => String(route.params.id || ''),
@@ -1534,6 +1694,45 @@ watch(
   padding: 0;
   height: auto;
   color: rgb(var(--primary-6));
+}
+
+.track-report-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.verify-report-facts {
+  margin: 0;
+}
+
+.verify-report-facts div {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--color-border-2);
+  font-size: 13px;
+}
+
+.verify-report-facts dt {
+  color: var(--color-text-3);
+}
+
+.verify-report-facts dd {
+  margin: 0;
+  word-break: break-all;
+}
+
+.verify-report-facts a {
+  color: rgb(var(--link-6));
+  text-decoration: none;
+}
+
+.verify-report-facts a:hover {
+  text-decoration: underline;
 }
 
 .row-empty {

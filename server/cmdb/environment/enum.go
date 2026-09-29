@@ -10,7 +10,7 @@ func (t TYPE) String() string { return string(t) }
 const (
 	TYPE_DEV     TYPE = "dev"     // 开发
 	TYPE_TEST    TYPE = "test"    // 测试
-	TYPE_STAGING TYPE = "staging" // 集成 / 预发前
+	TYPE_STAGING TYPE = "staging" // 集成
 	TYPE_PRE     TYPE = "pre"     // 预发 / UAT
 	TYPE_PROD    TYPE = "prod"    // 生产
 	TYPE_DR      TYPE = "dr"      // 灾备

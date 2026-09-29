@@ -189,7 +189,7 @@ const REGISTRY = {
 | 机器配置 | **每台占用资源** | `requests/limits` cpu/memory |
 | 启动命令 | **启动方式**（可折叠高级） | `command` / `args` |
 | 对外访问 | **是否对外提供服务** | `ExposureSpec` + Service type/ports |
-| 健康检查 | **存活检查**（开关 + 路径/端口） | `livenessProbe` / `readinessProbe` 简化表单 |
+| 健康检查 | **就绪 / 存活**（开关 + 路径/端口，路径留空为 `/healthz`） | 与服务 `health_check` 共用一条探测路径；见 README「访问入口与探测」 |
 
 **文案原则**：界面不出现 Deployment/ReplicaSet/Pod（除 YAML 模式）；帮助文案用「机器」「实例」「对外地址」。
 

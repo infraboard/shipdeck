@@ -26,6 +26,7 @@ type Service interface {
 	CancelReleaseSession(context.Context, *CancelReleaseSessionRequest) (*ReleaseSession, error)
 	FailReleaseSession(context.Context, *FailReleaseSessionRequest) (*ReleaseSession, error)
 	ValidateReleaseSessionComplete(context.Context, *CompleteReleaseSessionRequest) error
+	ReleaseHeldGrayUnit(ctx context.Context, namespace, sessionID, operator string) error
 }
 
 func NewCreateReleaseSessionRequest() *CreateReleaseSessionRequest {
@@ -48,16 +49,16 @@ func NewQueryReleaseSessionRequest() *QueryReleaseSessionRequest {
 
 type QueryReleaseSessionRequest struct {
 	*request.PageRequest
-	Namespace       string         `json:"namespace" form:"namespace" description:"所属空间 code"`
-	ServiceId       string         `json:"service_id" form:"service_id" description:"服务 Id"`
-	EnvironmentId   string         `json:"environment_id" form:"environment_id" description:"环境 Id"`
-	LaneId          string         `json:"lane_id" form:"lane_id" description:"泳道 Id"`
-	DeployUnitId    string         `json:"deploy_unit_id" form:"deploy_unit_id" description:"直发会话绑定的部署单元 Id"`
-	PipelineTaskId  string         `json:"pipeline_task_id" form:"pipeline_task_id" description:"流水线运行 Id"`
-	SessionType     SESSION_TYPE   `json:"session_type" form:"session_type" description:"会话类型"`
-	Status          SESSION_STATUS `json:"status" form:"status" description:"状态"`
-	ActiveOnly      bool           `json:"active_only" form:"active_only" description:"仅进行中/等待操作"`
-	Keywords        string         `json:"keywords" form:"keywords" description:"关键词"`
+	Namespace      string         `json:"namespace" form:"namespace" description:"所属空间 code"`
+	ServiceId      string         `json:"service_id" form:"service_id" description:"服务 Id"`
+	EnvironmentId  string         `json:"environment_id" form:"environment_id" description:"环境 Id"`
+	LaneId         string         `json:"lane_id" form:"lane_id" description:"泳道 Id"`
+	DeployUnitId   string         `json:"deploy_unit_id" form:"deploy_unit_id" description:"直发会话绑定的部署单元 Id"`
+	PipelineTaskId string         `json:"pipeline_task_id" form:"pipeline_task_id" description:"流水线运行 Id"`
+	SessionType    SESSION_TYPE   `json:"session_type" form:"session_type" description:"会话类型"`
+	Status         SESSION_STATUS `json:"status" form:"status" description:"状态"`
+	ActiveOnly     bool           `json:"active_only" form:"active_only" description:"仅进行中/等待操作"`
+	Keywords       string         `json:"keywords" form:"keywords" description:"关键词"`
 }
 
 type DescribeReleaseSessionRequest struct {
@@ -73,9 +74,9 @@ func (r *DescribeReleaseSessionRequest) Validate() error {
 }
 
 type ExecuteSessionActionRequest struct {
-	ReleaseSessionId string        `json:"release_session_id" validate:"required" description:"发布会话 Id"`
-	Namespace        string        `json:"-"`
-	Operator         string        `json:"-"`
+	ReleaseSessionId string         `json:"release_session_id" validate:"required" description:"发布会话 Id"`
+	Namespace        string         `json:"-"`
+	Operator         string         `json:"-"`
 	Action           SESSION_ACTION `json:"action" validate:"required" description:"动作"`
 	SessionActionSpec
 }

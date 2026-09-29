@@ -55,6 +55,14 @@ API 前缀：`/api/devops-server/v1/crontab`
 
 需 `job_id` 或 `job_name`，以及 `env_name`（或 `agent_label.env_name`）。
 
+**资源同步 Job（如 `tencent_domain_sync`）**：
+
+- Job 与**定时任务**均放在 **system** 空间；调度 `labels.purpose=resource_sync`，`is_public=true`（业务空间列表可见）
+- `target.namespace=system`；`labels.environment_namespace` 指向 Agent 所在空间（常为 `default`）
+- `input_params` 覆盖：`environment`、`facility_ref`、`instance_ids`、`dry_run` 等
+- 前端选中资源同步 Job 时自动写入上述归属；Task 归属 system，跨空间选 Agent
+- 执行时允许跨域展开 Secret
+
 ### pipeline_template
 
 ```json

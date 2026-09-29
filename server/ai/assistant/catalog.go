@@ -102,6 +102,8 @@ func DefaultAICatalog() *AICatalog {
 				catalog.Desc("P1：门禁 / 窗口 / 阶段问答"), catalog.Group("p1")),
 			catalog.Opt(string(SurfaceArtifactQuality), "制品门禁",
 				catalog.Desc("P2：证据与 quality-eval"), catalog.Group("p2")),
+			catalog.Opt(string(SurfaceVerifyReport), "验证报告",
+				catalog.Desc("发版验证轨：用例结果与执行日志，指出失败原因和该改哪里"), catalog.Group("p2")),
 			catalog.Opt(string(SurfaceAlertChange), "告警变更关联",
 				catalog.Desc("P2：时间窗内疑似发布"), catalog.Group("p2")),
 			catalog.Opt(string(SurfaceGeneric), "通用助手",

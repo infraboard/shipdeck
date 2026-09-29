@@ -25,6 +25,7 @@ services:
       - etcd
     volumes:
       - ./config.yaml:/usr/local/apisix/conf/config.yaml:ro
+      - ../plugins/shipdeck-dye.lua:/usr/local/apisix/apisix/plugins/shipdeck-dye.lua:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:

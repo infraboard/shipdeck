@@ -38,7 +38,7 @@ func DefaultFacilityCatalog() *FacilityCatalog {
 		catalog.Opt(string(KIND_SERVICE_REGISTRY), "服务注册中心", catalog.Group("recommended"),
 			catalog.Desc("Nacos / Consul / Eureka；应用自选，平台部署时注入连接与染色 tag")),
 		catalog.Opt(string(KIND_DNS), "DNS", catalog.Group("recommended"),
-			catalog.Desc("环境共享域名解析 / 权威 DNS")),
+			catalog.Desc("权威 DNS / DNSPod API 接入点；Zone 与解析规则由资源中心「域名管理」纳管")),
 		catalog.Opt(string(KIND_JUMP_SERVER), "跳板机", catalog.Group("recommended"),
 			catalog.Desc("运维登录跳板 / 堡垒入口")),
 		catalog.Opt(string(KIND_MONITOR), "监控面板", catalog.Group("recommended"),

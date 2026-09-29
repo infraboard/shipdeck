@@ -229,9 +229,11 @@ run_docker() {
 			k="${line%%=*}"
 			v="${line#*=}"
 			[ -n "$k" ] || continue
-			# 去掉可能的引号外壳
+			# 去掉引号外壳，并把文件里的 \" 还原成 JSON 引号。
+			# 否则 subjects 这类 JSON 进容器后解析失败，只剩第一条制品。
 			v="${v#\"}"
 			v="${v%\"}"
+			v="${v//\\\"/\"}"
 			lk=$(printf '%s' "$k" | tr '[:upper:]' '[:lower:]')
 			if [ "$lk" != "$k" ]; then
 				args+=(-e "${lk}=${v}")
@@ -267,6 +269,10 @@ run_docker() {
 	unset _secret_keys_raw
 	# env-file 里的 OUTPUT_ENV_* 是宿主机路径，容器内应写挂载点
 	args+=(-e "OUTPUT_ENV_FILE=${out_in}" -e "OUTPUT_ENV_ABS=${out_in}")
+	# 插件用这个编号把证据指回本任务的运行日志。
+	if [ -n "$task_id" ]; then
+		args+=(-e "DEVOPS_TASK_ID=${task_id}" -e "pipeline_task_id=${task_id}")
+	fi
 	if [ "${DOCKER_RUNNER_MOUNT_BUILD_CACHE:-0}" = "1" ]; then
 		# 覆盖 env-file 同名项，确保插件能探测到持久缓存
 		args+=(-e "BUILDKIT_CACHE_MOUNTED=1" -e "BUILDKIT_ROOT=/var/lib/buildkit")

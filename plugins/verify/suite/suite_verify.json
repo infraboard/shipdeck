@@ -1,0 +1,59 @@
+{
+  "name": "suite_verify",
+  "display_name": "套件验证",
+  "purpose": "pipeline",
+  "category": "test",
+  "is_public": true,
+  "runner_type": "docker_runner",
+  "description": "按应用或服务上的套件位置克隆仓库，只执行 .shipdeck/verify.yaml 里的命令，并把结果写成制品证据",
+  "readme": "见 plugins/verify/suite/README.md。不要在入参里传 command。",
+  "runner_spec": [
+    {
+      "number": 1,
+      "name": "image",
+      "name_desc": "容器镜像",
+      "value_type": "text",
+      "required": true,
+      "value": "suite_verify:latest",
+      "value_desc": "suite_verify 镜像"
+    },
+    {
+      "number": 2,
+      "name": "container_command",
+      "name_desc": "容器命令",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "value": ""
+    },
+    {
+      "number": 3,
+      "name": "network",
+      "name_desc": "网络模式",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": true,
+      "value": "host"
+    }
+  ],
+  "input_params": [
+    {"name": "repo_url", "name_desc": "套件仓库", "value_type": "text", "required": true},
+    {"name": "git_ref", "name_desc": "钉住的 ref，空则由插件克隆默认分支", "value_type": "text", "required": false},
+    {"name": "suite_path", "name_desc": "仓库内目录", "value_type": "text", "required": false},
+    {"name": "kind", "name_desc": "验证种类", "value_type": "text", "required": true},
+    {"name": "digest", "name_desc": "制品 digest", "value_type": "text", "required": false},
+    {"name": "artifact_id", "name_desc": "制品 Id", "value_type": "text", "required": false},
+    {"name": "service_id", "name_desc": "服务 Id", "value_type": "text", "required": false},
+    {"name": "namespace", "name_desc": "空间", "value_type": "text", "required": true},
+    {"name": "environment_id", "name_desc": "环境", "value_type": "text", "required": false},
+    {"name": "environment_type", "name_desc": "跑这次验证时的环境类型", "value_type": "text", "required": false},
+    {"name": "phase", "name_desc": "发布阶段", "value_type": "text", "required": false},
+    {"name": "target_url", "name_desc": "被测入口", "value_type": "text", "required": false},
+    {"name": "target_mode", "name_desc": "pre、candidate 或 public", "value_type": "text", "required": false},
+    {"name": "service_endpoints", "name_desc": "服务名到这一阶段入口的 JSON", "value_type": "text", "required": false},
+    {"name": "subjects", "name_desc": "这次要写证据的制品", "value_type": "text", "required": false, "is_hidden": true},
+    {"name": "git_sha", "name_desc": "制品对应提交", "value_type": "text", "required": false},
+    {"name": "server_url", "name_desc": "平台地址", "value_type": "text", "required": true},
+    {"name": "api_token", "name_desc": "上报证据的令牌", "value_type": "text", "required": true}
+  ]
+}

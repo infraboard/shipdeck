@@ -9,12 +9,19 @@ const (
 	AccessBlockerGatewayMissing = "gateway_missing"
 )
 
-// AccessView 单元访问入口（Describe 水合，不落库）
+// AccessView 单元访问入口（Describe / 列表水合，不落库）。
+// URL 是给人打开的业务入口。ProbePath 是打到节点上的探测路径，二者不是同一个地址。
 type AccessView struct {
 	URL               string `json:"url,omitempty"`
 	Host              string `json:"host,omitempty"`
 	Blocker           string `json:"blocker,omitempty"`
 	GatewayFacilityID string `json:"gateway_facility_id,omitempty"`
+	ProbePath         string `json:"probe_path,omitempty"`
+	ProbeURL          string `json:"probe_url,omitempty"`
+	ProbeSource       string `json:"probe_source,omitempty"`
+	// ProbeEnforced 为 true 时，网关主动检查与已开启的工作负载探针使用 ProbePath。
+	// 默认路径只展示，不把没有该接口的节点摘出流量。
+	ProbeEnforced bool `json:"probe_enforced,omitempty"`
 }
 
 // ComposeAccess 拼访问地址。serving=false（无南北向）→ not_applicable。

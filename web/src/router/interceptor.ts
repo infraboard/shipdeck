@@ -2,7 +2,14 @@ import type { NavigationGuard } from 'vue-router'
 import token from '@/stores/token'
 import { getRedirectFromRoute } from '@/utils/authRedirect'
 
-const whiteList = ['ProductPage', 'DocsPage', 'LoginPage', 'SessionExpiredPage', 'NotFoundPage']
+const whiteList = [
+  'ProductPage',
+  'DocsPage',
+  'LoginPage',
+  'SessionExpiredPage',
+  'ServiceUnavailablePage',
+  'NotFoundPage',
+]
 
 export const beforeEach: NavigationGuard = async (to) => {
   // 白名单

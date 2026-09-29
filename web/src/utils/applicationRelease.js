@@ -46,6 +46,8 @@ export const APPLICATION_RELEASE_PATH_PROFILE_OPTIONS = reactive([])
 export const APPLICATION_RELEASE_CHANGE_KIND_OPTIONS = reactive([])
 /** @type {Array<{ value: string, label: string, hint?: string }>} */
 export const APPLICATION_RELEASE_TRACK_KEY_OPTIONS = reactive([])
+/** @type {Array<{ value: string, label: string, hint?: string }>} */
+export const APPLICATION_RELEASE_PHASE_OPTIONS = reactive([])
 /** @type {Array<{ value: string, label: string }>} */
 export const APPLICATION_RELEASE_TRACK_STATUS_OPTIONS = reactive([])
 /** @type {Array<{ value: string, label: string }>} */
@@ -74,6 +76,7 @@ const loader = createCatalogLoader(
     replaceArray(APPLICATION_RELEASE_PATH_PROFILE_OPTIONS, data.path_profiles)
     replaceArray(APPLICATION_RELEASE_CHANGE_KIND_OPTIONS, data.change_kinds)
     replaceArray(APPLICATION_RELEASE_TRACK_KEY_OPTIONS, data.track_keys)
+    replaceArray(APPLICATION_RELEASE_PHASE_OPTIONS, data.release_phases)
     replaceArray(APPLICATION_RELEASE_TRACK_STATUS_OPTIONS, data.track_statuses)
     replaceArray(APPLICATION_RELEASE_EXECUTION_MODE_OPTIONS, data.execution_modes)
     replaceArray(APPLICATION_RELEASE_REMEDIATION_MODE_OPTIONS, data.remediation_modes)
@@ -176,6 +179,14 @@ export function applicationReleasePathProfileLabel(profile) {
 
 export function applicationReleaseChangeKindLabel(kind) {
   return labelOf(APPLICATION_RELEASE_CHANGE_KIND_OPTIONS, kind, kind || '-')
+}
+
+const phaseLabelUntilCatalog = { pre: '预发', gray: '灰度', formal: '正式' }
+
+export function applicationReleasePhaseLabel(phase) {
+  const hit = APPLICATION_RELEASE_PHASE_OPTIONS.find((item) => item.value === phase)
+  if (hit?.label) return hit.label
+  return phaseLabelUntilCatalog[phase] || phase || '-'
 }
 
 export function applicationReleaseTrackKeyLabel(key) {

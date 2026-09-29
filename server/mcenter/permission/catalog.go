@@ -162,6 +162,8 @@ func BuiltinPermissions() []Spec {
 		withApply(spec(PermCmdbFacilityManage, "cmdb", "facility", "manage", w, g, "管理设施", false), role.ROLE_PLATFORM_OPS, "需要管理公共设施"),
 		spec(PermCmdbResourceRead, "cmdb", "resource", "read", r, g, "查看资源", false),
 		withApply(spec(PermCmdbResourceManage, "cmdb", "resource", "manage", w, g, "管理资源", false), role.ROLE_PLATFORM_OPS, "需要管理云资源分配"),
+		spec(PermCmdbDomainRead, "cmdb", "domain", "read", r, g, "查看域名/DNS", false),
+		withApply(spec(PermCmdbDomainManage, "cmdb", "domain", "manage", w, g, "管理域名/DNS", false), role.ROLE_PLATFORM_OPS, "需要纳管 Zone 与解析同步"),
 
 		withDesc(spec(PermAiAssistantRead, "ai", "assistant", "read", r, n, "查看 AI 上下文", false),
 			"组装 Context Pack / 读取 AI catalog；可供空间 API Key（外部 IDE / MCP）。"),
@@ -195,7 +197,7 @@ func BuiltinRolePermissions() map[string][]string {
 			PermMcenterProfileRead, PermMcenterProfileWrite,
 			PermMcenterTokenCredentialManage, PermMcenterFavoriteManage,
 			PermMcenterAccessRequestCreate, PermUIAuthzMe,
-			PermCmdbEnvRead, PermCmdbResourceRead,
+			PermCmdbEnvRead, PermCmdbResourceRead, PermCmdbDomainRead,
 		},
 
 		// 全局平台运维：仅平台面（cmdb/agent/sysconfig）
@@ -206,6 +208,7 @@ func BuiltinRolePermissions() map[string][]string {
 			PermCmdbEnvRead, PermCmdbEnvManage,
 			PermCmdbFacilityRead, PermCmdbFacilityManage,
 			PermCmdbResourceRead, PermCmdbResourceManage,
+			PermCmdbDomainRead, PermCmdbDomainManage,
 			PermMcenterEndpointRead, PermMcenterPermissionRead,
 			PermMcenterSysconfigManage,
 			PermFlowAgentRead, PermFlowAgentManage,

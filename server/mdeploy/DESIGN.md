@@ -183,7 +183,7 @@ Pipeline 步骤: release_session.open
 
 | 术语 | 模型表达 | 含义 | UI 建议文案 |
 |------|----------|------|-------------|
-| **预发** | `validation` + `pre_release` | 全量副本、不接公网主流量，做集成/回归 | 预发验证 |
+| **预发** | 发版环节内的发布阶段 `pre`；入口仍是 `pre_release` 或独立预发环境 | 全量副本、不接公网主流量，做集成/回归。开不开由空间发版策略按环境类型决定，生产默认开 | 预发 |
 | **灰度发布** | `ReleaseSession(gray)` | 会话级临时灰度槽白名单先验 → A/B 标准槽升版 → 切流 → 缩旧槽；灰度槽自动创建/释放 | 灰度发布 |
 | **金丝雀放量** | `ReleaseSession(canary)` + `promote_weight` | slot_a stable + slot_b canary；权重渐进，收尾升 stable、缩 canary | 金丝雀发布 |
 | **蓝绿分批** | `ReleaseSession(blue_green)` + 会话内分批扩缩 | 人控每批个数：对侧先 +N 验活，通过后主版本 -N；异常仅撤回本批 | 蓝绿分批 |

@@ -87,6 +87,43 @@
                   </a-option>
                 </a-select>
               </a-form-item>
+              <a-form-item
+                v-if="selectedJobInputParams.length"
+                label="Job 入参覆盖"
+                class="is-full"
+                extra="仅填需覆盖的项；留空沿用 Job 默认值（含 Secret 引用）。资源同步常用：environment、facility_ref、instance_ids、dry_run"
+              >
+                <div class="input-params-grid">
+                  <div
+                    v-for="p in selectedJobInputParams"
+                    :key="p.name"
+                    class="input-param-row"
+                  >
+                    <label class="input-param-label">
+                      {{ p.name_desc || p.name }}
+                      <span v-if="p.required" class="is-required">*</span>
+                    </label>
+                    <a-input
+                      v-if="p.value_type !== 'boolean'"
+                      :model-value="form.target.input_params?.[p.name] ?? ''"
+                      :placeholder="p.example || p.value || p.value_desc || p.name"
+                      allow-clear
+                      @update:model-value="(v) => setInputParam(p.name, v)"
+                    />
+                    <a-select
+                      v-else
+                      :model-value="form.target.input_params?.[p.name]"
+                      allow-clear
+                      placeholder="沿用默认"
+                      @update:model-value="(v) => setInputParam(p.name, v)"
+                    >
+                      <a-option value="true">true</a-option>
+                      <a-option value="false">false</a-option>
+                    </a-select>
+                    <div v-if="p.value_desc" class="input-param-hint">{{ p.value_desc }}</div>
+                  </div>
+                </div>
+              </a-form-item>
             </template>
             <template v-else-if="form.target_type === 'trigger_policy'">
               <a-form-item label="触发策略" required>
@@ -130,29 +167,8 @@
             <a-form-item
               :label="form.target_type === 'job' ? 'Agent 环境 (env_name)' : 'Agent 环境 (可选)'"
               :required="form.target_type === 'job'"
-              extra="调度时按 agent_lable.env_name 匹配在线 Agent；触发策略/模板可留空沿用策略或步骤配置"
             >
-              <div class="env-field-row">
-                <a-select
-                  v-model="form.target.env_name"
-                  placeholder="选择 Agent 标签环境"
-                  allow-search
-                  :loading="agentLoading"
-                  class="env-select"
-                >
-                  <a-option
-                    v-for="item in agentOptions"
-                    :key="item.value"
-                    :value="item.value"
-                    :disabled="item.disabled"
-                  >
-                    {{ item.label }}
-                  </a-option>
-                </a-select>
-                <a-button :loading="agentLoading" title="刷新 Agent 环境列表" @click="refreshAgents">
-                  <template #icon><icon-refresh /></template>
-                </a-button>
-              </div>
+              <AgentEnvField v-model="form.target.env_name" />
             </a-form-item>
 
             <a-divider orientation="left">调度策略</a-divider>
@@ -201,11 +217,12 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { Message } from '@arco-design/web-vue'
-import { IconLeft, IconRefresh } from '@arco-design/web-vue/es/icon'
+import { IconLeft } from '@arco-design/web-vue/es/icon'
 import API from '@/api'
+import AgentEnvField from '@/components/AgentEnvField.vue'
 import PermAction from '@/components/PermAction.vue'
 import { useFootprintBack } from '@/composables/useFootprintBack'
 import {
@@ -218,23 +235,44 @@ import {
   hydrateScheduleForm,
 } from '@/utils/crontab'
 import { jobPurposeLabel } from '@/utils/job'
+import token from '@/stores/token'
 
 const route = useRoute()
 const { goBack } = useFootprintBack({ name: 'CronScheduleList' })
 const loading = ref(false)
 const submitting = ref(false)
 const jobLoading = ref(false)
-const agentLoading = ref(false)
 const policyLoading = ref(false)
 const policyServiceLoading = ref(false)
 const jobOptions = ref([])
-const agentOptions = ref([])
 const policyOptions = ref([])
 const policyServiceOptions = ref([])
 const form = ref(defaultScheduleForm())
+const selectedJobDetail = ref(null)
 
 const isEditMode = computed(() => !!route.params.id && route.name === 'CronScheduleEdit')
 const pageTitle = computed(() => (isEditMode.value ? form.value.name || '编辑定时任务' : '新建定时任务'))
+
+/** 资源同步等场景优先展示的入参；其余折叠为「高级」时可后续扩展 */
+const SYNC_PARAM_PRIORITY = [
+  'environment',
+  'facility_ref',
+  'instance_ids',
+  'region',
+  'sync_records',
+  'dry_run',
+  'debug',
+]
+
+const selectedJobInputParams = computed(() => {
+  const params = selectedJobDetail.value?.input_params || []
+  const list = params.filter((p) => p && p.name && !p.is_hidden)
+  const rank = (name) => {
+    const i = SYNC_PARAM_PRIORITY.indexOf(name)
+    return i >= 0 ? i : 100
+  }
+  return [...list].sort((a, b) => rank(a.name) - rank(b.name) || (a.number || 0) - (b.number || 0))
+})
 
 const formatJobOption = (j) => {
   const name = j?.display_name || j?.name || j?.id || '-'
@@ -254,6 +292,16 @@ const selectedPolicy = computed(() =>
   policyOptions.value.find((p) => p.id === form.value.target.policy_id),
 )
 
+const setInputParam = (name, value) => {
+  if (!form.value.target.input_params) form.value.target.input_params = {}
+  const v = value == null ? '' : String(value)
+  if (!v) {
+    delete form.value.target.input_params[name]
+  } else {
+    form.value.target.input_params[name] = v
+  }
+}
+
 const loadJobs = async () => {
   try {
     jobLoading.value = true
@@ -268,9 +316,39 @@ const loadJobs = async () => {
   }
 }
 
-const onJobChange = (id) => {
+const loadSelectedJobDetail = async (id) => {
+  if (!id) {
+    selectedJobDetail.value = null
+    return
+  }
+  const cached = jobOptions.value.find((j) => j.id === id)
+  if (cached?.input_params?.length) {
+    selectedJobDetail.value = cached
+    return
+  }
+  try {
+    selectedJobDetail.value = await API.flow.JobDetail(id)
+  } catch {
+    selectedJobDetail.value = cached || null
+  }
+}
+
+const onJobChange = async (id) => {
   const j = jobOptions.value.find((item) => item.id === id)
-  if (j) form.value.target.job_name = j.name
+  if (j) {
+    form.value.target.job_name = j.name
+    // 系统空间公开 Job（如 resource_sync）须带 namespace，否则定时执行按当前空间查不到
+    form.value.target.namespace = j.namespace || ''
+    if (j.labels?.purpose === 'resource_sync' || (j.namespace === 'system' && /_sync$/.test(j.name || ''))) {
+      form.value.labels = {
+        ...(form.value.labels || {}),
+        purpose: 'resource_sync',
+        plugin: j.labels?.plugin || j.name || '',
+      }
+      form.value.is_public = true
+    }
+  }
+  await loadSelectedJobDetail(id)
 }
 
 const loadPolicyServices = async (policy) => {
@@ -290,7 +368,6 @@ const loadPolicyServices = async (policy) => {
   }
   try {
     policyServiceLoading.value = true
-    // fallback：策略未带 services 时再拉一次带摘要的详情
     const detail = await API.flow.TriggerPolicyDetail(policy.id, { with_services: true })
     policyServiceOptions.value = detail?.services || []
     if (ids.length === 1 && !form.value.target.service_id) {
@@ -308,42 +385,6 @@ const onPolicyChange = async (policyId) => {
   const p = policyOptions.value.find((item) => item.id === policyId)
   await loadPolicyServices(p)
 }
-
-const loadAgents = async ({ preserveSelection = false } = {}) => {
-  try {
-    agentLoading.value = true
-    const prev = String(form.value.target.env_name || '').trim()
-    const resp = await API.flow.AgentList({ page_size: 100, page_number: 1 })
-    const items = resp?.items || []
-    const options = []
-    const seen = new Set()
-    items.forEach((agent) => {
-      const env = String(agent?.label?.env || agent?.label?.env_name || '').trim()
-      if (!env || seen.has(env)) return
-      seen.add(env)
-      const online = String(agent.status || '').toUpperCase() === 'ONLINE'
-      options.push({
-        value: env,
-        label: `${env}${agent.name ? ` · ${agent.name}` : ''}${online ? '' : '（离线）'}`,
-        disabled: !online,
-      })
-    })
-    agentOptions.value = options
-    const keep = preserveSelection
-      ? options.find((item) => item.value === prev && !item.disabled)
-      : options.find((item) => item.value === prev)
-    const firstOnline = options.find((item) => !item.disabled)
-    if (!form.value.target.env_name) {
-      form.value.target.env_name = keep?.value || firstOnline?.value || ''
-    } else if (preserveSelection && keep) {
-      form.value.target.env_name = keep.value
-    }
-  } finally {
-    agentLoading.value = false
-  }
-}
-
-const refreshAgents = () => loadAgents({ preserveSelection: true })
 
 const loadPolicies = async () => {
   try {
@@ -410,7 +451,10 @@ const handleSubmit = async () => {
   }
   try {
     submitting.value = true
-    const payload = buildSchedulePayload(form.value)
+    const payload = buildSchedulePayload(form.value, {
+      job: selectedJobDetail.value || jobOptions.value.find((j) => j.id === form.value.target.job_id),
+      agentNamespace: token.value?.namespace_name || 'default',
+    })
     if (isEditMode.value) {
       await API.flow.UpdateSchedule(route.params.id, payload)
       Message.success('已保存')
@@ -426,9 +470,17 @@ const handleSubmit = async () => {
   }
 }
 
+watch(
+  () => form.value.target.job_id,
+  (id) => {
+    if (id) loadSelectedJobDetail(id)
+  },
+)
+
 onMounted(async () => {
   await ensureCrontabCatalog()
-  await Promise.all([loadJobs(), loadAgents(), loadPolicies(), loadDetail()])
+  await Promise.all([loadJobs(), loadPolicies(), loadDetail()])
+  if (form.value.target.job_id) await loadSelectedJobDetail(form.value.target.job_id)
   if (form.value.target_type === 'trigger_policy' && form.value.target.policy_id) {
     const p = policyOptions.value.find((item) => item.id === form.value.target.policy_id)
     await loadPolicyServices(p)
@@ -441,12 +493,33 @@ onMounted(async () => {
   display: block;
   width: 100%;
 }
-.env-field-row {
+
+.input-params-grid {
   display: flex;
-  gap: 8px;
+  flex-direction: column;
+  gap: 12px;
   width: 100%;
 }
-.env-select {
-  flex: 1;
+
+.input-param-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.input-param-label {
+  font-size: 13px;
+  color: var(--color-text-2);
+}
+
+.input-param-label .is-required {
+  color: rgb(var(--red-6));
+  margin-left: 2px;
+}
+
+.input-param-hint {
+  font-size: 12px;
+  color: var(--color-text-3);
+  line-height: 1.4;
 }
 </style>

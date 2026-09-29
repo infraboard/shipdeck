@@ -3,6 +3,16 @@ import { Message } from '@arco-design/web-vue'
 import token from '@/stores/token'
 import { getRedirectFromRoute, isSafeRedirectPath } from '@/utils/authRedirect'
 import { extractExecutionApproval } from '@/utils/executionApproval'
+import {
+  handleServiceUnavailable,
+  installMessageErrorGuard,
+  isServiceUnavailableError,
+  notifyErrorOnce,
+  serviceUnavailableLabel,
+  httpStatusOf,
+} from '@/utils/httpError'
+
+installMessageErrorGuard()
 
 const client = axios.create({
   timeout: 5000,
@@ -60,6 +70,11 @@ async function redirectToSessionExpired() {
   }
 }
 
+async function redirectToServiceUnavailable(error) {
+  const { default: router } = await import('@/router')
+  handleServiceUnavailable(error, router)
+}
+
 client.interceptors.request.use((config) => {
   const accessToken = token.value?.access_token
   if (accessToken) {
@@ -98,9 +113,22 @@ client.interceptors.response.use(
       return Promise.reject(error)
     }
 
+    // 502/503/504 或网络中断：清 Toast 洪泛，跳统一异常页
+    if (isServiceUnavailableError(error)) {
+      if (!error?.config?.skipErrorMessage) {
+        void redirectToServiceUnavailable(error)
+      }
+      return Promise.reject(error)
+    }
+
     let msg = error.message
     if (error?.response?.data?.message) {
       msg = error.response.data.message
+    }
+    // axios 默认英文太糙，产品化一下
+    const status = httpStatusOf(error)
+    if (/Request failed with status code \d+/i.test(String(msg)) && status) {
+      msg = `${serviceUnavailableLabel(status)}（HTTP ${status}）`
     }
 
     // 调用方可设 skipErrorMessage：由页面自行做空态/降级，避免双份 Toast
@@ -123,12 +151,12 @@ client.interceptors.response.use(
         } catch {
           /* ignore */
         }
-        Message.error(tip)
+        notifyErrorOnce(tip)
       })()
       return Promise.reject(error)
     }
 
-    Message.error(msg)
+    notifyErrorOnce(msg)
     return Promise.reject(error)
   },
 )

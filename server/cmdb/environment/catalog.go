@@ -12,17 +12,18 @@ type CatalogOption = catalog.Option
 
 // EnvironmentCatalog 环境模块字典（类型/用途/厂商/生命周期等）。
 type EnvironmentCatalog struct {
-	Types               []*CatalogOption              `json:"types" description:"类型枚举"`
-	Purposes            []*CatalogOption              `json:"purposes" description:"purposes"`
-	Providers           []*CatalogOption              `json:"providers" description:"提供方列表"`
-	Statuses            []*CatalogOption              `json:"statuses" description:"状态枚举"`
-	StatusTransitions   map[string][]string           `json:"status_transitions" description:"status transitions"`
-	DeprecationPolicies []*CatalogOption              `json:"deprecation_policies" description:"deprecation policies"`
-	ResourceReleases    []*CatalogOption              `json:"resource_releases" description:"resource releases"`
-	Visibilities        []*CatalogOption              `json:"visibilities" description:"可见性"`
-	SodRoles            []*CatalogOption              `json:"sod_roles" description:"发版 SoD 可选空间角色"`
-	GovernanceByType    map[string]*GovernancePreset  `json:"governance_by_type" description:"按环境类型的治理默认值"`
-	LifecycleTooltip    string                        `json:"lifecycle_tooltip,omitempty" description:"lifecycle tooltip"`
+	Types                 []*CatalogOption             `json:"types" description:"类型枚举"`
+	VerifyAccountEnvTypes []*CatalogOption             `json:"verify_account_env_types" description:"回归账号可绑定的环境类型"`
+	Purposes              []*CatalogOption             `json:"purposes" description:"purposes"`
+	Providers             []*CatalogOption             `json:"providers" description:"提供方列表"`
+	Statuses              []*CatalogOption             `json:"statuses" description:"状态枚举"`
+	StatusTransitions     map[string][]string          `json:"status_transitions" description:"status transitions"`
+	DeprecationPolicies   []*CatalogOption             `json:"deprecation_policies" description:"deprecation policies"`
+	ResourceReleases      []*CatalogOption             `json:"resource_releases" description:"resource releases"`
+	Visibilities          []*CatalogOption             `json:"visibilities" description:"可见性"`
+	SodRoles              []*CatalogOption             `json:"sod_roles" description:"发版 SoD 可选空间角色"`
+	GovernanceByType      map[string]*GovernancePreset `json:"governance_by_type" description:"按环境类型的治理默认值"`
+	LifecycleTooltip      string                       `json:"lifecycle_tooltip,omitempty" description:"lifecycle tooltip"`
 }
 
 // GovernancePreset 某环境类型下的治理开关默认（创建 / 切换类型时套用）。
@@ -97,6 +98,11 @@ func DefaultEnvironmentCatalog() *EnvironmentCatalog {
 			catalog.Opt(string(TYPE_PRE), "预发"),
 			catalog.Opt(string(TYPE_PROD), "生产"),
 			catalog.Opt(string(TYPE_DR), "灾备"),
+		},
+		VerifyAccountEnvTypes: []*CatalogOption{
+			catalog.Opt(string(TYPE_TEST), "测试"),
+			catalog.Opt(string(TYPE_PRE), "预发"),
+			catalog.Opt(string(TYPE_PROD), "生产"),
 		},
 		// Purposes：group 对齐 type；空 group 表示各类型通用
 		Purposes: []*CatalogOption{

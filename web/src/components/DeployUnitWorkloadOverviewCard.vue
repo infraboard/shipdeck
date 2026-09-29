@@ -68,24 +68,6 @@
               {{ trafficWeightText }}
             </span>
             <a
-              v-if="accessUrl"
-              class="du-cd-url"
-              :href="accessUrl"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {{ accessUrl }}
-            </a>
-            <span v-else-if="accessNotApplicable" class="is-muted">无公网入口</span>
-            <a
-              v-else-if="accessNeedsGateway"
-              class="du-cd-url"
-              href="javascript:;"
-              @click.prevent="goAddGateway"
-            >
-              去添加网关
-            </a>
-            <a
               v-if="gatewayFacilityId"
               class="du-cd-link"
               href="javascript:;"
@@ -121,6 +103,7 @@
               {{ notReadyInstanceId ? '打开未就绪实例日志' : '去运行实例看日志' }}
             </a>
           </div>
+          <p v-if="accessNotApplicable && !trafficCardOwnsAccess" class="du-access-absent">无公网入口</p>
         </div>
 
         <div v-if="basic" class="du-workload-hero-aside">
@@ -320,6 +303,7 @@ const props = defineProps({
   scaleBlockReason: { type: String, default: '' },
   rollbackBlockReason: { type: String, default: '' },
   notReadyInstanceId: { type: String, default: '' },
+  trafficCardOwnsAccess: { type: Boolean, default: false },
 })
 
 defineEmits(['scale', 'open-unhealthy-logs'])
@@ -347,12 +331,7 @@ const lastReleaseReason = computed(() => String(lastRelease.value?.reason || '')
 const lastReleaseSessionId = computed(() => lastRelease.value?.release_session_id || '')
 const lastReleaseDeployId = computed(() => lastRelease.value?.service_deploy_id || '')
 const lastReleaseReleaseId = computed(() => lastRelease.value?.application_release_id || '')
-const accessUrl = computed(() => access.value?.url || '')
 const accessNotApplicable = computed(() => access.value?.blocker === 'not_applicable')
-const accessNeedsGateway = computed(
-  () =>
-    access.value?.blocker === 'gateway_missing' || access.value?.blocker === 'exposure_off',
-)
 
 const showTrafficTag = computed(
   () => Boolean(props.unit?.traffic_binding) || Boolean(props.unit?.lane_id),
@@ -408,14 +387,6 @@ const showUnhealthyLogs = computed(() => {
   }
   return issueList.value.some((i) => i?.level === 'error')
 })
-
-const goAddGateway = () => {
-  const envId = props.unit?.environment_id
-  router.push({
-    name: 'GatewayCreate',
-    query: envId ? { environment_id: envId } : {},
-  })
-}
 
 const goGateway = () => {
   if (!gatewayFacilityId.value) return
@@ -708,6 +679,13 @@ const conditionColumns = [
   gap: 8px;
   margin-top: 8px;
   font-size: 12px;
+}
+
+.du-access-absent {
+  margin: 8px 0 0;
+  color: var(--color-text-3);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .du-cd-reason {

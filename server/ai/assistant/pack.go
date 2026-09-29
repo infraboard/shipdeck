@@ -55,6 +55,10 @@ func BuildPack(ctx context.Context, ref *ContextRef, subject *Subject) (*Context
 		if err := fillArtifactQuality(ctx, pack, ref); err != nil {
 			return nil, err
 		}
+	case SurfaceVerifyReport:
+		if err := fillVerifyReport(ctx, pack, ref); err != nil {
+			return nil, err
+		}
 	case SurfaceGeneric:
 		if err := fillGeneric(ctx, pack, ref); err != nil {
 			return nil, err

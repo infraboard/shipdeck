@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/infraboard/shipdeck/server/cmdb/environment"
 	"github.com/infraboard/shipdeck/server/flow/crontab"
 	"github.com/infraboard/shipdeck/server/flow/event"
 	"github.com/infraboard/shipdeck/server/flow/trigger"
@@ -21,6 +22,7 @@ func (i *CrontabServiceImpl) CreateSchedule(ctx context.Context, req *crontab.Cr
 		return nil, exception.NewBadRequest("request is required")
 	}
 	crontab.ApplyScheduleSpecBoolDefaultsForCreate(&req.ScheduleSpec)
+	normalizeResourceSyncSchedule(req)
 	if strings.TrimSpace(req.Namespace) == "" {
 		req.Namespace = namespace.DEFAULT_NS_NAME
 	}
@@ -111,6 +113,9 @@ func (i *CrontabServiceImpl) DeleteSchedule(ctx context.Context, req *crontab.De
 	if err != nil {
 		return err
 	}
+	if err := requireOwnedSchedule(ins, req.Namespace); err != nil {
+		return err
+	}
 
 	err = datasource.DBFromCtx(ctx).Transaction(func(tx *gorm.DB) error {
 		txCtx := datasource.WithTransactionCtx(ctx, tx)
@@ -139,9 +144,7 @@ func (i *CrontabServiceImpl) DescribeSchedule(ctx context.Context, req *crontab.
 	}
 	ins := &crontab.Schedule{}
 	query := datasource.DBFromCtx(ctx).Model(&crontab.Schedule{}).Where("id = ?", strings.TrimSpace(req.ID))
-	if ns := strings.TrimSpace(req.Namespace); ns != "" {
-		query = query.Where("namespace = ?", ns)
-	}
+	query = applyScheduleNamespaceScope(query, req.Namespace)
 	if err := query.First(ins).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
 			return nil, exception.NewNotFound("schedule %s not found", req.ID)
@@ -158,9 +161,7 @@ func (i *CrontabServiceImpl) QuerySchedule(ctx context.Context, req *crontab.Que
 	set := types.New[*crontab.Schedule]()
 	query := datasource.DBFromCtx(ctx).Model(&crontab.Schedule{})
 
-	if ns := strings.TrimSpace(req.Namespace); ns != "" {
-		query = query.Where("namespace = ?", ns)
-	}
+	query = applyScheduleNamespaceScope(query, req.Namespace)
 	if kw := strings.TrimSpace(req.Keywords); kw != "" {
 		like := "%" + kw + "%"
 		query = query.Where("name LIKE ? OR description LIKE ?", like, like)
@@ -182,6 +183,59 @@ func (i *CrontabServiceImpl) QuerySchedule(ctx context.Context, req *crontab.Que
 		return nil, err
 	}
 	return set, nil
+}
+
+// normalizeResourceSyncSchedule：资源同步定时任务归属系统空间（与 Job 同层），公开可见。
+func normalizeResourceSyncSchedule(req *crontab.CreateScheduleRequest) {
+	if req == nil {
+		return
+	}
+	purpose := ""
+	if req.Labels != nil {
+		purpose = strings.TrimSpace(req.Labels["purpose"])
+	}
+	if purpose != environment.JobLabelPurposeSync {
+		return
+	}
+	req.Namespace = namespace.SYSTEM_NS_CODE
+	if req.IsPublic == nil || !*req.IsPublic {
+		t := true
+		req.IsPublic = &t
+	}
+	if req.Labels == nil {
+		req.Labels = map[string]string{}
+	}
+	req.Labels["purpose"] = environment.JobLabelPurposeSync
+}
+
+// applyScheduleNamespaceScope：本空间 + 公开调度（与 Job is_public 同构）。
+func applyScheduleNamespaceScope(query *gorm.DB, ns string) *gorm.DB {
+	ns = strings.TrimSpace(ns)
+	if ns == "" {
+		return query
+	}
+	if ns == namespace.DEFAULT_NS_NAME {
+		return query.Where(
+			"((namespace = ? OR namespace = '' OR namespace IS NULL) OR is_public = ?)",
+			ns, true,
+		)
+	}
+	return query.Where("(namespace = ? OR is_public = ?)", ns, true)
+}
+
+func requireOwnedSchedule(ins *crontab.Schedule, viewerNS string) error {
+	if ins == nil {
+		return exception.NewNotFound("schedule not found")
+	}
+	owner := strings.TrimSpace(ins.Namespace)
+	if owner == "" {
+		owner = namespace.DEFAULT_NS_NAME
+	}
+	viewer := strings.TrimSpace(viewerNS)
+	if viewer == "" || owner == viewer {
+		return nil
+	}
+	return exception.NewPermissionDeny("仅归属空间 %s 可删除该定时任务", owner)
 }
 
 // validateTriggerPolicyTargetService：策略绑多个服务时 Cron target 必须带 service_id。

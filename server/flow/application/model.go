@@ -16,19 +16,19 @@ var appNameRegex = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
 func NewApplication(spec CreateApplicationSpec) *Application {
 	return &Application{
-		Id:                   uuid.NewString(),
-		CreateAt:             time.Now(),
+		Id:                    uuid.NewString(),
+		CreateAt:              time.Now(),
 		CreateApplicationSpec: spec,
-		Status:               STATUS_ACTIVE,
+		Status:                STATUS_ACTIVE,
 	}
 }
 
 func NewAppService(spec CreateAppServiceSpec) *AppService {
 	return &AppService{
-		Id:                  uuid.NewString(),
-		CreateAt:            time.Now(),
+		Id:                   uuid.NewString(),
+		CreateAt:             time.Now(),
 		CreateAppServiceSpec: spec,
-		Status:              STATUS_ACTIVE,
+		Status:               STATUS_ACTIVE,
 	}
 }
 
@@ -52,15 +52,16 @@ func (r *Application) String() string {
 }
 
 type CreateApplicationSpec struct {
-	Namespace    string            `json:"namespace" gorm:"column:namespace;type:varchar(100);uniqueIndex:idx_ns_app_name" validate:"required" diff:"-" description:"所属空间 code"`
-	CreateBy     string            `json:"create_by" gorm:"column:create_by;type:varchar(60)" diff:"-" description:"创建人"`
-	Name         string            `json:"name" gorm:"column:name;type:varchar(128);uniqueIndex:idx_ns_app_name" validate:"required" diff:"-" description:"名称，空间内唯一"`
-	DisplayName  string            `json:"display_name" gorm:"column:display_name;type:varchar(128)" diff:"展示名称" description:"展示名称"`
-	Description  string            `json:"description" gorm:"column:description;type:text" diff:"描述" description:"用途描述"`
-	RepoURL      string            `json:"repo_url" gorm:"column:repo_url;type:varchar(512)" validate:"required" diff:"仓库地址" description:"代码仓库地址"`
-	RepoBranch   string            `json:"repo_branch" gorm:"column:repo_branch;type:varchar(128)" diff:"默认分支" description:"默认分支"`
-	RepoSecretId string            `json:"repo_secret_id" gorm:"column:repo_secret_id;type:varchar(64)" diff:"克隆凭证" description:"克隆认证密钥 Id"`
-	Labels       map[string]string `json:"labels" gorm:"column:labels;serializer:json;type:json" diff:"标签" description:"标签"`
+	Namespace      string            `json:"namespace" gorm:"column:namespace;type:varchar(100);uniqueIndex:idx_ns_app_name" validate:"required" diff:"-" description:"所属空间 code"`
+	CreateBy       string            `json:"create_by" gorm:"column:create_by;type:varchar(60)" diff:"-" description:"创建人"`
+	Name           string            `json:"name" gorm:"column:name;type:varchar(128);uniqueIndex:idx_ns_app_name" validate:"required" diff:"-" description:"名称，空间内唯一"`
+	DisplayName    string            `json:"display_name" gorm:"column:display_name;type:varchar(128)" diff:"展示名称" description:"展示名称"`
+	Description    string            `json:"description" gorm:"column:description;type:text" diff:"描述" description:"用途描述"`
+	RepoURL        string            `json:"repo_url" gorm:"column:repo_url;type:varchar(512)" validate:"required" diff:"仓库地址" description:"代码仓库地址"`
+	RepoBranch     string            `json:"repo_branch" gorm:"column:repo_branch;type:varchar(128)" diff:"默认分支" description:"默认分支"`
+	RepoSecretId   string            `json:"repo_secret_id" gorm:"column:repo_secret_id;type:varchar(64)" diff:"克隆凭证" description:"克隆认证密钥 Id"`
+	SuiteLocations []SuiteLocation   `json:"suite_locations,omitempty" gorm:"column:suite_locations;serializer:json;type:json" diff:"套件位置" description:"应用级套件位置：e2e、integration、loadtest、security"`
+	Labels         map[string]string `json:"labels" gorm:"column:labels;serializer:json;type:json" diff:"标签" description:"标签"`
 }
 
 func (r *CreateApplicationSpec) Validate() error {
@@ -70,6 +71,11 @@ func (r *CreateApplicationSpec) Validate() error {
 	if !appNameRegex.MatchString(r.Name) {
 		return exception.NewBadRequest("name 只能包含小写字母、数字、下划线、连字符，且以字母或数字开头")
 	}
+	locs, err := NormalizeSuiteLocations(r.SuiteLocations, "application")
+	if err != nil {
+		return err
+	}
+	r.SuiteLocations = locs
 	return nil
 }
 
@@ -90,6 +96,9 @@ func (r *CreateApplicationSpec) Normalize() {
 		r.RepoBranch = "main"
 	}
 	r.RepoSecretId = strings.TrimSpace(r.RepoSecretId)
+	if r.SuiteLocations == nil {
+		r.SuiteLocations = []SuiteLocation{}
+	}
 	if r.Labels == nil {
 		r.Labels = map[string]string{}
 	}
@@ -109,19 +118,20 @@ func NewCreateApplicationRequest() *CreateApplicationRequest {
 
 // CreateApplicationServiceItem 创建应用时一并提交的服务草稿（事务内落库）
 type CreateApplicationServiceItem struct {
-	Name           string `json:"name" validate:"required" description:"名称"`
-	DisplayName    string `json:"display_name" description:"展示名称"`
-	Description    string `json:"description" description:"描述"`
-	Path           string `json:"path" description:"路径"`
-	Language       string `json:"language" description:"编程语言（空表示全部）"`
-	TechStack      string `json:"tech_stack" description:"技术栈（空表示该语言全部）"`
-	Criticality    string `json:"criticality" description:"业务关键级"`
-	BuildCommand   string `json:"build_command" description:"build command"`
-	DockerfilePath string `json:"dockerfile_path" description:"dockerfile path"`
-	BuildContext   string `json:"build_context" description:"build context"`
-	ArtifactPath   string `json:"artifact_path" description:"artifact path"`
-	Port           *int   `json:"port" description:"port"`
-	HealthCheck    string `json:"health_check" description:"health check"`
+	Name           string          `json:"name" validate:"required" description:"名称"`
+	DisplayName    string          `json:"display_name" description:"展示名称"`
+	Description    string          `json:"description" description:"描述"`
+	Path           string          `json:"path" description:"路径"`
+	Language       string          `json:"language" description:"编程语言（空表示全部）"`
+	TechStack      string          `json:"tech_stack" description:"技术栈（空表示该语言全部）"`
+	Criticality    string          `json:"criticality" description:"业务关键级"`
+	BuildCommand   string          `json:"build_command" description:"build command"`
+	DockerfilePath string          `json:"dockerfile_path" description:"dockerfile path"`
+	BuildContext   string          `json:"build_context" description:"build context"`
+	ArtifactPath   string          `json:"artifact_path" description:"artifact path"`
+	Port           *int            `json:"port" description:"port"`
+	HealthCheck    string          `json:"health_check" description:"health check"`
+	SuiteLocations []SuiteLocation `json:"suite_locations,omitempty" description:"服务级套件位置：unit_test、functional、api"`
 }
 
 func (r *CreateApplicationServiceItem) Normalize() {
@@ -143,6 +153,10 @@ func (r *CreateApplicationServiceItem) Normalize() {
 	r.BuildContext = strings.TrimSpace(r.BuildContext)
 	r.ArtifactPath = strings.TrimSpace(r.ArtifactPath)
 	r.HealthCheck = strings.TrimSpace(r.HealthCheck)
+	locs, err := NormalizeSuiteLocations(r.SuiteLocations, "service")
+	if err == nil {
+		r.SuiteLocations = locs
+	}
 	if r.BuildContext == "" {
 		if r.Path != "" && r.Path != "/" {
 			r.BuildContext = r.Path
@@ -162,6 +176,11 @@ func (r *CreateApplicationServiceItem) Validate() error {
 	if r.Criticality != "" && !ValidCriticality(r.Criticality) {
 		return exception.NewBadRequest("invalid criticality: %s", r.Criticality)
 	}
+	locs, err := NormalizeSuiteLocations(r.SuiteLocations, "service")
+	if err != nil {
+		return err
+	}
+	r.SuiteLocations = locs
 	return nil
 }
 
@@ -184,6 +203,7 @@ func (r *CreateApplicationServiceItem) ToSpec(namespace, createBy, applicationId
 		ArtifactPath:   r.ArtifactPath,
 		Port:           r.Port,
 		HealthCheck:    r.HealthCheck,
+		SuiteLocations: append([]SuiteLocation(nil), r.SuiteLocations...),
 		Labels:         map[string]string{},
 		Extension:      map[string]string{},
 	}
@@ -297,6 +317,7 @@ type CreateAppServiceSpec struct {
 	ArtifactPath   string              `json:"artifact_path" gorm:"column:artifact_path;type:varchar(512)" diff:"产物路径" description:"产物路径"`
 	Port           *int                `json:"port" gorm:"column:port" diff:"端口" description:"服务端口"`
 	HealthCheck    string              `json:"health_check" gorm:"column:health_check;type:varchar(512)" diff:"健康检查" description:"健康检查路径/配置"`
+	SuiteLocations []SuiteLocation     `json:"suite_locations,omitempty" gorm:"column:suite_locations;serializer:json;type:json" diff:"套件位置" description:"服务级套件位置：unit_test、functional、api"`
 	Labels         map[string]string   `json:"labels" gorm:"column:labels;serializer:json;type:json" diff:"标签" description:"标签"`
 	Extension      map[string]string   `json:"extension" gorm:"column:extension;serializer:json;type:json" diff:"扩展属性" description:"扩展属性"`
 }
@@ -311,6 +332,11 @@ func (r *CreateAppServiceSpec) Validate() error {
 	if r.Criticality != "" && !ValidCriticality(string(r.Criticality)) {
 		return exception.NewBadRequest("invalid criticality: %s", r.Criticality)
 	}
+	locs, err := NormalizeSuiteLocations(r.SuiteLocations, "service")
+	if err != nil {
+		return err
+	}
+	r.SuiteLocations = locs
 	return nil
 }
 
@@ -345,6 +371,9 @@ func (r *CreateAppServiceSpec) Normalize() {
 	}
 	r.ArtifactPath = strings.TrimSpace(r.ArtifactPath)
 	r.HealthCheck = strings.TrimSpace(r.HealthCheck)
+	if r.SuiteLocations == nil {
+		r.SuiteLocations = []SuiteLocation{}
+	}
 	if r.Labels == nil {
 		r.Labels = map[string]string{}
 	}

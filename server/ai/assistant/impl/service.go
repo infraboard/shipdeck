@@ -387,6 +387,8 @@ func (i *AssistantServiceImpl) Chat(ctx context.Context, req *assistant.ChatRequ
 		rule = assistant.ExplainAlertChange(pack, preset)
 	case assistant.SurfaceArtifactQuality:
 		rule = assistant.ExplainArtifactQuality(pack, preset)
+	case assistant.SurfaceVerifyReport:
+		rule = assistant.ExplainVerifyReport(pack, preset)
 	case assistant.SurfaceGeneric:
 		rule = assistant.ExplainGeneric(pack, preset)
 	default:

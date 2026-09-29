@@ -278,6 +278,24 @@ func (h *ApplicationReleaseRestfulApiHandler) SetTracks(r *restful.Request, w *r
 	response.Success(w, out)
 }
 
+func (h *ApplicationReleaseRestfulApiHandler) RunTrack(r *restful.Request, w *restful.Response) {
+	req := &apprelease.RunStageTrackRequest{}
+	_ = r.ReadEntity(req)
+	req.ApplicationReleaseId = r.PathParameter("id")
+	req.StageKey = r.PathParameter("stage_key")
+	req.TrackKey = r.PathParameter("track_key")
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		req.Namespace = tk.CurrentNamespace()
+		req.Operator = tk.UserName
+	}
+	out, err := h.svc.RunStageTrack(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
+}
+
 func (h *ApplicationReleaseRestfulApiHandler) DecideTrack(r *restful.Request, w *restful.Response) {
 	req := &apprelease.DecideStageTrackRequest{}
 	_ = r.ReadEntity(req)

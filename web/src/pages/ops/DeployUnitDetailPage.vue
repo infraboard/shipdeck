@@ -244,6 +244,7 @@
             :scale-block-reason="scaleBlockReason"
             :rollback-block-reason="rollbackPreviousBlockReason"
             :not-ready-instance-id="notReadyInstance?.id || ''"
+            :traffic-card-owns-access="showTrafficBinding"
             @scale="openScaleModal"
             @open-unhealthy-logs="openUnhealthyLogs"
           />
@@ -273,6 +274,10 @@
               </a-space>
             </div>
             <div class="detail-fields">
+              <div v-if="unit.access" class="detail-field is-full">
+                <div class="detail-field-label">访问</div>
+                <DeployUnitGatewayAccess :unit="unit" />
+              </div>
               <div class="detail-field">
                 <div class="detail-field-label">对接方式</div>
                 <div class="detail-field-value">
@@ -930,6 +935,7 @@ import DeployUnitConfigSetupActions from '@/components/DeployUnitConfigSetupActi
 import DeployUnitAppConfigOverview from '@/components/DeployUnitAppConfigOverview.vue'
 import DeployUnitDeploysTabOverview from '@/components/DeployUnitDeploysTabOverview.vue'
 import DeployUnitInstancesTabOverview from '@/components/DeployUnitInstancesTabOverview.vue'
+import DeployUnitGatewayAccess from '@/components/DeployUnitGatewayAccess.vue'
 import DeployUnitWorkloadOverviewCard from '@/components/DeployUnitWorkloadOverviewCard.vue'
 import DeployWorkloadConfigPanel from '@/components/deploy-workload-config/DeployWorkloadConfigPanel.vue'
 import ModalSubmitFooter from '@/components/ModalSubmitFooter.vue'
@@ -1034,7 +1040,9 @@ const configInitialized = computed(() => Boolean(configMeta.value?.id))
 const showTrafficBinding = computed(() => {
   const u = unit.value
   if (!u) return false
-  return Boolean(u.traffic_binding || u.lane_id || u.slot_role)
+  if (u.traffic_binding || u.lane_id || u.slot_role) return true
+  const blocker = u.access?.blocker
+  return Boolean(u.access) && blocker !== 'not_applicable'
 })
 
 const trafficObserveWeightText = computed(() => formatTrafficWeights(trafficObserve.value?.weights))

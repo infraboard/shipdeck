@@ -276,16 +276,29 @@ func buildTaskFromJob(j *job.Job, s *crontab.Schedule, tgt *crontab.JobTarget) (
 	}
 	agentLabel["env_name"] = envName
 
-	ns := strings.TrimSpace(tgt.Namespace)
+	// Task 归属调度空间（系统级资源同步即 system）；Agent 选池见 environment_namespace
+	ns := strings.TrimSpace(s.Namespace)
 	if ns == "" {
-		ns = j.Namespace
+		ns = strings.TrimSpace(tgt.Namespace)
 	}
 	if ns == "" {
-		ns = s.Namespace
+		ns = j.Namespace
 	}
 	desc := strings.TrimSpace(tgt.Description)
 	if desc == "" {
 		desc = fmt.Sprintf("cron: %s", s.Name)
+	}
+
+	// Agent 所在空间：显式 label > 调度空间；系统调度未标时回落 default（平台 Agent 常在此）
+	agentNS := ""
+	if s.Labels != nil {
+		agentNS = strings.TrimSpace(s.Labels["environment_namespace"])
+	}
+	if agentNS == "" {
+		agentNS = strings.TrimSpace(s.Namespace)
+	}
+	if agentNS == "" || agentNS == namespace.SYSTEM_NS_CODE {
+		agentNS = namespace.DEFAULT_NS_NAME
 	}
 
 	taskIns, err := job.BuildTaskFromJob(j, &job.BuildTaskOptions{
@@ -297,9 +310,10 @@ func buildTaskFromJob(j *job.Job, s *crontab.Schedule, tgt *crontab.JobTarget) (
 		AgentLabel:    agentLabel,
 		TimeoutSecond: tgt.TimeoutSecond,
 		Label: map[string]string{
-			"source":             "cron_schedule",
-			"cron_schedule_id":   s.ID,
-			"cron_schedule_name": s.Name,
+			"source":                "cron_schedule",
+			"cron_schedule_id":      s.ID,
+			"cron_schedule_name":    s.Name,
+			"environment_namespace": agentNS,
 		},
 	})
 	if err != nil {

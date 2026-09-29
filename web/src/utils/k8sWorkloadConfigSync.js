@@ -24,15 +24,15 @@ function parseProbe(probe) {
   if (!probe?.httpGet) return null
   return {
     enabled: true,
-    path: probe.httpGet.path || '/health',
+    path: probe.httpGet.path || '',
     port: probe.httpGet.port || 8080,
   }
 }
 
 function defaultProbes() {
   return {
-    readiness: { enabled: false, path: '/health', port: 8080 },
-    liveness: { enabled: false, path: '/health', port: 8080 },
+    readiness: { enabled: false, path: '', port: 8080 },
+    liveness: { enabled: false, path: '', port: 8080 },
   }
 }
 

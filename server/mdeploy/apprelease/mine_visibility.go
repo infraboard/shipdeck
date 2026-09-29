@@ -4,12 +4,12 @@ import "strings"
 
 // MineVisibilityInput 个人待办可见性判断输入（纯逻辑，便于单测）。
 type MineVisibilityInput struct {
-	TicketStatus   APPROVAL_TICKET_STATUS
+	TicketStatus    APPROVAL_TICKET_STATUS
 	HasApproverRole bool
-	ReleaseCreator string
-	Operator       string
-	ForbidSelf     bool
-	AdminBypass    bool
+	ReleaseCreator  string
+	Operator        string
+	ForbidSelf      bool
+	AdminBypass     bool
 }
 
 // VisibleInMineInbox 当前用户是否应看到该 Ticket（mine=true）。

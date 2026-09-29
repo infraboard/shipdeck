@@ -42,13 +42,13 @@ func (r *ApplicationRelease) TableName() string { return "mdeploy_application_re
 func (r *ApplicationRelease) String() string    { return pretty.ToJSON(r) }
 
 type CreateApplicationReleaseSpec struct {
-	Namespace     string       `json:"namespace" gorm:"column:namespace;type:varchar(100);index" validate:"required" description:"所属空间"`
-	CreateBy      string       `json:"create_by" gorm:"column:create_by;type:varchar(60)" description:"创建人"`
+	Namespace string `json:"namespace" gorm:"column:namespace;type:varchar(100);index" validate:"required" description:"所属空间"`
+	CreateBy  string `json:"create_by" gorm:"column:create_by;type:varchar(60)" description:"创建人"`
 	// ApplicationId 为可选「主应用」：列表筛选 / 晋升模板参数用；真正范围以 members[].application_id 为准。
 	// 创建时若省略，服务端按首个成员应用回填。
-	ApplicationId string       `json:"application_id,omitempty" gorm:"column:application_id;type:varchar(64);index" description:"主应用 Id（可选；跨应用发版时仅作索引）"`
-	Name          string       `json:"name" gorm:"column:name;type:varchar(128)" description:"展示名"`
-	ReleaseVersion string      `json:"release_version,omitempty" gorm:"column:release_version;type:varchar(64)" description:"业务版本号"`
+	ApplicationId  string       `json:"application_id,omitempty" gorm:"column:application_id;type:varchar(64);index" description:"主应用 Id（可选；跨应用发版时仅作索引）"`
+	Name           string       `json:"name" gorm:"column:name;type:varchar(128)" description:"展示名"`
+	ReleaseVersion string       `json:"release_version,omitempty" gorm:"column:release_version;type:varchar(64)" description:"业务版本号"`
 	ChangeRef      string       `json:"change_ref,omitempty" gorm:"column:change_ref;type:varchar(256)" description:"git tag/sha/MR"`
 	ChangeKind     CHANGE_KIND  `json:"change_kind" gorm:"column:change_kind;type:varchar(32);index;default:code" description:"变更类型：code|config_only|mixed"`
 	PathProfile    PATH_PROFILE `json:"path_profile" gorm:"column:path_profile;type:varchar(32);index;default:standard" description:"路径档：standard|hotfix"`
@@ -142,47 +142,81 @@ func (r *ApplicationRelease) InvolvedApplicationIDs() []string {
 }
 
 type ReleaseStage struct {
-	StageKey           string           `json:"stage_key" description:"阶段键=environment_id"`
-	EnvironmentId      string           `json:"environment_id" description:"环境 Id"`
-	Order              int              `json:"order" description:"推进顺序"`
-	Status             STAGE_STATUS     `json:"status" description:"阶段状态"`
-	Admission          ADMISSION_STATUS `json:"admission" description:"准入状态"`
-	AdmissionTicketId  string           `json:"admission_ticket_id,omitempty" description:"当前准入 ApprovalTicket Id"`
-	MinSoakMinutes     int              `json:"min_soak_minutes,omitempty" description:"verified 后最短观察窗（分钟）"`
-	VerifiedAt         *time.Time       `json:"verified_at,omitempty" description:"进入 verified 的时间"`
-	GateSnapshot       *GateSnapshot    `json:"gate_snapshot,omitempty" description:"门槛快照（open/bind 时）"`
-	Baseline           *StageBaseline   `json:"baseline,omitempty" description:"发版前基线"`
-	Bindings           []ServiceBinding   `json:"bindings,omitempty" description:"服务制品绑定"`
-	ExecutionRef       *ExecutionRef      `json:"execution_ref,omitempty" description:"执行面引用"`
-	Tracks             []ReleaseStageTrack `json:"tracks,omitempty" description:"验证轨（挂本主轴阶段）"`
+	StageKey          string              `json:"stage_key" description:"阶段键=environment_id"`
+	EnvironmentId     string              `json:"environment_id" description:"环境 Id"`
+	Order             int                 `json:"order" description:"推进顺序"`
+	Status            STAGE_STATUS        `json:"status" description:"阶段状态"`
+	Admission         ADMISSION_STATUS    `json:"admission" description:"准入状态"`
+	AdmissionTicketId string              `json:"admission_ticket_id,omitempty" description:"当前准入 ApprovalTicket Id"`
+	MinSoakMinutes    int                 `json:"min_soak_minutes,omitempty" description:"verified 后最短观察窗（分钟）"`
+	VerifiedAt        *time.Time          `json:"verified_at,omitempty" description:"进入 verified 的时间"`
+	GateSnapshot      *GateSnapshot       `json:"gate_snapshot,omitempty" description:"门槛快照（open/bind 时）"`
+	Baseline          *StageBaseline      `json:"baseline,omitempty" description:"发版前基线"`
+	Bindings          []ServiceBinding    `json:"bindings,omitempty" description:"服务制品绑定，各发布阶段发同一版"`
+	ExecutionRef      *ExecutionRef       `json:"execution_ref,omitempty" description:"执行面引用。没有发布阶段列表时，这一份就是正式"`
+	Tracks            []ReleaseStageTrack `json:"tracks,omitempty" description:"验证轨。没有发布阶段列表时挂在环境上，读作正式"`
+	Phases            []ReleasePhase      `json:"phases,omitempty" description:"发布阶段。空表示旧单，成员进度和轨都算正式"`
 }
 
-// ReleaseStageTrack 验证轨（P3 骨架：声明 + 手工决裁；并行执行后置）
+// ReleasePhase 环境里的一步。成员进度和验证轨挂在这里。
+type ReleasePhase struct {
+	Phase        string              `json:"phase" description:"pre|gray|formal"`
+	Status       STAGE_STATUS        `json:"status" description:"pending|releasing|verified|passed"`
+	Rollout      string              `json:"rollout,omitempty" description:"single|full_link"`
+	Members      []PhaseMember       `json:"members,omitempty"`
+	Tracks       []ReleaseStageTrack `json:"tracks,omitempty"`
+	ExecutionRef *ExecutionRef       `json:"execution_ref,omitempty"`
+}
+
+// PhaseMember 这一发布阶段里一个服务的进度。
+type PhaseMember struct {
+	ServiceId    string `json:"service_id"`
+	DeployUnitId string `json:"deploy_unit_id,omitempty"`
+	SessionId    string `json:"session_id,omitempty"`
+	Status       string `json:"status,omitempty" description:"done|failed"`
+	BlockReason  string `json:"block_reason,omitempty"`
+}
+
+// ReleaseStageTrack 验证轨。Runs 只记这次跑了谁、任务和证据，不记命令，也不记账号明文。
 type ReleaseStageTrack struct {
-	TrackKey  string       `json:"track_key" description:"e2e|loadtest|security|integration|custom"`
+	TrackKey  string       `json:"track_key" description:"functional|api|e2e|loadtest|security|integration|custom"`
+	Step      TRACK_STEP   `json:"step,omitempty" description:"stage|gray|formal；空视为 stage"`
 	Required  bool         `json:"required" description:"是否挡住 advance(mark_passed)"`
 	Status    TRACK_STATUS `json:"status" description:"pending|passed|failed|skipped"`
 	Label     string       `json:"label,omitempty" description:"展示名；空则用 catalog"`
 	Note      string       `json:"note,omitempty" description:"说明 / 决裁备注"`
 	DecidedBy string       `json:"decided_by,omitempty"`
 	DecidedAt *time.Time   `json:"decided_at,omitempty"`
+	Runs      []TrackRun   `json:"runs,omitempty" description:"执行记录，追加"`
+}
+
+// TrackRun 一次套件执行。命令留在仓库契约里。
+type TrackRun struct {
+	Subject        string   `json:"subject" description:"应用或服务 Id"`
+	Status         string   `json:"status" description:"running|passed|failed"`
+	PipelineTaskId string   `json:"pipeline_task_id,omitempty"`
+	EvidenceIds    []string `json:"evidence_ids,omitempty"`
+	Note           string   `json:"note,omitempty"`
+	TargetMode     string   `json:"target_mode,omitempty" description:"candidate|public"`
+	RepoURL        string   `json:"repo_url,omitempty"`
+	GitRef         string   `json:"git_ref,omitempty"`
+	Path           string   `json:"path,omitempty"`
 }
 
 // GateSnapshot 阶段门槛只读快照（P2.5）
 type GateSnapshot struct {
-	CapturedAt time.Time            `json:"captured_at"`
-	Items      []GateSnapshotItem   `json:"items,omitempty"`
+	CapturedAt time.Time          `json:"captured_at"`
+	Items      []GateSnapshotItem `json:"items,omitempty"`
 }
 
 type GateSnapshotItem struct {
-	ServiceId   string `json:"service_id"`
-	ArtifactId  string `json:"artifact_id"`
-	Passed      bool   `json:"passed"`
-	Blocked     bool   `json:"blocked"`
-	OnFail      string `json:"on_fail,omitempty"`
-	Summary     string `json:"summary,omitempty"`
+	ServiceId  string `json:"service_id"`
+	ArtifactId string `json:"artifact_id"`
+	Passed     bool   `json:"passed"`
+	Blocked    bool   `json:"blocked"`
+	OnFail     string `json:"on_fail,omitempty"`
+	Summary    string `json:"summary,omitempty"`
 }
-
 
 type ServiceBinding struct {
 	ServiceId       string  `json:"service_id"`
@@ -201,25 +235,25 @@ type ExecutionRef struct {
 }
 
 type StageBaseline struct {
-	CapturedAt    time.Time             `json:"captured_at"`
-	CaptureReason string                `json:"capture_reason,omitempty"`
-	Members       []BaselineMemberSnap  `json:"members,omitempty"`
+	CapturedAt    time.Time            `json:"captured_at"`
+	CaptureReason string               `json:"capture_reason,omitempty"`
+	Members       []BaselineMemberSnap `json:"members,omitempty"`
 }
 
 type BaselineMemberSnap struct {
-	ServiceId                string `json:"service_id"`
-	DeployUnitId             string `json:"deploy_unit_id,omitempty"`
-	BaselineServiceDeployId  string `json:"baseline_service_deploy_id,omitempty"`
-	ArtifactId               string `json:"artifact_id,omitempty"`
-	ArtifactRef              string `json:"artifact_ref,omitempty"`
-	ArtifactTag              string `json:"artifact_tag,omitempty"`
-	ArtifactDigest           string `json:"artifact_digest,omitempty"`
-	ConfigReleaseNo          *uint64 `json:"config_release_no,omitempty"`
-	WorkloadArtifactTag      string `json:"workload_artifact_tag,omitempty"`
-	LaneId                   string `json:"lane_id,omitempty"`
-	SlotRole                 string `json:"slot_role,omitempty"`
-	Source                   string `json:"source,omitempty"`
-	Note                     string `json:"note,omitempty"`
+	ServiceId               string  `json:"service_id"`
+	DeployUnitId            string  `json:"deploy_unit_id,omitempty"`
+	BaselineServiceDeployId string  `json:"baseline_service_deploy_id,omitempty"`
+	ArtifactId              string  `json:"artifact_id,omitempty"`
+	ArtifactRef             string  `json:"artifact_ref,omitempty"`
+	ArtifactTag             string  `json:"artifact_tag,omitempty"`
+	ArtifactDigest          string  `json:"artifact_digest,omitempty"`
+	ConfigReleaseNo         *uint64 `json:"config_release_no,omitempty"`
+	WorkloadArtifactTag     string  `json:"workload_artifact_tag,omitempty"`
+	LaneId                  string  `json:"lane_id,omitempty"`
+	SlotRole                string  `json:"slot_role,omitempty"`
+	Source                  string  `json:"source,omitempty"`
+	Note                    string  `json:"note,omitempty"`
 }
 
 // ApprovalTicket 薄域审批单（builtin 站内决裁；webhook 外部回调）
@@ -242,17 +276,17 @@ func (t *ApprovalTicket) TableName() string { return "mdeploy_approval_tickets" 
 
 // ReleaseRemediation 回滚补救单（同表 JSON 子资源也可；P1 独立表便于查询）
 type ReleaseRemediation struct {
-	Id        string             `json:"id" gorm:"column:id;type:varchar(64);primaryKey"`
-	CreateAt  time.Time          `json:"create_at" gorm:"column:create_at"`
-	UpdateAt  *time.Time         `json:"update_at,omitempty" gorm:"column:update_at"`
-	Namespace string             `json:"namespace" gorm:"column:namespace;type:varchar(100);index"`
-	CreateBy  string             `json:"create_by" gorm:"column:create_by;type:varchar(60)"`
+	Id        string     `json:"id" gorm:"column:id;type:varchar(64);primaryKey"`
+	CreateAt  time.Time  `json:"create_at" gorm:"column:create_at"`
+	UpdateAt  *time.Time `json:"update_at,omitempty" gorm:"column:update_at"`
+	Namespace string     `json:"namespace" gorm:"column:namespace;type:varchar(100);index"`
+	CreateBy  string     `json:"create_by" gorm:"column:create_by;type:varchar(60)"`
 
-	ApplicationReleaseId string            `json:"application_release_id" gorm:"column:application_release_id;type:varchar(64);index"`
-	StageKey             string            `json:"stage_key" gorm:"column:stage_key;type:varchar(64)"`
-	EnvironmentId        string            `json:"environment_id" gorm:"column:environment_id;type:varchar(64);index"`
-	Mode                 REMEDIATION_MODE  `json:"mode" gorm:"column:mode;type:varchar(32)"`
-	Status               REMEDIATION_STATUS `json:"status" gorm:"column:status;type:varchar(32);index"`
+	ApplicationReleaseId string              `json:"application_release_id" gorm:"column:application_release_id;type:varchar(64);index"`
+	StageKey             string              `json:"stage_key" gorm:"column:stage_key;type:varchar(64)"`
+	EnvironmentId        string              `json:"environment_id" gorm:"column:environment_id;type:varchar(64);index"`
+	Mode                 REMEDIATION_MODE    `json:"mode" gorm:"column:mode;type:varchar(32)"`
+	Status               REMEDIATION_STATUS  `json:"status" gorm:"column:status;type:varchar(32);index"`
 	Members              []RemediationMember `json:"members" gorm:"column:members;serializer:json;type:json"`
 }
 

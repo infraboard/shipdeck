@@ -41,6 +41,19 @@ func (h *DeployUnitRestfulApiHandler) QueryDeployUnit(r *restful.Request, w *res
 	response.Success(w, &DeployUnitSet{Total: set.Total, Items: set.Items})
 }
 
+func (h *DeployUnitRestfulApiHandler) GatewayCheck(r *restful.Request, w *restful.Response) {
+	req := &deployunit.GatewayCheckRequest{DeployUnitId: r.PathParameter("id")}
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		req.Namespace = tk.CurrentNamespace()
+	}
+	out, err := h.svc.GatewayCheck(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
+}
+
 func (h *DeployUnitRestfulApiHandler) ObserveWorkload(r *restful.Request, w *restful.Response) {
 	req := &deployunit.ObserveWorkloadRequest{DeployUnitId: r.PathParameter("id")}
 	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {

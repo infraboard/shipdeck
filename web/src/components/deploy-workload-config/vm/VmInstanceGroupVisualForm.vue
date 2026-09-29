@@ -36,7 +36,9 @@
 
     <div class="form-section-head">
       <div class="form-section-title">健康检查</div>
-      <p class="form-section-desc">发布与运行时用于判断实例是否可用。</p>
+      <p class="form-section-desc">
+        HTTP 路径留空则用服务健康检查，服务也没填则是 /healthz。TCP 只测端口，不走这条路径。
+      </p>
     </div>
     <div class="form-grid">
       <a-form-item label="检查方式">
@@ -47,6 +49,9 @@
       </a-form-item>
       <a-form-item label="检查端口">
         <a-input-number v-model="model.healthcheck.port" :min="1" :max="65535" style="width: 100%" />
+      </a-form-item>
+      <a-form-item v-if="model.healthcheck.type === 'http'" label="检查路径">
+        <a-input v-model="model.healthcheck.path" placeholder="留空则 /healthz" allow-clear />
       </a-form-item>
     </div>
 
@@ -91,7 +96,10 @@ const ensureShape = () => {
     model.value.resources = { cpu_request: '', memory_request: '' }
   }
   if (!model.value.healthcheck) {
-    model.value.healthcheck = { type: 'tcp', port: 8080 }
+    model.value.healthcheck = { type: 'tcp', port: 8080, path: '' }
+  }
+  if (model.value.healthcheck.path == null) {
+    model.value.healthcheck.path = ''
   }
   if (!model.value.exposure) {
     model.value.exposure = { enabled: false, type: 'host_port', port: 80, target_port: 8080 }

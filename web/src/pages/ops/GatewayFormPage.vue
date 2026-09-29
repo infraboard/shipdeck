@@ -98,6 +98,16 @@
                     </span>
                   </a-tooltip>
                 </div>
+                <a-alert
+                  v-if="probeMessage"
+                  class="probe-alert"
+                  :type="probeConnected ? 'success' : 'error'"
+                  :title="probeConnected ? 'Admin API 连通正常' : '探测失败'"
+                  closable
+                  @close="clearProbeFeedback"
+                >
+                  {{ probeMessage }}
+                </a-alert>
                 <template #extra>
                   可在
                   <router-link class="secret-link" :to="{ name: 'OpsSecretList' }" target="_blank">
@@ -142,14 +152,6 @@
                   allow-clear
                 />
               </a-form-item>
-              <a-alert
-                v-if="probeMessage"
-                class="is-full"
-                :type="probeConnected ? 'success' : 'error'"
-                :title="probeConnected ? 'Admin API 连通正常' : '探测失败'"
-              >
-                {{ probeMessage }}
-              </a-alert>
             </div>
 
             <div class="form-section-title">数据面</div>
@@ -311,7 +313,10 @@ const loadSecrets = async () => {
 }
 
 const probeAdmin = async () => {
-  if (probeBlockReason.value) return
+  if (probeBlockReason.value) {
+    Message.warning(probeBlockReason.value)
+    return
+  }
   probing.value = true
   probeConnected.value = false
   probeMessage.value = ''
@@ -329,13 +334,22 @@ const probeAdmin = async () => {
     if (result?.connected && result?.version) {
       form.value.version = result.version
     }
-    if (!result?.connected) Message.error(probeMessage.value)
+    if (result?.connected) {
+      Message.success(probeMessage.value)
+    } else {
+      Message.error(probeMessage.value)
+    }
   } catch (err) {
+    probeConnected.value = false
     probeMessage.value = err?.message || '探测请求失败'
     Message.error(probeMessage.value)
   } finally {
     probing.value = false
   }
+}
+
+const clearProbeFeedback = () => {
+  probeMessage.value = ''
 }
 
 const onSecretChange = () => {
@@ -457,6 +471,9 @@ onMounted(async () => {
 }
 .secret-select-row :deep(.arco-select) {
   flex: 1;
+}
+.probe-alert {
+  margin-top: 12px;
 }
 .option-muted {
   margin-left: 8px;

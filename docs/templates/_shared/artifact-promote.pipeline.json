@@ -1,0 +1,708 @@
+{
+  "name": "制品晋升",
+  "description": "同一内容指纹跨环境晋升：image_push 推到目标仓库（内容未变则跳过），再 register_artifact 登记到目标环境。一次最多 8 个已绑定服务；空泳道自动跳过。步骤 Agent 环境为 local。需要 Secret devops_api_token，推仓库时用 registry。",
+  "namespace": "default",
+  "enabled": true,
+  "catalog": "*",
+  "sub_catalog": [],
+  "strict": false,
+  "lock_scope": "template_app",
+  "timeout_second": 3600,
+  "workspace_affinity": "none",
+  "workspace_gc": "on_success",
+  "workspace_backend": "local",
+  "labels": {
+    "purpose": "artifact_promote",
+    "doc": "docs/templates/_shared/artifact-promote.pipeline.json"
+  },
+  "params": [
+    {
+      "name": "target_environment_id",
+      "name_desc": "目标环境 Id",
+      "value_type": "text",
+      "required": false,
+      "value": "",
+      "value_desc": "发版单触发晋升时写入。登记到这个环境。"
+    },
+    {
+      "name": "application_id",
+      "name_desc": "应用 Id",
+      "value_type": "text",
+      "required": false,
+      "value": ""
+    },
+    {
+      "name": "application_release_id",
+      "name_desc": "发版单 Id",
+      "value_type": "text",
+      "required": false,
+      "value": ""
+    },
+    {
+      "name": "source_image_0",
+      "name_desc": "第 1 个源镜像",
+      "value_type": "text",
+      "required": false,
+      "value": "",
+      "is_hidden": false,
+      "value_desc": "空则跳过这一路。发版单按已绑定制品填入。"
+    },
+    {
+      "name": "source_service_id_0",
+      "name_desc": "第 1 个服务 Id",
+      "value_type": "text",
+      "required": false,
+      "value": "",
+      "is_hidden": true
+    },
+    {
+      "name": "source_artifact_id_0",
+      "name_desc": "第 1 个源制品 Id",
+      "value_type": "text",
+      "required": false,
+      "value": "",
+      "is_hidden": true
+    },
+    {
+      "name": "source_image_1",
+      "name_desc": "第 2 个源镜像",
+      "value_type": "text",
+      "required": false,
+      "value": "",
+      "is_hidden": true,
+      "value_desc": "空则跳过这一路。发版单按已绑定制品填入。"
+    },
+    {
+      "name": "source_service_id_1",
+      "name_desc": "第 2 个服务 Id",
+      "value_type": "text",
+      "required": false,
+      "value": "",
+      "is_hidden": true
+    },
+    {
+      "name": "source_artifact_id_1",
+      "name_desc": "第 2 个源制品 Id",
+      "value_type": "text",
+      "required": false,
+      "value": "",
+      "is_hidden": true
+    },
+    {
+      "name": "source_image_2",
+      "name_desc": "第 3 个源镜像",
+      "value_type": "text",
+      "required": false,
+      "value": "",
+      "is_hidden": true,
+      "value_desc": "空则跳过这一路。发版单按已绑定制品填入。"
+    },
+    {
+      "name": "source_service_id_2",
+      "name_desc": "第 3 个服务 Id",
+      "value_type": "text",
+      "required": false,
+      "value": "",
+      "is_hidden": true
+    },
+    {
+      "name": "source_artifact_id_2",
+      "name_desc": "第 3 个源制品 Id",
+      "value_type": "text",
+      "required": false,
+      "value": "",
+      "is_hidden": true
+    },
+    {
+      "name": "source_image_3",
+      "name_desc": "第 4 个源镜像",
+      "value_type": "text",
+      "required": false,
+      "value": "",
+      "is_hidden": true,
+      "value_desc": "空则跳过这一路。发版单按已绑定制品填入。"
+    },
+    {
+      "name": "source_service_id_3",
+      "name_desc": "第 4 个服务 Id",
+      "value_type": "text",
+      "required": false,
+      "value": "",
+      "is_hidden": true
+    },
+    {
+      "name": "source_artifact_id_3",
+      "name_desc": "第 4 个源制品 Id",
+      "value_type": "text",
+      "required": false,
+      "value": "",
+      "is_hidden": true
+    },
+    {
+      "name": "source_image_4",
+      "name_desc": "第 5 个源镜像",
+      "value_type": "text",
+      "required": false,
+      "value": "",
+      "is_hidden": true,
+      "value_desc": "空则跳过这一路。发版单按已绑定制品填入。"
+    },
+    {
+      "name": "source_service_id_4",
+      "name_desc": "第 5 个服务 Id",
+      "value_type": "text",
+      "required": false,
+      "value": "",
+      "is_hidden": true
+    },
+    {
+      "name": "source_artifact_id_4",
+      "name_desc": "第 5 个源制品 Id",
+      "value_type": "text",
+      "required": false,
+      "value": "",
+      "is_hidden": true
+    },
+    {
+      "name": "source_image_5",
+      "name_desc": "第 6 个源镜像",
+      "value_type": "text",
+      "required": false,
+      "value": "",
+      "is_hidden": true,
+      "value_desc": "空则跳过这一路。发版单按已绑定制品填入。"
+    },
+    {
+      "name": "source_service_id_5",
+      "name_desc": "第 6 个服务 Id",
+      "value_type": "text",
+      "required": false,
+      "value": "",
+      "is_hidden": true
+    },
+    {
+      "name": "source_artifact_id_5",
+      "name_desc": "第 6 个源制品 Id",
+      "value_type": "text",
+      "required": false,
+      "value": "",
+      "is_hidden": true
+    },
+    {
+      "name": "source_image_6",
+      "name_desc": "第 7 个源镜像",
+      "value_type": "text",
+      "required": false,
+      "value": "",
+      "is_hidden": true,
+      "value_desc": "空则跳过这一路。发版单按已绑定制品填入。"
+    },
+    {
+      "name": "source_service_id_6",
+      "name_desc": "第 7 个服务 Id",
+      "value_type": "text",
+      "required": false,
+      "value": "",
+      "is_hidden": true
+    },
+    {
+      "name": "source_artifact_id_6",
+      "name_desc": "第 7 个源制品 Id",
+      "value_type": "text",
+      "required": false,
+      "value": "",
+      "is_hidden": true
+    },
+    {
+      "name": "source_image_7",
+      "name_desc": "第 8 个源镜像",
+      "value_type": "text",
+      "required": false,
+      "value": "",
+      "is_hidden": true,
+      "value_desc": "空则跳过这一路。发版单按已绑定制品填入。"
+    },
+    {
+      "name": "source_service_id_7",
+      "name_desc": "第 8 个服务 Id",
+      "value_type": "text",
+      "required": false,
+      "value": "",
+      "is_hidden": true
+    },
+    {
+      "name": "source_artifact_id_7",
+      "name_desc": "第 8 个源制品 Id",
+      "value_type": "text",
+      "required": false,
+      "value": "",
+      "is_hidden": true
+    }
+  ],
+  "tasks": [
+    {
+      "name": "docker_runner",
+      "node_name": "push_0",
+      "ref_job_name": "image_push",
+      "description": "把第 1 个镜像推到目标仓库；内容未变则跳过",
+      "agent_lable": {
+        "env_name": "local"
+      },
+      "uses_workspace": false,
+      "workspace_affinity": "none",
+      "depends_tasks": [],
+      "when_condition": "params.source_image_0 != \"\"",
+      "input_params": {
+        "mode": "copy",
+        "source_image": "${source_image_0}",
+        "target_image": "${source_image_0}",
+        "skip_if_unchanged": "true",
+        "registry_username": "${registry.metadata.username}",
+        "registry_password": "${registry.value}"
+      },
+      "extras": {
+        "ui_x": "80",
+        "ui_y": "80"
+      }
+    },
+    {
+      "name": "docker_runner",
+      "node_name": "register_0",
+      "ref_job_name": "register_artifact",
+      "description": "把第 1 个镜像登记到目标环境",
+      "agent_lable": {
+        "env_name": "local"
+      },
+      "uses_workspace": false,
+      "workspace_affinity": "none",
+      "depends_tasks": [
+        "push_0"
+      ],
+      "when_condition": "params.source_image_0 != \"\"",
+      "input_params": {
+        "server_url": "${devops_api_token.metadata.server_url}",
+        "api_token": "${devops_api_token.value}",
+        "namespace": "${namespace}",
+        "service_id": "${source_service_id_0}",
+        "environment_id": "${target_environment_id}",
+        "application_id": "${application_id}",
+        "digest": "${push_0.image_digest}",
+        "image": "${source_image_0}",
+        "type": "image",
+        "dry_run": "false",
+        "pipeline_task_id": "${pipeline_task_id}",
+        "remark": "晋升自 ${source_artifact_id_0}"
+      },
+      "extras": {
+        "ui_x": "420",
+        "ui_y": "80"
+      }
+    },
+    {
+      "name": "docker_runner",
+      "node_name": "push_1",
+      "ref_job_name": "image_push",
+      "description": "把第 2 个镜像推到目标仓库；内容未变则跳过",
+      "agent_lable": {
+        "env_name": "local"
+      },
+      "uses_workspace": false,
+      "workspace_affinity": "none",
+      "depends_tasks": [],
+      "when_condition": "params.source_image_1 != \"\"",
+      "input_params": {
+        "mode": "copy",
+        "source_image": "${source_image_1}",
+        "target_image": "${source_image_1}",
+        "skip_if_unchanged": "true",
+        "registry_username": "${registry.metadata.username}",
+        "registry_password": "${registry.value}"
+      },
+      "extras": {
+        "ui_x": "80",
+        "ui_y": "220"
+      }
+    },
+    {
+      "name": "docker_runner",
+      "node_name": "register_1",
+      "ref_job_name": "register_artifact",
+      "description": "把第 2 个镜像登记到目标环境",
+      "agent_lable": {
+        "env_name": "local"
+      },
+      "uses_workspace": false,
+      "workspace_affinity": "none",
+      "depends_tasks": [
+        "push_1"
+      ],
+      "when_condition": "params.source_image_1 != \"\"",
+      "input_params": {
+        "server_url": "${devops_api_token.metadata.server_url}",
+        "api_token": "${devops_api_token.value}",
+        "namespace": "${namespace}",
+        "service_id": "${source_service_id_1}",
+        "environment_id": "${target_environment_id}",
+        "application_id": "${application_id}",
+        "digest": "${push_1.image_digest}",
+        "image": "${source_image_1}",
+        "type": "image",
+        "dry_run": "false",
+        "pipeline_task_id": "${pipeline_task_id}",
+        "remark": "晋升自 ${source_artifact_id_1}"
+      },
+      "extras": {
+        "ui_x": "420",
+        "ui_y": "220"
+      }
+    },
+    {
+      "name": "docker_runner",
+      "node_name": "push_2",
+      "ref_job_name": "image_push",
+      "description": "把第 3 个镜像推到目标仓库；内容未变则跳过",
+      "agent_lable": {
+        "env_name": "local"
+      },
+      "uses_workspace": false,
+      "workspace_affinity": "none",
+      "depends_tasks": [],
+      "when_condition": "params.source_image_2 != \"\"",
+      "input_params": {
+        "mode": "copy",
+        "source_image": "${source_image_2}",
+        "target_image": "${source_image_2}",
+        "skip_if_unchanged": "true",
+        "registry_username": "${registry.metadata.username}",
+        "registry_password": "${registry.value}"
+      },
+      "extras": {
+        "ui_x": "80",
+        "ui_y": "360"
+      }
+    },
+    {
+      "name": "docker_runner",
+      "node_name": "register_2",
+      "ref_job_name": "register_artifact",
+      "description": "把第 3 个镜像登记到目标环境",
+      "agent_lable": {
+        "env_name": "local"
+      },
+      "uses_workspace": false,
+      "workspace_affinity": "none",
+      "depends_tasks": [
+        "push_2"
+      ],
+      "when_condition": "params.source_image_2 != \"\"",
+      "input_params": {
+        "server_url": "${devops_api_token.metadata.server_url}",
+        "api_token": "${devops_api_token.value}",
+        "namespace": "${namespace}",
+        "service_id": "${source_service_id_2}",
+        "environment_id": "${target_environment_id}",
+        "application_id": "${application_id}",
+        "digest": "${push_2.image_digest}",
+        "image": "${source_image_2}",
+        "type": "image",
+        "dry_run": "false",
+        "pipeline_task_id": "${pipeline_task_id}",
+        "remark": "晋升自 ${source_artifact_id_2}"
+      },
+      "extras": {
+        "ui_x": "420",
+        "ui_y": "360"
+      }
+    },
+    {
+      "name": "docker_runner",
+      "node_name": "push_3",
+      "ref_job_name": "image_push",
+      "description": "把第 4 个镜像推到目标仓库；内容未变则跳过",
+      "agent_lable": {
+        "env_name": "local"
+      },
+      "uses_workspace": false,
+      "workspace_affinity": "none",
+      "depends_tasks": [],
+      "when_condition": "params.source_image_3 != \"\"",
+      "input_params": {
+        "mode": "copy",
+        "source_image": "${source_image_3}",
+        "target_image": "${source_image_3}",
+        "skip_if_unchanged": "true",
+        "registry_username": "${registry.metadata.username}",
+        "registry_password": "${registry.value}"
+      },
+      "extras": {
+        "ui_x": "80",
+        "ui_y": "500"
+      }
+    },
+    {
+      "name": "docker_runner",
+      "node_name": "register_3",
+      "ref_job_name": "register_artifact",
+      "description": "把第 4 个镜像登记到目标环境",
+      "agent_lable": {
+        "env_name": "local"
+      },
+      "uses_workspace": false,
+      "workspace_affinity": "none",
+      "depends_tasks": [
+        "push_3"
+      ],
+      "when_condition": "params.source_image_3 != \"\"",
+      "input_params": {
+        "server_url": "${devops_api_token.metadata.server_url}",
+        "api_token": "${devops_api_token.value}",
+        "namespace": "${namespace}",
+        "service_id": "${source_service_id_3}",
+        "environment_id": "${target_environment_id}",
+        "application_id": "${application_id}",
+        "digest": "${push_3.image_digest}",
+        "image": "${source_image_3}",
+        "type": "image",
+        "dry_run": "false",
+        "pipeline_task_id": "${pipeline_task_id}",
+        "remark": "晋升自 ${source_artifact_id_3}"
+      },
+      "extras": {
+        "ui_x": "420",
+        "ui_y": "500"
+      }
+    },
+    {
+      "name": "docker_runner",
+      "node_name": "push_4",
+      "ref_job_name": "image_push",
+      "description": "把第 5 个镜像推到目标仓库；内容未变则跳过",
+      "agent_lable": {
+        "env_name": "local"
+      },
+      "uses_workspace": false,
+      "workspace_affinity": "none",
+      "depends_tasks": [],
+      "when_condition": "params.source_image_4 != \"\"",
+      "input_params": {
+        "mode": "copy",
+        "source_image": "${source_image_4}",
+        "target_image": "${source_image_4}",
+        "skip_if_unchanged": "true",
+        "registry_username": "${registry.metadata.username}",
+        "registry_password": "${registry.value}"
+      },
+      "extras": {
+        "ui_x": "80",
+        "ui_y": "640"
+      }
+    },
+    {
+      "name": "docker_runner",
+      "node_name": "register_4",
+      "ref_job_name": "register_artifact",
+      "description": "把第 5 个镜像登记到目标环境",
+      "agent_lable": {
+        "env_name": "local"
+      },
+      "uses_workspace": false,
+      "workspace_affinity": "none",
+      "depends_tasks": [
+        "push_4"
+      ],
+      "when_condition": "params.source_image_4 != \"\"",
+      "input_params": {
+        "server_url": "${devops_api_token.metadata.server_url}",
+        "api_token": "${devops_api_token.value}",
+        "namespace": "${namespace}",
+        "service_id": "${source_service_id_4}",
+        "environment_id": "${target_environment_id}",
+        "application_id": "${application_id}",
+        "digest": "${push_4.image_digest}",
+        "image": "${source_image_4}",
+        "type": "image",
+        "dry_run": "false",
+        "pipeline_task_id": "${pipeline_task_id}",
+        "remark": "晋升自 ${source_artifact_id_4}"
+      },
+      "extras": {
+        "ui_x": "420",
+        "ui_y": "640"
+      }
+    },
+    {
+      "name": "docker_runner",
+      "node_name": "push_5",
+      "ref_job_name": "image_push",
+      "description": "把第 6 个镜像推到目标仓库；内容未变则跳过",
+      "agent_lable": {
+        "env_name": "local"
+      },
+      "uses_workspace": false,
+      "workspace_affinity": "none",
+      "depends_tasks": [],
+      "when_condition": "params.source_image_5 != \"\"",
+      "input_params": {
+        "mode": "copy",
+        "source_image": "${source_image_5}",
+        "target_image": "${source_image_5}",
+        "skip_if_unchanged": "true",
+        "registry_username": "${registry.metadata.username}",
+        "registry_password": "${registry.value}"
+      },
+      "extras": {
+        "ui_x": "80",
+        "ui_y": "780"
+      }
+    },
+    {
+      "name": "docker_runner",
+      "node_name": "register_5",
+      "ref_job_name": "register_artifact",
+      "description": "把第 6 个镜像登记到目标环境",
+      "agent_lable": {
+        "env_name": "local"
+      },
+      "uses_workspace": false,
+      "workspace_affinity": "none",
+      "depends_tasks": [
+        "push_5"
+      ],
+      "when_condition": "params.source_image_5 != \"\"",
+      "input_params": {
+        "server_url": "${devops_api_token.metadata.server_url}",
+        "api_token": "${devops_api_token.value}",
+        "namespace": "${namespace}",
+        "service_id": "${source_service_id_5}",
+        "environment_id": "${target_environment_id}",
+        "application_id": "${application_id}",
+        "digest": "${push_5.image_digest}",
+        "image": "${source_image_5}",
+        "type": "image",
+        "dry_run": "false",
+        "pipeline_task_id": "${pipeline_task_id}",
+        "remark": "晋升自 ${source_artifact_id_5}"
+      },
+      "extras": {
+        "ui_x": "420",
+        "ui_y": "780"
+      }
+    },
+    {
+      "name": "docker_runner",
+      "node_name": "push_6",
+      "ref_job_name": "image_push",
+      "description": "把第 7 个镜像推到目标仓库；内容未变则跳过",
+      "agent_lable": {
+        "env_name": "local"
+      },
+      "uses_workspace": false,
+      "workspace_affinity": "none",
+      "depends_tasks": [],
+      "when_condition": "params.source_image_6 != \"\"",
+      "input_params": {
+        "mode": "copy",
+        "source_image": "${source_image_6}",
+        "target_image": "${source_image_6}",
+        "skip_if_unchanged": "true",
+        "registry_username": "${registry.metadata.username}",
+        "registry_password": "${registry.value}"
+      },
+      "extras": {
+        "ui_x": "80",
+        "ui_y": "920"
+      }
+    },
+    {
+      "name": "docker_runner",
+      "node_name": "register_6",
+      "ref_job_name": "register_artifact",
+      "description": "把第 7 个镜像登记到目标环境",
+      "agent_lable": {
+        "env_name": "local"
+      },
+      "uses_workspace": false,
+      "workspace_affinity": "none",
+      "depends_tasks": [
+        "push_6"
+      ],
+      "when_condition": "params.source_image_6 != \"\"",
+      "input_params": {
+        "server_url": "${devops_api_token.metadata.server_url}",
+        "api_token": "${devops_api_token.value}",
+        "namespace": "${namespace}",
+        "service_id": "${source_service_id_6}",
+        "environment_id": "${target_environment_id}",
+        "application_id": "${application_id}",
+        "digest": "${push_6.image_digest}",
+        "image": "${source_image_6}",
+        "type": "image",
+        "dry_run": "false",
+        "pipeline_task_id": "${pipeline_task_id}",
+        "remark": "晋升自 ${source_artifact_id_6}"
+      },
+      "extras": {
+        "ui_x": "420",
+        "ui_y": "920"
+      }
+    },
+    {
+      "name": "docker_runner",
+      "node_name": "push_7",
+      "ref_job_name": "image_push",
+      "description": "把第 8 个镜像推到目标仓库；内容未变则跳过",
+      "agent_lable": {
+        "env_name": "local"
+      },
+      "uses_workspace": false,
+      "workspace_affinity": "none",
+      "depends_tasks": [],
+      "when_condition": "params.source_image_7 != \"\"",
+      "input_params": {
+        "mode": "copy",
+        "source_image": "${source_image_7}",
+        "target_image": "${source_image_7}",
+        "skip_if_unchanged": "true",
+        "registry_username": "${registry.metadata.username}",
+        "registry_password": "${registry.value}"
+      },
+      "extras": {
+        "ui_x": "80",
+        "ui_y": "1060"
+      }
+    },
+    {
+      "name": "docker_runner",
+      "node_name": "register_7",
+      "ref_job_name": "register_artifact",
+      "description": "把第 8 个镜像登记到目标环境",
+      "agent_lable": {
+        "env_name": "local"
+      },
+      "uses_workspace": false,
+      "workspace_affinity": "none",
+      "depends_tasks": [
+        "push_7"
+      ],
+      "when_condition": "params.source_image_7 != \"\"",
+      "input_params": {
+        "server_url": "${devops_api_token.metadata.server_url}",
+        "api_token": "${devops_api_token.value}",
+        "namespace": "${namespace}",
+        "service_id": "${source_service_id_7}",
+        "environment_id": "${target_environment_id}",
+        "application_id": "${application_id}",
+        "digest": "${push_7.image_digest}",
+        "image": "${source_image_7}",
+        "type": "image",
+        "dry_run": "false",
+        "pipeline_task_id": "${pipeline_task_id}",
+        "remark": "晋升自 ${source_artifact_id_7}"
+      },
+      "extras": {
+        "ui_x": "420",
+        "ui_y": "1060"
+      }
+    }
+  ]
+}

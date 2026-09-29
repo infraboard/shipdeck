@@ -191,6 +191,8 @@ func DefaultTagsForSurface(surface string) []string {
 		return []string{"release", "deploy", "traffic", "promote"}
 	case "artifact_quality":
 		return []string{"artifact", "quality", "gate", "evidence"}
+	case "verify_report":
+		return []string{"verify", "evidence", "release", "e2e", "api"}
 	case "alert_change":
 		return []string{"alert", "change", "release"}
 	case "generic":

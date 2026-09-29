@@ -50,29 +50,52 @@
             <a-tabs v-model:active-key="activeTab" type="line">
               <a-tab-pane key="basic" title="基础信息">
                 <div class="detail-tab-panel">
+                  <DetailTabOverviewShell
+                    title="调度概览"
+                    subtitle="看清何时跑、跑什么、跑在哪；高级原始配置按需打开。"
+                  >
+                    <template #actions>
+                      <a-button type="outline" @click="configModalVisible = true">
+                        <template #icon><icon-code /></template>
+                        查看完整配置
+                      </a-button>
+                    </template>
+                    <template #metrics>
+                      <DetailTabMetricChip
+                        label="状态"
+                        :value="detail.enabled !== false ? '启用' : '禁用'"
+                        highlight
+                      >
+                        <template #icon><icon-check-circle /></template>
+                      </DetailTabMetricChip>
+                      <DetailTabMetricChip label="目标" :value="targetTypeLabel(detail.target_type)">
+                        <template #icon><icon-apps /></template>
+                      </DetailTabMetricChip>
+                      <DetailTabMetricChip
+                        label="Agent 环境"
+                        :value="agentEnvName"
+                      >
+                        <template #icon><icon-storage /></template>
+                      </DetailTabMetricChip>
+                      <DetailTabStatusPanel label="下次触发">
+                        <span>{{ formatScheduleTime(detail.next_triggered_at) }}</span>
+                      </DetailTabStatusPanel>
+                    </template>
+                  </DetailTabOverviewShell>
+
                   <div class="detail-blocks">
                     <section class="detail-block">
                       <h3 class="detail-block-title">基本信息</h3>
                       <div class="detail-fields">
-                        <div class="detail-field is-full">
-                          <div class="detail-field-label">ID</div>
-                          <div class="detail-field-value">{{ detail.id }}</div>
-                        </div>
                         <div class="detail-field">
                           <div class="detail-field-label">名称</div>
                           <div class="detail-field-value">{{ detail.name }}</div>
                         </div>
                         <div class="detail-field">
                           <div class="detail-field-label">所属空间</div>
-                          <div class="detail-field-value"><code>{{ detail.namespace || 'default' }}</code></div>
-                        </div>
-                        <div class="detail-field">
-                          <div class="detail-field-label">状态</div>
                           <div class="detail-field-value">
-                            <a-badge
-                              :status="detail.enabled !== false ? 'success' : 'default'"
-                              :text="detail.enabled !== false ? '启用' : '禁用'"
-                            />
+                            <a-tag size="small" color="arcoblue">{{ detail.namespace || 'default' }}</a-tag>
+                            <a-tag v-if="detail.is_public" size="small" color="green">公开</a-tag>
                           </div>
                         </div>
                         <div class="detail-field">
@@ -89,6 +112,13 @@
                             {{ detail.description || '-' }}
                           </div>
                         </div>
+                        <div v-if="purposeLabel" class="detail-field is-full">
+                          <div class="detail-field-label">用途标签</div>
+                          <div class="detail-field-value">
+                            <a-tag size="small" color="orangered">{{ purposeLabel }}</a-tag>
+                            <a-tag v-if="pluginLabel" size="small" color="cyan">{{ pluginLabel }}</a-tag>
+                          </div>
+                        </div>
                       </div>
                     </section>
 
@@ -97,7 +127,7 @@
                       <div class="detail-fields">
                         <div class="detail-field">
                           <div class="detail-field-label">Cron</div>
-                          <div class="detail-field-value"><code>{{ detail.cron_expr }}</code></div>
+                          <div class="detail-field-value"><code class="cron-code">{{ detail.cron_expr }}</code></div>
                         </div>
                         <div class="detail-field">
                           <div class="detail-field-label">时区</div>
@@ -115,68 +145,93 @@
                     </section>
 
                     <section class="detail-block">
-                      <h3 class="detail-block-title">目标</h3>
-                      <div class="detail-fields">
-                        <div class="detail-field">
-                          <div class="detail-field-label">类型</div>
-                          <div class="detail-field-value">{{ targetTypeLabel(detail.target_type) }}</div>
+                      <div class="block-title-row">
+                        <h3 class="detail-block-title">执行目标</h3>
+                        <a-button type="text" @click="configModalVisible = true">
+                          <template #icon><icon-code /></template>
+                          原始配置
+                        </a-button>
+                      </div>
+
+                      <article class="target-hub">
+                        <div class="target-hub-top">
+                          <div class="target-hub-kicker">{{ targetTypeLabel(detail.target_type) }}</div>
+                          <a-tag size="small" color="arcoblue">{{ agentEnvName }}</a-tag>
                         </div>
-                        <div class="detail-field">
-                          <div class="detail-field-label">Agent 环境</div>
-                          <div class="detail-field-value">
-                            {{ detail.target?.env_name || detail.target?.agent_label?.env_name || '-' }}
-                          </div>
-                        </div>
-                        <div
-                          v-if="detail.target_type === 'trigger_policy' && detail.target?.policy_id"
-                          class="detail-field is-full"
-                        >
-                          <div class="detail-field-label">触发策略</div>
-                          <div class="detail-field-value">
+
+                        <template v-if="detail.target_type === 'job'">
+                          <h4 class="target-hub-title">
                             <a
+                              v-if="detail.target?.job_id"
+                              class="primary-link"
+                              href="javascript:;"
+                              @click.prevent="goJob(detail.target.job_id)"
+                            >
+                              {{ detail.target.job_name || detail.target.job_id }}
+                            </a>
+                            <span v-else>{{ detail.target?.job_name || '-' }}</span>
+                          </h4>
+                          <p class="target-hub-desc">
+                            Job 位于
+                            <code>{{ detail.target?.namespace || detail.namespace || 'default' }}</code>
+                            ；调度归属
+                            <code>{{ detail.namespace || 'default' }}</code>
+                            ，任务详情在调度空间可见。
+                          </p>
+                        </template>
+
+                        <template v-else-if="detail.target_type === 'trigger_policy'">
+                          <h4 class="target-hub-title">
+                            <a
+                              v-if="detail.target?.policy_id"
                               class="primary-link"
                               href="javascript:;"
                               @click.prevent="goTriggerPolicy(detail.target.policy_id)"
                             >
                               {{ triggerPolicyName || detail.target.policy_id }}
                             </a>
-                          </div>
-                        </div>
-                        <div
-                          v-if="detail.target_type === 'trigger_policy' && detail.target?.service_id"
-                          class="detail-field is-full"
-                        >
-                          <div class="detail-field-label">服务</div>
-                          <div class="detail-field-value">
-                            <template v-if="triggerServiceLabel">
-                              {{ triggerServiceLabel }}
-                              <span class="is-muted"> · <code>{{ detail.target.service_id }}</code></span>
-                            </template>
-                            <code v-else>{{ detail.target.service_id }}</code>
-                          </div>
-                        </div>
-                        <div
-                          v-else-if="detail.target_type === 'pipeline_template' && detail.target?.template_id"
-                          class="detail-field is-full"
-                        >
-                          <div class="detail-field-label">流水线模板</div>
-                          <div class="detail-field-value">
+                            <span v-else>-</span>
+                          </h4>
+                          <p v-if="detail.target?.service_id" class="target-hub-desc">
+                            服务：{{ triggerServiceLabel || detail.target.service_id }}
+                          </p>
+                        </template>
+
+                        <template v-else-if="detail.target_type === 'pipeline_template'">
+                          <h4 class="target-hub-title">
                             <a
+                              v-if="detail.target?.template_id"
                               class="primary-link"
                               href="javascript:;"
                               @click.prevent="goTemplate(detail.target.template_id)"
                             >
                               {{ detail.target.template_id }}
                             </a>
+                            <span v-else>-</span>
+                          </h4>
+                        </template>
+
+                        <div v-if="jobInputParamEntries.length" class="param-panel">
+                          <div class="param-panel-head">
+                            <span class="param-panel-title">入参覆盖</span>
+                            <span class="param-panel-hint">仅展示相对 Job 默认值的覆盖项</span>
+                          </div>
+                          <div class="param-grid">
+                            <div
+                              v-for="row in jobInputParamEntries"
+                              :key="row.key"
+                              class="param-card"
+                            >
+                              <div class="param-card-label">{{ row.label }}</div>
+                              <div class="param-card-value" :title="row.value">{{ row.value }}</div>
+                              <div v-if="row.label !== row.key" class="param-card-key">{{ row.key }}</div>
+                            </div>
                           </div>
                         </div>
-                        <div class="detail-field is-full">
-                          <div class="detail-field-label">配置</div>
-                          <div class="detail-field-value">
-                            <pre class="target-json">{{ targetJson }}</pre>
-                          </div>
+                        <div v-else-if="detail.target_type === 'job'" class="param-empty">
+                          未覆盖入参，执行时沿用 Job 默认值。
                         </div>
-                      </div>
+                      </article>
                     </section>
 
                     <section class="detail-block">
@@ -292,6 +347,32 @@
       </template>
       <a-empty v-else-if="!loading" description="定时任务不存在或已删除" />
     </a-spin>
+
+    <a-modal
+      v-model:visible="configModalVisible"
+      title="完整配置"
+      :width="720"
+      :footer="false"
+      unmount-on-close
+    >
+      <p class="config-modal-hint">
+        原始执行目标 JSON，供排障与对接使用；日常查看请以页面字段为准。
+      </p>
+      <div class="config-modal-toolbar">
+        <a-button type="outline" size="small" @click="copyTargetJson">
+          <template #icon><icon-copy /></template>
+          复制
+        </a-button>
+      </div>
+      <div class="config-json-viewer">
+        <ConfigFileCodeViewer
+          :content="targetJson"
+          format="json"
+          :min-height="200"
+          :max-height="480"
+        />
+      </div>
+    </a-modal>
   </div>
 </template>
 
@@ -299,12 +380,27 @@
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Message } from '@arco-design/web-vue'
-import { IconLeft, IconEdit, IconPlayArrow, IconRefresh } from '@arco-design/web-vue/es/icon'
+import {
+  IconLeft,
+  IconEdit,
+  IconPlayArrow,
+  IconRefresh,
+  IconCode,
+  IconCheckCircle,
+  IconApps,
+  IconStorage,
+  IconCopy,
+} from '@arco-design/web-vue/es/icon'
 import API from '@/api'
 import FavoriteButton from '@/components/FavoriteButton.vue'
 import PermAction from '@/components/PermAction.vue'
 import OperationLogPanel from '@/components/OperationLogPanel.vue'
+import ConfigFileCodeViewer from '@/components/ConfigFileCodeViewer.vue'
+import DetailTabMetricChip from '@/components/shared/DetailTabMetricChip.vue'
+import DetailTabOverviewShell from '@/components/shared/DetailTabOverviewShell.vue'
+import DetailTabStatusPanel from '@/components/shared/DetailTabStatusPanel.vue'
 import { useFootprintBack } from '@/composables/useFootprintBack'
+import { useTabAnchor } from '@/composables/useTabAnchor'
 import {
   RECORD_STATUS_OPTIONS,
   ensureCrontabCatalog,
@@ -317,16 +413,32 @@ import {
   triggerSourceLabel,
 } from '@/utils/crontab'
 
+/** 常见 Job 入参中文名（未知 key 仍展示原名） */
+const INPUT_PARAM_LABELS = {
+  environment: '环境',
+  facility_ref: 'DNS 设施',
+  instance_ids: '域名列表',
+  region: '地域',
+  sync_records: '同步解析记录',
+  dry_run: '演练模式',
+  debug: '调试',
+}
+
+const PURPOSE_LABELS = {
+  resource_sync: '资源同步',
+}
+
 const route = useRoute()
 const router = useRouter()
 const { goBack } = useFootprintBack({ name: 'CronScheduleList' })
+const { activeTab } = useTabAnchor(['basic', 'records', 'events'], { defaultTab: 'basic' })
 const loading = ref(false)
 const triggering = ref(false)
 const recordsLoading = ref(false)
+const configModalVisible = ref(false)
 const detail = ref(null)
 const records = ref([])
 const recordStatus = ref(undefined)
-const activeTab = ref(String(route.query.tab || 'basic'))
 const triggerPolicyName = ref('')
 const triggerServiceLabel = ref('')
 
@@ -346,6 +458,50 @@ const recordColumns = [
 
 const targetJson = computed(() => JSON.stringify(detail.value?.target || {}, null, 2))
 
+const agentEnvName = computed(() => {
+  const t = detail.value?.target
+  return t?.env_name || t?.agent_label?.env_name || '-'
+})
+
+const purposeLabel = computed(() => {
+  const purpose = String(detail.value?.labels?.purpose || '').trim()
+  if (!purpose) return ''
+  return PURPOSE_LABELS[purpose] || purpose
+})
+
+const pluginLabel = computed(() => {
+  const plugin = String(detail.value?.labels?.plugin || '').trim()
+  return plugin || ''
+})
+
+const jobInputParamEntries = computed(() => {
+  const params = detail.value?.target?.input_params
+  if (!params || typeof params !== 'object') return []
+  return Object.keys(params)
+    .sort()
+    .map((key) => {
+      const raw = params[key]
+      let value = ''
+      if (raw == null) value = ''
+      else if (typeof raw === 'object') value = JSON.stringify(raw)
+      else value = String(raw)
+      return {
+        key,
+        label: INPUT_PARAM_LABELS[key] || key,
+        value: value || '—',
+      }
+    })
+})
+
+const copyTargetJson = async () => {
+  try {
+    await navigator.clipboard.writeText(targetJson.value)
+    Message.success('已复制完整配置')
+  } catch {
+    Message.error('复制失败')
+  }
+}
+
 const shortId = (id) => {
   const s = String(id || '')
   return s.length > 8 ? `${s.slice(0, 8)}…` : s
@@ -356,6 +512,7 @@ const goTask = (id) => router.push({ name: 'TaskDetail', params: { id } })
 const goPipeline = (id) => router.push({ name: 'PipelineTaskDetail', params: { id } })
 const goTriggerPolicy = (id) => router.push({ name: 'TriggerPolicyDetail', params: { id } })
 const goTemplate = (id) => router.push({ name: 'PipelineTemplateDetail', params: { id } })
+const goJob = (id) => router.push({ name: 'JobDetail', params: { id } })
 
 const resolveTriggerTargetLabels = async () => {
   triggerPolicyName.value = ''
@@ -429,13 +586,6 @@ const handleTrigger = async () => {
   }
 }
 
-watch(
-  () => route.query.tab,
-  (tab) => {
-    if (tab) activeTab.value = String(tab)
-  },
-)
-
 watch(activeTab, (tab) => {
   if (tab === 'records' && !records.value.length) loadRecords()
 })
@@ -452,19 +602,164 @@ onMounted(async () => {
   display: block;
   width: 100%;
 }
-.target-json {
-  margin: 0;
-  padding: 12px;
-  background: var(--color-fill-2);
-  font-size: 12px;
-  line-height: 1.5;
-  overflow: auto;
-  max-height: 240px;
+
+.block-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
 }
+
+.block-title-row .detail-block-title {
+  margin: 0;
+}
+
+.cron-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13px;
+  padding: 2px 6px;
+  background: var(--color-fill-2);
+}
+
+.target-hub {
+  padding: 16px;
+  border: 1px solid var(--color-border-2);
+  background: var(--color-fill-1);
+}
+
+.target-hub-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.target-hub-kicker {
+  color: var(--color-text-3);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+
+.target-hub-title {
+  margin: 0 0 6px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--color-text-1);
+}
+
+.target-hub-desc {
+  margin: 0;
+  color: var(--color-text-2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.target-hub-desc code {
+  font-size: 12px;
+}
+
+.param-panel {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-border-2);
+}
+
+.param-panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.param-panel-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-1);
+}
+
+.param-panel-hint {
+  font-size: 12px;
+  color: var(--color-text-3);
+}
+
+.param-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+.param-card {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border-2);
+  background: var(--color-bg-2);
+}
+
+.param-card-label {
+  font-size: 12px;
+  color: var(--color-text-3);
+  margin-bottom: 4px;
+}
+
+.param-card-value {
+  font-size: 13px;
+  color: var(--color-text-1);
+  word-break: break-all;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+
+.param-card-key {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--color-text-4);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.param-empty {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-border-2);
+  font-size: 13px;
+  color: var(--color-text-3);
+}
+
+.config-modal-hint {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--color-text-2);
+  line-height: 1.5;
+}
+
+.config-modal-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 8px;
+}
+
+.config-json-viewer {
+  border: 1px solid var(--color-border-2);
+  overflow: hidden;
+}
+
+.config-json-viewer :deep(.config-file-viewer) {
+  border-top: none;
+}
+
 .records-toolbar {
   display: flex;
   justify-content: flex-end;
   gap: 12px;
   margin-bottom: 12px;
+}
+
+@media (max-width: 720px) {
+  .param-grid {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

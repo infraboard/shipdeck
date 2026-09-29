@@ -8,7 +8,7 @@ import (
 
 // 内置类型序（空间发版策略可覆盖）
 var (
-	standardPathTypes = []string{"dev", "test", "staging", "pre", "prod", "dr"}
+	standardPathTypes = []string{"dev", "test", "staging", "prod", "dr"}
 	hotfixPathTypes   = []string{"test", "prod"}
 )
 
@@ -116,7 +116,7 @@ func SuggestTargetPathFromEnvs(profile PATH_PROFILE, envs []PathEnvCandidate, ty
 				appendItem(e)
 			} else if e := pickFirst("dr"); e != nil {
 				appendItem(e)
-			} else if e := pickFirst("pre"); e != nil {
+			} else if e := pickFirst("staging"); e != nil {
 				appendItem(e)
 			} else {
 				all := append([]PathEnvCandidate(nil), envs...)

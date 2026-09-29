@@ -290,7 +290,7 @@ export function deployUnitHealthColor(health) {
   return colorOf(DEPLOY_UNIT_HEALTH_OPTIONS, health || 'unknown', 'gray')
 }
 
-/** 服务详情「各环境部署」：按环境分组，承接槽排前 */
+/** 服务详情「部署」Tab：按环境分组，承接槽排前 */
 export function groupDeployUnitsByEnvironment(items) {
   const map = new Map()
   for (const u of items || []) {
@@ -507,7 +507,7 @@ function buildProbeYamlBlock(probes, defaultPort) {
   if (!probes) return ''
   const lines = []
   if (probes.readiness?.enabled) {
-    const path = probes.readiness.path || '/health'
+    const path = probes.readiness.path || '/healthz'
     const p = probes.readiness.port || defaultPort
     lines.push(`          readinessProbe:
             httpGet:
@@ -517,7 +517,7 @@ function buildProbeYamlBlock(probes, defaultPort) {
             periodSeconds: 10`)
   }
   if (probes.liveness?.enabled) {
-    const path = probes.liveness.path || '/health'
+    const path = probes.liveness.path || '/healthz'
     const p = probes.liveness.port || defaultPort
     lines.push(`          livenessProbe:
             httpGet:

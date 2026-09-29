@@ -93,6 +93,47 @@ const CMDB_API = {
   ReallocateResource: (id) => {
     return client.put(`/api/devops-server/v1/resource/${id}/reallocate`)
   },
+
+  // 域名 / DNS Zone（平台级；同步走插件 Job）
+  DomainCatalog: () => {
+    return client.get('/api/devops-server/v1/domain/catalog')
+  },
+  DomainZoneList: (params) => {
+    return client.get('/api/devops-server/v1/domain/zones', { params })
+  },
+  DomainZoneDetail: (id) => {
+    return client.get(`/api/devops-server/v1/domain/zones/${id}`)
+  },
+  CreateDomainZone: (data) => {
+    return client.post('/api/devops-server/v1/domain/zones', data)
+  },
+  DeleteDomainZone: (id) => {
+    return client.delete(`/api/devops-server/v1/domain/zones/${id}`)
+  },
+  SyncDomainZone: (id, data) => {
+    return client.post(`/api/devops-server/v1/domain/zones/${id}/sync`, data || {})
+  },
+  DomainRecordList: (params) => {
+    return client.get('/api/devops-server/v1/domain/records', { params })
+  },
+  DomainRecordDetail: (id) => {
+    return client.get(`/api/devops-server/v1/domain/records/${id}`)
+  },
+  DomainResolve: (params) => {
+    return client.get('/api/devops-server/v1/domain/resolve', { params })
+  },
+  CheckGatewayHosts: (data) => {
+    return client.post('/api/devops-server/v1/domain/check_gateway_hosts', data)
+  },
+  DomainBindingList: (params) => {
+    return client.get('/api/devops-server/v1/domain/bindings', { params })
+  },
+  BindHostname: (data) => {
+    return client.post('/api/devops-server/v1/domain/bindings', data)
+  },
+  UnbindHostname: (id) => {
+    return client.delete(`/api/devops-server/v1/domain/bindings/${id}`)
+  },
 }
 
 export default CMDB_API

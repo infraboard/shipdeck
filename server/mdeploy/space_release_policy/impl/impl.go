@@ -125,6 +125,18 @@ func (i *SpaceReleasePolicyServiceImpl) Upsert(ctx context.Context, in *spacerel
 	if row.HotfixPathTypes == nil {
 		row.HotfixPathTypes = []string{}
 	}
+	if in.VerifyAccounts != nil {
+		row.VerifyAccounts = *in.VerifyAccounts
+	}
+	if in.ReleasePhasePlans != nil {
+		row.ReleasePhasePlans = *in.ReleasePhasePlans
+	}
+	if row.ReleasePhasePlans == nil {
+		row.ReleasePhasePlans = []spacereleasepolicy.ReleasePhasePlan{}
+	}
+	if row.VerifyAccounts == nil {
+		row.VerifyAccounts = []spacereleasepolicy.VerifyAccountBinding{}
+	}
 	if in.ApprovalWebhookSecret != nil {
 		row.ApprovalWebhookSecret = strings.TrimSpace(*in.ApprovalWebhookSecret)
 	}

@@ -19,7 +19,7 @@
 | DELETE | `/{id}` | 删除（有显式或隐式绑定时拒绝；请先停用或改绑） |
 | POST | `/probe` | 创建前探测 |
 | POST | `/{id}/probe` | 已登记探测（回写 `version` + `gateway.last_probe_*` labels） |
-| GET | `/{id}/routes` | Admin 路由 + 泳道左连；孤儿 = 纳管但本环境无对应存活 DeployUnit |
+| GET | `/{id}/routes` | Admin 路由 + 泳道左连；孤儿 = 纳管但本环境无对应存活 DeployUnit；`dns_status` 来自 `cmdb/domain.CheckGatewayHosts`（前端路由 Tab 摘要展示，完整 Zone/RR 跳转「域名管理」） |
 | GET | `/{id}/upstreams` | 上游 |
 | GET | `/{id}/bindings` | 绑定的部署单元 |
 | GET | `/{id}/metrics` | Prometheus 或 APISIX scrape；QPS / 4xx / 5xx / route Top |

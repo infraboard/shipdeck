@@ -29,8 +29,8 @@
 |----|--------|------|--------|
 | mcenter | `server/mcenter` | 登录、Token、RBAC、API Key | 构建、放量 |
 | flow | `server/flow` | Job 物化、DAG 编排、制品登记 | 发版状态机细节 |
-| mdeploy | `server/mdeploy` | 部署单元、发布会话/全链路、流量动作 | 替代 CI |
-| cmdb | `server/cmdb` | 环境生命周期、设施登记 | 跑任务 |
+| mdeploy | `server/mdeploy` | 部署单元、发布会话/全链路、流量动作 | 替代 CI；DNS 权威与 RR 同步 |
+| cmdb | `server/cmdb` | 环境生命周期、设施登记、资源盘点、**域名/DNS 纳管**（`cmdb/domain`） | 跑任务；L7 切流 |
 | agent | `agent/` | 接任务、执行、回传日志/结果 | 决策放量策略 |
 | ai | `server/ai` | 页内助手、Context Pack、MCP、机器身份档位 | 自建 TSDB / 托管模型运行时 |
 
@@ -112,8 +112,8 @@ Agent 出站注册 → Presence
 server/
   mcenter/     # 身份与授权
   flow/        # 流水线、应用、制品、Agent 网关 API
-  mdeploy/     # 发布与部署
-  cmdb/        # 环境与设施
+  mdeploy/     # 发布与部署（含 gateway L7 视图；DNS 对账调 cmdb/domain）
+  cmdb/        # 环境、设施、资源盘点、域名/DNS（domain）
   ai/          # 助手、Context Pack、MCP
   …            # secret / event / 等
 agent/         # 边缘执行端

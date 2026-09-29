@@ -20,6 +20,7 @@ type AdminClient interface {
 	GetUpstream(ctx context.Context, id string) (*apisix.Upstream, error)
 	PutUpstream(ctx context.Context, id string, in *apisix.Upstream) (*apisix.Upstream, error)
 	SetUpstreamNodes(ctx context.Context, id string, nodes apisix.Nodes) (*apisix.Upstream, error)
+	SetUpstreamChecks(ctx context.Context, id string, checks *apisix.UpstreamChecks) (*apisix.Upstream, error)
 	DeleteUpstream(ctx context.Context, id string) error
 }
 

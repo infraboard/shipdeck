@@ -30,6 +30,7 @@ type Service interface {
 	RetreatStage(context.Context, *RetreatStageRequest) (*ApplicationRelease, error)
 	SetStageTracks(context.Context, *SetStageTracksRequest) (*ApplicationRelease, error)
 	DecideStageTrack(context.Context, *DecideStageTrackRequest) (*ApplicationRelease, error)
+	RunStageTrack(context.Context, *RunStageTrackRequest) (*ApplicationRelease, error)
 	AdmitStage(context.Context, *AdmitStageRequest) (*ApplicationRelease, error)
 	RejectStageAdmission(context.Context, *RejectStageAdmissionRequest) (*ApplicationRelease, error)
 	RequestAdmission(context.Context, *RequestAdmissionRequest) (*ApplicationRelease, error)
@@ -202,21 +203,23 @@ type OpenExecutionMemberSpec struct {
 }
 
 type OpenExecutionRequest struct {
-	ApplicationReleaseId string                   `json:"application_release_id" validate:"required"`
-	Namespace            string                   `json:"namespace"`
-	StageKey             string                   `json:"stage_key" validate:"required"`
-	ExecutionMode        EXECUTION_MODE           `json:"execution_mode"`
-	SessionType          string                   `json:"session_type,omitempty"`
-	LaneId               string                   `json:"lane_id,omitempty"` // full_link 共用泳道（Members 未填 lane 时）
-	ServiceId            string                   `json:"service_id,omitempty"` // single 模式
-	EntryServiceId       string                   `json:"entry_service_id,omitempty"`
-	EntryLaneId          string                   `json:"entry_lane_id,omitempty"`
+	ApplicationReleaseId string                    `json:"application_release_id" validate:"required"`
+	Namespace            string                    `json:"namespace"`
+	StageKey             string                    `json:"stage_key" validate:"required"`
+	ExecutionMode        EXECUTION_MODE            `json:"execution_mode"`
+	SessionType          string                    `json:"session_type,omitempty"`
+	LaneId               string                    `json:"lane_id,omitempty"`    // full_link 共用泳道（Members 未填 lane 时）
+	ServiceId            string                    `json:"service_id,omitempty"` // single 模式
+	EntryServiceId       string                    `json:"entry_service_id,omitempty"`
+	EntryLaneId          string                    `json:"entry_lane_id,omitempty"`
 	Members              []OpenExecutionMemberSpec `json:"members,omitempty"` // full_link；空则用阶段绑定 + LaneId
 	// Force：阶段已有执行引用时废弃旧 ref 再开（默认不 Cancel 旧 Session/Program；见 DESIGN §17.2）
 	Force bool `json:"force,omitempty"`
 	// CancelAbandoned：配合 force，尽力 Cancel 旧 Session/Program（失败不阻断新开）
-	CancelAbandoned bool   `json:"cancel_abandoned,omitempty"`
-	Operator        string `json:"-"`
+	CancelAbandoned bool `json:"cancel_abandoned,omitempty"`
+	// ReleasePhase 环境内的发布阶段。旧单没有阶段列表时留空。
+	ReleasePhase string `json:"release_phase,omitempty"`
+	Operator     string `json:"-"`
 }
 
 func (r *OpenExecutionRequest) Validate() error {
@@ -240,8 +243,8 @@ type RequestPromoteRequest struct {
 	ApplicationReleaseId string            `json:"application_release_id" validate:"required"`
 	Namespace            string            `json:"namespace"`
 	StageKey             string            `json:"stage_key" validate:"required"` // 源阶段（已绑定制品）
-	TargetStageKey       string            `json:"target_stage_key,omitempty"`  // 默认下一阶段
-	TemplateId           string            `json:"template_id,omitempty"`       // 可选；空则回落空间 Extras 默认晋升模板
+	TargetStageKey       string            `json:"target_stage_key,omitempty"`    // 默认下一阶段
+	TemplateId           string            `json:"template_id,omitempty"`         // 可选；空则回落空间 Extras 默认晋升模板
 	Params               map[string]string `json:"params,omitempty"`
 	Operator             string            `json:"-"`
 }
@@ -417,6 +420,7 @@ type SetStageTracksRequest struct {
 	Namespace            string              `json:"namespace"`
 	StageKey             string              `json:"stage_key" validate:"required"`
 	Tracks               []ReleaseStageTrack `json:"tracks"`
+	Phase                string              `json:"phase,omitempty"`
 	Operator             string              `json:"-"`
 }
 
@@ -436,12 +440,37 @@ type DecideStageTrackRequest struct {
 	Namespace            string       `json:"namespace"`
 	StageKey             string       `json:"stage_key" validate:"required"`
 	TrackKey             string       `json:"track_key" validate:"required"`
+	Phase                string       `json:"phase,omitempty"`
 	Status               TRACK_STATUS `json:"status" validate:"required"`
 	Remark               string       `json:"remark,omitempty"`
 	Operator             string       `json:"-"`
 }
 
 func (r *DecideStageTrackRequest) Validate() error {
+	if strings.TrimSpace(r.ApplicationReleaseId) == "" {
+		return exception.NewBadRequest("application_release_id is required")
+	}
+	if strings.TrimSpace(r.StageKey) == "" {
+		return exception.NewBadRequest("stage_key is required")
+	}
+	if strings.TrimSpace(r.TrackKey) == "" {
+		return exception.NewBadRequest("track_key is required")
+	}
+	return nil
+}
+
+type RunStageTrackRequest struct {
+	ApplicationReleaseId string `json:"application_release_id" validate:"required"`
+	Namespace            string `json:"namespace"`
+	StageKey             string `json:"stage_key" validate:"required"`
+	TrackKey             string `json:"track_key" validate:"required"`
+	Phase                string `json:"phase,omitempty"`
+	// Rerun 再跑一次。已通过、并且已经有本阶段证据时，普通运行会直接沿用证据；显式重跑会新开插件任务。
+	Rerun    bool   `json:"rerun,omitempty"`
+	Operator string `json:"-"`
+}
+
+func (r *RunStageTrackRequest) Validate() error {
 	if strings.TrimSpace(r.ApplicationReleaseId) == "" {
 		return exception.NewBadRequest("application_release_id is required")
 	}

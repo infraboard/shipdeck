@@ -30,6 +30,25 @@ func TestComputeAvailableActionsBlueGreen(t *testing.T) {
 	}
 }
 
+func TestProgramMemberDoesNotOfferGatewayStamp(t *testing.T) {
+	sess := &releasesession.ReleaseSession{
+		Status: releasesession.SESSION_STATUS_AWAITING_USER,
+		CreateReleaseSessionSpec: releasesession.CreateReleaseSessionSpec{
+			SessionType: releasesession.SESSION_CANARY,
+			LaneId:      "lane-1",
+		},
+		Progress: releasesession.SessionProgress{
+			ReleaseTag:       "rs-1",
+			ReleaseProgramId: "program-1",
+		},
+	}
+	for _, act := range releasesession.ComputeAvailableActions(sess) {
+		if act == releasesession.ACTION_SYNC_GATEWAY_TAG {
+			t.Fatal("program member must not stamp the gateway from the session")
+		}
+	}
+}
+
 func TestRequiresSessionLane(t *testing.T) {
 	spec := releasesession.CreateReleaseSessionSpec{
 		ServiceId:     "svc",

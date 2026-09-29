@@ -59,9 +59,28 @@ func (i *AgentServiceImpl) selectOccupyAndDispatch(ctx context.Context, in *task
 	runtimeNS := strings.TrimSpace(in.Namespace)
 	lookupNS := runtimeNS
 	lookupEnv := envName
+	// 资产同步 / 定时触发的系统空间 Job：Task 常属 system，但 Agent 挂在环境/调度所属空间
+	if in.Label != nil {
+		src := strings.TrimSpace(in.Label["source"])
+		if src == "asset_sync" || src == "cron_schedule" {
+			if ens := strings.TrimSpace(in.Label["environment_namespace"]); ens != "" {
+				lookupNS = ens
+			}
+		}
+	}
 	crossNS := false
 	quotaHeld := false
-	in.LogInfo(fmt.Sprintf("开始调度任务到环境: %v", in.AgentLable))
+	if lookupNS != "" && runtimeNS != "" && lookupNS != runtimeNS {
+		crossNS = true
+		in.InitEmbeddedFields()
+		if in.Extras == nil {
+			in.Extras = map[string]string{}
+		}
+		in.Extras[template.ExtraCrossNSSchedule] = "true"
+		in.Extras["agent_namespace"] = lookupNS
+		in.Extras["runtime_namespace"] = runtimeNS
+	}
+	in.LogInfo(fmt.Sprintf("开始调度任务到环境: %v lookup_ns=%s", in.AgentLable, lookupNS))
 
 	if err := envPausedErr(ctx, i.presence, lookupNS, lookupEnv); err != nil {
 		return nil, err
@@ -112,7 +131,8 @@ func (i *AgentServiceImpl) selectOccupyAndDispatch(ctx context.Context, in *task
 		in.LogInfo(fmt.Sprintf("本空间无候选，使用平台 CI Runner（%s:%s）", pNS, pEnv))
 	}
 	if len(ids) == 0 {
-		return nil, i.emptyCandidateError(ctx, in, runtimeNS, envName)
+		// 诊断按实际选池 namespace（跨域调度时 ≠ Task.Namespace）
+		return nil, i.emptyCandidateError(ctx, in, lookupNS, lookupEnv)
 	}
 
 	inventory, err := i.loadInventory(ctx, in, lookupNS, lookupEnv, ids)
@@ -211,7 +231,7 @@ func (i *AgentServiceImpl) selectOccupyAndDispatch(ctx context.Context, in *task
 	if lastErr != nil {
 		return nil, lastErr
 	}
-	return nil, i.emptyCandidateError(ctx, in, runtimeNS, envName)
+	return nil, i.emptyCandidateError(ctx, in, lookupNS, lookupEnv)
 }
 
 // allowPlatformCrossNS 本空间优先失败后是否可查平台池（需 flag + Expand 打标 + 非亲和强制本机）。
@@ -231,6 +251,9 @@ func platformAllowNS(in *task.Task) string {
 	}
 	if !strings.EqualFold(strings.TrimSpace(in.Extras[template.ExtraCrossNSSchedule]), "true") {
 		return ""
+	}
+	if ans := strings.TrimSpace(in.Extras["agent_namespace"]); ans != "" {
+		return ans
 	}
 	return template.TaskPlatformRunnerNS(in)
 }

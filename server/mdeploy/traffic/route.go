@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
+	"github.com/infraboard/shipdeck/server/mdeploy/traffic/dye"
 
 	"github.com/infraboard/mcube/v2/exception"
 	"github.com/infraboard/mcube/v2/ioc/config/log"
@@ -24,6 +25,9 @@ type RouteContext struct {
 	// LegacyBackendWebhook backend_ref 仍为 http(s) URL（历史兼容），非 APISIX 节点。
 	LegacyBackendWebhook bool
 	Units                []*deployunit.DeployUnit
+	// Dye 非空时，入口先跑准入，命中才盖 x-release-tag。
+	// 空表示这次调用没有染色计划：会话单独同步仍会无条件盖标。全链路未选择策略时不会走到这里。
+	Dye *dye.Policy
 }
 
 // SlotBackend 槽位与后端池映射（Webhook 载荷）。

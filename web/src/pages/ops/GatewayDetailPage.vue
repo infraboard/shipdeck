@@ -217,6 +217,7 @@
                       </DetailTabMetricChip>
                       <DetailTabMetricChip label="纳管" :value="managedRouteCount" />
                       <DetailTabMetricChip label="孤儿" :value="orphanRouteCount" />
+                      <DetailTabMetricChip label="DNS 异常" :value="dnsProblemRouteCount" />
                       <DetailTabStatusPanel label="Admin">
                         <a-tag :color="routeProbe?.connected ? 'green' : 'orangered'" size="small">
                           {{ routeProbe?.connected ? '已连通' : '未连通' }}
@@ -231,6 +232,17 @@
                   >
                     {{ routeProbe.message || '无法列出路由，请检查 Admin 地址与密钥' }}
                   </a-alert>
+                  <a-alert
+                    v-else-if="dnsProblemRouteCount > 0"
+                    type="warning"
+                    class="tab-alert"
+                  >
+                    {{ dnsProblemRouteCount }} 条路由 Host 与 DNS 对账异常；完整 Zone / 解析请到
+                    <router-link class="primary-link" :to="{ name: 'DomainZoneList' }">
+                      域名管理
+                    </router-link>
+                    。
+                  </a-alert>
                   <section class="detail-block">
                     <a-table
                       :columns="routeColumns"
@@ -242,6 +254,26 @@
                     >
                       <template #hosts="{ record }">
                         {{ (record.hosts || []).join(', ') || '-' }}
+                      </template>
+                      <template #dns="{ record }">
+                        <template v-if="record.dns_status">
+                          <a-tooltip :content="routeDnsTooltip(record.dns_status)">
+                            <a-tag
+                              :color="domainHostCheckColor(record.dns_status.status)"
+                              size="small"
+                            >
+                              {{ domainHostCheckLabel(record.dns_status.status) }}
+                            </a-tag>
+                          </a-tooltip>
+                          <router-link
+                            v-if="!isRouteDnsOk(record.dns_status)"
+                            class="dns-zone-link"
+                            :to="dnsZoneListRoute(record)"
+                          >
+                            去域名
+                          </router-link>
+                        </template>
+                        <span v-else class="is-muted">-</span>
                       </template>
                       <template #managed="{ record }">
                         <a-tag :color="record.managed ? 'green' : 'gray'" size="small">
@@ -520,6 +552,12 @@ import {
   gatewayShareModeColor,
   gatewayShareModeLabel,
 } from '@/utils/gateway'
+import {
+  domainHostCheckColor,
+  domainHostCheckLabel,
+  ensureDomainCatalog,
+  isRouteDnsOk,
+} from '@/utils/domain'
 
 const route = useRoute()
 const router = useRouter()
@@ -549,6 +587,9 @@ const metricsLoaded = ref(false)
 
 const managedRouteCount = computed(() => routes.value.filter((r) => r.managed).length)
 const orphanRouteCount = computed(() => routes.value.filter((r) => r.orphan).length)
+const dnsProblemRouteCount = computed(
+  () => routes.value.filter((r) => r.dns_status && !isRouteDnsOk(r.dns_status)).length,
+)
 const explicitBindingCount = computed(() => bindings.value.filter((b) => b.explicit).length)
 const metricsRequestDisplay = computed(() => {
   const summary = metrics.value?.summary
@@ -575,9 +616,10 @@ const metricsError5Display = computed(() => {
 const routeColumns = [
   { title: 'Host', slotName: 'hosts', width: 180, ellipsis: true },
   { title: 'URI', dataIndex: 'uri', ellipsis: true },
-  { title: 'Upstream', dataIndex: 'upstream_id', width: 160, ellipsis: true },
+  { title: 'DNS', slotName: 'dns', width: 150 },
+  { title: 'Upstream', dataIndex: 'upstream_id', width: 140, ellipsis: true },
   { title: '纳管', slotName: 'managed', width: 140 },
-  { title: '泳道', slotName: 'lane', width: 180, ellipsis: true },
+  { title: '泳道', slotName: 'lane', width: 160, ellipsis: true },
   { title: '优先级', dataIndex: 'priority', width: 80 },
 ]
 
@@ -613,6 +655,21 @@ const laneUnitsRoute = (record) => {
   if (detail.value?.environment_id) query.environment_id = detail.value.environment_id
   if (record.service_id) query.service_id = record.service_id
   return { name: 'DeployManage', query }
+}
+
+const routeDnsTooltip = (dns) => {
+  if (!dns) return ''
+  const parts = []
+  if (dns.message) parts.push(dns.message)
+  if (dns.hosts?.length) parts.push(`问题 Host：${dns.hosts.join(', ')}`)
+  return parts.join('；') || domainHostCheckLabel(dns.status)
+}
+
+const dnsZoneListRoute = (record) => {
+  const host = record?.dns_status?.hosts?.[0] || record?.hosts?.[0] || ''
+  const query = {}
+  if (host) query.keywords = host
+  return { name: 'DomainZoneList', query }
 }
 
 const laneSessionsRoute = (record) => {
@@ -704,7 +761,7 @@ watch(activeTab, (tab) => {
 })
 
 onMounted(async () => {
-  await ensureGatewayCatalog()
+  await Promise.all([ensureGatewayCatalog(), ensureDomainCatalog()])
   await loadDetail()
   if (activeTab.value === 'routes') await loadRoutes()
   if (activeTab.value === 'upstreams') await loadUpstreams()
@@ -720,5 +777,9 @@ onMounted(async () => {
 }
 .tab-alert {
   margin-bottom: 16px;
+}
+.dns-zone-link {
+  margin-left: 6px;
+  font-size: 12px;
 }
 </style>

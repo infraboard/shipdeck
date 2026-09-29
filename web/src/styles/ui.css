@@ -77,6 +77,26 @@ body::-webkit-scrollbar {
   border: none !important;
 }
 
+/* 待处理审批：content-class 落在 trigger-content 上，列表容器默认最高 200px 会把标题和底栏一起裁掉 */
+.bell-dropdown-popup .arco-dropdown {
+  padding: 0 !important;
+  margin: 0 !important;
+  min-width: 0 !important;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.bell-dropdown-popup .arco-dropdown-list-wrapper,
+.bell-dropdown-popup .arco-dropdown-list {
+  max-height: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  overflow: visible !important;
+  background: transparent !important;
+  border: none !important;
+}
+
 /**
  * 流水线全屏编排：工作区 z-index 1100，高于 Arco 默认弹层 1000。
  * 全屏时抬高 body 下挂载的 Modal / Dropdown，避免「点了没反应」。

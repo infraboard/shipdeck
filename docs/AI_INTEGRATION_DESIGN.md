@@ -170,6 +170,7 @@ ShipDeck 是 **人和 AI 一起交付** 的平台：日常在 IDE 跟 AI 完成�
 | `pipeline_task_failed` | P0 | 流水线任务详情（失败） | 解释失败原因与下一步 |
 | `release_session` | P1 | 发布会话详情 | 门禁 / 窗口 / 能否进下一阶段 |
 | `artifact_quality` | P2 | 制品详情证据 Tab | 门禁为何挂、缺哪类证据 |
+| `verify_report` | P2 | 发版验证轨报告 / 制品验证报告 | 哪条检查没过、日志里的原因、该改哪里才能通过 |
 | `alert_change` | **P2 硬交付** | 外部告警 / 工单 / ChatOps | 时间窗内疑似变更与深链 |
 | `generic` | P2 | 全局助手入口 | 用户自填问题 + 可选资源 |
 | `chatops` | P2 | Slack/飞书/Teams Bot | 同 Pack，通道适配（§9.2） |
