@@ -140,6 +140,9 @@ type CreateServiceDeploySpec struct {
 	BlueprintRunId   string `json:"blueprint_run_id" gorm:"column:blueprint_run_id;type:varchar(64);index" description:"蓝图运行 Id"`
 	BreakglassReason string `json:"breakglass_reason" gorm:"column:breakglass_reason;type:varchar(512)" description:"破窗原因"`
 	ReleaseSessionId string `json:"release_session_id,omitempty" gorm:"column:release_session_id;type:varchar(64);index" description:"发布会话 Id"`
+
+	// ScaleOnly 蓝绿容量 +N/-N：只改副本、不换镜像；不落库，写入 SpecSnapshot。
+	ScaleOnly bool `json:"scale_only,omitempty" gorm:"-" description:"仅扩缩容，不要求制品"`
 }
 
 func (r *CreateServiceDeploySpec) Validate() error {
@@ -149,8 +152,8 @@ func (r *CreateServiceDeploySpec) Validate() error {
 	if strings.TrimSpace(r.DeployUnitId) == "" {
 		return exception.NewBadRequest("deploy_unit_id is required")
 	}
-	// 有 artifact_id 时可后补 tag；仅配置发布可省略制品
-	if !r.IsConfigOnlyDeploy() && strings.TrimSpace(r.ArtifactId) == "" && strings.TrimSpace(r.ArtifactTag) == "" {
+	// 有 artifact_id 时可后补 tag；仅配置发布 / 仅扩缩容可省略制品
+	if !r.IsConfigOnlyDeploy() && !r.IsScaleOnly() && strings.TrimSpace(r.ArtifactId) == "" && strings.TrimSpace(r.ArtifactTag) == "" {
 		return exception.NewBadRequest("artifact_tag or artifact_id is required")
 	}
 	if r.IsConfigOnlyDeploy() && r.ConfigReleaseNo == nil {
@@ -200,10 +203,41 @@ func (r *CreateServiceDeploySpec) IsConfigOnlyDeploy() bool {
 	if r == nil {
 		return false
 	}
+	if r.ScaleOnly {
+		return false
+	}
 	if r.ConfigReleaseNo == nil {
 		return false
 	}
 	return strings.TrimSpace(r.ArtifactId) == "" && strings.TrimSpace(r.ArtifactTag) == ""
+}
+
+// IsScaleOnly 仅扩缩容：不换镜像、不要求制品（蓝绿 +N/-N）。
+func (r *CreateServiceDeploySpec) IsScaleOnly() bool {
+	return r != nil && r.ScaleOnly
+}
+
+// IsScaleOnlyDeploy 运行态是否为仅扩缩（读 SpecSnapshot）。
+func (d *ServiceDeploy) IsScaleOnlyDeploy() bool {
+	if d == nil || d.SpecSnapshot == nil {
+		return false
+	}
+	v, _ := d.SpecSnapshot[SpecKeyScaleOnly].(bool)
+	return v
+}
+
+// LatestImageArtifactID 最近一次真正换过镜像的成功部署。
+// 列表须已按时间倒序。蓝绿 +N/-N 的成功记录不带制品，不能当成线上版本。
+func LatestImageArtifactID(items []*ServiceDeploy) string {
+	for _, item := range items {
+		if item == nil || item.IsScaleOnlyDeploy() {
+			continue
+		}
+		if id := strings.TrimSpace(item.ArtifactId); id != "" {
+			return id
+		}
+	}
+	return ""
 }
 
 // StrategySpec 各策略参数

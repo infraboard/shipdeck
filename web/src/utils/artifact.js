@@ -86,47 +86,35 @@ export function verifyMiscKindLabel(kind) {
   return VERIFY_MISC_LABEL[kind] || deployVerifyKindLabel(kind) || kind || '验证'
 }
 
-function verifyCases(payload) {
-  const raw = payload?.cases
-  if (!Array.isArray(raw)) return []
-  return raw
-    .map((item) => ({
-      name: String(item?.name || '').trim(),
-      method: String(item?.method || 'GET').trim(),
-      url: String(item?.url || '').trim(),
-      displayUrl: String(item?.url || '').trim().replaceAll('/', '/\u200b'),
-      expect: String(item?.expect || '').trim(),
-      actual: String(item?.actual || '').trim(),
-      passed: item?.passed === true || item?.passed === 1 || item?.passed === '1',
-      elapsedMs: Number(item?.elapsed_ms) || 0,
-      detail: String(item?.detail || '').trim(),
-    }))
-    .filter((item) => item.url || item.name)
+function verifyStatusText(status) {
+  if (status === 'succeeded') return '成功'
+  if (status === 'failed' || status === 'error') return '失败'
+  if (status === 'skipped') return '跳过'
+  return ''
 }
 
-/** 把一条 misc 验证证据整理成可读报告。有用例时列出每条接口的结果和执行日志。 */
+/** 一条 misc 验证证据：结论看退出码，报告只认对象存储里的文件。 */
 export function verifyEvidenceReport(ev) {
   const metrics = ev?.metrics || {}
   const payload = metrics.payload && typeof metrics.payload === 'object' ? metrics.payload : {}
   const kind = metrics.misc_kind || payload.track_key || ''
-  const text = String(payload.report || ev?.summary || '').trim()
-  const cases = verifyCases(payload)
-  const log = String(payload.log || '').trim()
-  const passed = cases.filter((item) => item.passed).length
-  const failed = cases.length - passed
-  const headline = cases.length
-    ? `通过 ${passed}，失败 ${failed}`
-    : text.split('\n').find((line) => line.trim()) || '已上报'
+  const status = String(ev?.status || '').trim()
+  const summary = String(ev?.summary || '').trim().split('\n').find((line) => line.trim()) || ''
+  const reportFormat = String(payload.report_format || '').trim()
+  const reportName = String(payload.report_name || '').trim()
+  const hasReport = !!(ev?.has_report || ev?.raw_ref || ev?.report_uri)
+  const headline = verifyStatusText(status) || summary || '已上报'
   return {
     id: ev?.id || '',
     kind,
+    status,
     title: `${verifyMiscKindLabel(kind)}报告`,
-    text,
-    cases,
-    passed,
-    failed,
-    log,
+    summary,
     headline,
+    hasReport,
+    reportFormat,
+    reportName,
+    rawRef: ev?.raw_ref || '',
     targetUrl: payload.target_url || '',
     phase: payload.phase || '',
     environmentType: ENV_TYPE_LABEL[payload.environment_type] || payload.environment_type || '',

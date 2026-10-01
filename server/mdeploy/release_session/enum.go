@@ -42,12 +42,15 @@ func (a SESSION_ACTION) String() string { return string(a) }
 
 const (
 	ACTION_DEPLOY_ROLL           SESSION_ACTION = "deploy.roll"
+	ACTION_DEPLOY_SCALE          SESSION_ACTION = "deploy.scale"
 	ACTION_DEPLOY_CONTINUE_BATCH SESSION_ACTION = "deploy.continue_batch"
 	ACTION_DEPLOY_CONFIG_ONLY    SESSION_ACTION = "deploy.config_only"
 	ACTION_SWITCH_TRAFFIC        SESSION_ACTION = "switch_traffic"
 	ACTION_PROMOTE_WEIGHT        SESSION_ACTION = "promote_weight"
 	ACTION_APPLY_WHITELIST       SESSION_ACTION = "apply_whitelist"
 	ACTION_SYNC_GATEWAY_TAG      SESSION_ACTION = "sync_gateway_tag"
+	ACTION_SYNC_CAPACITY_WEIGHTS SESSION_ACTION = "sync_capacity_weights"
+	ACTION_SYNC_UNIT_RUNTIME     SESSION_ACTION = "sync_unit_runtime"
 	ACTION_ACK_VERIFY            SESSION_ACTION = "ack_verify"
 	ACTION_COMPLETE              SESSION_ACTION = "complete"
 )

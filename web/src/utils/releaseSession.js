@@ -13,7 +13,7 @@ export const RELEASE_SESSION_ACTION_OPTIONS = reactive([])
 export const RELEASE_SESSION_TYPE_GUIDES = reactive([])
 
 export let RELEASE_SESSION_TOOLTIP =
-  '一次会话完成服务升级；直发/蓝绿分批/金丝雀/灰度/逐台，办结时新版本稳态接流。'
+  '一次发布完成服务升级；直发/蓝绿分批/金丝雀/灰度/逐台，发布成功时新版本稳态接流。'
 
 export let RELEASE_SESSION_SCOPE =
   '作用域：服务 + 环境 + 泳道（直发可绑单单元）。'
@@ -55,16 +55,17 @@ export function releaseSessionStatusColor(status) {
 }
 
 const SESSION_MESSAGE_LABEL = {
-  'awaiting user actions': '等待人工推进下一步',
+  'awaiting user actions': '等待你推进下一步',
   'verification acknowledged': '验证已确认',
-  completed: '已办结',
+  completed: '发布成功',
+  '已办结': '发布成功',
   cancelled: '已取消',
   'ephemeral gray validation unit provisioned': '已自动创建灰度验证单元',
 }
 
 const SESSION_PHASE_HINT_LABEL = {
   verified: '验证已通过',
-  'awaiting user actions': '等待人工推进下一步',
+  'awaiting user actions': '等待你推进下一步',
 }
 
 export function releaseSessionMessageLabel(message) {
@@ -100,8 +101,8 @@ export function releaseSessionProgressLabel(record) {
   if (record.progress?.last_action) {
     return `最近：${releaseSessionActionLabel(record.progress.last_action)}`
   }
-  if (record.status === 'awaiting_user') return '等待人工推进下一步'
-  if (record.status === 'open') return '会话进行中'
+  if (record.status === 'awaiting_user') return '等待你推进下一步'
+  if (record.status === 'open') return '发布进行中'
   return '-'
 }
 
@@ -180,7 +181,7 @@ export function filterDirectAssociatedUnits(units = []) {
     })
 }
 
-/** 泳道是否含标准 A/B 双槽（灰度发布会话前置；灰度验证槽由会话自动创建）。 */
+/** 泳道是否含标准 A/B 双槽。灰度阶段的临时验证槽由会话自动创建。 */
 export function laneHasSlotABPair(units = []) {
   let hasA = false
   let hasB = false
@@ -232,7 +233,6 @@ export function recommendSessionTypes(units = []) {
     if (shapes.has('blue_green')) rec.add('blue_green')
     if (shapes.has('multi_slot') && laneHasSlotABPair(laneUnits)) {
       rec.add('canary')
-      rec.add('gray')
     }
     if (shapes.size === 0 && laneUnits.length >= 2) {
       rec.add('blue_green')

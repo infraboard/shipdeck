@@ -32,28 +32,18 @@ export async function goCurrentNamespaceMembers(router, extraQuery = {}) {
 }
 
 /**
- * 当前工作空间「执行审批」页。
+ * 当前工作空间「执行审批」页（运维部署主入口）。
  */
-export async function currentNamespaceExecutionApprovalsRoute(extraQuery = {}) {
-  const code = token.value?.namespace_name
-  const resp = await API.mcenter.MyNamespaceList()
-  const items = resp?.items || []
-  const hit = (code && items.find((n) => n.code === code)) || items[0]
-  if (!hit?.id) {
-    const err = new Error('未找到当前空间')
-    err.code = 'NAMESPACE_NOT_FOUND'
-    throw err
-  }
+export function currentNamespaceExecutionApprovalsRoute(extraQuery = {}) {
   return {
-    name: 'ProjectExecutionApprovals',
-    params: { id: hit.id },
+    name: 'ExecutionApprovalList',
     query: { status: 'pending', ...extraQuery },
   }
 }
 
 export async function goCurrentNamespaceExecutionApprovals(router, extraQuery = {}) {
-  const route = await currentNamespaceExecutionApprovalsRoute(extraQuery)
-  app.value.current_system = 'ProjectSystem'
+  const route = currentNamespaceExecutionApprovalsRoute(extraQuery)
+  app.value.current_system = 'OpsSystem'
   await router.push(route)
   return route
 }

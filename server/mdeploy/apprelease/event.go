@@ -17,6 +17,7 @@ const (
 	EventTypeAdmissionPassed  = "application_release.admission_passed"
 	EventTypeAdmissionFailed  = "application_release.admission_failed"
 	EventTypeStageAdvanced    = "application_release.stage_advanced"
+	EventTypeStageRetreated   = "application_release.stage_retreated"
 	EventTypeClosed           = "application_release.closed"
 	EventTypePromoteRequested = "application_release.promote_requested"
 )

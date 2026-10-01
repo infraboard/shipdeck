@@ -3,6 +3,7 @@ package api
 import (
 	"github.com/infraboard/shipdeck/server/mcenter/permission"
 	"github.com/infraboard/shipdeck/server/mcenter/token/middleware"
+	"github.com/infraboard/shipdeck/server/mdeploy/gateway"
 	releaseprogram "github.com/infraboard/shipdeck/server/mdeploy/release_program"
 
 	restfulspec "github.com/emicklei/go-restful-openapi/v2"
@@ -146,9 +147,57 @@ func (h *ReleaseProgramRestfulApiHandler) Init() error {
 		Writes(releaseprogram.ReleaseProgramDetail{}).
 		Returns(200, "OK", releaseprogram.ReleaseProgramDetail{}))
 
+	ws.Route(ws.GET("/{id}/admit").To(h.DescribeAdmit).
+		Doc("全链路白名单表单").
+		Notes("返回入口网关的模式、key，以及本全链路已写入的规则。需鉴权。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("id", "发布编排 Id")).
+		Writes(releaseprogram.AdmitForm{}).
+		Returns(200, "OK", releaseprogram.AdmitForm{}))
+
+	ws.Route(ws.PUT("/{id}/admit").To(h.SaveAdmit).
+		Doc("写入全链路白名单规则").
+		Notes("保存即写入入口路由的网关清单。需鉴权。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
+		Param(restful.PathParameter("id", "发布编排 Id")).
+		Reads(releaseprogram.SaveAdmitRequest{}).
+		Writes(releaseprogram.AdmitForm{}).
+		Returns(200, "OK", releaseprogram.AdmitForm{}))
+
+	ws.Route(ws.POST("/{id}/admit/sync").To(h.SyncAdmit).
+		Doc("立即同步入口网关的白名单").
+		Notes("只发起同步。确认前规则不会变成已生效。需鉴权。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
+		Param(restful.PathParameter("id", "发布编排 Id")).
+		Writes(gateway.AdmitSyncResult{}).
+		Returns(200, "OK", gateway.AdmitSyncResult{}))
+
+	ws.Route(ws.DELETE("/{id}/admit").To(h.MarkDeleteAdmit).
+		Doc("标记删除全链路白名单规则").
+		Notes("只标记删除。需鉴权。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
+		Param(restful.PathParameter("id", "发布编排 Id")).
+		Writes(releaseprogram.AdmitForm{}).
+		Returns(200, "OK", releaseprogram.AdmitForm{}))
+
 	ws.Route(ws.PUT("/{id}/dye_policy").To(h.UpdateDyePolicy).
 		Doc("更新入口准入").
-		Notes("保存全链路入口准入。第一种规则是用户白名单。空规则表示撤掉准入，写入入口时给经过路由的请求都盖标。需鉴权并具备对应权限（见 x-perm）。").
+		Notes("已停用。名单改在网关白名单规则里保存，空名单不会给全部请求盖标。需鉴权并具备对应权限（见 x-perm）。").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).

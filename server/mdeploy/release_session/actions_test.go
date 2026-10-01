@@ -25,8 +25,48 @@ func TestComputeAvailableActionsBlueGreen(t *testing.T) {
 	if !has(releasesession.ACTION_SWITCH_TRAFFIC) {
 		t.Fatal("expected switch_traffic for blue_green")
 	}
+	if !has(releasesession.ACTION_SYNC_CAPACITY_WEIGHTS) {
+		t.Fatal("expected sync_capacity_weights for blue_green")
+	}
 	if !has(releasesession.ACTION_DEPLOY_ROLL) {
 		t.Fatal("expected deploy.roll")
+	}
+	if !has(releasesession.ACTION_DEPLOY_SCALE) {
+		t.Fatal("expected deploy.scale for blue_green")
+	}
+	if !has(releasesession.ACTION_SYNC_UNIT_RUNTIME) {
+		t.Fatal("expected sync_unit_runtime for blue_green")
+	}
+}
+
+func TestGrayPhaseOffersWhitelistOnlyWhilePhaseIsGray(t *testing.T) {
+	has := func(actions []releasesession.SESSION_ACTION, want releasesession.SESSION_ACTION) bool {
+		for _, act := range actions {
+			if act == want {
+				return true
+			}
+		}
+		return false
+	}
+	gray := &releasesession.ReleaseSession{
+		Status: releasesession.SESSION_STATUS_AWAITING_USER,
+	}
+	gray.ReleasePhase = "gray"
+	gray.SessionType = releasesession.SESSION_GRAY
+	grayActions := releasesession.ComputeAvailableActions(gray)
+	if !has(grayActions, releasesession.ACTION_APPLY_WHITELIST) {
+		t.Fatal("gray phase should offer whitelist")
+	}
+	if has(grayActions, releasesession.ACTION_SWITCH_TRAFFIC) {
+		t.Fatal("gray phase must not switch main traffic")
+	}
+	formal := &releasesession.ReleaseSession{
+		Status: releasesession.SESSION_STATUS_AWAITING_USER,
+	}
+	formal.ReleasePhase = "formal"
+	formal.SessionType = releasesession.SESSION_GRAY
+	if actions := releasesession.ComputeAvailableActions(formal); len(actions) != 0 {
+		t.Fatalf("leftover gray type in formal must not offer actions, got %v", actions)
 	}
 }
 

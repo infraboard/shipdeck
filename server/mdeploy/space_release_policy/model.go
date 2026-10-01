@@ -23,7 +23,7 @@ type SpaceReleasePolicy struct {
 	DefaultPromoteTemplateID   string                 `json:"default_promote_template_id" gorm:"column:default_promote_template_id;type:varchar(64)"`
 	AllowedChangeRefPatterns   []string               `json:"allowed_change_ref_patterns" gorm:"column:allowed_change_ref_patterns;serializer:json;type:json"`
 	RequireCriticalSodDisjoint bool                   `json:"require_critical_sod_disjoint" gorm:"column:require_critical_sod_disjoint;type:bool;default:false"`
-	AllowAutoBatchRemediation  bool                   `json:"allow_auto_batch_remediation" gorm:"column:allow_auto_batch_remediation;type:bool;default:false"`
+	AllowAutoBatchRemediation  bool                   `json:"allow_auto_batch_remediation" gorm:"column:allow_auto_batch_remediation;type:bool;default:true"`
 	ApprovalProvider           string                 `json:"approval_provider" gorm:"column:approval_provider;type:varchar(32);default:builtin"`
 	ApprovalWebhookSecret      string                 `json:"approval_webhook_secret,omitempty" gorm:"column:approval_webhook_secret;type:varchar(256)"`
 	ApprovalWebhookHintURL     string                 `json:"approval_webhook_hint_url" gorm:"column:approval_webhook_hint_url;type:varchar(512)"`
@@ -32,7 +32,7 @@ type SpaceReleasePolicy struct {
 	StandardPathTypes          []string               `json:"standard_path_types" gorm:"column:standard_path_types;serializer:json;type:json" description:"标准档环境类型序；空=内置"`
 	HotfixPathTypes            []string               `json:"hotfix_path_types" gorm:"column:hotfix_path_types;serializer:json;type:json" description:"热修档环境类型序；空=内置"`
 	VerifyAccounts             []VerifyAccountBinding `json:"verify_accounts,omitempty" gorm:"column:verify_accounts;serializer:json;type:json" description:"回归账号：环境类型 + 契约名 → 凭证 Id，不含明文"`
-	ReleasePhasePlans          []ReleasePhasePlan     `json:"release_phase_plans,omitempty" gorm:"column:release_phase_plans;serializer:json;type:json" description:"按环境类型开哪几个发布阶段。空=默认"`
+	ReleasePhasePlans          []ReleasePhasePlan     `json:"release_phase_plans,omitempty" gorm:"column:release_phase_plans;serializer:json;type:json" description:"按环境类型勾选会话必开阶段。空=默认。正式由服务端补上"`
 
 	// HasApprovalWebhookSecret GET 脱敏：是否已配置密钥（不回传明文）
 	HasApprovalWebhookSecret bool `json:"has_approval_webhook_secret" gorm:"-"`
@@ -43,11 +43,12 @@ func (p *SpaceReleasePolicy) String() string    { return pretty.ToJSON(p) }
 
 func NewEmptyPolicy(nsCode string) *SpaceReleasePolicy {
 	return &SpaceReleasePolicy{
-		Namespace:                strings.TrimSpace(nsCode),
-		ApprovalProvider:         "builtin",
-		AllowedChangeRefPatterns: []string{},
-		StandardPathTypes:        []string{},
-		HotfixPathTypes:          []string{},
+		Namespace:                 strings.TrimSpace(nsCode),
+		ApprovalProvider:          "builtin",
+		AllowedChangeRefPatterns:  []string{},
+		StandardPathTypes:         []string{},
+		HotfixPathTypes:           []string{},
+		AllowAutoBatchRemediation: true,
 	}
 }
 
@@ -79,7 +80,7 @@ func (p *SpaceReleasePolicy) PrepareForResponse() *SpaceReleasePolicy {
 	return &out
 }
 
-// ReleasePhasePlan 某环境类型开哪几步。正式由服务端补上，不能拿掉。
+// ReleasePhasePlan 某环境类型的会话必开阶段。正式由服务端补上，不能拿掉。抄进发版单环境的 required_phases，不再生成环境内 phases[]。
 type ReleasePhasePlan struct {
 	EnvType string   `json:"env_type"`
 	Phases  []string `json:"phases"`

@@ -14,12 +14,20 @@ function mapOpts(list) {
 
 export const GATEWAY_ENGINE_OPTIONS = reactive([])
 export const GATEWAY_SHARE_MODE_OPTIONS = reactive([])
+export const GATEWAY_ADMIT_MODE_OPTIONS = reactive([])
+export const GATEWAY_ADMIT_STATUS_OPTIONS = reactive([])
+export const GATEWAY_ADMIT_SOURCE_OPTIONS = reactive([])
+export const GATEWAY_ADMIT_DESIRED_OPTIONS = reactive([])
 
 const loader = createCatalogLoader(
   () => API.mdeploy.GatewayCatalog(),
   (data) => {
     replaceArray(GATEWAY_ENGINE_OPTIONS, mapOpts(data.engines))
     replaceArray(GATEWAY_SHARE_MODE_OPTIONS, mapOpts(data.share_modes))
+    replaceArray(GATEWAY_ADMIT_MODE_OPTIONS, mapOpts(data.admit_modes))
+    replaceArray(GATEWAY_ADMIT_STATUS_OPTIONS, mapOpts(data.admit_statuses))
+    replaceArray(GATEWAY_ADMIT_SOURCE_OPTIONS, mapOpts(data.admit_sources))
+    replaceArray(GATEWAY_ADMIT_DESIRED_OPTIONS, mapOpts(data.admit_desireds))
   },
 )
 
@@ -34,6 +42,27 @@ export function gatewayEngineLabel(value) {
 export function gatewayShareModeLabel(value) {
   const v = value === 'dedicated' ? 'namespace' : value
   return labelOf(GATEWAY_SHARE_MODE_OPTIONS, v, v || '-')
+}
+
+export function gatewayAdmitModeLabel(value) {
+  return admitModeCopy(value)?.label || labelOf(GATEWAY_ADMIT_MODE_OPTIONS, value, value ? value : '未启用')
+}
+
+export function gatewayAdmitStatusLabel(value) {
+  return labelOf(GATEWAY_ADMIT_STATUS_OPTIONS, value, value || '-')
+}
+
+export function gatewayAdmitStatusColor(value) {
+  const hit = GATEWAY_ADMIT_STATUS_OPTIONS.find((item) => item.value === value)
+  return hit?.color || 'gray'
+}
+
+export function gatewayAdmitSourceLabel(value) {
+  return labelOf(GATEWAY_ADMIT_SOURCE_OPTIONS, value, value || '-')
+}
+
+export function gatewayAdmitDesiredLabel(value) {
+  return labelOf(GATEWAY_ADMIT_DESIRED_OPTIONS, value, value || '-')
 }
 
 export function gatewayShareModeColor(value) {
@@ -128,4 +157,103 @@ export function emptyGatewayForm() {
     version: '',
     healthcheck_url: '',
   }
+}
+
+const ADMIT_MODE_COPY = {
+  header: { label: '请求头', desc: '用请求头里的用户标识判断谁进灰度' },
+  jwt: { label: '登录令牌', desc: '用登录令牌里的用户标识判断谁进灰度' },
+  user_center: { label: '用户中心', desc: '用用户中心里的成员标识判断谁进灰度' },
+}
+
+export function admitModeCopy(value) {
+  return ADMIT_MODE_COPY[value] || null
+}
+
+export function explainAdmitSyncError(raw) {
+  const text = String(raw || '')
+  if (text.includes('全部实例确认')) return '网关没有在规定时间内确认这次名单。'
+  if (text.includes('回调地址')) return '网关还连不上平台，名单下发不了。请联系管理员检查连接。'
+  if (text.includes('令牌') || text.includes('鉴权')) return '网关还没有访问凭证，确认不了这次名单。请联系管理员。'
+  if (text.includes('部署单元')) return '这条入口还没有部署单元，名单下发不了。'
+  if (text) return '名单没有下发到网关。'
+  return ''
+}
+
+export function buildAdmitSyncReadout(admit) {
+  const mode = admit?.config?.mode || ''
+  const generation = Number(admit?.config?.generation || 0)
+  const syncing = !!admit?.syncing
+  const lastError = String(admit?.last_error || '').trim()
+  const missing = admit?.missing || []
+  const effective = Number(admit?.effective || 0)
+  const unsynced = Number(admit?.unsynced || 0)
+  const mountFailed = lastError !== '' && !lastError.includes('全部实例确认')
+  const ackFailed = lastError.includes('全部实例确认')
+  const confirmed = mode && unsynced === 0 && !syncing && !lastError && (effective > 0 || generation > 0)
+  let phase = 'waiting'
+  let headline = '已开始同步，还在等网关确认。确认前名单不会生效。'
+  if (!String(mode).trim()) {
+    phase = 'idle'
+    headline = '还没有设置识别方式，暂时不能同步。'
+  } else if (mountFailed) {
+    phase = 'mount_failed'
+    headline = '名单没有下发到网关，所以还不会生效。'
+  } else if (syncing) {
+    phase = 'syncing'
+    headline = '正在同步到网关。这一轮结束前，再点也只会提示正在同步。'
+  } else if (ackFailed) {
+    phase = 'ack_failed'
+    headline = missing.length
+      ? '还有在线节点没有确认这次名单。'
+      : '名单没生效，是因为没有在线的网关节点确认。'
+  } else if (confirmed) {
+    phase = 'confirmed'
+    headline = '网关已确认，名单可以生效。'
+  } else if (unsynced > 0 && missing.length) {
+    phase = 'waiting'
+    headline = '还有网关节点没有确认这次名单。'
+  } else if (unsynced > 0) {
+    phase = 'waiting'
+    headline = '网关还没有确认这次名单。'
+  } else {
+    phase = 'idle'
+    headline = '还没有需要同步的名单。'
+  }
+  const started = !String(mode).trim() && generation === 0 && !syncing && !lastError
+    ? { name: '开始同步', state: 'pending', text: '还没开始' }
+    : { name: '开始同步', state: 'done', text: '已开始' }
+  const mounted = phase === 'idle'
+    ? { name: '下发网关', state: 'pending', text: '还没到这一步' }
+    : phase === 'mount_failed'
+      ? { name: '下发网关', state: 'failed', text: explainAdmitSyncError(lastError) }
+      : { name: '下发网关', state: 'done', text: '已下发到网关入口' }
+  const nodes = Array.isArray(admit?.nodes) ? admit.nodes : []
+  const liveNodes = nodes.filter((node) => node.live)
+  const latest = nodes[0]
+  let ackText = '还没有节点确认。先访问一次网关入口，再点刷新。不用反复点立即同步。'
+  if (missing.length) ackText = `这些在线节点还没确认这次名单：${missing.join('、')}`
+  if (!liveNodes.length && (phase === 'ack_failed' || phase === 'waiting' || phase === 'syncing')) {
+    ackText = latest
+      ? `没有在线节点。最近一次回报是 ${latest.id}，已经超过 2 分钟，不再算在线。名单要等节点自己来拉并回报才会生效。点刷新看最新结果。`
+      : '还没有任何节点回报。节点会自己来拉名单，回报前名单不会生效。点刷新看最新结果。'
+  }
+  if (phase === 'ack_failed' && liveNodes.length && !missing.length) {
+    ackText = explainAdmitSyncError(lastError) || ackText
+  }
+  const ack = phase === 'idle' || phase === 'mount_failed'
+    ? { name: '网关确认', state: 'pending', text: '还没到这一步' }
+    : phase === 'ack_failed'
+      ? { name: '网关确认', state: 'failed', text: ackText }
+      : phase === 'confirmed'
+        ? { name: '网关确认', state: 'done', text: '网关已确认' }
+        : { name: '网关确认', state: 'current', text: ackText }
+  const ruleText = `已生效 ${effective} 条，还有 ${unsynced} 条没生效`
+  const rules = phase === 'confirmed'
+    ? { name: '名单状态', state: 'done', text: ruleText }
+    : phase === 'mount_failed' || phase === 'ack_failed'
+      ? { name: '名单状态', state: 'failed', text: `${ruleText}。原因见上面一步` }
+      : phase === 'syncing' || phase === 'waiting'
+        ? { name: '名单状态', state: 'current', text: ruleText }
+        : { name: '名单状态', state: 'pending', text: ruleText }
+  return { phase, headline, steps: [started, mounted, ack, rules] }
 }

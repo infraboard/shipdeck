@@ -141,7 +141,7 @@
               >
                 <div class="session-type-grid" :class="{ 'is-disabled': !scopeReady }">
                   <button
-                    v-for="opt in RELEASE_SESSION_TYPE_OPTIONS"
+                    v-for="opt in creatableSessionTypes"
                     :key="opt.value"
                     type="button"
                     class="session-type-card"
@@ -353,6 +353,9 @@ const createBlockReason = computed(() => {
   return ''
 })
 const needsLane = computed(() => sessionTypeNeedsLane(form.session_type))
+const creatableSessionTypes = computed(() =>
+  RELEASE_SESSION_TYPE_OPTIONS.filter((opt) => !opt.disabled),
+)
 const recommendedTypes = computed(() => recommendSessionTypes(scopeUnits.value))
 const recommendedTypeLabels = computed(() =>
   recommendedTypes.value.map((t) => releaseSessionTypeLabel(t)).join('、'),

@@ -178,8 +178,13 @@ func (i *ArtifactServiceImpl) GetEvidenceReportURL(ctx context.Context, in *arti
 	if err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(row.Meta.RawRef) == "" {
-		return nil, exception.NewNotFound("evidence %s 无全文报告 (raw_ref 为空)", in.EvidenceID)
+	var reports []artifact.EvidenceReport
+	if err := datasource.DBFromCtx(ctx).Where("evidence_id = ?", row.Meta.Id).Order("sort_order ASC, name ASC").Find(&reports).Error; err != nil {
+		return nil, err
+	}
+	ref, err := artifact.SelectReportRawRef(row.Meta.RawRef, reports, in.Name)
+	if err != nil {
+		return nil, err
 	}
 
 	fallbackEnv := ""
@@ -188,7 +193,7 @@ func (i *ArtifactServiceImpl) GetEvidenceReportURL(ctx context.Context, in *arti
 			fallbackEnv = art.EnvironmentId
 		}
 	}
-	access, bucket, key, err := i.resolveAccessForRawRef(ctx, row.Meta.RawRef, fallbackEnv)
+	access, bucket, key, err := i.resolveAccessForRawRef(ctx, ref, fallbackEnv)
 	if err != nil {
 		return nil, err
 	}
@@ -200,19 +205,29 @@ func (i *ArtifactServiceImpl) GetEvidenceReportURL(ctx context.Context, in *arti
 	return &artifact.EvidenceReportURLResponse{
 		URL:       url,
 		ExpiresAt: time.Now().Add(ttl),
-		RawRef:    row.Meta.RawRef,
+		RawRef:    ref,
 		Mode:      "presign",
 	}, nil
 }
 
-// OpenEvidenceReport 控制面拉取对象流（反代用）。
+// OpenEvidenceReport 控制面拉取对象流（反代用）。打开主报告。
 func (i *ArtifactServiceImpl) OpenEvidenceReport(ctx context.Context, evidenceID string) (body io.ReadCloser, contentType string, contentLength int64, meta artifact.EvidenceMeta, err error) {
+	return i.OpenEvidenceReportNamed(ctx, evidenceID, "")
+}
+
+// OpenEvidenceReportNamed name 为空打开主报告，否则按 reports.name 打开其中一份。
+func (i *ArtifactServiceImpl) OpenEvidenceReportNamed(ctx context.Context, evidenceID, name string) (body io.ReadCloser, contentType string, contentLength int64, meta artifact.EvidenceMeta, err error) {
 	row, err := i.loadEvidenceMetaByID(ctx, evidenceID)
 	if err != nil {
 		return nil, "", 0, artifact.EvidenceMeta{}, err
 	}
-	if strings.TrimSpace(row.Meta.RawRef) == "" {
-		return nil, "", 0, row.Meta, exception.NewNotFound("evidence %s 无全文报告", evidenceID)
+	var reports []artifact.EvidenceReport
+	if err := datasource.DBFromCtx(ctx).Where("evidence_id = ?", row.Meta.Id).Order("sort_order ASC, name ASC").Find(&reports).Error; err != nil {
+		return nil, "", 0, row.Meta, err
+	}
+	ref, err := artifact.SelectReportRawRef(row.Meta.RawRef, reports, name)
+	if err != nil {
+		return nil, "", 0, row.Meta, err
 	}
 	fallbackEnv := ""
 	if row.Meta.ArtifactId != "" {
@@ -220,7 +235,7 @@ func (i *ArtifactServiceImpl) OpenEvidenceReport(ctx context.Context, evidenceID
 			fallbackEnv = art.EnvironmentId
 		}
 	}
-	access, bucket, key, err := i.resolveAccessForRawRef(ctx, row.Meta.RawRef, fallbackEnv)
+	access, bucket, key, err := i.resolveAccessForRawRef(ctx, ref, fallbackEnv)
 	if err != nil {
 		return nil, "", 0, row.Meta, err
 	}

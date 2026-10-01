@@ -29,7 +29,7 @@ func main() {
 		}); werr == nil {
 			productPath = p
 		}
-		common.AttachReport(cfg, &payload, productPath, cfg.ReportPath)
+		common.AttachReport(cfg, &payload, productPath)
 		_ = common.PostEvidence(cfg, payload)
 		_ = common.WriteOutputEnv(outputKV(cfg, status, summary))
 		fatal(err)
@@ -47,7 +47,7 @@ func main() {
 	}); err == nil {
 		productPath = p
 	}
-	common.AttachReport(cfg, &payload, productPath, cfg.ReportPath, common.PathFromCollectHint(hint))
+	common.AttachReport(cfg, &payload, productPath, common.PathFromCollectHint(hint))
 	if err := common.PostEvidence(cfg, payload); err != nil {
 		fatal(err)
 	}

@@ -29,3 +29,28 @@ func TestValidateRequiresArtifactOrConfigOnly(t *testing.T) {
 		t.Fatal("expected artifact required")
 	}
 }
+
+func TestLatestImageArtifactIDSkipsScaleOnly(t *testing.T) {
+	scale := &servicedeploy.ServiceDeploy{}
+	scale.SpecSnapshot = map[string]any{servicedeploy.SpecKeyScaleOnly: true}
+	scale.ArtifactId = "should-ignore"
+	roll := &servicedeploy.ServiceDeploy{}
+	roll.ArtifactId = "baf4bf8d"
+	got := servicedeploy.LatestImageArtifactID([]*servicedeploy.ServiceDeploy{scale, nil, roll})
+	if got != "baf4bf8d" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestValidateScaleOnlySkipsArtifact(t *testing.T) {
+	spec := servicedeploy.NewCreateServiceDeploySpec()
+	spec.DeployUnitId = "unit-1"
+	spec.Strategy = servicedeploy.STRATEGY_ROLLING
+	spec.ScaleOnly = true
+	if err := spec.Validate(); err != nil {
+		t.Fatalf("scale_only should not require artifact: %v", err)
+	}
+	if !spec.IsScaleOnly() {
+		t.Fatal("expected IsScaleOnly")
+	}
+}

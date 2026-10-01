@@ -548,7 +548,9 @@ func ExplainGeneric(pack *ContextPack, presetPrompt string) *RuleAnswer {
 			body, _ := kb["body"].(string)
 			b.WriteString(fmt.Sprintf("- **%s**", firstNonEmpty(title, id)))
 			if aud != "" {
-				b.WriteString("（" + aud + "）")
+				b.WriteString("（")
+				b.WriteString(aud)
+				b.WriteString("）")
 			}
 			b.WriteString("\n")
 			if body != "" {

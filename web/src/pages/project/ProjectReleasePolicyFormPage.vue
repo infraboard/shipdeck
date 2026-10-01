@@ -104,9 +104,9 @@
             </div>
 
             <div class="form-section-head">
-              <h3 class="form-section-title">发布阶段</h3>
+              <h3 class="form-section-title">会话阶段</h3>
               <p class="form-section-desc">
-                每一行是一种环境。预发和灰度是这个环境里面的步骤，不是单独的环境。集成也是环境，不是一步。正式不能关，排在最后。热修不读这里，只有正式。
+                每一行是一种环境。勾选表示该环境的发布会话必须包含预发或灰度。正式不能关，排在最后。热修不读这里，只有正式。发版单不再按这些阶段拆成员表。
               </p>
             </div>
             <div v-for="env in phaseEnvTypes" :key="env.value" class="phase-plan-row">
@@ -168,7 +168,7 @@
 
             <div class="form-section-head">
               <h3 class="form-section-title">治理</h3>
-              <p class="form-section-desc">SoD 与自动合批仅在勾选后生效；未勾选不改变现有发版行为。</p>
+              <p class="form-section-desc">回上一版默认一次做完。核心服务的审批与执行拆开后，才需要打开 SoD。</p>
             </div>
             <a-form-item field="require_critical_sod_disjoint" hide-label>
               <div class="governance-switch">
@@ -184,9 +184,9 @@
             <a-form-item field="allow_auto_batch_remediation" hide-label>
               <div class="governance-switch">
                 <div class="governance-switch-main">
-                  <span class="governance-switch-label">允许 auto_batch 补救</span>
+                  <span class="governance-switch-label">回上一版一次做完</span>
                   <span class="governance-switch-desc">
-                    默认关。开启后可对低/中危成员一键按基线批量回滚（有 Diff 换版，无 Diff 只恢复切流）。
+                    默认开。按发版前基线一次收回流量并换回制品。服务有状态、必须按顺序回时，弹窗里改选人工逐服务。关掉后，这个空间只能逐个回。
                   </span>
                 </div>
                 <a-switch v-model="form.allow_auto_batch_remediation" />
@@ -358,7 +358,7 @@ const form = ref({
   default_promote_template_id: undefined,
   allowed_change_ref_patterns: '',
   require_critical_sod_disjoint: false,
-  allow_auto_batch_remediation: false,
+  allow_auto_batch_remediation: true,
   approval_provider: 'builtin',
   approval_webhook_secret: '',
   has_approval_webhook_secret: false,

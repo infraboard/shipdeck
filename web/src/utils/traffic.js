@@ -46,6 +46,15 @@ export function trafficOpKindLabel(kind) {
 
 export function trafficOpSummary(op) {
   if (!op) return ''
+  const msg = String(op.message || '')
+  if (msg.includes('副本驱动') || msg.includes('sync capacity')) {
+    const m = msg.match(/副本驱动权重[：:]([^\n]+)/)
+    if (m) return `自动权重 · ${m[1].trim()}`
+    // adapter: 副本驱动权重：green=100%（ready 3）· blue=0%（ready 0）
+    const m2 = msg.match(/副本驱动权重[：:](.+?)(?:\s*\(|$)/)
+    if (m2) return `自动权重 · ${m2[1].trim()}`
+    return '自动权重（副本驱动）'
+  }
   const kind = trafficOpKindLabel(op.kind)
   if (op.kind === 'promote_weight') {
     return `${kind} → ${op.weight_percent ?? 0}%`

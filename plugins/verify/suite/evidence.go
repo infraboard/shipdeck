@@ -26,6 +26,7 @@ type EvidenceBody struct {
 	MiscKind       string         `json:"misc_kind"`
 	Title          string         `json:"title,omitempty"`
 	Payload        map[string]any `json:"payload,omitempty"`
+	RawRef         string         `json:"raw_ref,omitempty"`
 }
 
 func miscKind(trackKey string) string {

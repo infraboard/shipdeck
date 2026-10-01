@@ -6,6 +6,25 @@ import (
 	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"
 )
 
+func TestSessionInGrayRequiresPhase(t *testing.T) {
+	gray := &releasesession.ReleaseSession{}
+	gray.ReleasePhase = "gray"
+	if !sessionInGray(gray) {
+		t.Fatal("gray phase should accept a whitelist")
+	}
+	formal := &releasesession.ReleaseSession{}
+	formal.ReleasePhase = "formal"
+	formal.SessionType = releasesession.SESSION_GRAY
+	if sessionInGray(formal) {
+		t.Fatal("formal phase must not accept a whitelist")
+	}
+	pre := &releasesession.ReleaseSession{}
+	pre.ReleasePhase = "pre"
+	if sessionInGray(pre) {
+		t.Fatal("pre phase must not accept a whitelist")
+	}
+}
+
 func TestAssertNoActiveSessionOnServiceScope_SkipsWhenLaneOrUnitSet(t *testing.T) {
 	i := &ReleaseSessionServiceImpl{}
 	err := i.assertNoActiveSessionOnServiceScope(

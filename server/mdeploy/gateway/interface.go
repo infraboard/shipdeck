@@ -22,4 +22,13 @@ type Service interface {
 	ListUpstreams(context.Context, string, string) ([]GatewayUpstream, *GatewayProbe, error)
 	ListBindings(context.Context, string, string) ([]GatewayBinding, error)
 	GetMetrics(context.Context, string, string) (*GatewayMetrics, error)
+	ResolveAdmitTarget(context.Context, string, string, string, string) (string, string, error)
+	DescribeAdmit(context.Context, string, string) (*AdmitView, error)
+	DescribeAdmitRule(context.Context, string, string, string) (*AdmitRuleView, error)
+	SaveAdmitMode(context.Context, *SaveAdmitModeRequest) (*AdmitConfig, error)
+	UpsertAdmitRule(context.Context, *UpsertAdmitRuleRequest) (*AdmitRuleSaveResult, error)
+	SyncAdmit(context.Context, string, string) (*AdmitSyncResult, error)
+	PullAdmitSnapshot(context.Context, string, string) (*AdmitSnapshot, error)
+	AckAdmit(context.Context, *AdmitAckRequest) (*AdmitSyncResult, error)
+	MarkDeleteAdmitRule(context.Context, *MarkDeleteAdmitRuleRequest) (*AdmitRuleSaveResult, error)
 }

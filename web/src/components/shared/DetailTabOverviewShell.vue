@@ -43,6 +43,14 @@ defineProps({
   min-width: 0;
 }
 
+.dt-tab-actions {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .dt-tab-title {
   margin: 0;
   font-size: 15px;

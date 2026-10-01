@@ -8,7 +8,7 @@
   "runner_type": "docker_runner",
   "icon": "",
   "document_url": "",
-  "readme": "## Go 覆盖率上报\\n\\nkind=`coverage`。空 report_path 时跑 coverprofile。详见 plugins/artifact_evidence/go/go_coverage/README.md\\n",
+  "readme": "## Go 覆盖率上报\\n\\nkind=`coverage`。空 report_path 时跑 coverprofile。详见 plugins/artifact_evidence/go/go_coverage/README.md\\n\n\n平台约束数据来自 report_path（或插件自己跑命令）按列上报。自主报告：report_file 有则上传该文件，否则插件生成 HTML。\n",
   "runner_spec": [
     {
       "number": 1,
@@ -234,6 +234,17 @@
     },
     {
       "number": 14,
+      "name": "report_file",
+      "name_desc": "自主报告",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "/tmp/report.html",
+      "value_desc": "给人看的 HTML / Markdown / 文本。有则只上传此文件；空则插件自己生成 HTML。不是 report_path（report_path 只用来算门禁数字）。"
+    },
+    {
+      "number": 15,
       "name": "packages",
       "name_desc": "测试包路径",
       "value_type": "text",
@@ -244,7 +255,7 @@
       "value_desc": "传给 go test 的包列表，默认 ./..."
     },
     {
-      "number": 15,
+      "number": 16,
       "name": "dry_run",
       "name_desc": "Dry Run",
       "value_type": "boolean",
@@ -255,7 +266,7 @@
       "value_desc": "true=只打印不上报；联调/生产请设 false"
     },
     {
-      "number": 16,
+      "number": 17,
       "name": "tool",
       "name_desc": "工具名",
       "value_type": "text",
@@ -266,7 +277,7 @@
       "value_desc": "写入证据 tool 字段，默认 go_cover"
     },
     {
-      "number": 17,
+      "number": 18,
       "name": "tool_version",
       "name_desc": "工具版本",
       "value_type": "text",
@@ -277,7 +288,7 @@
       "value_desc": "空则自动取 go version"
     },
     {
-      "number": 18,
+      "number": 19,
       "name": "base_ref",
       "name_desc": "增量基线 Ref",
       "value_type": "text",
@@ -288,7 +299,7 @@
       "value_desc": "非空时用 git diff base_ref...compare_ref 与 coverprofile 求交，写入 diff_rate；空则 diff_rate=0"
     },
     {
-      "number": 19,
+      "number": 20,
       "name": "compare_ref",
       "name_desc": "增量对比 Ref",
       "value_type": "text",

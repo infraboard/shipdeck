@@ -152,10 +152,11 @@ type ReleaseStage struct {
 	VerifiedAt        *time.Time          `json:"verified_at,omitempty" description:"进入 verified 的时间"`
 	GateSnapshot      *GateSnapshot       `json:"gate_snapshot,omitempty" description:"门槛快照（open/bind 时）"`
 	Baseline          *StageBaseline      `json:"baseline,omitempty" description:"发版前基线"`
-	Bindings          []ServiceBinding    `json:"bindings,omitempty" description:"服务制品绑定，各发布阶段发同一版"`
-	ExecutionRef      *ExecutionRef       `json:"execution_ref,omitempty" description:"执行面引用。没有发布阶段列表时，这一份就是正式"`
-	Tracks            []ReleaseStageTrack `json:"tracks,omitempty" description:"验证轨。没有发布阶段列表时挂在环境上，读作正式"`
-	Phases            []ReleasePhase      `json:"phases,omitempty" description:"发布阶段。空表示旧单，成员进度和轨都算正式"`
+	Bindings          []ServiceBinding    `json:"bindings,omitempty" description:"服务制品绑定，本环境各会话阶段发同一版"`
+	ExecutionRef      *ExecutionRef       `json:"execution_ref,omitempty" description:"执行面引用。正式方式开执行后写在这里"`
+	Tracks            []ReleaseStageTrack `json:"tracks,omitempty" description:"验证轨，挂在环境上。step/purpose 只表示入口"`
+	RequiredPhases    []string            `json:"required_phases,omitempty" description:"开单抄下的会话阶段 pre|gray|formal。正式必在最后"`
+	Phases            []ReleasePhase      `json:"phases,omitempty" description:"已废弃。仅旧单可读；新建单为空，提示重建"`
 }
 
 // ReleasePhase 环境里的一步。成员进度和验证轨挂在这里。
@@ -197,10 +198,12 @@ type TrackRun struct {
 	PipelineTaskId string   `json:"pipeline_task_id,omitempty"`
 	EvidenceIds    []string `json:"evidence_ids,omitempty"`
 	Note           string   `json:"note,omitempty"`
-	TargetMode     string   `json:"target_mode,omitempty" description:"candidate|public"`
-	RepoURL        string   `json:"repo_url,omitempty"`
-	GitRef         string   `json:"git_ref,omitempty"`
-	Path           string   `json:"path,omitempty"`
+	// Superseded 制品更换后这一轮只供回看，不参与验证轨办结。
+	Superseded bool   `json:"superseded,omitempty"`
+	TargetMode string `json:"target_mode,omitempty" description:"candidate|public"`
+	RepoURL    string `json:"repo_url,omitempty"`
+	GitRef     string `json:"git_ref,omitempty"`
+	Path       string `json:"path,omitempty"`
 }
 
 // GateSnapshot 阶段门槛只读快照（P2.5）
@@ -224,6 +227,13 @@ type ServiceBinding struct {
 	DeployUnitId    string  `json:"deploy_unit_id,omitempty"`
 	SessionId       string  `json:"session_id,omitempty"`
 	ConfigReleaseNo *uint64 `json:"config_release_no,omitempty"`
+	// GitRef / GitSha 详情展示用，Describe 时从制品抄出，不作为绑定条件。
+	GitRef string `json:"git_ref,omitempty"`
+	GitSha string `json:"git_sha,omitempty"`
+	// LiveArtifactId 该环境承接单元上正在跑的制品。Describe 时抄出，用来判断绑定的这一版有没有部署。
+	LiveArtifactId string `json:"live_artifact_id,omitempty"`
+	// LineageOk 相对上一阶段是否同源（同 digest / promoted_from）。路径起点为 true；未绑制品时省略。
+	LineageOk *bool `json:"lineage_ok,omitempty"`
 }
 
 type ExecutionRef struct {

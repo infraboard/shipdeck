@@ -59,6 +59,22 @@ type BLUE_GREEN_PHASE string
 
 func (p BLUE_GREEN_PHASE) String() string { return string(p) }
 
+// IsRollbackSideUnit 预发槽和灰度临时槽不承接「回上一版」。
+func IsRollbackSideUnit(unit *DeployUnit) bool {
+	if unit == nil {
+		return false
+	}
+	switch unit.ReleaseShape {
+	case SHAPE_PRE_RELEASE, SHAPE_GRAY:
+		return true
+	}
+	switch unit.SlotRole {
+	case SLOT_PRE_RELEASE, SLOT_GRAY:
+		return true
+	}
+	return false
+}
+
 const (
 	BG_PHASE_EXPAND_TARGET  BLUE_GREEN_PHASE = "expand_target"
 	BG_PHASE_VERIFY_TARGET  BLUE_GREEN_PHASE = "verify_target"

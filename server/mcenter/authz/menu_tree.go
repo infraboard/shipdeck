@@ -90,6 +90,7 @@ func MenuCatalog() []*MenuSystem {
 				{Key: "DeployManage", Title: "服务部署", Icon: "IconLayers", Perm: "ui.mdeploy:deploy"},
 				{Key: "ReleaseProgramList", Title: "全链路发布", Icon: "IconShareExternal", Perm: "ui.mdeploy:release"},
 				{Key: "ReleaseSessionList", Title: "发布会话", Icon: "IconBranch", Perm: "ui.mdeploy:release"},
+				{Key: "ExecutionApprovalList", Title: "执行审批", Icon: "IconSafe", Perm: "ui.mdeploy:release"},
 				{Key: "ConfigBlockManage", Title: "公共配置", Icon: "IconStorage", Perm: "ui.mdeploy:config"},
 				{Key: "OpsSecretList", Title: "密钥管理", Icon: "IconSafe", Perm: "ui.flow:secret"},
 			},

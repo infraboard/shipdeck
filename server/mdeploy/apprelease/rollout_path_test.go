@@ -27,4 +27,12 @@ func TestAssertOneRolloutPath(t *testing.T) {
 	if err := apprelease.AssertOneRolloutPath(program, false); err == nil || !strings.Contains(err.Error(), "不能再单独去发布") {
 		t.Fatalf("single open after full link: %v", err)
 	}
+
+	phased := &apprelease.ReleaseStage{
+		RequiredPhases: []string{"pre", "gray", "formal"},
+		Bindings:       []apprelease.ServiceBinding{{ServiceId: "a", SessionId: "s1"}},
+	}
+	if err := apprelease.AssertOneRolloutPath(phased, true); err != nil {
+		t.Fatalf("formal wave may adopt existing sessions: %v", err)
+	}
 }

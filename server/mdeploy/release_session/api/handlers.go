@@ -1,9 +1,9 @@
 package api
 
 import (
-	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"
-	"github.com/infraboard/shipdeck/server/mdeploy/discovery"
 	"github.com/infraboard/shipdeck/server/mcenter/token"
+	"github.com/infraboard/shipdeck/server/mdeploy/discovery"
+	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"
 
 	"github.com/emicklei/go-restful/v3"
 	"github.com/gin-gonic/gin/binding"
@@ -152,4 +152,54 @@ func (h *ReleaseSessionRestfulApiHandler) FailReleaseSession(r *restful.Request,
 		return
 	}
 	response.Success(w, ins)
+}
+
+func sessionNS(r *restful.Request) string {
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		return tk.CurrentNamespace()
+	}
+	return ""
+}
+
+func (h *ReleaseSessionRestfulApiHandler) DescribeAdmit(r *restful.Request, w *restful.Response) {
+	form, err := h.svc.DescribeAdmit(r.Request.Context(), r.PathParameter("id"), sessionNS(r))
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, form)
+}
+
+func (h *ReleaseSessionRestfulApiHandler) SaveAdmit(r *restful.Request, w *restful.Response) {
+	req := &releasesession.SaveAdmitRequest{}
+	if err := r.ReadEntity(req); err != nil {
+		response.Failed(w, err)
+		return
+	}
+	req.ReleaseSessionId = r.PathParameter("id")
+	req.Namespace = sessionNS(r)
+	form, err := h.svc.SaveAdmit(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, form)
+}
+
+func (h *ReleaseSessionRestfulApiHandler) MarkDeleteAdmit(r *restful.Request, w *restful.Response) {
+	form, err := h.svc.MarkDeleteAdmit(r.Request.Context(), r.PathParameter("id"), sessionNS(r))
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, form)
+}
+
+func (h *ReleaseSessionRestfulApiHandler) SyncAdmit(r *restful.Request, w *restful.Response) {
+	out, err := h.svc.SyncAdmit(r.Request.Context(), r.PathParameter("id"), sessionNS(r))
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
 }

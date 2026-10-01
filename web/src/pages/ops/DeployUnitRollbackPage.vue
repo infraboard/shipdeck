@@ -35,9 +35,17 @@
 
       <div class="detail-body">
         <p v-if="submitBlockReason" class="submit-block-hint">{{ submitBlockReason }}</p>
-        <a-alert v-if="pendingApproval" type="warning" class="rb-alert">
-          已提交执行审批。请到铃铛「待处理审批」批准后，用 ticket 重放才会真正回滚。
-        </a-alert>
+        <ExecutionApprovalHold
+          :hold="approvalHold.visible"
+          :executing="approvalHold.executing"
+          :abandoning="approvalHold.abandoning"
+          :refreshing="approvalHold.refreshing"
+          @execute="approvalHold.execute"
+          @abandon="approvalHold.abandon"
+          @open="approvalHold.openApproval"
+          @refresh="approvalHold.refreshNow"
+          @dismiss="approvalHold.dismiss"
+        />
         <a-alert
           v-if="plan?.drift"
           type="warning"
@@ -258,10 +266,11 @@ import { useRoute, useRouter } from 'vue-router'
 import { Message, Modal } from '@arco-design/web-vue'
 import { IconLeft } from '@arco-design/web-vue/es/icon'
 import API from '@/api'
+import ExecutionApprovalHold from '@/components/ExecutionApprovalHold.vue'
+import { useExecutionApprovalHold } from '@/composables/useExecutionApprovalHold'
 import { useFootprintBack } from '@/composables/useFootprintBack'
 import { useAuthzStore } from '@/stores/authz'
 import { hasPerm, permDenyReason } from '@/utils/perm'
-import { executionApprovalFromAxiosError } from '@/utils/executionApproval'
 import { applicationReleaseRemediationRoute } from '@/utils/applicationRelease'
 import {
   deployStatusColor,
@@ -276,12 +285,22 @@ const authz = useAuthzStore()
 const unitId = computed(() => String(route.params.id || ''))
 const { goBack } = useFootprintBack({ name: 'DeployUnitDetail', params: { id: route.params.id } })
 
+const approvalHold = useExecutionApprovalHold({
+  scopeKey: () => `deploy-unit-rollback:${unitId.value}`,
+  onExecuted: async () => {
+    router.push({
+      name: 'DeployUnitDetail',
+      params: { id: unitId.value },
+      query: { tab: 'deploys' },
+    })
+  },
+})
+
 const loading = ref(false)
 const submitting = ref(false)
 const unit = ref(null)
 const plan = ref(null)
 const reason = ref('')
-const pendingApproval = ref(null)
 const selectedId = ref('')
 
 const columns = [
@@ -330,6 +349,8 @@ const rowClass = (record) => {
 }
 
 const submitBlockReason = computed(() => {
+  const held = approvalHold.blockReason('rollback')
+  if (held) return held
   if (!authz.loaded) return '正在确认权限…'
   if (!hasPerm('mdeploy.deploy:rollback')) {
     return permDenyReason('mdeploy.deploy:rollback') || '没有回滚权限'
@@ -422,23 +443,24 @@ const confirmRollback = () => {
 
 const submit = async () => {
   submitting.value = true
-  pendingApproval.value = null
+  const body = {
+    to_service_deploy_id: selectedId.value,
+    reason: reason.value.trim(),
+  }
   try {
-    await API.mdeploy.RollbackDeployUnit(
-      unitId.value,
-      {
-        to_service_deploy_id: selectedId.value,
-        reason: reason.value.trim(),
-      },
-      { skipErrorMessage: true },
-    )
+    await API.mdeploy.RollbackDeployUnit(unitId.value, body, { skipErrorMessage: true })
     Message.success('已发起回滚')
     router.push({ name: 'DeployUnitDetail', params: { id: unitId.value }, query: { tab: 'deploys' } })
   } catch (e) {
-    const pending = executionApprovalFromAxiosError(e)
-    if (pending?.approval_id) {
-      pendingApproval.value = pending
-      Message.warning('已提交执行审批，请到铃铛处理')
+    if (
+      approvalHold.capture(e, {
+        method: 'POST',
+        url: `/api/devops-server/v1/deploy_unit/${unitId.value}/rollback`,
+        body,
+        label: '回滚到某版',
+        actionKey: 'rollback',
+      })
+    ) {
       return
     }
     Message.error(e?.message || '回滚失败')

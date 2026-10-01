@@ -38,9 +38,7 @@ func (i *ServiceInstanceServiceImpl) SyncServiceInstances(ctx context.Context, i
 	if unit.WorkloadSpec.Replicas != nil && *unit.WorkloadSpec.Replicas >= 0 {
 		desired = *unit.WorkloadSpec.Replicas
 	}
-	if desired <= 0 {
-		desired = 1
-	}
+	// Desired 以部署单元期望为准（含 0=已缩空）；禁止用 Pod 数回写 Desired，否则缩容未完成时会把期望抬回去。
 
 	kind := defaultInstanceKind(unit)
 	syncedLive := false
@@ -49,9 +47,9 @@ func (i *ServiceInstanceServiceImpl) SyncServiceInstances(ctx context.Context, i
 			i.log.Warn().Msgf("k8s live sync failed, fallback placeholders: %s", serr)
 		} else if n > 0 {
 			syncedLive = true
-			desired = n
 		} else {
-			i.log.Info().Str("deploy_unit_id", unit.Id).Msg("k8s live sync returned 0 pods; ensuring placeholders")
+			i.log.Info().Str("deploy_unit_id", unit.Id).Msg("k8s live sync returned 0 pods")
+			syncedLive = true // 0 pods 也是真实态（例如缩到 0），不要再灌占位
 		}
 	} else {
 		i.log.Info().
@@ -61,8 +59,14 @@ func (i *ServiceInstanceServiceImpl) SyncServiceInstances(ctx context.Context, i
 	}
 
 	if !syncedLive {
-		if err := i.ensureReplicaPlaceholders(ctx, unit, desired, kind); err != nil {
-			return nil, err
+		placeholderDesired := desired
+		if placeholderDesired <= 0 {
+			placeholderDesired = 0
+		}
+		if placeholderDesired > 0 {
+			if err := i.ensureReplicaPlaceholders(ctx, unit, placeholderDesired, kind); err != nil {
+				return nil, err
+			}
 		}
 	}
 

@@ -166,6 +166,18 @@
           </div>
         </section>
 
+        <ExecutionApprovalHold
+          :hold="approvalHold.visible"
+          :executing="approvalHold.executing"
+          :abandoning="approvalHold.abandoning"
+          :refreshing="approvalHold.refreshing"
+          @execute="approvalHold.execute"
+          @abandon="approvalHold.abandon"
+          @open="approvalHold.openApproval"
+          @refresh="approvalHold.refreshNow"
+          @dismiss="approvalHold.dismiss"
+        />
+
         <a-alert
           v-if="unit.lane_integrity && !unit.lane_integrity.complete"
           type="warning"
@@ -586,8 +598,41 @@
                         <a-space wrap :size="4">
                           <a-button type="text" size="mini" @click="openInstanceTerminal(record, 'shell')">终端</a-button>
                           <a-button type="text" size="mini" @click="openInstanceTerminal(record, 'logs')">日志</a-button>
-                          <a-button type="text" size="mini" :loading="instanceOpLoading === record.id + ':restart'" @click="runInstanceOp(record, 'restart')">重启</a-button>
-                          <a-button type="text" size="mini" status="warning" :loading="instanceOpLoading === record.id + ':stop'" @click="runInstanceOp(record, 'stop')">停止</a-button>
+                          <a-tooltip
+                            v-if="instanceOpBlock(record, 'restart')"
+                            :content="instanceOpBlock(record, 'restart')"
+                          >
+                            <span class="disabled-btn-wrap">
+                              <a-button type="text" size="mini" disabled>重启</a-button>
+                            </span>
+                          </a-tooltip>
+                          <a-button
+                            v-else
+                            type="text"
+                            size="mini"
+                            :loading="instanceOpLoading === record.id + ':restart'"
+                            @click="runInstanceOp(record, 'restart')"
+                          >
+                            重启
+                          </a-button>
+                          <a-tooltip
+                            v-if="instanceOpBlock(record, 'stop')"
+                            :content="instanceOpBlock(record, 'stop')"
+                          >
+                            <span class="disabled-btn-wrap">
+                              <a-button type="text" size="mini" status="warning" disabled>停止</a-button>
+                            </span>
+                          </a-tooltip>
+                          <a-button
+                            v-else
+                            type="text"
+                            size="mini"
+                            status="warning"
+                            :loading="instanceOpLoading === record.id + ':stop'"
+                            @click="runInstanceOp(record, 'stop')"
+                          >
+                            停止
+                          </a-button>
                         </a-space>
                       </template>
                     </a-table>
@@ -929,6 +974,7 @@ import {
 } from '@arco-design/web-vue/es/icon'
 import API from '@/api'
 import DetailHeroMoreMenu from '@/components/DetailHeroMoreMenu.vue'
+import ExecutionApprovalHold from '@/components/ExecutionApprovalHold.vue'
 import PermAction from '@/components/PermAction.vue'
 import ConfigReleasePreviewModal from '@/components/ConfigReleasePreviewModal.vue'
 import DeployUnitConfigSetupActions from '@/components/DeployUnitConfigSetupActions.vue'
@@ -940,6 +986,7 @@ import DeployUnitWorkloadOverviewCard from '@/components/DeployUnitWorkloadOverv
 import DeployWorkloadConfigPanel from '@/components/deploy-workload-config/DeployWorkloadConfigPanel.vue'
 import ModalSubmitFooter from '@/components/ModalSubmitFooter.vue'
 import OperationLogPanel from '@/components/OperationLogPanel.vue'
+import { useExecutionApprovalHold } from '@/composables/useExecutionApprovalHold'
 import { useFootprintBack } from '@/composables/useFootprintBack'
 import { useTabAnchor } from '@/composables/useTabAnchor'
 import { hasPerm } from '@/utils/perm'
@@ -1005,6 +1052,30 @@ import {
 
 const route = useRoute()
 const router = useRouter()
+
+const approvalHold = useExecutionApprovalHold({
+  scopeKey: () => `deploy-unit:${route.params.id}`,
+  onExecuted: async () => {
+    await loadUnit()
+    await loadInstances()
+    await loadWorkloadObserve()
+    await loadUnitOpsActions()
+  },
+})
+
+const unitExecuteUrl = (id) => `/api/devops-server/v1/instance_ops/unit/${id}/execute`
+
+const captureUnitApproval = (error, { action, body, label }) =>
+  approvalHold.capture(error, {
+    method: 'POST',
+    url: unitExecuteUrl(unit.value?.id || route.params.id),
+    body: body || { action },
+    label,
+    actionKey: action,
+  })
+
+const instanceOpBlock = (record, action) =>
+  approvalHold.blockReason(`instance:${record?.id}:${action}`)
 const { goBack } = useFootprintBack({ name: 'DeployManage' })
 const { activeTab } = useTabAnchor(['workload', 'config', 'instances', 'deploys', 'events'], {
   defaultTab: 'workload',
@@ -1397,6 +1468,8 @@ const unitOpPresent = (action) => {
 }
 
 const unitOpDisabledReason = (action) => {
+  const held = approvalHold.blockReason(action)
+  if (held) return held
   const item = unitActionMap.value[action]
   if (item?.disabled) return item.reason || '当前不能执行该操作'
   return ''
@@ -1432,6 +1505,8 @@ const showScaleCta = computed(() => {
 })
 
 const scaleBlockReason = computed(() => {
+  const held = approvalHold.blockReason('scale')
+  if (held) return held
   const item = unitActionMap.value.scale
   if (item?.disabled) return item.reason || '当前不能调整副本'
   if (primaryActiveSession.value) return '有进行中发布会话，请在会话里放量，或等办结后再改副本'
@@ -1477,9 +1552,13 @@ const submitScale = async () => {
   }
   scaleModal.loading = true
   try {
-    const resp = await API.instanceOps.ExecuteUnitOp(unit.value.id, 'scale', {
-      replicas: Number(scaleModal.replicas),
-    })
+    const replicas = Number(scaleModal.replicas)
+    const resp = await API.instanceOps.ExecuteUnitOp(
+      unit.value.id,
+      'scale',
+      { replicas },
+      { skipErrorMessage: true },
+    )
     Message.success(resp?.message || '已调整副本')
     scaleModal.visible = false
     await loadUnit()
@@ -1487,6 +1566,16 @@ const submitScale = async () => {
     await loadWorkloadObserve()
     await loadUnitOpsActions()
   } catch (e) {
+    if (
+      captureUnitApproval(e, {
+        action: 'scale',
+        body: { action: 'scale', replicas: Number(scaleModal.replicas) },
+        label: `调整副本到 ${Number(scaleModal.replicas)}`,
+      })
+    ) {
+      scaleModal.visible = false
+      return
+    }
     Message.error(e?.message || '调整副本失败')
   } finally {
     scaleModal.loading = false
@@ -1548,15 +1637,25 @@ const heroMoreMenuItems = computed(() => {
     items.push({ key: '__divider__', divider: true })
   }
   if (unitOpVisible('release')) {
-    items.push({ key: 'release', label: '释放', icon: IconExport, tone: 'danger', disabled: busy })
+    const reason = unitOpDisabledReason('release')
+    items.push({
+      key: 'release',
+      label: '释放',
+      icon: IconExport,
+      tone: 'danger',
+      disabled: busy || Boolean(reason),
+      disabledReason: reason,
+    })
   }
   if (unitOpVisible('delete')) {
+    const reason = unitOpDisabledReason('delete')
     items.push({
       key: 'delete',
       label: '删除',
       icon: IconDelete,
       tone: 'danger',
-      disabled: busy || deleting.value,
+      disabled: busy || deleting.value || Boolean(reason),
+      disabledReason: reason,
     })
   }
   return items
@@ -1604,7 +1703,9 @@ const runUnitOp = (action) => {
     onOk: async () => {
       unitOpLoading.value = action
       try {
-        const resp = await API.instanceOps.ExecuteUnitOp(unit.value.id, action)
+        const resp = await API.instanceOps.ExecuteUnitOp(unit.value.id, action, {}, {
+          skipErrorMessage: true,
+        })
         Message.success(resp?.message || '操作成功')
         await loadUnit()
         await loadInstances()
@@ -1612,6 +1713,14 @@ const runUnitOp = (action) => {
         await loadUnitOpsActions()
         if (action !== 'stop') await loadDeploys()
       } catch (e) {
+        if (
+          captureUnitApproval(e, {
+            action,
+            label: `${labels[action] || action}部署单元`,
+          })
+        ) {
+          return
+        }
         Message.error(e?.message || '操作失败')
       } finally {
         unitOpLoading.value = ''

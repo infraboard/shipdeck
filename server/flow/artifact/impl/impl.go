@@ -39,6 +39,7 @@ func (i *ArtifactServiceImpl) Init() error {
 			&artifact.SbomEvidence{},
 			&artifact.SignatureEvidence{},
 			&artifact.MiscEvidence{},
+			&artifact.EvidenceReport{},
 			&artifact.ArtifactQualityProfile{},
 			&artifact.ArtifactQualityEnvSettings{},
 			&artifact.SpaceQualityPolicy{},

@@ -28,7 +28,7 @@ const refit = (nodeIds = null) => {
         padding: 0.2,
         duration: 220,
         maxZoom: props.nodeCount <= 4 ? 1 : 0.95,
-        minZoom: 0.45,
+        minZoom: 0.2,
       }
       if (nodeIds?.length) {
         fitView({ ...options, nodes: nodeIds })

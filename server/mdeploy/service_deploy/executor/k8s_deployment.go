@@ -36,17 +36,6 @@ func (K8sDeploymentExecutor) Execute(ctx context.Context, ec *ExecContext) (*Res
 	if ec == nil || ec.Unit == nil || ec.Deploy == nil {
 		return nil, fmt.Errorf("context required")
 	}
-	digest := ""
-	if ec.Deploy != nil && ec.Deploy.EffectiveIntent() == servicedeploy.DEPLOY_INTENT_ROLLBACK {
-		digest = ec.Deploy.SnapshotDigest()
-	}
-	image := PinnedImage(ec.Deploy.ArtifactRef, ec.Deploy.ArtifactTag, digest)
-	if image == "" && ec.Unit != nil {
-		image = PinnedImage(ec.Unit.WorkloadSpec.ArtifactRef, ec.Unit.WorkloadSpec.ArtifactTag, "")
-	}
-	if image == "" {
-		return nil, fmt.Errorf("artifact image is required")
-	}
 
 	endpoint, cred, err := resolveRuntimeCredential(ctx, ec.Unit)
 	if err != nil {
@@ -62,6 +51,37 @@ func (K8sDeploymentExecutor) Execute(ctx context.Context, ec *ExecContext) (*Res
 
 	ns := k8sNamespace(ec.Unit)
 	name := k8sDeploymentName(ec.Unit)
+
+	// 蓝绿容量 +N/-N：只改副本，不碰镜像
+	if ec.Deploy.IsScaleOnlyDeploy() {
+		replicas := int32(0)
+		if ec.Unit.WorkloadSpec.Replicas != nil {
+			replicas = int32(*ec.Unit.WorkloadSpec.Replicas)
+		} else {
+			replicas = int32(ec.Unit.DesiredReplicas)
+		}
+		if err := cli.ScaleDeployment(ctx, ns, name, replicas); err != nil {
+			return nil, fmt.Errorf("scale deployment %s/%s to %d: %w", ns, name, replicas, err)
+		}
+		return &Result{
+			Status:  servicedeploy.DEPLOY_STATUS_SUCCESS,
+			Message: fmt.Sprintf("k8s deployment %s/%s scaled to %d (capacity only)", ns, name, replicas),
+			Done:    true,
+		}, nil
+	}
+
+	digest := ""
+	if ec.Deploy != nil {
+		digest = ec.Deploy.SnapshotDigest()
+	}
+	image := PinnedImage(ec.Deploy.ArtifactRef, ec.Deploy.ArtifactTag, digest)
+	if image == "" && ec.Unit != nil {
+		image = PinnedImage(ec.Unit.WorkloadSpec.ArtifactRef, ec.Unit.WorkloadSpec.ArtifactTag, "")
+	}
+	if image == "" {
+		return nil, fmt.Errorf("artifact image is required")
+	}
+
 	strategyType := appsv1.RollingUpdateDeploymentStrategyType
 	if ec.Deploy.Strategy == servicedeploy.STRATEGY_RECREATE {
 		strategyType = appsv1.RecreateDeploymentStrategyType

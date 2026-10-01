@@ -83,6 +83,25 @@ func TestBuildMenuTree_MemberHasDevelop(t *testing.T) {
 	if keys["SettingsSystem"] {
 		t.Fatal("member must not see settings")
 	}
+	leaf := map[string]bool{}
+	var walk func([]*MenuNode)
+	walk = func(nodes []*MenuNode) {
+		for _, n := range nodes {
+			if len(n.Children) == 0 {
+				leaf[n.Key] = true
+			} else {
+				walk(n.Children)
+			}
+		}
+	}
+	for _, s := range tree {
+		if s.Key == "OpsSystem" {
+			walk(s.Menus)
+		}
+	}
+	if !leaf["ReleaseSessionList"] || !leaf["ExecutionApprovalList"] {
+		t.Fatalf("ops release pack should show 发布会话 and 执行审批: %#v", leaf)
+	}
 }
 
 func TestBuildMenuTree_AgentReadIncludesGatewayBoard(t *testing.T) {

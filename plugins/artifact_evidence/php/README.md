@@ -17,3 +17,9 @@ docker build --pull=false -f php/php_unit_test/Dockerfile -t plugin_php_unit_tes
 docker build --pull=false -f php/php_coverage/Dockerfile -t plugin_php_coverage:latest .
 # php_sca 需 _tools/trivy（与 java_sca 相同）
 ```
+
+## 平台约束与自主报告
+
+**平台约束数据**：各插件按 kind 上报计数（用例、覆盖率、告警数）。`report_path` 是 PHPUnit、Clover、PHPStan 等工具输出，只用来算这些数。
+
+**自主报告**：`report_file` 有则只上传该文件；没有则插件自己生成 HTML。平台不解析报告正文。

@@ -7,22 +7,22 @@ import (
 )
 
 func TestFullLinkTrafficText(t *testing.T) {
-	full := []apprelease.MemberExecutionView{
-		{SessionId: "a", SessionStatus: "awaiting_user", CanaryWeight: 100},
-		{SessionId: "b", SessionStatus: "completed", CanaryWeight: 100},
+	reclaimed := []apprelease.MemberExecutionView{
+		{SessionId: "a", SessionStatus: "awaiting_user", CanaryWeight: 0},
+		{SessionId: "b", SessionStatus: "completed", CanaryWeight: 0},
 	}
-	if got := apprelease.FullLinkTrafficText("running", "canary", full); got != "已切全量" {
-		t.Fatalf("full canary: %s", got)
+	if got := apprelease.FullLinkTrafficText("running", "canary", reclaimed); got != "流量已在主版本槽" {
+		t.Fatalf("reclaimed canary: %s", got)
 	}
 	partial := []apprelease.MemberExecutionView{
 		{SessionId: "a", CanaryWeight: 20},
 		{SessionId: "b", CanaryWeight: 0},
 		{SessionId: "c", SessionStatus: "cancelled", CanaryWeight: 0},
 	}
-	if got := apprelease.FullLinkTrafficText("running", "canary", partial); got != "尚未切全量，最低权重 0%" {
+	if got := apprelease.FullLinkTrafficText("running", "canary", partial); got != "金丝雀放量中，最高权重 20%" {
 		t.Fatalf("partial: %s", got)
 	}
-	if got := apprelease.FullLinkTrafficText("completed", "canary", full); got != "已办结 · 已切全量" {
+	if got := apprelease.FullLinkTrafficText("completed", "canary", reclaimed); got != "已办结 · 流量已在主版本槽" {
 		t.Fatalf("closed: %s", got)
 	}
 	unopened := []apprelease.MemberExecutionView{{ServiceId: "s1"}}

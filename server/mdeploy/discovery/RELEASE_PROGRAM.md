@@ -50,7 +50,7 @@ type ReleaseProgram struct {
     // 成员：每个元素对应 1 个 ReleaseSession
     Members       []ProgramMember
 
-    // 可选：入口服务（仅该 lane 做 sync_gateway_tag，或 Program 级统一入口）
+    // 入口服务。白名单规则写在该 lane 的入口路由上
     EntryServiceId string
     EntryLaneId    string
 
@@ -102,7 +102,7 @@ failed      → session failed/cancelled
 | 生成 `release_tag` | ✅ 唯一来源 | 继承 Program（`SharedReleaseTag`） |
 | `deploy.roll` | ❌ | ✅ |
 | `switch_traffic` / `promote_weight` | ❌（可选「建议下一步」） | ✅ |
-| `sync_gateway_tag` | ✅ **入口 lane 一次**（或 Program 动作代发） | ✅ 单 session 仍可单独调 |
+| 入口白名单规则 | ✅ 写入入口路由上的规则，办结 / 取消时标记删除 | 灰度阶段写自己的规则。正式金丝雀 / 蓝绿不写。无条件 `sync_gateway_tag` 停用 |
 | `inject_preview` | 可选汇总 API | ✅ 现有 |
 | `complete` | ✅ **办结编排**（校验全部成员后批量 complete） | ✅ 办结单服务 |
 | Pipeline 挂起 | ✅ `release_program.open`（P3 插件） | ✅ `release_session.open`（现有） |
@@ -136,24 +136,24 @@ Phase 3（order=3）: 入口 gateway 对应 backend     → promote / switch
 
 行业上同一件事：MSE 泳道组把匹配条件配在分组上，入口网关匹配一次，下游只透传；Istio 把 header match 放在这次发布的 VirtualService，不放进每个 Deployment。Spinnaker 的流量规则也在编排视图里，不散落到每个 server group。
 
-因此工作台用一张「入口染色」卡看这件事，不在 Hero 上单挂一个同步按钮，也不让用户到每个会话再配一遍。选哪一种策略在独立页里改，卡上只留摘要和「写入入口」。发版单的环境卡只显示这次是不是全链路、染色摘要、有没有切到全量，以及「去全链路」。调权重、切流和名单都不在发版单上改。目录见 [traffic/DYE_STRATEGY.md](../traffic/DYE_STRATEGY.md)。
+因此工作台用一张「入口染色」卡看这件事。模式和 key 在网关上，本页只选 key、填这次的值。保存即写入入口路由的规则，卡上显示同步状态。发版单的环境卡只显示这次是不是全链路、染色摘要、有没有切到全量，以及「去全链路」。调权重、切流和名单都不在发版单上改。标签约束见 [traffic/DYE_STRATEGY.md](../traffic/DYE_STRATEGY.md)，名单与生命周期见 [gateway/DESIGN.md](../gateway/DESIGN.md) §9。
 
 | 项 | 谁定 | 本页怎么呈现 |
 |----|------|----------------|
-| Header 名 | 平台，`x-release-tag`（与流量 catalog 一致） | 只读。另起名字会和注册中心、应用透传对不齐 |
+| Header 名 | 平台，`x-release-tag` | 只读。另起名字会和注册中心、应用透传对不齐 |
 | 取值 | 本次 `release_tag` | 只读，可复制 `Header: 值` |
-| 写到哪 | 创建时指定的入口成员 | 只读展示。改入口等于换一条路由，不在进行中随手改 |
-| 策略 | 这次发布显式选择。未选择则不盖标 | 卡上是摘要。编辑走独立页，不在这张卡里填名单 |
-| 何时写入 | 人点「写入入口」，或办结时入口会话仍在则自动写 | 卡上的主操作。还没选策略时不可用 |
-| 清理 | 办结 / 取消 | 卡上状态变为已清理 |
+| 写到哪 | 创建时指定的入口路由 | 只读展示。改入口等于换一条路由，不在进行中随手改 |
+| 放行谁 | 网关当前模式下一个 key，加这次的值 | 独立页编辑。空名单不能保存。不选 key 则用网关默认 key，并记在规则上 |
+| 何时写入 | 保存即写入规则 | 卡上显示未生效到已删除。立即同步走 `/admit/sync` |
+| 清理 | 办结 / 取消时标记删除 | 全部实例确认后才是已删除。办结不再盖标 |
 
-用户 Id、IP、User-Agent、租户 Namespace 都只决定要不要盖 `x-release-tag`。盖标记是公共动作，策略不能另起头名。单服务灰度会话里的 Header 白名单仍只服务那一个服务，不写这条全链路标记。
+下游不再匹配名单，只认入口已经盖上的标签。同一个值与单会话重叠时以全链路为准；两条全链路抢同一个值则拒绝保存。
 
-| 策略 | 说明 |
+| 范围 | 说明 |
 |------|------|
-| **Entry 服务** | Program 指定 `entry_service_id` + `entry_lane_id`；`POST …/sync_entry_gateway` 对入口 Session 代发 `sync_gateway_tag` |
-| **Per-session** | 不属于全链路的会话仍可单独 `sync_gateway_tag`。全链路成员不再从会话盖标；入口只走工作台的染色计划 |
-| **办结清理** | 成员 Session `complete`/`cancel` 时清该 lane 的 `x-release-tag` |
+| **入口** | Program 指定 `entry_service_id` + `entry_lane_id`。规则写在该入口路由上 |
+| **成员会话** | 不再各写一份全链路名单，也不再单独 `sync_gateway_tag` |
+| **办结 / 取消** | 标记删除这条 Program 规则 |
 
 ---
 
@@ -166,9 +166,10 @@ Phase 3（order=3）: 入口 gateway 对应 backend     → promote / switch
 | POST | `/release_program` | 创建即 running（生成共享 tag + N 个 Session） |
 | GET | `/release_program` | 列表（按 env / status） |
 | GET | `/release_program/{id}` | 详情 + 成员矩阵（含 `next_hint`、`complete_block_reason`） |
-| POST | `/release_program/{id}/complete` | 办结编排；入口会话仍进行时自动 `sync_gateway_tag`；`force` 跳过未验证 |
+| POST | `/release_program/{id}/complete` | 办结编排并标记删除入口规则；`force` 跳过未验证。不再盖标 |
 | POST | `/release_program/{id}/cancel` | 取消编排 |
-| POST | `/release_program/{id}/sync_entry_gateway` | 入口网关染色 |
+| POST | `/release_program/{id}/admit/sync` | 立即同步入口白名单。确认前不会变成已生效 |
+| POST | `/release_program/{id}/sync_entry_gateway` | 已停用。不再无条件盖标 |
 
 > `draft` → `start`、追加成员 API 为二期产品化项；当前创建即开跑。
 
@@ -186,8 +187,8 @@ ReleaseSession 扩展（已有）：
 ├── 全链路发布（ReleaseProgram 列表）     ← 新的一级菜单
 │   ├── 新建：选环境 → 选成员（服务+泳道）→ 会话类型 → 创建
 │   └── 详情工作台（Hero + 成员矩阵）
-│       ├── 入口染色卡：策略摘要、标记、入口、状态、写入入口
-│       └── 染色策略（独立页）：下拉选策略，保存后回到工作台再写入
+│       ├── 入口染色卡：key、值的数量、标记、入口、同步状态
+│       └── 编辑（独立页）：选 key、填值，保存即写入规则
 │       ├── 总览：整体进度与办结门禁
 │       ├── 成员表：服务 | 泳道 | Session 状态 | 验证 | 快捷跳转 Session
 │       └── Hero 只留编排终态：办结 / 强制办结 / 取消

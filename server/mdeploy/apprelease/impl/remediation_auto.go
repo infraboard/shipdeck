@@ -103,6 +103,12 @@ func (i *ApplicationReleaseServiceImpl) runAutoBatchRemediation(
 			anyFailed = true
 			continue
 		}
+		baseline, err = i.formalRollbackDeploy(ctx, rem.Namespace, m.ServiceId, rem.EnvironmentId, baseline)
+		if err != nil {
+			m.Status = apprelease.MEMBER_REMEDIATION_FAILED
+			anyFailed = true
+			continue
+		}
 		hasDiff, err := remediationHasVersionDiff(ctx, rem.Namespace, baseline)
 		if err != nil {
 			m.Status = apprelease.MEMBER_REMEDIATION_FAILED

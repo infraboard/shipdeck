@@ -9,14 +9,12 @@ import (
 	"github.com/infraboard/shipdeck/server/mdeploy/apprelease"
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 	"github.com/infraboard/shipdeck/server/mdeploy/discovery"
-	releaseprogram "github.com/infraboard/shipdeck/server/mdeploy/release_program"
+	"github.com/infraboard/shipdeck/server/mdeploy/gateway"
 	"github.com/infraboard/shipdeck/server/mdeploy/release_program_notify"
 	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"
 	servicedeploy "github.com/infraboard/shipdeck/server/mdeploy/service_deploy"
 	mtraffic "github.com/infraboard/shipdeck/server/mdeploy/traffic"
-	"github.com/infraboard/shipdeck/server/mdeploy/traffic/dye"
 
-	"errors"
 	"github.com/infraboard/mcube/v2/exception"
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
 	"github.com/infraboard/mcube/v2/types"
@@ -30,6 +28,9 @@ func (i *ReleaseSessionServiceImpl) CreateReleaseSession(ctx context.Context, in
 	in.Normalize()
 	if err := in.Validate(); err != nil {
 		return nil, exception.NewBadRequest("参数校验错误: %s", err)
+	}
+	if err := releasesession.RejectStandaloneGray(in.SessionType, in.ReleasePhase); err != nil {
+		return nil, err
 	}
 	if err := i.assertNoActiveSessionOnLane(ctx, in.Namespace, in.ServiceId, in.EnvironmentId, in.LaneId, in.SessionType); err != nil {
 		return nil, err
@@ -56,6 +57,10 @@ func (i *ReleaseSessionServiceImpl) CreateReleaseSession(ctx context.Context, in
 	}
 
 	ins := releasesession.NewReleaseSession(in.CreateReleaseSessionSpec)
+	if len(in.RequiredPhases) > 0 {
+		ins.Progress.RequiredPhases = append([]string(nil), in.RequiredPhases...)
+		ins.Progress.FormalSessionType = strings.TrimSpace(in.FormalSessionType)
+	}
 	if discovery.SessionTypesWithReleaseTag(ins.SessionType) {
 		if tag := strings.TrimSpace(in.SharedReleaseTag); tag != "" {
 			ins.Progress.ReleaseTag = tag
@@ -66,6 +71,13 @@ func (i *ReleaseSessionServiceImpl) CreateReleaseSession(ctx context.Context, in
 	rp := strings.TrimSpace(in.ReleaseProgramId)
 	if rp != "" {
 		ins.Progress.ReleaseProgramId = rp
+	}
+	if ins.SessionType == releasesession.SESSION_BLUE_GREEN && strings.TrimSpace(ins.LaneId) != "" {
+		units, err := i.queryLaneUnits(ctx, in.Namespace, in.ServiceId, in.EnvironmentId, in.LaneId)
+		if err != nil {
+			return nil, err
+		}
+		releasesession.EnsureBaselinePrimary(ins, units)
 	}
 	ins.Message = "等待人工推进下一步"
 	if err := datasource.DBFromCtx(ctx).Create(ins).Error; err != nil {
@@ -190,7 +202,7 @@ func (i *ReleaseSessionServiceImpl) ExecuteSessionAction(ctx context.Context, in
 		out.Session = completed
 		return out, nil
 
-	case releasesession.ACTION_DEPLOY_ROLL, releasesession.ACTION_DEPLOY_CONFIG_ONLY:
+	case releasesession.ACTION_DEPLOY_ROLL, releasesession.ACTION_DEPLOY_CONFIG_ONLY, releasesession.ACTION_DEPLOY_SCALE:
 		deploy, err := i.actionDeployRoll(ctx, sess, in)
 		if err != nil {
 			return nil, err
@@ -238,11 +250,47 @@ func (i *ReleaseSessionServiceImpl) ExecuteSessionAction(ctx context.Context, in
 		out.TrafficOp = top
 		out.Session = i.enrichSessionDetail(ctx, sess)
 
+	case releasesession.ACTION_SYNC_CAPACITY_WEIGHTS:
+		if err := i.syncBlueGreenWeights(ctx, sess.Namespace, sess.Id, in.Operator, true); err != nil {
+			return nil, err
+		}
+		refreshed, err := i.getByID(ctx, sess.Id, sess.Namespace)
+		if err != nil {
+			return nil, err
+		}
+		out.Session = i.enrichSessionDetail(ctx, refreshed)
+
+	case releasesession.ACTION_SYNC_UNIT_RUNTIME:
+		if err := i.actionSyncUnitRuntime(ctx, sess, in.Operator); err != nil {
+			return nil, err
+		}
+		refreshed, err := i.getByID(ctx, sess.Id, sess.Namespace)
+		if err != nil {
+			return nil, err
+		}
+		out.Session = i.enrichSessionDetail(ctx, refreshed)
+
 	case releasesession.ACTION_ACK_VERIFY:
+		if strings.EqualFold(strings.TrimSpace(sess.ReleasePhase), "gray") {
+			ready := sess.Progress.WhitelistApplied || sess.Progress.AdmitStatus == gateway.AdmitStatusEffective
+			if !ready {
+				return nil, exception.NewBadRequest("白名单还没生效。先保存规则，等状态变成已生效，并在临时槽测通网关入口，再确认验证")
+			}
+			sess.Progress.GrayVerified = true
+		}
 		sess.Progress.Verified = true
 		sess.Progress.PhaseHint = "验证已通过"
 		sess.Progress.LastAction = string(in.Action)
 		sess.Message = "验证已确认"
+		ackTitle := "确认验证"
+		ackDetail := "验证已通过"
+		ackKey := "ack_verify"
+		if strings.EqualFold(strings.TrimSpace(sess.ReleasePhase), "gray") {
+			ackTitle = "确认验证 · 灰度"
+			ackDetail = "灰度验证已通过"
+			ackKey = "ack_verify:gray"
+		}
+		sess.Progress.AddProcessEvent(ackKey, ackTitle, ackDetail, time.Now())
 		if err := i.saveSession(ctx, sess); err != nil {
 			return nil, err
 		}
@@ -272,14 +320,51 @@ func (i *ReleaseSessionServiceImpl) CompleteReleaseSession(ctx context.Context, 
 		return nil, err
 	}
 	phaseName := strings.ToLower(strings.TrimSpace(sess.ReleasePhase))
-	if phaseName == string(apprelease.RELEASE_PHASE_GRAY) {
-		if err := apprelease.GrayPublishReady(sess.Progress.WhitelistApplied); err != nil {
+	if phaseName == string(apprelease.RELEASE_PHASE_PRE) {
+		if err := i.assertPrePhaseReady(ctx, sess); err != nil {
 			return nil, err
 		}
 	}
+	if phaseName == string(apprelease.RELEASE_PHASE_GRAY) {
+		hold, err := i.holdGrayUntilRuleDeleted(ctx, sess)
+		if err != nil {
+			return nil, err
+		}
+		if hold {
+			return i.enrichSessionDetail(ctx, sess), nil
+		}
+	}
+	closeDespitePhase := false
+	if phaseName == string(apprelease.RELEASE_PHASE_GRAY) && sess.Progress.GrayVerified {
+		ready, hasPair, reason, err := i.mainCutoverReady(ctx, sess)
+		if err != nil {
+			return nil, err
+		}
+		if hasPair && !ready {
+			return nil, exception.NewBadRequest("%s", reason)
+		}
+		closeDespitePhase = hasPair && ready
+	}
 	if phaseName == string(apprelease.RELEASE_PHASE_FORMAL) {
+		if strings.TrimSpace(string(sess.SessionType)) == "" {
+			return nil, exception.NewBadRequest("正式方式还没选。请在发版单上点「选择正式方式」，或走全链路")
+		}
+		if sess.SessionType == releasesession.SESSION_CANARY && !sess.Progress.Verified {
+			return nil, exception.NewBadRequest("请先确认验证（金丝雀小流量抽检通过后），再发布成功")
+		}
 		if err := apprelease.FormalPublishReady(string(sess.SessionType), sess.Progress.CanaryWeight, sess.Progress.ActiveSlotRole); err != nil {
 			return nil, err
+		}
+	}
+	if !closeDespitePhase {
+		if held, err := i.holdForNextPhase(ctx, sess, strings.TrimSpace(in.Operator)); err != nil {
+			return nil, err
+		} else if held {
+			refreshed, err := i.getByID(ctx, sess.Id, sess.Namespace)
+			if err != nil {
+				return nil, err
+			}
+			return i.enrichSessionDetail(ctx, refreshed), nil
 		}
 	}
 	now := time.Now()
@@ -293,7 +378,7 @@ func (i *ReleaseSessionServiceImpl) CompleteReleaseSession(ctx context.Context, 
 	sess.Progress.LastAction = string(releasesession.ACTION_COMPLETE)
 	i.refreshUnitSnapshots(ctx, sess)
 	i.clearGatewayReleaseTag(ctx, sess, in.Operator)
-	if phaseName != string(apprelease.RELEASE_PHASE_GRAY) {
+	if phaseName != string(apprelease.RELEASE_PHASE_GRAY) || closeDespitePhase {
 		if err := i.releaseEphemeralGrayUnit(ctx, sess, in.Operator); err != nil {
 			return nil, err
 		}
@@ -320,6 +405,12 @@ func (i *ReleaseSessionServiceImpl) CancelReleaseSession(ctx context.Context, in
 	}
 	if !sess.Status.IsActive() {
 		return nil, exception.NewBadRequest("release session %s is not active", sess.Id)
+	}
+	if _, err := i.markDeleteGrayAdmit(ctx, sess); err != nil {
+		return nil, err
+	}
+	if err := i.clearGrayTagSlot(ctx, sess); err != nil {
+		i.log.Warn().Err(err).Str("session_id", sess.Id).Msg("clear gray tag slot failed")
 	}
 	now := time.Now()
 	sess.Status = releasesession.SESSION_STATUS_CANCELLED
@@ -357,6 +448,12 @@ func (i *ReleaseSessionServiceImpl) FailReleaseSession(ctx context.Context, in *
 	if !sess.Status.IsActive() {
 		return nil, exception.NewBadRequest("release session %s is not active", sess.Id)
 	}
+	if _, err := i.markDeleteGrayAdmit(ctx, sess); err != nil {
+		return nil, err
+	}
+	if err := i.clearGrayTagSlot(ctx, sess); err != nil {
+		i.log.Warn().Err(err).Str("session_id", sess.Id).Msg("clear gray tag slot failed")
+	}
 	now := time.Now()
 	sess.Status = releasesession.SESSION_STATUS_FAILED
 	sess.UpdateAt = &now
@@ -386,11 +483,73 @@ func (i *ReleaseSessionServiceImpl) actionDeployRoll(ctx context.Context, sess *
 	if unitID == "" {
 		unitID = strings.TrimSpace(sess.DeployUnitId)
 	}
+	actionName := string(in.Action)
+	if actionName == "" {
+		actionName = "deploy.roll"
+	}
 	if unitID == "" {
-		return nil, exception.NewBadRequest("deploy_unit_id is required for deploy.roll")
+		return nil, exception.NewBadRequest("deploy_unit_id is required for %s", actionName)
 	}
 	if err := i.assertUnitInSession(ctx, sess, unitID); err != nil {
 		return nil, err
+	}
+
+	forceScaleOnly := in.Action == releasesession.ACTION_DEPLOY_SCALE
+	if forceScaleOnly {
+		if sess.SessionType != releasesession.SESSION_BLUE_GREEN {
+			return nil, exception.NewBadRequest("deploy.scale 仅用于蓝绿分批会话")
+		}
+		if in.TargetReplicas == nil {
+			return nil, exception.NewBadRequest("target_replicas is required for deploy.scale")
+		}
+	}
+
+	capacityOnly := false
+	var capacityRemark string
+	var prevDesired int
+	var desiredChanged bool
+	if sess.SessionType == releasesession.SESSION_BLUE_GREEN {
+		units, err := i.listLaneUnits(ctx, sess)
+		if err != nil {
+			return nil, err
+		}
+		releasesession.EnsureBaselinePrimary(sess, units)
+		primaryHint := releasesession.CapacityPrimaryHint(sess)
+		if in.TargetReplicas != nil {
+			if err := releasesession.ValidateBlueGreenCapacityChange(
+				units, unitID, *in.TargetReplicas, primaryHint, sess.Progress.BaselinePrimaryReplicas,
+			); err != nil {
+				return nil, err
+			}
+			capacityRemark = releasesession.BlueGreenCapacityRemark(units, unitID, *in.TargetReplicas, primaryHint)
+			// deploy.scale：永远只改副本。deploy.roll + target：对侧若尚未落地本场制品且正在扩容，才走带制品部署。
+			capacityOnly = true
+			if !forceScaleOnly && !releasesession.IsBlueGreenPrimaryUnit(units, unitID, primaryHint) {
+				var curDesired int
+				for _, u := range units {
+					if u != nil && u.Id == unitID {
+						curDesired = u.DesiredReplicas
+						break
+					}
+				}
+				if *in.TargetReplicas > curDesired {
+					liveID, _, _, err := i.resolveUnitLiveArtifact(ctx, unitID, sess.Namespace)
+					if err != nil {
+						return nil, err
+					}
+					pinned := strings.TrimSpace(sess.ArtifactId)
+					if pinned != "" && liveID != pinned {
+						capacityOnly = false // 对侧首次升本场版本：部署 + 扩容
+					}
+				}
+			}
+		} else if in.Action == releasesession.ACTION_DEPLOY_ROLL &&
+			releasesession.IsBlueGreenPrimaryUnit(units, unitID, primaryHint) {
+			return nil, exception.NewBadRequest("蓝绿分批：主版本侧只能 -N（须带 target_replicas），不能直接滚动升级本场制品")
+		}
+		if forceScaleOnly {
+			capacityOnly = true
+		}
 	}
 
 	spec := servicedeploy.CreateServiceDeploySpec{
@@ -403,9 +562,30 @@ func (i *ReleaseSessionServiceImpl) actionDeployRoll(ctx context.Context, sess *
 		ConfigReleaseNo:  firstConfigReleaseNo(in.ConfigReleaseNo, sess.ConfigReleaseNo),
 		Strategy:         in.Strategy,
 		StrategySpec:     in.StrategySpec,
-		Remark:           in.Remark,
+		Remark:           firstNonEmpty(in.Remark, capacityRemark),
 		BlueprintRunId:   sess.BlueprintRunId,
 		ReleaseSessionId: sess.Id,
+		ScaleOnly:        capacityOnly,
+	}
+	if capacityOnly {
+		// 纯扩缩：清空制品字段，避免误换镜像 / 误触质量门禁
+		spec.ArtifactId = ""
+		spec.ArtifactRef = ""
+		spec.ArtifactTag = ""
+		if strings.TrimSpace(spec.Remark) == "" {
+			spec.Remark = capacityRemark
+		}
+	} else if pinned := strings.TrimSpace(sess.ArtifactId); pinned != "" {
+		if got := strings.TrimSpace(in.ArtifactId); got != "" && got != pinned {
+			return nil, exception.NewBadRequest("本场制品已由发布会话固定，不能更换")
+		}
+		spec.ArtifactId = pinned
+		if tag := strings.TrimSpace(sess.ArtifactTag); tag != "" {
+			spec.ArtifactTag = tag
+		}
+		if ref := strings.TrimSpace(sess.ArtifactRef); ref != "" {
+			spec.ArtifactRef = ref
+		}
 	}
 	if src := strings.TrimSpace(in.DeploySource); src != "" {
 		spec.DeploySource = src
@@ -418,6 +598,7 @@ func (i *ReleaseSessionServiceImpl) actionDeployRoll(ctx context.Context, sess *
 	}
 	spec.BreakglassReason = in.BreakglassReason
 	if in.Action == releasesession.ACTION_DEPLOY_CONFIG_ONLY {
+		spec.ScaleOnly = false
 		spec.ArtifactId = ""
 		spec.ArtifactRef = ""
 		spec.ArtifactTag = ""
@@ -433,21 +614,98 @@ func (i *ReleaseSessionServiceImpl) actionDeployRoll(ctx context.Context, sess *
 		}
 	}
 
+	// 蓝绿容量：先写期望副本，再创建部署；失败则回滚期望。
+	if sess.SessionType == releasesession.SESSION_BLUE_GREEN && in.TargetReplicas != nil {
+		desc := deployunit.NewDescribeDeployUnitRequest(unitID)
+		desc.Namespace = sess.Namespace
+		curUnit, err := deployunit.GetService().DescribeDeployUnit(ctx, desc)
+		if err != nil {
+			return nil, err
+		}
+		if curUnit != nil {
+			prevDesired = curUnit.DesiredReplicas
+		}
+		if _, err := deployunit.GetService().SetDesiredReplicas(ctx, &deployunit.SetDesiredReplicasRequest{
+			DeployUnitId: unitID,
+			Namespace:    sess.Namespace,
+			Replicas:     *in.TargetReplicas,
+			UpdateBy:     in.Operator,
+		}); err != nil {
+			return nil, err
+		}
+		desiredChanged = true
+	}
+
 	req := &servicedeploy.CreateServiceDeployRequest{CreateServiceDeploySpec: spec}
 	deploy, err := servicedeploy.GetService().CreateServiceDeploy(ctx, req)
 	if err != nil {
+		if desiredChanged {
+			_, _ = deployunit.GetService().SetDesiredReplicas(ctx, &deployunit.SetDesiredReplicasRequest{
+				DeployUnitId: unitID,
+				Namespace:    sess.Namespace,
+				Replicas:     prevDesired,
+				UpdateBy:     in.Operator,
+			})
+		}
 		return nil, err
 	}
 
 	sess.Progress.DeployIds = append(sess.Progress.DeployIds, deploy.Id)
 	sess.Progress.LastAction = string(in.Action)
-	sess.Progress.PhaseHint = "已创建部署记录"
-	sess.Message = fmt.Sprintf("部署记录 %s 已创建", deploy.Id)
+	if capacityRemark != "" {
+		sess.Progress.PhaseHint = capacityRemark
+		sess.Message = capacityRemark
+	} else {
+		sess.Progress.PhaseHint = "已创建部署记录"
+		sess.Message = fmt.Sprintf("部署记录 %s 已创建", deploy.Id)
+	}
 	i.refreshUnitSnapshots(ctx, sess)
 	if err := i.saveSession(ctx, sess); err != nil {
 		return nil, err
 	}
 	return deploy, nil
+}
+
+// resolveUnitLiveArtifact 缩主侧用：优先工作负载钉死的制品，否则取该单元最近一次成功部署。
+func (i *ReleaseSessionServiceImpl) resolveUnitLiveArtifact(ctx context.Context, unitID, namespace string) (artifactID, artifactRef, artifactTag string, err error) {
+	desc := deployunit.NewDescribeDeployUnitRequest(unitID)
+	desc.Namespace = namespace
+	unit, err := deployunit.GetService().DescribeDeployUnit(ctx, desc)
+	if err != nil {
+		return "", "", "", err
+	}
+	if unit != nil {
+		artifactID = strings.TrimSpace(unit.WorkloadSpec.ArtifactId)
+		artifactRef = strings.TrimSpace(unit.WorkloadSpec.ArtifactRef)
+		artifactTag = strings.TrimSpace(unit.WorkloadSpec.ArtifactTag)
+		if artifactID != "" || artifactTag != "" {
+			return artifactID, artifactRef, artifactTag, nil
+		}
+	}
+	q := servicedeploy.NewQueryServiceDeployRequest()
+	q.Namespace = namespace
+	q.DeployUnitId = unitID
+	q.Status = servicedeploy.DEPLOY_STATUS_SUCCESS
+	q.PageSize = 5
+	set, err := servicedeploy.GetService().QueryServiceDeploy(ctx, q)
+	if err != nil {
+		return "", "", "", err
+	}
+	if set != nil {
+		for _, d := range set.Items {
+			if d == nil {
+				continue
+			}
+			id := strings.TrimSpace(d.ArtifactId)
+			tag := strings.TrimSpace(d.ArtifactTag)
+			ref := strings.TrimSpace(d.ArtifactRef)
+			if id == "" && tag == "" {
+				continue
+			}
+			return id, ref, tag, nil
+		}
+	}
+	return "", "", "", nil
 }
 
 func (i *ReleaseSessionServiceImpl) actionContinueBatch(ctx context.Context, sess *releasesession.ReleaseSession, in *releasesession.ExecuteSessionActionRequest) (*servicedeploy.ServiceDeploy, error) {
@@ -484,7 +742,7 @@ func (i *ReleaseSessionServiceImpl) actionContinueBatch(ctx context.Context, ses
 
 func (i *ReleaseSessionServiceImpl) actionSwitchTraffic(ctx context.Context, sess *releasesession.ReleaseSession, in *releasesession.ExecuteSessionActionRequest) (*mtraffic.TrafficOp, error) {
 	if strings.EqualFold(strings.TrimSpace(sess.ReleasePhase), "gray") {
-		return nil, exception.NewBadRequest("灰度阶段不切主流量。选定用户打到候选后即可办结，切流留在正式阶段")
+		return nil, exception.NewBadRequest("灰度阶段不切主流量。主版本在正式阶段发，这一步不关闭会话")
 	}
 	if sess.SessionType != releasesession.SESSION_BLUE_GREEN && sess.SessionType != releasesession.SESSION_GRAY {
 		return nil, exception.NewBadRequest("switch_traffic only for blue_green/gray session")
@@ -523,7 +781,8 @@ func (i *ReleaseSessionServiceImpl) actionSwitchTraffic(ctx context.Context, ses
 }
 
 func (i *ReleaseSessionServiceImpl) actionPromoteWeight(ctx context.Context, sess *releasesession.ReleaseSession, in *releasesession.ExecuteSessionActionRequest) (*mtraffic.TrafficOp, error) {
-	if sess.SessionType != releasesession.SESSION_CANARY {
+	grayCutover := strings.EqualFold(strings.TrimSpace(sess.ReleasePhase), "gray") && sess.Progress.GrayVerified
+	if sess.SessionType != releasesession.SESSION_CANARY && !grayCutover {
 		return nil, exception.NewBadRequest("promote_weight only for canary session")
 	}
 	var weight int
@@ -555,7 +814,11 @@ func (i *ReleaseSessionServiceImpl) actionPromoteWeight(ctx context.Context, ses
 	sess.Progress.CanaryWeight = weight
 	sess.Progress.TrafficOpIds = append(sess.Progress.TrafficOpIds, top.Id)
 	sess.Progress.LastAction = string(in.Action)
-	sess.Progress.PhaseHint = fmt.Sprintf("金丝雀权重 %d%%", weight)
+	if grayCutover {
+		sess.Progress.PhaseHint = fmt.Sprintf("主版本槽流量 %d%%", 100-weight)
+	} else {
+		sess.Progress.PhaseHint = fmt.Sprintf("金丝雀权重 %d%%", weight)
+	}
 	sess.Message = top.Message
 	i.refreshUnitSnapshots(ctx, sess)
 	if err := i.saveSession(ctx, sess); err != nil {
@@ -565,114 +828,11 @@ func (i *ReleaseSessionServiceImpl) actionPromoteWeight(ctx context.Context, ses
 }
 
 func (i *ReleaseSessionServiceImpl) actionApplyWhitelist(ctx context.Context, sess *releasesession.ReleaseSession, in *releasesession.ExecuteSessionActionRequest) (*mtraffic.TrafficOp, error) {
-	if sess.SessionType != releasesession.SESSION_GRAY {
-		return nil, exception.NewBadRequest("apply_whitelist only for gray session")
-	}
-	top, err := mtraffic.GetService().ApplyWhitelist(ctx, &mtraffic.ApplyWhitelistRequest{
-		Namespace:        sess.Namespace,
-		ServiceId:        sess.ServiceId,
-		EnvironmentId:    sess.EnvironmentId,
-		LaneId:           sess.LaneId,
-		Whitelist:        in.Whitelist,
-		GrayDeployUnitId: sess.Progress.EphemeralGrayUnitId,
-		ReleaseSessionId: sess.Id,
-		Operator:         in.Operator,
-		Remark:           in.Remark,
-	})
-	if err != nil {
-		return nil, err
-	}
-	sess.Progress.TrafficOpIds = append(sess.Progress.TrafficOpIds, top.Id)
-	sess.Progress.LastAction = string(in.Action)
-	sess.Progress.WhitelistApplied = true
-	sess.Progress.PhaseHint = "选定用户已打到候选"
-	sess.Message = top.Message
-	i.refreshUnitSnapshots(ctx, sess)
-	if err := i.saveSession(ctx, sess); err != nil {
-		return nil, err
-	}
-	return top, nil
-}
-
-// programEntryDye 全链路入口盖标只认 Program 上的染色计划，忽略会话请求里自带的策略。
-func (i *ReleaseSessionServiceImpl) programEntryDye(ctx context.Context, sess *releasesession.ReleaseSession) (*dye.Policy, error) {
-	programID := sess.ProgramID()
-	var program releaseprogram.ReleaseProgram
-	q := datasource.DBFromCtx(ctx).Where("id = ?", programID)
-	if ns := strings.TrimSpace(sess.Namespace); ns != "" {
-		q = q.Where("namespace = ?", ns)
-	}
-	if err := q.First(&program).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, exception.NewBadRequest("所属全链路不存在，不能在会话里盖标")
-		}
-		return nil, err
-	}
-	if releaseprogram.FindEntrySessionID(&program) != sess.Id {
-		return nil, exception.NewBadRequest("全链路只在入口盖标，请到全链路工作台写入")
-	}
-	if program.DyePolicy == nil {
-		return nil, exception.NewBadRequest("还没有选择染色策略")
-	}
-	policy := *program.DyePolicy
-	policy.Normalize()
-	if policy.Mode == "" {
-		return nil, exception.NewBadRequest("还没有选择染色策略")
-	}
-	return &policy, nil
+	return nil, exception.NewBadRequest("会话里的 UID 白名单已停用。请在灰度阶段把放行值写入网关规则")
 }
 
 func (i *ReleaseSessionServiceImpl) actionSyncGatewayTag(ctx context.Context, sess *releasesession.ReleaseSession, in *releasesession.ExecuteSessionActionRequest) (*mtraffic.TrafficOp, error) {
-	if !discovery.SessionTypesWithReleaseTag(sess.SessionType) {
-		return nil, exception.NewBadRequest("sync_gateway_tag only for canary/gray/blue_green session")
-	}
-	tag := strings.TrimSpace(sess.Progress.ReleaseTag)
-	if tag == "" {
-		return nil, exception.NewBadRequest("release_tag is empty")
-	}
-	if strings.TrimSpace(sess.LaneId) == "" {
-		return nil, exception.NewBadRequest("lane_id is required for sync_gateway_tag")
-	}
-	dyePolicy := in.Dye
-	if sess.ProgramID() != "" {
-		var planErr error
-		dyePolicy, planErr = i.programEntryDye(ctx, sess)
-		if planErr != nil {
-			return nil, planErr
-		}
-	}
-	top, err := mtraffic.GetService().SyncGatewayReleaseTag(ctx, &mtraffic.SyncGatewayReleaseTagRequest{
-		Namespace:        sess.Namespace,
-		ServiceId:        sess.ServiceId,
-		EnvironmentId:    sess.EnvironmentId,
-		LaneId:           sess.LaneId,
-		ReleaseTag:       tag,
-		ReleaseSessionId: sess.Id,
-		Operator:         in.Operator,
-		Remark:           in.Remark,
-		Dye:              dyePolicy,
-	})
-	if err != nil {
-		return nil, err
-	}
-	sess.Progress.GatewayTagSynced = top.Executed
-	if !top.Executed {
-		sess.Progress.PhaseHint = "网关染色已登记（未执行 adapter）"
-	} else if dyePolicy != nil && dyePolicy.Mode == dye.ModeMatch {
-		sess.Progress.PhaseHint = "网关入口已按准入盖染色 Header"
-	} else if dyePolicy != nil && dyePolicy.Mode == dye.ModeNone {
-		sess.Progress.PhaseHint = "网关入口未盖染色 Header"
-	} else {
-		sess.Progress.PhaseHint = "网关入口已注入染色 Header"
-	}
-	sess.Progress.TrafficOpIds = append(sess.Progress.TrafficOpIds, top.Id)
-	sess.Progress.LastAction = string(in.Action)
-	sess.Message = top.Message
-	i.refreshUnitSnapshots(ctx, sess)
-	if err := i.saveSession(ctx, sess); err != nil {
-		return nil, err
-	}
-	return top, nil
+	return nil, exception.NewBadRequest("无条件盖标已停用。命中网关白名单规则后才会写 x-release-tag")
 }
 
 func (i *ReleaseSessionServiceImpl) clearGatewayReleaseTag(ctx context.Context, sess *releasesession.ReleaseSession, operator string) {
@@ -925,7 +1085,66 @@ func (i *ReleaseSessionServiceImpl) enrichSession(sess *releasesession.ReleaseSe
 func (i *ReleaseSessionServiceImpl) enrichSessionDetail(ctx context.Context, sess *releasesession.ReleaseSession) *releasesession.ReleaseSession {
 	out := i.enrichSession(sess)
 	i.hydrateVisibility(ctx, out)
+	i.maybeBackfillBlueGreenBaseline(ctx, out)
+	i.attachGrayAdmit(ctx, out)
+	i.ensureGrayProcessEvents(ctx, out)
 	return out
+}
+
+// ensureGrayProcessEvents 把已经发生、但过程里还没有的灰度步骤补上。确认验证早于过程账本时，用规则删除时间往前排。
+func (i *ReleaseSessionServiceImpl) ensureGrayProcessEvents(ctx context.Context, sess *releasesession.ReleaseSession) {
+	if sess == nil || !sess.Progress.GrayVerified {
+		return
+	}
+	rule, _ := i.sessionAdmitRule(ctx, sess)
+	ackAt := time.Now()
+	deletedAt := time.Time{}
+	if rule != nil && rule.DeletedAt != nil && !rule.DeletedAt.IsZero() {
+		deletedAt = *rule.DeletedAt
+		ackAt = deletedAt.Add(-time.Minute)
+	}
+	changed := false
+	if sess.Progress.AddProcessEvent("whitelist_effective", "白名单已生效", "命中后按标签进入临时槽", ackAt.Add(-time.Minute)) {
+		changed = true
+	}
+	if sess.Progress.AddProcessEvent("ack_verify:gray", "确认验证 · 灰度", "灰度验证已通过", ackAt) {
+		changed = true
+	}
+	if strings.EqualFold(sess.Progress.AdmitStatus, gateway.AdmitStatusDeleted) || (rule != nil && rule.Status == gateway.AdmitStatusDeleted) {
+		at := deletedAt
+		if at.IsZero() {
+			at = time.Now()
+		}
+		if sess.Progress.AddProcessEvent("whitelist_deleted", "白名单已删除", "带标请求不再进入临时槽", at) {
+			changed = true
+		}
+	}
+	if changed {
+		_ = i.saveSession(ctx, sess)
+	}
+}
+
+func (i *ReleaseSessionServiceImpl) maybeBackfillBlueGreenBaseline(ctx context.Context, sess *releasesession.ReleaseSession) {
+	if sess == nil || sess.SessionType != releasesession.SESSION_BLUE_GREEN || !sess.Status.IsActive() {
+		return
+	}
+	units, err := i.listLaneUnits(ctx, sess)
+	if err != nil || len(units) == 0 {
+		return
+	}
+	changed := false
+	before := strings.TrimSpace(sess.Progress.BaselinePrimarySlotRole)
+	if before == "" {
+		releasesession.EnsureBaselinePrimary(sess, units)
+		changed = strings.TrimSpace(sess.Progress.BaselinePrimarySlotRole) != ""
+	}
+	if releasesession.ReconcileBaselinePrimary(sess, units) {
+		changed = true
+	}
+	if !changed {
+		return
+	}
+	_ = i.saveSession(ctx, sess)
 }
 
 func normalizeSessionProgress(sess *releasesession.ReleaseSession) {

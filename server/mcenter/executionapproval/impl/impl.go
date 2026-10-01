@@ -79,12 +79,13 @@ func (i *ServiceImpl) Create(ctx context.Context, in *executionapproval.CreateRe
 	ins.ActorName = in.ActorName
 	ins.CredentialKind = in.CredentialKind
 	ins.CredentialID = in.CredentialID
+	ins.OriginPath = executionapproval.SanitizeOriginPath(in.OriginPath)
 	ins.ExpireAt = time.Now().Add(time.Duration(ttl) * time.Second)
 
 	if err := datasource.DBFromCtx(ctx).Create(ins).Error; err != nil {
 		return nil, err
 	}
-	ins.DeepLink = channel.DefaultWebPath(0, ins.Id)
+	ins.DeepLink = channel.DefaultWebPath(ins.Id)
 	links := channel.NotifyAll(ctx, &channel.NotifyRequest{
 		Pending: ins,
 		WebPath: ins.DeepLink,
@@ -145,6 +146,75 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+func (i *ServiceImpl) actorView(ctx context.Context, in *executionapproval.ActorRequest) (*executionapproval.PendingExecution, error) {
+	if in == nil || in.Id == 0 {
+		return nil, exception.NewBadRequest("id is required")
+	}
+	actorID := strings.TrimSpace(in.ActorID)
+	if actorID == "" {
+		return nil, exception.NewUnauthorized("请先登录")
+	}
+	ins, err := i.load(ctx, in.Id)
+	if err != nil {
+		return nil, err
+	}
+	i.expireIfNeeded(ctx, ins)
+	if strings.TrimSpace(ins.ActorID) != actorID {
+		return nil, exception.NewPermissionDeny("只有发起人可以查看或领取这次审批")
+	}
+	return ins, nil
+}
+
+func (i *ServiceImpl) DescribeForActor(ctx context.Context, in *executionapproval.ActorRequest) (*executionapproval.PendingExecution, error) {
+	ins, err := i.actorView(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	return ins.PublicView(), nil
+}
+
+func (i *ServiceImpl) ClaimTicketForActor(ctx context.Context, in *executionapproval.ActorRequest) (*executionapproval.PendingExecution, error) {
+	ins, err := i.actorView(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	if ins.Status != executionapproval.StatusApproved {
+		return nil, exception.NewBadRequest("审批尚未通过，还不能执行")
+	}
+	if strings.TrimSpace(ins.Ticket) == "" {
+		return nil, exception.NewBadRequest("审批票已失效")
+	}
+	return ins.PublicViewWithTicket(), nil
+}
+
+func (i *ServiceImpl) AbandonForActor(ctx context.Context, in *executionapproval.ActorRequest) (*executionapproval.PendingExecution, error) {
+	ins, err := i.actorView(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	if ins.Status != executionapproval.StatusApproved {
+		return nil, exception.NewBadRequest("只有已批准且尚未执行的申请可以放弃")
+	}
+	now := time.Now()
+	res := datasource.DBFromCtx(ctx).Model(&executionapproval.PendingExecution{}).
+		Where("id = ? AND status = ?", ins.Id, executionapproval.StatusApproved).
+		Updates(map[string]any{
+			"status":     executionapproval.StatusAbandoned,
+			"ticket":     "",
+			"updated_at": now,
+		})
+	if res.Error != nil {
+		return nil, res.Error
+	}
+	if res.RowsAffected == 0 {
+		return nil, exception.NewBadRequest("审批票已执行或已放弃")
+	}
+	ins.Status = executionapproval.StatusAbandoned
+	ins.Ticket = ""
+	ins.UpdatedAt = &now
+	return ins.PublicView(), nil
 }
 
 func (i *ServiceImpl) Describe(ctx context.Context, in *executionapproval.DescribeRequest) (*executionapproval.PendingExecution, error) {
@@ -324,4 +394,3 @@ func (i *ServiceImpl) expireIfNeeded(ctx context.Context, ins *executionapproval
 		ins.Ticket = ""
 	}
 }
-

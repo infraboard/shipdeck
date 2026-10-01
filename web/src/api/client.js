@@ -80,6 +80,17 @@ client.interceptors.request.use((config) => {
   if (accessToken) {
     config.headers.Authorization = `Bearer ${accessToken}`
   }
+  const method = String(config.method || 'get').toLowerCase()
+  if (method !== 'get' && method !== 'head' && typeof window !== 'undefined') {
+    const origin = `${window.location.pathname || ''}${window.location.search || ''}`
+    if (
+      origin.startsWith('/') &&
+      !origin.startsWith('//') &&
+      !config.headers?.['X-Execution-Origin']
+    ) {
+      config.headers['X-Execution-Origin'] = origin.slice(0, 512)
+    }
+  }
   return config
 })
 

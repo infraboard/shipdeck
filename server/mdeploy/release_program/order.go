@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/infraboard/shipdeck/server/mdeploy/gateway"
+
 	"github.com/infraboard/mcube/v2/exception"
 )
 
@@ -56,7 +58,6 @@ func ComputeCompleteBlockReason(members []ProgramMemberProgress, force bool) str
 		}
 		return fmt.Sprintf("仍有 %d 个成员未验证，请先在各发布会话内完成验证", len(pending))
 	}
-	// x-release-tag 不是办结硬门：入口会话仍进行时 complete 会自动注入；成员已办结则无法再注入，也不再卡住。
 	return ""
 }
 
@@ -78,8 +79,17 @@ func ComputeMemberNextHint(m ProgramMemberProgress, isEntry bool) string {
 	case MEMBER_STATUS_CANCELLED:
 		return "已取消"
 	case MEMBER_STATUS_VERIFIED:
-		if isEntry && !m.GatewayTagSynced {
-			return "入口已验证；办结时将自动注入 x-release-tag，也可先同步以便观察带标流量"
+		if isEntry {
+			switch m.AdmitStatus {
+			case gateway.AdmitStatusEffective:
+				return "已验证。入口规则已生效，办结时会标记删除"
+			case gateway.AdmitStatusDeletePending:
+				return "已验证。入口规则还在等插件确认删除"
+			case "":
+				return "已验证。入口白名单还没保存，带标流量不会出现"
+			default:
+				return "已验证。入口规则还没生效，可先立即同步"
+			}
 		}
 		return "已验证，等待办结全链路"
 	default:

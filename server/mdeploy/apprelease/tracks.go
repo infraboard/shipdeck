@@ -24,7 +24,7 @@ func NormalizeTrackStep(step TRACK_STEP) (TRACK_STEP, error) {
 	switch s {
 	case "", TRACK_STEP_STAGE:
 		return TRACK_STEP_STAGE, nil
-	case TRACK_STEP_GRAY, TRACK_STEP_FORMAL:
+	case TRACK_STEP_PRE, TRACK_STEP_GRAY, TRACK_STEP_FORMAL:
 		return s, nil
 	default:
 		return "", exception.NewBadRequest("invalid track step %q", step)
@@ -104,7 +104,27 @@ func AssertRequiredTracksReady(stage *ReleaseStage) error {
 		}
 		return nil
 	}
-	return assertRequiredTrackSlice(stage.Tracks, "")
+	tracks := stage.Tracks
+	if len(stage.RequiredPhases) > 0 {
+		tracks = formalPurposeTracks(stage.Tracks)
+	}
+	return assertRequiredTrackSlice(tracks, "")
+}
+
+// formalPurposeTracks 环境通过只看正式用途。预发、灰度的必选轨挡住的是下一波次。
+func formalPurposeTracks(tracks []ReleaseStageTrack) []ReleaseStageTrack {
+	out := make([]ReleaseStageTrack, 0, len(tracks))
+	for _, track := range tracks {
+		step, err := NormalizeTrackStep(track.Step)
+		if err != nil {
+			continue
+		}
+		if step == TRACK_STEP_PRE || step == TRACK_STEP_GRAY {
+			continue
+		}
+		out = append(out, track)
+	}
+	return out
 }
 
 func assertRequiredTrackSlice(tracks []ReleaseStageTrack, phaseLabel string) error {
@@ -264,35 +284,143 @@ func ResetStageTracksOnRetreat(tracks []ReleaseStageTrack) []ReleaseStageTrack {
 }
 
 // ApplyTrackDecision 更新单轨决裁。
-func ApplyTrackDecision(tracks []ReleaseStageTrack, trackKey string, status TRACK_STATUS, operator, remark string) ([]ReleaseStageTrack, error) {
-	key := strings.TrimSpace(trackKey)
-	if key == "" {
-		return nil, exception.NewBadRequest("track_key is required")
-	}
+// phased 为真时列表已经按环境内阶段切开，只按 track_key。
+// 否则 purpose（pre|gray|formal）用来区分同一检查的多行；留空且只有一行时命中那一行。
+func ApplyTrackDecision(tracks []ReleaseStageTrack, trackKey, purpose string, phased bool, status TRACK_STATUS, operator, remark string) ([]ReleaseStageTrack, error) {
 	switch status {
 	case TRACK_STATUS_PASSED, TRACK_STATUS_FAILED, TRACK_STATUS_SKIPPED:
 	default:
 		return nil, exception.NewBadRequest("decide status must be passed|failed|skipped")
 	}
-	found := false
+	idx, err := FindStageTrack(tracks, trackKey, purpose, phased)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]ReleaseStageTrack, len(tracks))
 	copy(out, tracks)
 	now := time.Now()
-	for i := range out {
-		if out[i].TrackKey != key {
-			continue
-		}
-		found = true
-		out[i].Status = status
-		out[i].DecidedBy = strings.TrimSpace(operator)
-		out[i].DecidedAt = &now
-		if r := strings.TrimSpace(remark); r != "" {
-			out[i].Note = r
-		}
-		break
-	}
-	if !found {
-		return nil, exception.NewBadRequest("track %q not found on stage", key)
+	out[idx].Status = status
+	out[idx].DecidedBy = strings.TrimSpace(operator)
+	out[idx].DecidedAt = &now
+	if r := strings.TrimSpace(remark); r != "" {
+		out[idx].Note = r
 	}
 	return out, nil
+}
+
+// FindStageTrack 在已经选好的轨列表里定位一行。
+func FindStageTrack(tracks []ReleaseStageTrack, trackKey, purpose string, phased bool) (int, error) {
+	key := strings.TrimSpace(trackKey)
+	if key == "" {
+		return -1, exception.NewBadRequest("track_key is required")
+	}
+	purpose = strings.ToLower(strings.TrimSpace(purpose))
+	hits := make([]int, 0, 1)
+	for i := range tracks {
+		if tracks[i].TrackKey != key {
+			continue
+		}
+		if phased {
+			return i, nil
+		}
+		if purpose != "" && TrackPurpose(tracks[i].Step) != purpose {
+			continue
+		}
+		hits = append(hits, i)
+	}
+	if len(hits) == 1 {
+		return hits[0], nil
+	}
+	if len(hits) == 0 {
+		return -1, exception.NewBadRequest("track %q not found on stage", key)
+	}
+	return -1, exception.NewBadRequest("track %q 有多条，请带上用途", key)
+}
+
+// TrackPurpose 轨的用途。空和 stage 读作正式。
+func TrackPurpose(step TRACK_STEP) string {
+	normalized, err := NormalizeTrackStep(step)
+	if err != nil {
+		return string(TRACK_STEP_FORMAL)
+	}
+	switch normalized {
+	case TRACK_STEP_PRE:
+		return string(RELEASE_PHASE_PRE)
+	case TRACK_STEP_GRAY:
+		return string(RELEASE_PHASE_GRAY)
+	default:
+		return string(RELEASE_PHASE_FORMAL)
+	}
+}
+
+// BindingArtifactChanged 任一成员的制品 Id 变了，或成员集合变了。
+func BindingArtifactChanged(before, after []ServiceBinding) bool {
+	prev := map[string]string{}
+	for _, b := range before {
+		id := strings.TrimSpace(b.ServiceId)
+		if id == "" {
+			continue
+		}
+		prev[id] = strings.TrimSpace(b.ArtifactId)
+	}
+	seen := map[string]struct{}{}
+	for _, b := range after {
+		id := strings.TrimSpace(b.ServiceId)
+		if id == "" {
+			continue
+		}
+		seen[id] = struct{}{}
+		if prev[id] != strings.TrimSpace(b.ArtifactId) {
+			return true
+		}
+	}
+	for id := range prev {
+		if _, ok := seen[id]; !ok {
+			return true
+		}
+	}
+	return false
+}
+
+// InvalidateVerificationAfterArtifactChange 制品换了之后，旧的通过或失败不能再当成本次结论。
+// 已跳过保持跳过。已通过的阶段、已跳过的阶段、正在回滚的阶段不动。
+func InvalidateVerificationAfterArtifactChange(stage *ReleaseStage) {
+	if stage == nil {
+		return
+	}
+	switch stage.Status {
+	case STAGE_STATUS_PASSED, STAGE_STATUS_SKIPPED, STAGE_STATUS_ROLLING_BACK:
+		return
+	}
+	resetTracksForNewArtifact(&stage.Tracks)
+	for i := range stage.Phases {
+		resetTracksForNewArtifact(&stage.Phases[i].Tracks)
+		switch stage.Phases[i].Status {
+		case STAGE_STATUS_VERIFIED, STAGE_STATUS_PASSED:
+			stage.Phases[i].Status = STAGE_STATUS_RELEASING
+		}
+	}
+	if stage.Status == STAGE_STATUS_VERIFIED {
+		stage.Status = STAGE_STATUS_RELEASING
+		stage.VerifiedAt = nil
+	}
+}
+
+func resetTracksForNewArtifact(tracks *[]ReleaseStageTrack) {
+	if tracks == nil {
+		return
+	}
+	for i := range *tracks {
+		t := &(*tracks)[i]
+		if t.Status != TRACK_STATUS_PASSED && t.Status != TRACK_STATUS_FAILED {
+			continue
+		}
+		t.Status = TRACK_STATUS_PENDING
+		t.DecidedBy = ""
+		t.DecidedAt = nil
+		t.Note = "制品已更换，需要重新验证。下面的记录是上一轮的。"
+		for j := range t.Runs {
+			t.Runs[j].Superseded = true
+		}
+	}
 }

@@ -3,8 +3,25 @@ package releaseprogram_test
 import (
 	"testing"
 
+	"github.com/infraboard/shipdeck/server/mdeploy/gateway"
 	releaseprogram "github.com/infraboard/shipdeck/server/mdeploy/release_program"
 )
+
+func TestEntryAdmitNextHint(t *testing.T) {
+	hint := releaseprogram.ComputeMemberNextHint(releaseprogram.ProgramMemberProgress{
+		MemberStatus: releaseprogram.MEMBER_STATUS_VERIFIED,
+		AdmitStatus:  gateway.AdmitStatusEffective,
+	}, true)
+	if hint != "已验证。入口规则已生效，办结时会标记删除" {
+		t.Fatalf("hint=%s", hint)
+	}
+	empty := releaseprogram.ComputeMemberNextHint(releaseprogram.ProgramMemberProgress{
+		MemberStatus: releaseprogram.MEMBER_STATUS_VERIFIED,
+	}, true)
+	if empty != "已验证。入口白名单还没保存，带标流量不会出现" {
+		t.Fatalf("hint=%s", empty)
+	}
+}
 
 func TestAggregateProgramStatus(t *testing.T) {
 	members := []releaseprogram.ProgramMemberProgress{

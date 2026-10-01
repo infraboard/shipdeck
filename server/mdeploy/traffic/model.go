@@ -117,6 +117,47 @@ func (r *PromoteWeightRequest) Normalize() {
 	r.Remark = strings.TrimSpace(r.Remark)
 }
 
+// SyncBlueGreenFromReadyRequest 按泳道两侧 Ready 副本自动同步 Upstream 权重。
+type SyncBlueGreenFromReadyRequest struct {
+	Namespace        string `json:"namespace" description:"所属空间 code"`
+	ServiceId        string `json:"service_id" validate:"required" description:"服务 Id"`
+	EnvironmentId    string `json:"environment_id" validate:"required" description:"环境 Id"`
+	LaneId           string `json:"lane_id" validate:"required" description:"泳道 Id"`
+	PrimarySlotRole  string `json:"primary_slot_role,omitempty" description:"主版本侧 slot_role；空则取当前 is_active"`
+	OppositeSlotRole string `json:"opposite_slot_role,omitempty" description:"对侧 slot_role；空则自动推断"`
+	ReleaseSessionId string `json:"release_session_id,omitempty" description:"release session id"`
+	Operator         string `json:"-"`
+	Remark           string `json:"remark,omitempty" description:"备注"`
+}
+
+func (r *SyncBlueGreenFromReadyRequest) Validate() error {
+	if strings.TrimSpace(r.ServiceId) == "" {
+		return exception.NewBadRequest("service_id is required")
+	}
+	if strings.TrimSpace(r.EnvironmentId) == "" {
+		return exception.NewBadRequest("environment_id is required")
+	}
+	if strings.TrimSpace(r.LaneId) == "" {
+		return exception.NewBadRequest("lane_id is required")
+	}
+	return nil
+}
+
+func (r *SyncBlueGreenFromReadyRequest) Normalize() {
+	if r == nil {
+		return
+	}
+	r.Namespace = strings.TrimSpace(r.Namespace)
+	r.ServiceId = strings.TrimSpace(r.ServiceId)
+	r.EnvironmentId = strings.TrimSpace(r.EnvironmentId)
+	r.LaneId = strings.TrimSpace(r.LaneId)
+	r.PrimarySlotRole = strings.TrimSpace(r.PrimarySlotRole)
+	r.OppositeSlotRole = strings.TrimSpace(r.OppositeSlotRole)
+	r.ReleaseSessionId = strings.TrimSpace(r.ReleaseSessionId)
+	r.Operator = strings.TrimSpace(r.Operator)
+	r.Remark = strings.TrimSpace(r.Remark)
+}
+
 type RestoreServingKind string
 
 const (
@@ -296,6 +337,24 @@ type ObserveResult struct {
 	Weights            map[string]int `json:"weights" description:"weights"`
 	Executed           bool           `json:"executed" description:"executed"`
 	Message            string         `json:"message,omitempty" description:"说明信息"`
+}
+
+// InstallAdmitPluginRequest 把白名单插件挂到这条泳道的入口路由上。
+type InstallAdmitPluginRequest struct {
+	Namespace     string         `json:"namespace"`
+	ServiceId     string         `json:"service_id"`
+	EnvironmentId string         `json:"environment_id"`
+	LaneId        string         `json:"lane_id"`
+	Plugin        map[string]any `json:"plugin"`
+}
+
+type SelectReleaseTagSlotRequest struct {
+	Namespace        string `json:"namespace"`
+	ServiceId        string `json:"service_id"`
+	EnvironmentId    string `json:"environment_id"`
+	LaneId           string `json:"lane_id"`
+	GrayDeployUnitId string `json:"gray_deploy_unit_id,omitempty"`
+	ReleaseTag       string `json:"release_tag,omitempty"`
 }
 
 type ReleaseGrayRequest struct {

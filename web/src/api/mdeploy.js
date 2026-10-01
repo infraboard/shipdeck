@@ -5,8 +5,12 @@ const DC = '/api/devops-server/v1/deploy_config'
 const MDEPLOY_API = {
   DeployUnitList: (params) => client.get('/api/devops-server/v1/deploy_unit', { params }),
   DeployUnitDetail: (id) => client.get(`/api/devops-server/v1/deploy_unit/${id}`),
-  DeployUnitGatewayCheck: (id) =>
-    client.post(`/api/devops-server/v1/deploy_unit/${id}/gateway_check`, {}),
+  DeployUnitGatewayCheck: (id, data) =>
+    client.post(`/api/devops-server/v1/deploy_unit/${id}/gateway_check`, data || {}, {
+      // 网关 502/超时是这次探测的返回，留在弹窗里，不跳系统异常页。
+      skipErrorMessage: true,
+      timeout: 20000,
+    }),
   DeployUnitCatalog: () => client.get('/api/devops-server/v1/deploy_unit/catalog'),
   CreateDeployUnit: (data) => client.post('/api/devops-server/v1/deploy_unit', data),
   UpdateDeployUnit: (id, data) => client.put(`/api/devops-server/v1/deploy_unit/${id}`, data),
@@ -135,6 +139,18 @@ const MDEPLOY_API = {
   GatewayUpstreams: (id) => client.get(`/api/devops-server/v1/gateway/${id}/upstreams`),
   GatewayBindings: (id) => client.get(`/api/devops-server/v1/gateway/${id}/bindings`),
   GatewayMetrics: (id) => client.get(`/api/devops-server/v1/gateway/${id}/metrics`),
+  GatewayAdmit: (id) => client.get(`/api/devops-server/v1/gateway/${id}/admit`),
+  GatewayAdmitRule: (id, ruleId) => client.get(`/api/devops-server/v1/gateway/${id}/admit/rules/${ruleId}`),
+  SaveGatewayAdmit: (id, data) => client.put(`/api/devops-server/v1/gateway/${id}/admit`, data),
+  SyncGatewayAdmit: (id) => client.post(`/api/devops-server/v1/gateway/${id}/admit/sync`, {}),
+  ReleaseSessionAdmit: (id) => client.get(`/api/devops-server/v1/release_session/${id}/admit`),
+  SaveReleaseSessionAdmit: (id, data) => client.put(`/api/devops-server/v1/release_session/${id}/admit`, data),
+  DeleteReleaseSessionAdmit: (id) => client.delete(`/api/devops-server/v1/release_session/${id}/admit`),
+  SyncReleaseSessionAdmit: (id) => client.post(`/api/devops-server/v1/release_session/${id}/admit/sync`, {}),
+  ReleaseProgramAdmit: (id) => client.get(`/api/devops-server/v1/release_program/${id}/admit`),
+  SaveReleaseProgramAdmit: (id, data) => client.put(`/api/devops-server/v1/release_program/${id}/admit`, data),
+  DeleteReleaseProgramAdmit: (id) => client.delete(`/api/devops-server/v1/release_program/${id}/admit`),
+  SyncReleaseProgramAdmit: (id) => client.post(`/api/devops-server/v1/release_program/${id}/admit/sync`, {}),
 
   DiscoveryCatalog: () => client.get('/api/devops-server/v1/discovery/catalog'),
   DiscoveryRegistries: (environmentId) =>

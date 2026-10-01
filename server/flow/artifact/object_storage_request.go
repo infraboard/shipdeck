@@ -76,6 +76,7 @@ type GetEvidenceReportURLRequest struct {
 	EvidenceID string `json:"evidence_id" validate:"required" description:"证据 Id"`
 	Namespace  string `json:"namespace" description:"空间（权限上下文）"`
 	Mode       string `json:"mode" description:"redirect|proxy 偏好，默认 proxy 语义由 HTTP 路径区分"`
+	Name       string `json:"name" description:"报告稳定键；空则打开主报告"`
 }
 
 func (r *GetEvidenceReportURLRequest) Normalize() {
@@ -85,6 +86,7 @@ func (r *GetEvidenceReportURLRequest) Normalize() {
 	r.EvidenceID = strings.TrimSpace(r.EvidenceID)
 	r.Namespace = strings.TrimSpace(r.Namespace)
 	r.Mode = strings.ToLower(strings.TrimSpace(r.Mode))
+	r.Name = strings.ToLower(strings.TrimSpace(r.Name))
 }
 
 func (r *GetEvidenceReportURLRequest) Validate() error {

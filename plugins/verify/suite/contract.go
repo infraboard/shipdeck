@@ -8,11 +8,13 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// TrackContract 仓库契约里的一条。平台不保存这里的命令。
+// TrackContract 仓库契约里的一条。平台不保存这里的命令，也不解析报告正文。
 type TrackContract struct {
 	Command  string   `yaml:"command"`
 	NeedsURL bool     `yaml:"needs_url"`
 	Secrets  []string `yaml:"secrets"`
+	// Report 套件自己的报告文件，相对套件目录。空则只认 report.html / report.md / report.txt。
+	Report string `yaml:"report"`
 }
 
 type verifyFile struct {
@@ -44,6 +46,12 @@ func ParseContract(raw []byte) (map[string]TrackContract, error) {
 		item.Command = strings.TrimSpace(item.Command)
 		if strings.Contains(item.Command, "\n") {
 			return nil, fmt.Errorf("track %s command must be one line", kind)
+		}
+		item.Report = strings.TrimSpace(item.Report)
+		if item.Report != "" {
+			if strings.HasPrefix(item.Report, "/") || strings.Contains(item.Report, "..") || strings.Contains(item.Report, "\\") {
+				return nil, fmt.Errorf("track %s report must be a relative file inside the suite directory", kind)
+			}
 		}
 		names := make([]string, 0, len(item.Secrets))
 		seen := map[string]struct{}{}

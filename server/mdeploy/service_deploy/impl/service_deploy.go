@@ -2,6 +2,7 @@ package impl
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"strings"
@@ -67,7 +68,7 @@ func (i *ServiceDeployServiceImpl) CreateServiceDeploy(ctx context.Context, in *
 			return nil, exception.NewBadRequest("该记录没有钉住的制品 digest，不能作为回滚目标")
 		}
 	}
-	if in.DeployIntent != servicedeploy.DEPLOY_INTENT_ROLLBACK {
+	if in.DeployIntent != servicedeploy.DEPLOY_INTENT_ROLLBACK && !in.IsScaleOnly() {
 		if err := i.requireArtifactQualityGate(ctx, unit, in); err != nil {
 			return nil, err
 		}
@@ -79,7 +80,7 @@ func (i *ServiceDeployServiceImpl) CreateServiceDeploy(ctx context.Context, in *
 	if err := i.requireDeployControl(ctx, unit, in); err != nil {
 		return nil, err
 	}
-	if in.DeployIntent != servicedeploy.DEPLOY_INTENT_ROLLBACK {
+	if in.DeployIntent != servicedeploy.DEPLOY_INTENT_ROLLBACK && !in.IsScaleOnly() {
 		if err := i.requireConfigPolicy(ctx, unit, in); err != nil {
 			return nil, err
 		}
@@ -88,7 +89,7 @@ func (i *ServiceDeployServiceImpl) CreateServiceDeploy(ctx context.Context, in *
 		return nil, err
 	}
 
-	if in.DeployIntent != servicedeploy.DEPLOY_INTENT_ROLLBACK {
+	if in.DeployIntent != servicedeploy.DEPLOY_INTENT_ROLLBACK && !in.IsScaleOnly() {
 		if rev := i.tryLoadConfigReleaseNo(ctx, in.DeployUnitId, in.Namespace); rev != nil {
 			in.ConfigReleaseNo = rev
 			in.ConfigRevision = rev
@@ -118,6 +119,9 @@ func (i *ServiceDeployServiceImpl) CreateServiceDeploy(ctx context.Context, in *
 		"blueprint_run_id":   in.BlueprintRunId,
 		"breakglass_reason":  in.BreakglassReason,
 		"release_session_id": in.ReleaseSessionId,
+	}
+	if in.ScaleOnly {
+		ins.SpecSnapshot[servicedeploy.SpecKeyScaleOnly] = true
 	}
 	if in.DeployIntent == servicedeploy.DEPLOY_INTENT_ROLLBACK {
 		// 回滚禁止用 live 预览填 ConfigSnapshot（空 Pin 也不回落 live）
@@ -569,18 +573,24 @@ func (i *ServiceDeployServiceImpl) listInstanceKeys(ctx context.Context, deployU
 }
 
 func (i *ServiceDeployServiceImpl) patchUnitWorkload(ctx context.Context, unit *deployunit.DeployUnit, in *servicedeploy.CreateServiceDeployRequest) {
-	if in != nil && in.IsConfigOnlyDeploy() {
+	if unit == nil || in == nil || in.IsConfigOnlyDeploy() || in.IsScaleOnly() {
 		return
 	}
 	ws := unit.WorkloadSpec
 	ws.ArtifactId = in.ArtifactId
 	ws.ArtifactRef = in.ArtifactRef
 	ws.ArtifactTag = in.ArtifactTag
+	unit.WorkloadSpec = ws
+	raw, err := json.Marshal(ws)
+	if err != nil {
+		i.log.Warn().Msgf("patch unit workload marshal failed: %s", err)
+		return
+	}
 	now := time.Now()
-	err := datasource.DBFromCtx(ctx).Model(&deployunit.DeployUnit{}).
+	err = datasource.DBFromCtx(ctx).Model(&deployunit.DeployUnit{}).
 		Where("id = ?", unit.Id).
 		Updates(map[string]any{
-			"workload_spec": ws,
+			"workload_spec": string(raw),
 			"update_at":     &now,
 			"update_by":     in.CreateBy,
 		}).Error
@@ -612,6 +622,11 @@ func (i *ServiceDeployServiceImpl) resolveArtifactSelection(
 		if strings.TrimSpace(in.ArtifactId) == "" && strings.TrimSpace(in.ArtifactTag) == "" {
 			return "", "", "", "", "", exception.NewBadRequest("config-only deploy requires unit workload_spec to have a live artifact")
 		}
+	}
+
+	if in.IsScaleOnly() {
+		// 仅扩缩：不解析/不更换制品
+		return "", "", "", "", targetArch, nil
 	}
 
 	if aid := strings.TrimSpace(in.ArtifactId); aid != "" {

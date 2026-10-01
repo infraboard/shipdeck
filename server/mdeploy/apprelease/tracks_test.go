@@ -3,6 +3,7 @@ package apprelease_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/infraboard/shipdeck/server/mdeploy/apprelease"
 )
@@ -48,6 +49,20 @@ func TestAssertRequiredTracksReady(t *testing.T) {
 	if err := apprelease.AssertRequiredTracksReady(stage); err != nil {
 		t.Fatal(err)
 	}
+	phased := &apprelease.ReleaseStage{
+		RequiredPhases: []string{"pre", "gray", "formal"},
+		Tracks: []apprelease.ReleaseStageTrack{
+			{TrackKey: "e2e", Step: apprelease.TRACK_STEP_GRAY, Required: true, Status: apprelease.TRACK_STATUS_PENDING},
+			{TrackKey: "e2e", Step: apprelease.TRACK_STEP_FORMAL, Required: true, Status: apprelease.TRACK_STATUS_PASSED},
+		},
+	}
+	if err := apprelease.AssertRequiredTracksReady(phased); err != nil {
+		t.Fatal(err)
+	}
+	phased.Tracks[1].Status = apprelease.TRACK_STATUS_PENDING
+	if err := apprelease.AssertRequiredTracksReady(phased); err == nil {
+		t.Fatal("formal track still gates environment pass")
+	}
 }
 
 func TestNormalizeAndDecideTracks(t *testing.T) {
@@ -70,7 +85,7 @@ func TestNormalizeAndDecideTracks(t *testing.T) {
 		t.Fatal("unknown key")
 	}
 
-	decided, err := apprelease.ApplyTrackDecision(tracks, "loadtest", apprelease.TRACK_STATUS_PASSED, "alice", "ok")
+	decided, err := apprelease.ApplyTrackDecision(tracks, "loadtest", "", false, apprelease.TRACK_STATUS_PASSED, "alice", "ok")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,6 +101,27 @@ func TestNormalizeAndDecideTracks(t *testing.T) {
 	}
 	if hit.Note != "ok" {
 		t.Fatalf("note=%q", hit.Note)
+	}
+}
+
+func TestFindStageTrackPurpose(t *testing.T) {
+	tracks := []apprelease.ReleaseStageTrack{
+		{TrackKey: "e2e", Step: apprelease.TRACK_STEP_GRAY},
+		{TrackKey: "e2e", Step: apprelease.TRACK_STEP_FORMAL},
+	}
+	gray, err := apprelease.FindStageTrack(tracks, "e2e", "gray", false)
+	if err != nil || gray != 0 {
+		t.Fatalf("gray idx=%d err=%v", gray, err)
+	}
+	formal, err := apprelease.FindStageTrack(tracks, "e2e", "formal", false)
+	if err != nil || formal != 1 {
+		t.Fatalf("formal idx=%d err=%v", formal, err)
+	}
+	if _, err := apprelease.FindStageTrack(tracks, "e2e", "", false); err == nil {
+		t.Fatal("ambiguous key must name a purpose")
+	}
+	if idx, err := apprelease.FindStageTrack(tracks, "e2e", "", true); err != nil || idx != 0 {
+		t.Fatalf("phased list uses the first key: idx=%d err=%v", idx, err)
 	}
 }
 
@@ -169,5 +205,34 @@ func TestResetStageTracksOnRetreat(t *testing.T) {
 	}
 	if !strings.EqualFold(string(out[0].TrackKey), "e2e") {
 		t.Fatal("key changed")
+	}
+}
+
+func TestInvalidateVerificationAfterArtifactChange(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	stage := &apprelease.ReleaseStage{
+		Status:     apprelease.STAGE_STATUS_VERIFIED,
+		VerifiedAt: &now,
+		Tracks: []apprelease.ReleaseStageTrack{
+			{TrackKey: "e2e", Status: apprelease.TRACK_STATUS_PASSED, Runs: []apprelease.TrackRun{{Subject: "app", Status: "passed"}}},
+			{TrackKey: "loadtest", Status: apprelease.TRACK_STATUS_SKIPPED},
+		},
+	}
+	if apprelease.BindingArtifactChanged(
+		[]apprelease.ServiceBinding{{ServiceId: "svc", ArtifactId: "old"}},
+		[]apprelease.ServiceBinding{{ServiceId: "svc", ArtifactId: "old"}},
+	) {
+		t.Fatal("same artifact should not count as changed")
+	}
+	apprelease.InvalidateVerificationAfterArtifactChange(stage)
+	if stage.Status != apprelease.STAGE_STATUS_RELEASING || stage.VerifiedAt != nil {
+		t.Fatalf("stage %+v", stage.Status)
+	}
+	if stage.Tracks[0].Status != apprelease.TRACK_STATUS_PENDING || !stage.Tracks[0].Runs[0].Superseded {
+		t.Fatalf("passed track %+v", stage.Tracks[0])
+	}
+	if stage.Tracks[1].Status != apprelease.TRACK_STATUS_SKIPPED {
+		t.Fatal("skipped track should stay")
 	}
 }

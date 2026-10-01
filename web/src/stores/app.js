@@ -258,6 +258,12 @@ const DEFAULT_APP = {
           perm: 'ui.mdeploy:release',
         },
         {
+          key: 'ExecutionApprovalList',
+          icon: 'IconSafe',
+          title: '执行审批',
+          perm: 'ui.mdeploy:release',
+        },
+        {
           key: 'ConfigBlockManage',
           icon: 'IconStorage',
           title: '公共配置',

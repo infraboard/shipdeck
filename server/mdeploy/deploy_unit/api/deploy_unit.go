@@ -43,6 +43,8 @@ func (h *DeployUnitRestfulApiHandler) QueryDeployUnit(r *restful.Request, w *res
 
 func (h *DeployUnitRestfulApiHandler) GatewayCheck(r *restful.Request, w *restful.Response) {
 	req := &deployunit.GatewayCheckRequest{DeployUnitId: r.PathParameter("id")}
+	_ = r.ReadEntity(req)
+	req.DeployUnitId = r.PathParameter("id")
 	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
 		req.Namespace = tk.CurrentNamespace()
 	}

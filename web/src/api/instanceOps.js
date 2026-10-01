@@ -6,10 +6,18 @@ const INSTANCE_OPS_API = {
   InstanceOpsCatalog: () => client.get(`${IO}/catalog`),
   ListUnitOpsActions: (deployUnitId) => client.get(`${IO}/unit/${deployUnitId}/actions`),
   ListInstanceOpsActions: (instanceId) => client.get(`${IO}/instance/${instanceId}/actions`),
-  ExecuteUnitOp: (deployUnitId, action, extra = {}) =>
-    client.post(`${IO}/unit/${deployUnitId}/execute`, { action, ...extra }),
-  ExecuteInstanceOp: (instanceId, action) =>
-    client.post(`${IO}/instance/${instanceId}/execute`, { action }),
+  ExecuteUnitOp: (deployUnitId, action, extra = {}, opts = {}) =>
+    client.post(
+      `${IO}/unit/${deployUnitId}/execute`,
+      { action, ...extra },
+      { skipErrorMessage: !!opts.skipErrorMessage },
+    ),
+  ExecuteInstanceOp: (instanceId, action, opts = {}) =>
+    client.post(
+      `${IO}/instance/${instanceId}/execute`,
+      { action },
+      { skipErrorMessage: !!opts.skipErrorMessage },
+    ),
 }
 
 export function instanceOpsWsUrl(instanceId, channel) {

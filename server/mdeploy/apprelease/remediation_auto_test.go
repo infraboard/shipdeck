@@ -39,8 +39,9 @@ func TestAssertAutoBatchRemediationAllowed(t *testing.T) {
 	}
 	if err := apprelease.AssertAutoBatchRemediationAllowed(true, []application.SERVICE_CRITICALITY{
 		application.CRITICALITY_HIGH,
-	}); err == nil {
-		t.Fatal("want criticality deny")
+		application.CRITICALITY_CRITICAL,
+	}); err != nil {
+		t.Fatalf("confirmed rollback should include high and critical: %v", err)
 	}
 }
 

@@ -124,13 +124,13 @@ func TestIntegration_APISIXAdapter_LaneSwitchPromoteWhitelist(t *testing.T) {
 			SlotRole: deployunit.SLOT_GRAY,
 			TrafficBinding: &deployunit.TrafficBinding{
 				Provider:   deployunit.TRAFFIC_PROVIDER_APISIX,
-				BackendRef: "127.0.0.1:8099",
+				BackendRef: "127.0.0.1:9080",
 			},
 		},
 	})
 	grayRoute := traffic.BuildRouteContext("default", "svc-it", "env-it", laneID, grayUnits)
-	if err := ad.ApplyWhitelist(ctx, grayRoute, &deployunit.TrafficPolicy{Uids: []string{"u-it"}}); err != nil {
-		t.Fatalf("whitelist: %v", err)
+	if err := ad.SelectReleaseTagSlot(ctx, grayRoute, "rel-it"); err != nil {
+		t.Fatalf("tag slot: %v", err)
 	}
 	got, err = ad.Observe(ctx, route)
 	if err != nil {

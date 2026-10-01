@@ -144,7 +144,7 @@ func (i *TrafficServiceImpl) PromoteWeight(ctx context.Context, in *traffic.Prom
 	return top, nil
 }
 
-func (i *TrafficServiceImpl) ApplyWhitelist(ctx context.Context, in *traffic.ApplyWhitelistRequest) (*traffic.TrafficOp, error) {
+func (i *TrafficServiceImpl) SyncBlueGreenFromReady(ctx context.Context, in *traffic.SyncBlueGreenFromReadyRequest) (*traffic.TrafficOp, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
 	}
@@ -152,19 +152,34 @@ func (i *TrafficServiceImpl) ApplyWhitelist(ctx context.Context, in *traffic.App
 	if err := in.Validate(); err != nil {
 		return nil, err
 	}
-	units, err := i.loadLaneUnitsWithGray(ctx, in.Namespace, in.ServiceId, in.EnvironmentId, in.LaneId, in.GrayDeployUnitId)
+	units, err := i.listLaneUnits(ctx, in.Namespace, in.ServiceId, in.EnvironmentId, in.LaneId)
 	if err != nil {
 		return nil, err
+	}
+	primary, opposite := traffic.PickBlueGreenSides(units, in.PrimarySlotRole, in.OppositeSlotRole)
+	if primary == nil || opposite == nil {
+		return nil, exception.NewBadRequest("蓝绿泳道需要两个 serving 槽才能按副本同步权重")
+	}
+	wOpp, wPri := traffic.BlueGreenWeightsFromReady(opposite.ReadyReplicas, primary.ReadyReplicas)
+	weights := map[string]int{
+		string(opposite.SlotRole): wOpp,
+		string(primary.SlotRole):  wPri,
 	}
 	route, err := i.buildLaneRoute(in.Namespace, in.ServiceId, in.EnvironmentId, in.LaneId, units)
 	if err != nil {
 		return nil, err
 	}
-	executed, err := traffic.ExecuteApplyWhitelist(ctx, route, in.Whitelist)
+	executed, err := traffic.ExecuteSetWeights(ctx, route, weights)
 	if err != nil {
-		return nil, wrapAdapterErr("whitelist", err)
+		return nil, wrapAdapterErr("sync blue_green weights", err)
 	}
-	if err := i.persistGrayPolicy(ctx, units, in.GrayDeployUnitId, in.Whitelist); err != nil {
+	activeRole := primary.SlotRole
+	if wOpp > wPri {
+		activeRole = opposite.SlotRole
+	} else if wOpp == wPri && opposite.TrafficBinding != nil && opposite.TrafficBinding.IsActive {
+		activeRole = opposite.SlotRole
+	}
+	if err := i.updateLaneActiveSlot(ctx, units, activeRole); err != nil {
 		return nil, err
 	}
 	top := &traffic.TrafficOp{
@@ -175,22 +190,66 @@ func (i *TrafficServiceImpl) ApplyWhitelist(ctx context.Context, in *traffic.App
 		ServiceId:        in.ServiceId,
 		EnvironmentId:    in.EnvironmentId,
 		LaneId:           in.LaneId,
-		Kind:             traffic.OP_WHITELIST,
-		Policy:           in.Whitelist,
+		Kind:             traffic.OP_PROMOTE,
+		WeightPercent:    wOpp,
 		Executed:         executed,
 		CreateBy:         in.Operator,
 	}
+	msg := fmt.Sprintf("副本驱动权重：%s=%d%%（ready %d）· %s=%d%%（ready %d）",
+		opposite.SlotRole, wOpp, opposite.ReadyReplicas, primary.SlotRole, wPri, primary.ReadyReplicas)
+	if in.Remark != "" {
+		msg = in.Remark + "；" + msg
+	}
 	if executed {
-		top.Message = fmt.Sprintf("adapter: whitelist applied via %s", route.Provider)
-	} else if in.Remark != "" {
-		top.Message = in.Remark
+		top.Message = "adapter: " + msg
 	} else {
-		top.Message = "ledger: whitelist updated (no adapter execution)"
+		top.Message = "ledger: " + msg + " (no adapter execution)"
 	}
 	if err := datasource.DBFromCtx(ctx).Create(top).Error; err != nil {
 		return nil, err
 	}
 	return top, nil
+}
+
+func (i *TrafficServiceImpl) ApplyWhitelist(ctx context.Context, in *traffic.ApplyWhitelistRequest) (*traffic.TrafficOp, error) {
+	_, _ = ctx, in
+	return nil, exception.NewBadRequest("直送临时槽已停用。命中只盖 x-release-tag，再按本场标签选择临时槽")
+}
+
+func (i *TrafficServiceImpl) SelectReleaseTagSlot(ctx context.Context, in *traffic.SelectReleaseTagSlotRequest) error {
+	if in == nil {
+		return exception.NewBadRequest("request is required")
+	}
+	units, err := i.loadLaneUnitsWithGray(ctx, in.Namespace, in.ServiceId, in.EnvironmentId, in.LaneId, in.GrayDeployUnitId)
+	if err != nil {
+		return err
+	}
+	route, err := i.buildLaneRoute(in.Namespace, in.ServiceId, in.EnvironmentId, in.LaneId, units)
+	if err != nil {
+		return err
+	}
+	if route.Provider != "" && route.Provider != deployunit.TRAFFIC_PROVIDER_APISIX {
+		return exception.NewBadRequest("当前入口不能按标签选择临时槽，流量留在当前线上")
+	}
+	return traffic.APISIXAdapter{}.SelectReleaseTagSlot(ctx, route, in.ReleaseTag)
+}
+
+func (i *TrafficServiceImpl) InstallAdmitPlugin(ctx context.Context, in *traffic.InstallAdmitPluginRequest) error {
+	if in == nil || len(in.Plugin) == 0 {
+		return exception.NewBadRequest("白名单插件配置为空")
+	}
+	units, err := i.loadLaneUnitsWithGray(ctx, in.Namespace, in.ServiceId, in.EnvironmentId, in.LaneId, "")
+	if err != nil {
+		return err
+	}
+	route, err := i.buildLaneRoute(in.Namespace, in.ServiceId, in.EnvironmentId, in.LaneId, units)
+	if err != nil {
+		return err
+	}
+	if route.Provider != "" && route.Provider != deployunit.TRAFFIC_PROVIDER_APISIX {
+		return exception.NewBadRequest("当前入口不是 APISIX，白名单插件挂不上去")
+	}
+	return traffic.APISIXAdapter{}.InstallAdmitPlugin(ctx, route, in.Plugin)
 }
 
 func (i *TrafficServiceImpl) SyncGatewayReleaseTag(ctx context.Context, in *traffic.SyncGatewayReleaseTagRequest) (*traffic.TrafficOp, error) {
@@ -381,29 +440,6 @@ func (i *TrafficServiceImpl) updateLaneActiveSlot(ctx context.Context, units []*
 			tb = &deployunit.TrafficBinding{}
 		}
 		tb.IsActive = u.SlotRole == active
-		tb.Normalize()
-		u.TrafficBinding = tb
-		if err := i.patchTrafficBinding(ctx, u.Id, tb); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (i *TrafficServiceImpl) persistGrayPolicy(ctx context.Context, units []*deployunit.DeployUnit, grayID string, policy *deployunit.TrafficPolicy) error {
-	grayID = strings.TrimSpace(grayID)
-	for _, u := range units {
-		if u == nil {
-			continue
-		}
-		if u.SlotRole != deployunit.SLOT_GRAY && u.Id != grayID {
-			continue
-		}
-		tb := u.TrafficBinding
-		if tb == nil {
-			tb = &deployunit.TrafficBinding{}
-		}
-		tb.Policy = policy
 		tb.Normalize()
 		u.TrafficBinding = tb
 		if err := i.patchTrafficBinding(ctx, u.Id, tb); err != nil {

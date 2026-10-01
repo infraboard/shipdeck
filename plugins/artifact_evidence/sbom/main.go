@@ -39,7 +39,7 @@ func main() {
 		if path, werr := WriteSbomProductReport(rep); werr == nil {
 			productHTML = path
 		}
-		common.AttachReport(cfg, &payload, productHTML, cfg.ReportPath, local)
+		common.AttachReport(cfg, &payload, productHTML, local)
 		_ = common.PostEvidence(cfg, payload)
 		_ = common.WriteOutputEnv(outputKV(cfg, status, summary))
 		fatal(err)
@@ -62,7 +62,7 @@ func main() {
 	}
 
 	payload := cfg.BasePayload("sbom", status, summary, extra)
-	common.AttachReport(cfg, &payload, productHTML, cfg.ReportPath, local)
+	common.AttachReport(cfg, &payload, productHTML, local)
 	if err := common.PostEvidence(cfg, payload); err != nil {
 		fatal(err)
 	}

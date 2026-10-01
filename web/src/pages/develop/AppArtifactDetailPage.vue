@@ -330,30 +330,28 @@
                           </div>
                         </div>
                         <div class="coverage-diff-callout-actions">
-                          <a-tooltip
-                            :content="
-                              coverageEvidence.has_report
-                                ? '按文件查看绿/红行对照'
-                                : '暂无增量报告：需配置 base_ref，并注入 environment_id（环境需登记 object_storage）后重新上报'
-                            "
+                          <template v-if="namedReports(coverageEvidence).length">
+                            <a-button
+                              v-for="(rep, i) in namedReports(coverageEvidence)"
+                              :key="rep.name"
+                              :type="i === 0 ? 'primary' : 'secondary'"
+                              @click="openCoverageReport(coverageEvidence, rep)"
+                            >
+                              {{ reportButtonLabel(rep) }}
+                            </a-button>
+                          </template>
+                          <a-button
+                            v-else-if="coverageEvidence.has_report"
+                            type="primary"
+                            @click="openCoverageReport(coverageEvidence, { name: '', title: '报告' })"
                           >
+                            查看报告
+                          </a-button>
+                          <a-tooltip v-else content="暂无报告：插件上传后会出现在这里">
                             <span class="coverage-diff-cta-wrap">
-                              <a-button
-                                type="primary"
-                                :disabled="!coverageEvidence.has_report"
-                                @click="openCoverageDiff"
-                              >
-                                查看增量覆盖
-                              </a-button>
+                              <a-button disabled>查看报告</a-button>
                             </span>
                           </a-tooltip>
-                          <a-button
-                            v-if="coverageEvidence.has_report"
-                            type="text"
-                            @click="openEvidenceReport(coverageEvidence)"
-                          >
-                            原始报告
-                          </a-button>
                         </div>
                       </section>
 
@@ -411,15 +409,29 @@
                                 </template>
                               </div>
                               <div class="row-tool muted">{{ latestByKind[kind].tool || '-' }}</div>
-                              <a-button
-                                v-if="kind === 'coverage' && latestByKind[kind].has_report"
-                                type="text"
-                                size="mini"
-                                class="report-link"
-                                @click="openCoverageDiffFrom(latestByKind[kind])"
-                              >
-                                查看增量覆盖
-                              </a-button>
+                              <template v-if="kind === 'coverage'">
+                                <template v-if="namedReports(latestByKind[kind]).length">
+                                  <a-button
+                                    v-for="rep in namedReports(latestByKind[kind])"
+                                    :key="rep.name"
+                                    type="text"
+                                    size="mini"
+                                    class="report-link"
+                                    @click="openCoverageReport(latestByKind[kind], rep)"
+                                  >
+                                    {{ reportButtonLabel(rep) }}
+                                  </a-button>
+                                </template>
+                                <a-button
+                                  v-else-if="latestByKind[kind].has_report"
+                                  type="text"
+                                  size="mini"
+                                  class="report-link"
+                                  @click="openCoverageReport(latestByKind[kind], { name: '', title: '报告' })"
+                                >
+                                  查看报告
+                                </a-button>
+                              </template>
                               <a-tooltip
                                 v-else-if="kind === 'image_scan'"
                                 :content="
@@ -541,6 +553,16 @@
                                     : '查看报告'
                                 }}
                               </a-button>
+                              <a-button
+                                v-for="rep in extraReports(latestByKind[kind])"
+                                :key="rep.name"
+                                type="text"
+                                size="mini"
+                                class="report-link"
+                                @click="openNamedReport(latestByKind[kind], rep)"
+                              >
+                                {{ reportButtonLabel(rep) }}
+                              </a-button>
                             </template>
                             <span v-else class="row-empty">尚未上报证据，流水线或插件上报后将展示在此</span>
                           </div>
@@ -644,6 +666,7 @@
 
     <CoverageDiffDrawer
       v-model:visible="coverageDiffVisible"
+      :report-name="coverageReportName"
       :evidence-id="coverageDiffEvidenceId"
       :repo-url="repoCtx.repoUrl"
       :git-sha="repoCtx.gitSha"
@@ -876,6 +899,7 @@ const detail = ref(null)
 const evidenceBundle = ref(null)
 const evalResult = ref(null)
 const coverageDiffVisible = ref(false)
+const coverageReportName = ref('')
 const unitTestVisible = ref(false)
 const unitTestEvidenceId = ref('')
 const codeQualityVisible = ref(false)
@@ -1172,18 +1196,30 @@ function evidenceUploadTagColor(ev) {
   return 'orangered'
 }
 
-function openCoverageDiff() {
-  openCoverageDiffFrom(coverageEvidence.value)
+function namedReports(ev) {
+  return (ev?.reports || []).filter((rep) => rep && rep.name)
 }
 
-function openCoverageDiffFrom(ev) {
+function extraReports(ev) {
+  if (!ev || ev.kind === 'coverage') return []
+  return namedReports(ev).slice(1)
+}
+
+function reportButtonLabel(rep) {
+  const title = String(rep?.title || '报告')
+  return title.startsWith('查看') ? title : `查看${title}`
+}
+
+function openCoverageReport(ev, rep) {
   if (!ev?.id) return
-  if (!ev.has_report) {
-    Message.warning('暂无增量报告：请在流水线配置 base_ref 后重新上报 coverage')
-    return
-  }
+  coverageReportName.value = rep?.name || ''
   coverageDiffEvidenceId.value = ev.id
   coverageDiffVisible.value = true
+}
+
+function openNamedReport(ev, rep) {
+  if (!ev?.id || !rep?.name) return
+  window.open(API.flow.ArtifactEvidenceReportPath(ev.id, false, rep.name), '_blank', 'noopener,noreferrer')
 }
 
 function openImageScanFrom(ev) {

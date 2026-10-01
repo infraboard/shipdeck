@@ -17,6 +17,12 @@ func GetService() Service {
 type Service interface {
 	Create(context.Context, *CreateRequest) (*PendingExecution, error)
 	Describe(context.Context, *DescribeRequest) (*PendingExecution, error)
+	// DescribeForActor 发起人读自己的审批单（无票）。审批人仍走 Describe。
+	DescribeForActor(context.Context, *ActorRequest) (*PendingExecution, error)
+	// ClaimTicketForActor 发起人在 approved 未消费前领取自己的票，以便回放。列表/详情仍不带票。
+	ClaimTicketForActor(context.Context, *ActorRequest) (*PendingExecution, error)
+	// AbandonForActor 发起人在批准后放弃执行：作废票据，不调用原接口。
+	AbandonForActor(context.Context, *ActorRequest) (*PendingExecution, error)
 	Query(context.Context, *QueryRequest) (*types.Set[*PendingExecution], error)
 	Approve(context.Context, *DecideRequest) (*PendingExecution, error)
 	Reject(context.Context, *DecideRequest) (*PendingExecution, error)
@@ -40,10 +46,17 @@ type CreateRequest struct {
 	CredentialKind string
 	CredentialID   string
 	TTLSec         int64
+	OriginPath     string
 }
 
 type DescribeRequest struct {
 	Id uint64 `json:"id"`
+}
+
+// ActorRequest 发起人读取或领票。ActorID 为用户 Id 字符串。
+type ActorRequest struct {
+	Id      uint64
+	ActorID string
 }
 
 type QueryRequest struct {

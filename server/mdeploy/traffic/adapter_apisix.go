@@ -46,6 +46,9 @@ func (a APISIXAdapter) SwitchBlueGreen(ctx context.Context, route *RouteContext,
 			weights[role] = 0
 		}
 	}
+	if err := AssertWeightedBackendsReachable(route, weights); err != nil {
+		return err
+	}
 	return a.patchServingNodes(ctx, cli, route, weights)
 }
 
@@ -57,10 +60,80 @@ func (a APISIXAdapter) SetWeights(ctx context.Context, route *RouteContext, weig
 	if err := a.ensureServing(ctx, cli, route); err != nil {
 		return err
 	}
+	if err := AssertWeightedBackendsReachable(route, weights); err != nil {
+		return err
+	}
 	return a.patchServingNodes(ctx, cli, route, weights)
 }
 
 func (a APISIXAdapter) ApplyWhitelist(ctx context.Context, route *RouteContext, policy *deployunit.TrafficPolicy) error {
+	_, _, _ = ctx, route, policy
+	return exception.NewBadRequest("直送临时槽已停用。命中只盖 x-release-tag，再按本场标签选择临时槽")
+}
+
+// SelectReleaseTagSlot 只把已经带上本场标签的请求送进临时槽。
+// 标签为空时撤掉这条路由。槽入口不可达时也撤掉，请求留在当前线上。
+func (a APISIXAdapter) SelectReleaseTagSlot(ctx context.Context, route *RouteContext, releaseTag string) error {
+	cli, err := a.client(ctx, route)
+	if err != nil {
+		return err
+	}
+	routeID, err := RouteID(route)
+	if err != nil {
+		return err
+	}
+	// 临时槽探测失败也会走到这里。先把线上 upstream 里已经不在账本的节点清掉，
+	// 否则一个解析失败的旧节点会让每次请求都卡在 DNS 上。
+	if err := a.ensureServing(ctx, cli, route); err != nil {
+		return err
+	}
+	grayID := GrayRouteID(routeID)
+	releaseTag = strings.TrimSpace(releaseTag)
+	if releaseTag == "" {
+		return deleteGrayResources(ctx, cli, grayID)
+	}
+	grayUnit := findGrayUnit(route.Units)
+	if grayUnit == nil || grayUnit.TrafficBinding == nil {
+		_ = deleteGrayResources(ctx, cli, grayID)
+		return exception.NewBadRequest("临时槽还没就绪，流量留在当前线上")
+	}
+	ref := strings.TrimSpace(grayUnit.TrafficBinding.BackendRef)
+	addrs, err := ParseBackendNodes(ref)
+	if err != nil {
+		_ = deleteGrayResources(ctx, cli, grayID)
+		return exception.NewBadRequest("临时槽入口不可达，流量留在当前线上：%s", err.Error())
+	}
+	var failed []string
+	for _, addr := range addrs {
+		if err := probeBackendTCP(addr, backendProbeTimeout); err != nil {
+			failed = append(failed, fmt.Sprintf("%s 不可达：%v", addr, err))
+		}
+	}
+	if len(failed) > 0 {
+		_ = deleteGrayResources(ctx, cli, grayID)
+		return exception.NewBadRequest("临时槽入口不可达，流量留在当前线上：%s", strings.Join(failed, "；"))
+	}
+	nodes, err := ParseBackendNodes(ref)
+	if err != nil {
+		return err
+	}
+	total := GetConfig().Apisix.NodeWeightTotal
+	if err := a.ensureUpstream(ctx, cli, grayID, route, apisix.Nodes(distributeNodeWeights(nodes, total)), true); err != nil {
+		return err
+	}
+	name := httpVarName(ReleaseTagHeaderName)
+	vars := []any{[]any{name, "==", releaseTag}}
+	uri, hosts := servingMatch(route.Units)
+	return a.ensureGrayRoute(ctx, cli, grayID, route, uri, hosts, vars)
+}
+
+const admitPluginName = "shipdeck-admit"
+
+// InstallAdmitPlugin 在入口路由挂上 shipdeck-admit，保留路由上已有的其它插件。
+func (a APISIXAdapter) InstallAdmitPlugin(ctx context.Context, route *RouteContext, plugin map[string]any) error {
+	if len(plugin) == 0 {
+		return exception.NewBadRequest("白名单插件配置为空")
+	}
 	cli, err := a.client(ctx, route)
 	if err != nil {
 		return err
@@ -72,29 +145,19 @@ func (a APISIXAdapter) ApplyWhitelist(ctx context.Context, route *RouteContext, 
 	if err != nil {
 		return err
 	}
-	grayID := GrayRouteID(routeID)
-	if policyEmpty(policy) {
-		return deleteGrayResources(ctx, cli, grayID)
-	}
-	if n := policyEntryCount(policy); n > maxWhitelistEntries {
-		return exception.NewBadRequest("whitelist too large (%d > %d)", n, maxWhitelistEntries)
-	}
-	grayUnit := findGrayUnit(route.Units)
-	if grayUnit == nil || grayUnit.TrafficBinding == nil {
-		return exception.NewBadRequest("apply_whitelist 需要灰度槽（slot_role=gray）及其 backend_ref")
-	}
-	nodes, err := ParseBackendNodes(grayUnit.TrafficBinding.BackendRef)
+	existing, err := cli.GetRoute(ctx, routeID)
 	if err != nil {
 		return err
 	}
-	total := GetConfig().Apisix.NodeWeightTotal
-	grayNodes := distributeNodeWeights(nodes, total)
-	if err := a.ensureUpstream(ctx, cli, grayID, route, apisix.Nodes(grayNodes), true); err != nil {
-		return err
+	plugins := map[string]any{}
+	if existing != nil && existing.Plugins != nil {
+		for k, v := range existing.Plugins {
+			plugins[k] = v
+		}
 	}
-	vars := buildWhitelistVars(policy)
-	uri, hosts := servingMatch(route.Units)
-	return a.ensureGrayRoute(ctx, cli, grayID, route, uri, hosts, vars)
+	plugins[admitPluginName] = plugin
+	_, err = cli.PatchRoute(ctx, routeID, map[string]any{"plugins": plugins})
+	return err
 }
 
 func (a APISIXAdapter) SyncReleaseTagHeader(ctx context.Context, route *RouteContext, releaseTag string) error {
@@ -207,7 +270,7 @@ func (a APISIXAdapter) ensureServing(ctx context.Context, cli AdminClient, route
 	if err != nil {
 		return err
 	}
-	// 已存在的 serving upstream 只校验托管标签，不改 nodes（避免 ApplyWhitelist 冲掉 canary 权重）
+	// 已有 upstream 保留各节点当前权重，只去掉账本里已经没有的地址，并补上新地址。
 	if err := a.ensureUpstream(ctx, cli, routeID, route, nodes, false); err != nil {
 		return err
 	}
@@ -227,8 +290,12 @@ func (a APISIXAdapter) ensureUpstream(ctx context.Context, cli AdminClient, id s
 		if !IsManagedLabels(existing.Labels) {
 			return exception.NewBadRequest("upstream %s 已存在且不是 mdeploy 管理对象，拒绝覆盖", id)
 		}
-		if syncNodes {
-			if _, err = cli.SetUpstreamNodes(ctx, id, nodes); err != nil {
+		next := nodes
+		if !syncNodes {
+			next = keepUpstreamWeights(existing.Nodes, nodes)
+		}
+		if !sameUpstreamNodes(existing.Nodes, next) {
+			if _, err = cli.SetUpstreamNodes(ctx, id, next); err != nil {
 				return err
 			}
 		}
@@ -410,6 +477,38 @@ func nodesFromWeights(route *RouteContext, weights map[string]int) (apisix.Nodes
 	return out, nil
 }
 
+// keepUpstreamWeights 去掉账本里已经没有的节点，保留还在的节点的现有权重。
+// 新地址用账本权重补上。不能整表覆盖，否则会冲掉已经调好的金丝雀权重。
+func keepUpstreamWeights(existing, desired apisix.Nodes) apisix.Nodes {
+	if len(desired) == 0 {
+		return existing
+	}
+	out := apisix.Nodes{}
+	for addr, w := range existing {
+		if _, ok := desired[addr]; ok {
+			out[addr] = w
+		}
+	}
+	for addr, w := range desired {
+		if _, ok := out[addr]; !ok {
+			out[addr] = w
+		}
+	}
+	return out
+}
+
+func sameUpstreamNodes(a, b apisix.Nodes) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if b[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
 func servingMatch(units []*deployunit.DeployUnit) (uri string, hosts []string) {
 	uri = "/*"
 	for _, u := range units {
@@ -458,42 +557,6 @@ func findGrayUnit(units []*deployunit.DeployUnit) *deployunit.DeployUnit {
 		}
 	}
 	return nil
-}
-
-func policyEmpty(p *deployunit.TrafficPolicy) bool {
-	if p == nil {
-		return true
-	}
-	return len(p.Uids) == 0 && len(p.Accounts) == 0 && len(p.Headers) == 0
-}
-
-func policyEntryCount(p *deployunit.TrafficPolicy) int {
-	if p == nil {
-		return 0
-	}
-	return len(p.Uids) + len(p.Accounts) + len(p.Headers)
-}
-
-func buildWhitelistVars(p *deployunit.TrafficPolicy) []any {
-	if p == nil {
-		return nil
-	}
-	cfg := GetConfig().Apisix
-	vars := make([]any, 0, 4)
-	for k, v := range p.Headers {
-		name := httpVarName(k)
-		if name == "" {
-			continue
-		}
-		vars = append(vars, []any{name, "==", v})
-	}
-	if len(p.Uids) > 0 {
-		vars = append(vars, []any{httpVarName(cfg.GrayUIDHeader), "in", append([]string{}, p.Uids...)})
-	}
-	if len(p.Accounts) > 0 {
-		vars = append(vars, []any{httpVarName(cfg.GrayAccountHeader), "in", append([]string{}, p.Accounts...)})
-	}
-	return vars
 }
 
 func deleteGrayResources(ctx context.Context, cli AdminClient, grayID string) error {

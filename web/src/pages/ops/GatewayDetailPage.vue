@@ -133,6 +133,21 @@
                           </div>
                         </div>
                         <div class="detail-field">
+                          <div class="detail-field-label">灰度名单</div>
+                          <div class="detail-field-value">
+                            <router-link
+                              class="primary-link"
+                              :to="{
+                                name: route.name,
+                                params: route.params,
+                                query: { ...route.query, tab: 'admit' },
+                              }"
+                            >
+                              打开灰度名单
+                            </router-link>
+                          </div>
+                        </div>
+                        <div class="detail-field">
                           <div class="detail-field-label">指标</div>
                           <div class="detail-field-value">
                             <router-link
@@ -143,7 +158,7 @@
                                 query: { ...route.query, tab: 'metrics' },
                               }"
                             >
-                              打开指标 Tab
+                              打开网关指标
                             </router-link>
                           </div>
                         </div>
@@ -199,7 +214,11 @@
                 </div>
               </a-tab-pane>
 
-              <a-tab-pane key="routes" title="路由">
+              <a-tab-pane key="admit" title="灰度名单">
+                <GatewayAdmitPanel v-if="activeTab === 'admit'" :gateway-id="String(route.params.id || '')" />
+              </a-tab-pane>
+
+              <a-tab-pane key="routes" title="路由清单">
                 <div class="detail-tab-panel">
                   <DetailTabOverviewShell
                     title="路由表"
@@ -301,7 +320,7 @@
                 </div>
               </a-tab-pane>
 
-              <a-tab-pane key="upstreams" title="上游">
+              <a-tab-pane key="upstreams" title="上游节点">
                 <div class="detail-tab-panel">
                   <DetailTabOverviewShell
                     title="上游"
@@ -344,7 +363,7 @@
                 </div>
               </a-tab-pane>
 
-              <a-tab-pane key="bindings" title="绑定">
+              <a-tab-pane key="bindings" title="部署绑定">
                 <div class="detail-tab-panel">
                   <DetailTabOverviewShell
                     title="部署绑定"
@@ -412,7 +431,7 @@
                 </div>
               </a-tab-pane>
 
-              <a-tab-pane key="metrics" title="指标">
+              <a-tab-pane key="metrics" title="网关指标">
                 <div class="detail-tab-panel">
                   <DetailTabOverviewShell
                     title="网关指标"
@@ -534,6 +553,7 @@ import {
 } from '@arco-design/web-vue/es/icon'
 import API from '@/api'
 import OperationLogPanel from '@/components/OperationLogPanel.vue'
+import GatewayAdmitPanel from '@/pages/ops/GatewayAdmitPanel.vue'
 import PermAction from '@/components/PermAction.vue'
 import DetailTabMetricChip from '@/components/shared/DetailTabMetricChip.vue'
 import DetailTabOverviewShell from '@/components/shared/DetailTabOverviewShell.vue'
@@ -563,7 +583,7 @@ const route = useRoute()
 const router = useRouter()
 const { goBack } = useFootprintBack({ name: 'GatewayList' })
 const { activeTab } = useTabAnchor(
-  ['overview', 'routes', 'upstreams', 'bindings', 'metrics', 'events'],
+  ['overview', 'admit', 'routes', 'upstreams', 'bindings', 'metrics', 'events'],
   { defaultTab: 'overview' },
 )
 

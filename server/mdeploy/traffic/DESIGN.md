@@ -98,7 +98,7 @@ provider=lb|mesh 且 webhook 已配        → WebhookAdapter
 
 ## 3. APISIX 资源模型
 
-一泳道对应 **一套 serving 入口**；灰度会话额外一套 **高优先级旁路**。
+一泳道对应 **一套 serving 入口**。现行代码里灰度会话另有一套高优先级旁路（按平台头直送临时槽）。目标模型改为：命中只盖 `x-release-tag`，再按标签选本场临时槽，见 [gateway/DESIGN.md](../gateway/DESIGN.md) §9。
 
 ### 3.1 ID
 
@@ -140,6 +140,8 @@ Route：
 
 ### 3.3 灰度：第二条高优先级 Route
 
+> **2026-10-01 修订：** 白名单不再把用户直接送进临时槽。命中只盖 `x-release-tag`，再按标签选本场临时槽。规则清单、三种模式和真生效见 [gateway/DESIGN.md](../gateway/DESIGN.md) §9。下面的 `apply_whitelist` / `X-Gray-Uid` 旁路是现行代码，待替换。
+
 `apply_whitelist` **不**把 UID 混进 serving 权重。
 
 ```text
@@ -148,6 +150,8 @@ Gray Route  (priority=10, 同 host/uri)
 Serving Route (priority=0)
   默认 → Serving Upstream（slot_a / slot_b）
 ```
+
+APISIX 先匹配路由，再跑插件。白名单插件在 rewrite 里才盖上 `x-release-tag`，同一条请求的路由 vars 看不到这个头。命中且 `route_id--gray` 这份 upstream 已经存在时，插件把 `upstream_id` 指过去；这份 upstream 不存在时请求留在当前线上。
 
 会话 `complete` / `cancel` 释放灰度槽时：Adapter **Delete** gray route + gray upstream（忽略 404）。serving 入口保留。
 
@@ -162,18 +166,24 @@ Serving Route (priority=0)
 空名单且动作为 apply：删除 gray route（等于关闭旁路）。  
 名单过大（建议硬上限 200）直接 400，避免一条 Route vars 爆炸。
 
-客户端必须带这些 Header；产品文案写在灰度会话指引里，不在网关里做用户系统查询。
+现行代码要求客户端带这些平台 Header。目标模型改为读取业务 JWT claim 或业务自己的头，见 gateway §9。JWT 场景不在请求路径上查询用户中心。
 
-### 3.5 容量轴蓝绿 vs 流量轴切流
+### 3.5 容量轴蓝绿 vs 流量轴
 
 | 模式 | 要不要调 APISIX |
 |------|-----------------|
-| 蓝绿分批 +N/-N，两侧都挂在同一入口、按实例自然分流 | **可以不调**。若节点列表要随实例变，另立 `sync_nodes`（第一期不做，用手工维护 backend_ref） |
-| 暗启动：对侧已扩、权重仍为 0 | 扩容不切流；切流才 `switch_traffic` |
-| 金丝雀按请求百分比 | 必须 `promote_weight` |
-| 灰度白名单 | 必须 `apply_whitelist` |
+| **蓝绿分批（定稿）**：对侧 +N / 主侧 -N，Ready 后按就绪占比写权重 | **必须自动 `SetWeights`**。公式见 [../release_session/BLUE_GREEN_CAPACITY_TRAFFIC.md](../release_session/BLUE_GREEN_CAPACITY_TRAFFIC.md)。用户不手填 % |
+| 蓝绿纠偏 / 逃生 | 可选 `switch_traffic`（审批） |
+| 金丝雀按请求百分比 | 必须人控 `promote_weight` |
+| 灰度白名单 | 写入网关规则，命中盖本场标签，再按标签进临时槽。现行代码仍是 `apply_whitelist` 直送灰度槽。不切主流量 |
 
-第一期 **不**从 `ServiceInstance` 自动灌节点，避免流量面耦合实例同步时序。节点以 `backend_ref` 为准。
+第一期 **不**从 `ServiceInstance` 自动灌节点列表；节点以 `backend_ref` 为准（推荐每槽 **稳定可达** 的 Service / NodePort / LB；槽内再 LB 到 Pod）。权重同步只改 Upstream 各槽合计权重。
+
+**硬约束（防「发完 502」）**：`SetWeights` / `switch_traffic` 写入前会 TCP 探测权重 >0 的 `backend_ref`。不可达则 **拒绝写权重** 并返回明确错误，避免账本 Ready/权重看似成功、入口实际 Bad Gateway。
+
+本地演示若把 `backend_ref` 配成 `host.docker.internal:<kubectl port-forward>`：转发进程随 Pod/缩容断开后必 502——这不是蓝绿门禁 bug，而是 **backend_ref 不是稳定入口**。生产 / 长期演示请改用集群内 Service DNS（网关同集群）或 NodePort/LB。
+
+平台进程在宿主机上探测 `host.docker.internal` 时，这个名字经常解析不了，端口转发实际听在 `127.0.0.1`。探测失败会再试同一端口的 `127.0.0.1`，写给网关的地址仍是 `host.docker.internal`。已有 Upstream 只去掉账本里已经没有的节点，并保留其余节点的权重。留下一个解析失败的旧节点时，APISIX 会在每次请求里解析全部节点，DNS 失败会把这次请求拖到客户端超时。
 
 ---
 
@@ -211,6 +221,7 @@ mdeploy_traffic:
     base_url: ""
     api_key: ""
     timeout_sec: 10
+    # 旧默认。产品身份改到网关白名单三种模式（gateway §9），不再把这两个头当作平台用户。
     gray_uid_header: "X-Gray-Uid"
     gray_account_header: "X-Gray-Account"
     gray_route_priority: 10
@@ -381,9 +392,10 @@ Webhook / 云 LB 不在本分期删除。
 | 2026-09 | 入口身份在网关进程内缓存 token→uid，请求路径不访问用户系统 |
 | 2026-09 | 入口染色策略目录定稿（DYE_STRATEGY.md）：未选择不盖标；用户/IP/UA/租户等只决定是否盖 `x-release-tag` |
 | 2026-09 | 染色计划 mode + `user_id` 落地：未选择不盖标；摘要卡 + 独立编辑页；其余策略在目录中禁用 |
+| 2026-10-01 | 白名单改到 gateway §9：三种模式、规则清单、盖一个标签、按标签选槽。本节旁路描述保留为现行代码 |
 
-## 14. 入口染色策略
+## 14. 入口染色
 
-策略只决定哪些请求进入这次全链路。命中之后才盖 `x-release-tag`，头名和取值都不能改。完整目录、和权重金丝雀 / 单服务灰度白名单的分界、页面归属，见 [DYE_STRATEGY.md](DYE_STRATEGY.md)。
+头名、一次请求一个值、先丢掉客户端自带的标签，见 [DYE_STRATEGY.md](DYE_STRATEGY.md)。谁能盖标、规则落在哪条路由、灰度与全链路的生命周期，见 [gateway/DESIGN.md](../gateway/DESIGN.md) §9。
 
-`none` / `all` / `user_id` 已按该文档落地：未选择不盖标，`all` 必须显式选择。其余策略在 catalog 里可见但尚未开放。会话页单独的 `sync_gateway_tag` 仍可能无条件盖标，不走这份计划。
+现行代码里的 DyePlan 和 `sync_gateway_tag` 仍可能无条件盖标。按 §9.8 第 1 步起不再接受新写入。

@@ -9,6 +9,7 @@ const (
 
 	SpecKeyExecutionMode     = "execution_mode"
 	SpecKeyExecutionExecutor = "execution_executor"
+	SpecKeyScaleOnly         = "scale_only"
 )
 
 // IsNativeExecution 是否由平台原生执行器驱动（非 Pipeline）。

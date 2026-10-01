@@ -71,7 +71,7 @@ SPRING_CLOUD_NACOS_DISCOVERY_METADATA_RELEASE_TAG: ${MDEPLOY_RELEASE_TAG}
 | 场景 | 平台侧 | 应用侧 |
 |------|--------|--------|
 | 东西向 RPC/HTTP | 各 Session `deploy.roll` 注入相同 `MDEPLOY_RELEASE_TAG` | 注册 metadata + 消费侧按 tag 选实例 |
-| 南北向入口（可选） | Program `sync_entry_gateway` 或 Session `sync_gateway_tag` → APISIX `x-release-tag` | 入站 Middleware 读 Header 写入 Context |
+| 南北向入口（可选） | 入口路由上的网关白名单规则盖 `x-release-tag`（gateway §9）。立即同步后等规则已生效 | 入站 Middleware 读 Header 写入 Context |
 
 **排障（Program 级）**：在 **全链路发布工作台** 查看成员矩阵与各 Session 的 inject 预览；单成员仍用下方 Session 级 API。
 

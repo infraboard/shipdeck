@@ -1,0 +1,139 @@
+package impl
+
+import (
+	"context"
+	"strings"
+
+	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"
+	serviceinstance "github.com/infraboard/shipdeck/server/mdeploy/service_instance"
+	mtraffic "github.com/infraboard/shipdeck/server/mdeploy/traffic"
+
+	"github.com/infraboard/mcube/v2/exception"
+)
+
+func (i *ReleaseSessionServiceImpl) SyncBlueGreenWeightsAfterDeploy(ctx context.Context, namespace, releaseSessionID, operator string) error {
+	return i.syncBlueGreenWeights(ctx, namespace, releaseSessionID, operator, false)
+}
+
+// actionSyncUnitRuntime 从集群拉取两侧实例 Ready，回写单元副本摘要，再按 Ready 同步网关权重。
+func (i *ReleaseSessionServiceImpl) actionSyncUnitRuntime(ctx context.Context, sess *releasesession.ReleaseSession, operator string) error {
+	if sess == nil {
+		return exception.NewBadRequest("session is required")
+	}
+	if sess.SessionType != releasesession.SESSION_BLUE_GREEN {
+		return exception.NewBadRequest("sync_unit_runtime 仅用于蓝绿分批会话")
+	}
+	units, err := i.listLaneUnits(ctx, sess)
+	if err != nil {
+		return err
+	}
+	var syncErrs []string
+	for _, u := range units {
+		if u == nil || strings.TrimSpace(u.Id) == "" {
+			continue
+		}
+		_, err := serviceinstance.GetService().SyncServiceInstances(ctx, &serviceinstance.SyncServiceInstancesRequest{
+			DeployUnitId: u.Id,
+			Namespace:    sess.Namespace,
+			Operator:     operator,
+		})
+		if err != nil {
+			syncErrs = append(syncErrs, u.Name+": "+err.Error())
+			i.log.Warn().Err(err).Str("unit_id", u.Id).Msg("sync unit runtime failed")
+		}
+	}
+	if err := i.syncBlueGreenWeights(ctx, sess.Namespace, sess.Id, operator, true); err != nil {
+		syncErrs = append(syncErrs, "权重: "+err.Error())
+	}
+	refreshed, _ := i.getByID(ctx, sess.Id, sess.Namespace)
+	if refreshed != nil {
+		refreshed.Progress.LastAction = string(releasesession.ACTION_SYNC_UNIT_RUNTIME)
+		if len(syncErrs) > 0 {
+			refreshed.Message = "同步运行态部分失败：" + strings.Join(syncErrs, "; ")
+		} else {
+			refreshed.Message = "已同步泳道单元运行态（Ready/Desired）并按 Ready 更新网关权重"
+		}
+		_ = i.saveSession(ctx, refreshed)
+	}
+	if len(syncErrs) > 0 {
+		return exception.NewBadRequest("同步运行态未完全成功：%s", strings.Join(syncErrs, "; "))
+	}
+	return nil
+}
+
+func (i *ReleaseSessionServiceImpl) syncBlueGreenWeights(ctx context.Context, namespace, releaseSessionID, operator string, force bool) error {
+	sid := strings.TrimSpace(releaseSessionID)
+	if sid == "" {
+		return nil
+	}
+	sess, err := i.getByID(ctx, sid, namespace)
+	if err != nil || sess == nil {
+		return nil
+	}
+	if !sess.Status.IsActive() || sess.SessionType != releasesession.SESSION_BLUE_GREEN {
+		return nil
+	}
+	if strings.TrimSpace(sess.LaneId) == "" {
+		return nil
+	}
+	units, _ := i.listLaneUnits(ctx, sess)
+	releasesession.EnsureBaselinePrimary(sess, units)
+	primaryHint := releasesession.CapacityPrimaryHint(sess)
+	primary, opposite := mtraffic.PickBlueGreenSides(units, primaryHint, "")
+	if primary == nil || opposite == nil {
+		return nil
+	}
+	wOpp, wPri := mtraffic.BlueGreenWeightsFromReady(opposite.ReadyReplicas, primary.ReadyReplicas)
+	hint := releasesession.BlueGreenCapacityHint(opposite.ReadyReplicas, primary.ReadyReplicas, wOpp, wPri)
+	if !force && sess.Progress.PhaseHint == hint && sess.Progress.LastAction == "sync_capacity_weights" {
+		_ = i.saveSession(ctx, sess)
+		return nil
+	}
+
+	top, err := mtraffic.GetService().SyncBlueGreenFromReady(ctx, &mtraffic.SyncBlueGreenFromReadyRequest{
+		Namespace:        sess.Namespace,
+		ServiceId:        sess.ServiceId,
+		EnvironmentId:    sess.EnvironmentId,
+		LaneId:           sess.LaneId,
+		PrimarySlotRole:  primaryHint,
+		ReleaseSessionId: sess.Id,
+		Operator:         operator,
+		Remark:           "sync capacity weights from ready",
+	})
+	if err != nil {
+		i.log.Warn().Err(err).Str("session_id", sess.Id).Msg("blue_green auto weight sync failed")
+		sess.Message = "按副本同步网关权重失败：" + err.Error()
+		_ = i.saveSession(ctx, sess)
+		return err
+	}
+	if top == nil {
+		return nil
+	}
+	sess.Progress.TrafficOpIds = append(sess.Progress.TrafficOpIds, top.Id)
+	sess.Progress.LastAction = "sync_capacity_weights"
+	fresh, _ := i.listLaneUnits(ctx, sess)
+	if len(fresh) > 0 {
+		units = fresh
+		primary, opposite = mtraffic.PickBlueGreenSides(units, primaryHint, "")
+	}
+	if opposite != nil && primary != nil {
+		wOpp, wPri = mtraffic.BlueGreenWeightsFromReady(opposite.ReadyReplicas, primary.ReadyReplicas)
+		sess.Progress.PhaseHint = releasesession.BlueGreenCapacityHint(opposite.ReadyReplicas, primary.ReadyReplicas, wOpp, wPri)
+		prevActive := strings.TrimSpace(sess.Progress.ActiveSlotRole)
+		switch {
+		case wOpp > wPri:
+			sess.Progress.ActiveSlotRole = string(opposite.SlotRole)
+		case wOpp < wPri:
+			sess.Progress.ActiveSlotRole = string(primary.SlotRole)
+		default:
+			if prevActive == "" {
+				sess.Progress.ActiveSlotRole = string(primary.SlotRole)
+			}
+		}
+	} else {
+		sess.Progress.PhaseHint = top.Message
+	}
+	sess.Message = sess.Progress.PhaseHint
+	_ = i.saveSession(ctx, sess)
+	return nil
+}

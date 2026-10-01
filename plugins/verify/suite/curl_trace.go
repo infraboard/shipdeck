@@ -31,8 +31,8 @@ func installCurlTrace(dir, kind string, env []string) ([]string, error) {
 	if err := os.WriteFile(filepath.Join(bin, "curl"), []byte(script), 0o755); err != nil {
 		return env, err
 	}
-	_ = os.WriteFile(filepath.Join(dir, "shipdeck-verify-cases.tsv"), nil, 0o644)
-	_ = os.WriteFile(filepath.Join(dir, "shipdeck-verify.log"), nil, 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "shipdeck-curl-cases.tsv"), nil, 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "shipdeck-curl.log"), nil, 0o644)
 	return prependPath(env, bin), nil
 }
 
@@ -269,7 +269,7 @@ func recordCurl(call curlCall, args []string, status, body, errText string, elap
 		tsv(name), tsv(call.method), tsv(call.url), tsv(expect), tsv(actual),
 		passedBit(passed), strconv.Itoa(ms), tsv(detail),
 	}, "\t")
-	_ = appendFile(filepath.Join(dir, "shipdeck-verify-cases.tsv"), line+"\n")
+	_ = appendFile(filepath.Join(dir, "shipdeck-curl-cases.tsv"), line+"\n")
 	var log bytes.Buffer
 	fmt.Fprintf(&log, "$ curl %s\n%s %dms\n", redactCurl(strings.Join(args, " ")), actual, ms)
 	if snippet != "" {
@@ -279,7 +279,7 @@ func recordCurl(call curlCall, args []string, status, body, errText string, elap
 		fmt.Fprintf(&log, "%s\n", oneLine(errText, 400))
 	}
 	fmt.Fprintln(&log)
-	_ = appendFile(filepath.Join(dir, "shipdeck-verify.log"), log.String())
+	_ = appendFile(filepath.Join(dir, "shipdeck-curl.log"), log.String())
 }
 
 func curlPassed(kind, status, body string, failHard, curlOK bool) bool {
@@ -332,7 +332,7 @@ func curlCaseName(kind string, n int) string {
 }
 
 func nextCaseNumber(dir string) int {
-	raw, err := os.ReadFile(filepath.Join(dir, "shipdeck-verify-cases.tsv"))
+	raw, err := os.ReadFile(filepath.Join(dir, "shipdeck-curl-cases.tsv"))
 	if err != nil {
 		return 1
 	}

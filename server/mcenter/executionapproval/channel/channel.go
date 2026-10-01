@@ -17,7 +17,7 @@ const (
 // NotifyRequest 通道建通知入参（不含业务决策）。
 type NotifyRequest struct {
 	Pending *executionapproval.PendingExecution
-	// WebPath 前端相对路径（不含 origin），如 /projects/{nsId}/execution-approvals?status=pending
+	// WebPath 前端相对路径（不含 origin），如 /ops/execution-approvals?status=pending
 	WebPath string
 }
 

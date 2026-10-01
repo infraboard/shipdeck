@@ -174,15 +174,15 @@
                   <HelpTip :text="FIELD_TIPS.gatewayDye" />
                 </div>
                 <p class="detail-block-sub">
-                  决定哪些请求进入这次全链路。命中之后才盖上标记。还没选择策略时，不会给经过入口的请求盖标。
+                  按网关已启用的 key 放行这次的值。命中之后只在入口盖标记。还没写入规则时，不会给经过入口的请求盖标。
                 </p>
               </div>
               <div class="detail-fields">
                 <div class="detail-field is-full">
-                  <div class="detail-field-label">策略</div>
+                  <div class="detail-field-label">放行</div>
                   <div class="detail-field-value">
-                    <div>{{ strategyTitle }}</div>
-                    <div class="muted">{{ strategyDetail }}</div>
+                    <div>{{ admitRuleTitle }}</div>
+                    <div class="muted">{{ admitRuleDetail }}</div>
                   </div>
                 </div>
                 <div class="detail-field">
@@ -206,21 +206,16 @@
                   </div>
                 </div>
                 <div class="detail-field dye-actions">
-                  <a-button @click="goDyeStrategy">设置染色策略</a-button>
+                  <a-button @click="goDyeStrategy">编辑白名单</a-button>
                   <PermAction
                     v-if="hasEntry"
                     code="mdeploy.release:write"
-                    :disabled="!!dyeWriteBlock"
-                    :block-reason="dyeWriteBlock"
+                    :disabled="syncingAdmit"
+                    :block-reason="syncingAdmit ? '同步进行中' : ''"
                   >
                     <template #default="{ disabled }">
-                      <a-button
-                        type="primary"
-                        :disabled="disabled"
-                        :loading="acting"
-                        @click="doSyncEntryGateway"
-                      >
-                        {{ detail.summary?.entry_gateway_synced ? '再次写入入口' : '写入入口' }}
+                      <a-button type="primary" :disabled="disabled" :loading="syncingAdmit" @click="doSyncEntryGateway">
+                        立即同步
                       </a-button>
                     </template>
                   </PermAction>
@@ -372,9 +367,9 @@
                         <a-tag
                           v-if="isRunning"
                           size="small"
-                          :color="record.gateway_tag_synced ? 'green' : 'orangered'"
+                          :color="admitTagColor(record.admit_status)"
                         >
-                          {{ record.gateway_tag_synced ? '已注入' : '未同步' }}
+                          {{ admitTagText(record.admit_status) }}
                         </a-tag>
                         <span v-else class="muted">办结后清理</span>
                       </template>
@@ -505,7 +500,6 @@ import { useFootprintBack } from '@/composables/useFootprintBack'
 import { ensureReleaseSessionCatalog, releaseSessionTypeLabel } from '@/utils/releaseSession'
 import { ensureTrafficCatalog, TRAFFIC_CATALOG } from '@/utils/traffic'
 import {
-  DYE_STRATEGY_OPTIONS,
   ensureReleaseProgramCatalog,
   releaseProgramMemberStatusColor,
   releaseProgramMemberStatusLabel,
@@ -514,19 +508,20 @@ import {
   releaseProgramStatusLabel,
 } from '@/utils/releaseProgram'
 import { shortDeployId as shortId } from '@/utils/serviceDeploy'
+import { ensureGatewayCatalog, gatewayAdmitStatusLabel } from '@/utils/gateway'
 
 const FIELD_TIPS = {
   releaseTag:
     '全链路共享的发布标记。各成员会话与入口网关染色都钉在这个 tag 上，用来把流量打到本次旁路。',
   entry:
-    '入口服务：流量先进来的那个。染色规则在本页「入口染色」里查看和写入，不在各成员会话里各配一遍。',
+    '入口服务：流量先进来的那个。白名单在本页「入口染色」里查看和写入，不在各成员会话里各配一遍。',
   gatewayDye:
-    '先选染色策略，命中的请求才盖 x-release-tag。还没选策略时不会盖标。策略在独立页里改，本卡只看摘要。办结后会清掉。',
+    '入口白名单规则的同步状态。保存这次的值后还要等数据面确认，才会变成已生效。办结只标记删除，不再盖标。',
   matrix:
     '成员矩阵：一行一个服务/泳道。真正的部署与切流在「发布会话」里完成；本页负责看齐进度并办结。',
   phase: '链路阶段角色，如入口 / 核心。来自创建时的成员配置，便于识别依赖。',
   lane: '泳道：同一服务旁路实例的隔离标识。全链路要求相关成员落在约定泳道。',
-  complete: '全部成员验证通过即可办结。入口会话仍进行时，办结会自动写入 x-release-tag；成员已办结则不再注入。',
+  complete: '全部成员验证通过即可办结。办结会标记删除入口白名单规则，不再盖标。',
   forceComplete: '跳过未验证门禁强制办结，仅作运维兜底，请确认风险。',
 }
 
@@ -600,65 +595,39 @@ const entryServiceShort = computed(() => {
 const gatewayTagLabel = computed(() => {
   if (!hasEntry.value) return ''
   if (!isRunning.value) return '办结后已清理'
-  return detail.value?.summary?.entry_gateway_synced ? '网关已染色' : '网关未染色'
+  return admitTagText(detail.value?.summary?.admit_status)
 })
 
 const gatewayTagColor = computed(() => {
   if (!hasEntry.value) return 'gray'
   if (!isRunning.value) return 'gray'
-  return detail.value?.summary?.entry_gateway_synced ? 'green' : 'orangered'
+  return admitTagColor(detail.value?.summary?.admit_status)
 })
+
+function admitTagText(status) {
+  if (!status) return '未写入'
+  return gatewayAdmitStatusLabel(status)
+}
+
+function admitTagColor(status) {
+  if (status === 'effective') return 'green'
+  if (status === 'deleted') return 'gray'
+  return 'orangered'
+}
 
 const dyeHeader = computed(() => TRAFFIC_CATALOG.release_tag_header || 'x-release-tag')
 
-const savedDye = computed(() => detail.value?.dye_policy || null)
-
-function dyeStrategyValue(policy) {
-  if (!policy?.mode) {
-    const legacy = (policy?.rules || []).find((item) => item.type === 'user_id' || item.type === 'user_whitelist')
-    return legacy ? 'user_id' : ''
-  }
-  if (policy.mode === 'none' || policy.mode === 'all') return policy.mode
-  const rule = (policy.rules || [])[0]
-  if (!rule) return ''
-  return rule.type === 'user_whitelist' ? 'user_id' : rule.type
-}
-
-const strategyValue = computed(() => dyeStrategyValue(savedDye.value))
-
-const strategyTitle = computed(() => {
-  if (!strategyValue.value) return '还没有选择染色策略'
-  const hit = DYE_STRATEGY_OPTIONS.find((item) => item.value === strategyValue.value)
-  return hit?.label || strategyValue.value
+const admitRuleTitle = computed(() => {
+  const key = String(detail.value?.summary?.admit_key || '').trim()
+  if (!key) return '还没有写入白名单'
+  return key
 })
 
-const strategyDetail = computed(() => {
-  const policy = savedDye.value
-  const value = strategyValue.value
-  if (!value) return '设置染色策略后，才能写入入口。'
-  if (value === 'none') return '写入入口不会盖标。如果之前写过，会清掉。'
-  if (value === 'all') return '经过入口的请求都会带上标记。'
-  if (value === 'user_id') {
-    const rule = (policy?.rules || []).find((item) => item.type === 'user_id' || item.type === 'user_whitelist')
-    const count = (rule?.config?.uids || []).length + (rule?.config?.accounts || []).length
-    return `${count} 人。只有命中的请求带上标记。`
-  }
-  return '按这条策略判定，命中才盖标。'
-})
-
-const dyeWriteBlock = computed(() => {
-  if (!hasEntry.value) return '创建时未指定入口成员'
-  if (!isRunning.value) return '全链路已结束，入口染色已清理'
-  if (!strategyValue.value) return '还没有选择染色策略'
-  const policy = savedDye.value
-  if (
-    strategyValue.value === 'user_id'
-    && policy?.identity?.from === 'bearer_jwt'
-    && !policy.identity?.jwt_secret_set
-  ) {
-    return '用户 Id 按 token 校验，还没有验签密钥'
-  }
-  return ''
+const admitRuleDetail = computed(() => {
+  const key = String(detail.value?.summary?.admit_key || '').trim()
+  if (!key) return '在「编辑白名单」里选择 key 并填写这次的值。保存即写入网关规则。'
+  const count = Number(detail.value?.summary?.admit_value_count) || 0
+  return `${count} 个值。命中才盖标记，不会放行全部请求。`
 })
 
 const copyDyeRule = async () => {
@@ -732,12 +701,8 @@ const nextStepGuide = computed(() => {
   }
   return {
     title: '办结全链路',
-    desc: hasEntry.value && !d.summary?.entry_gateway_synced
-      ? '成员已验证。已选策略时，可先写入入口观察带标流量；还没选策略则办结也不会盖标。'
-      : '成员已验证且门禁通过。办结会结束成员会话并清理入口染色。',
-    steps: hasEntry.value && !d.summary?.entry_gateway_synced
-      ? ['可选：在「入口染色」点「写入入口」', '点「办结全链路」']
-      : ['确认矩阵无异常', '点「办结全链路」'],
+    desc: entryAdmitGuide(d).desc,
+    steps: entryAdmitGuide(d).steps,
     cta: {
       kind: 'complete',
       label: '办结全链路',
@@ -849,25 +814,19 @@ const onConfirmBeforeOk = async () => {
   }
 }
 
-const doSyncEntryGateway = () => {
-  const tag = detail.value?.release_tag || ''
-  const entry = entryServiceShort.value
-  let content = `按「${strategyTitle.value}」处理入口「${entry}」。`
-  if (strategyValue.value === 'none') {
-    content = `不会给入口「${entry}」盖标。如果之前写过，这次会清掉。`
-  } else if (strategyValue.value === 'all') {
-    content = `经过入口「${entry}」的请求都会带上 ${tag}。`
-  } else if (strategyValue.value === 'user_id') {
-    content = `只给名单里的用户，在入口「${entry}」盖上 ${tag}。`
+const syncingAdmit = ref(false)
+
+const doSyncEntryGateway = async () => {
+  if (syncingAdmit.value) return
+  syncingAdmit.value = true
+  try {
+    const result = await API.mdeploy.SyncReleaseProgramAdmit(programId.value)
+    Message.success(result?.message || '已发起同步，等待数据面确认。确认前规则不会变成已生效')
+  } catch (e) {
+    Message.error(e?.message || '同步失败')
+  } finally {
+    syncingAdmit.value = false
   }
-  openConfirm(
-    '同步入口网关染色',
-    content,
-    async () => {
-      detail.value = await API.mdeploy.ReleaseProgramSyncEntryGateway(programId.value, {})
-      Message.success('入口染色已同步')
-    },
-  )
 }
 
 const goPipelineRun = () => {
@@ -911,11 +870,38 @@ const doCancel = () => {
   )
 }
 
+function entryAdmitGuide(d) {
+  if (!hasEntry.value) {
+    return {
+      desc: '成员已验证且门禁通过。办结会结束成员会话。',
+      steps: ['确认矩阵无异常', '点「办结全链路」'],
+    }
+  }
+  const status = d.summary?.admit_status || ''
+  if (!status) {
+    return {
+      desc: '成员已验证。入口白名单还没保存，办结不会盖标。',
+      steps: ['在「编辑白名单」保存这次的值，保存即发起同步', '等规则变成已生效', '点「办结全链路」'],
+    }
+  }
+  if (status !== 'effective') {
+    return {
+      desc: '成员已验证。入口规则还没生效，带标流量要等数据面确认。办结会标记删除规则。',
+      steps: ['点「立即同步」，等规则变成已生效', '点「办结全链路」'],
+    }
+  }
+  return {
+    desc: '成员已验证。入口规则已生效。办结会标记删除规则，不再盖标。',
+    steps: ['确认矩阵无异常', '点「办结全链路」'],
+  }
+}
+
 onMounted(async () => {
   await Promise.all([
     ensureReleaseProgramCatalog(),
     ensureReleaseSessionCatalog(),
     ensureTrafficCatalog(),
+    ensureGatewayCatalog(),
     loadNameMaps(),
   ])
   await loadDetail()

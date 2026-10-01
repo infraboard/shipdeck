@@ -10,11 +10,12 @@ import (
 )
 
 const (
-	StatusPending  = "pending"
-	StatusApproved = "approved"
-	StatusRejected = "rejected"
-	StatusConsumed = "consumed"
-	StatusExpired  = "expired"
+	StatusPending   = "pending"
+	StatusApproved  = "approved"
+	StatusRejected  = "rejected"
+	StatusConsumed  = "consumed"
+	StatusExpired   = "expired"
+	StatusAbandoned = "abandoned" // 发起人批准后放弃，未执行
 
 	DefaultTTLSec         = int64(3600)
 	DefaultApprovedTTLSec = int64(900) // 批准后短票有效期
@@ -44,8 +45,10 @@ type PendingExecution struct {
 	Comment        string     `json:"comment,omitempty" gorm:"column:comment;type:text"`
 	NotifyChannel  string     `json:"notify_channel,omitempty" gorm:"column:notify_channel;type:varchar(32)"`
 	ExternalID     string     `json:"external_id,omitempty" gorm:"column:external_id;type:varchar(128);index"`
-	DeepLink       string     `json:"deep_link,omitempty" gorm:"-"`
-	DeepLinks      any        `json:"deep_links,omitempty" gorm:"-"` // []*channel.Link；避免循环依赖用 any
+	// OriginPath 发起页相对路径（含 query），审批列表用来链回现场。只接受站内路径。
+	OriginPath string `json:"origin_path,omitempty" gorm:"column:origin_path;type:varchar(512)"`
+	DeepLink   string `json:"deep_link,omitempty" gorm:"-"`
+	DeepLinks  any    `json:"deep_links,omitempty" gorm:"-"` // []*channel.Link；避免循环依赖用 any
 }
 
 func (p *PendingExecution) TableName() string { return "pending_executions" }
@@ -70,7 +73,7 @@ func HashBody(body []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// PublicView 列表/详情对外视图（不含完整 body；ticket 仅批准响应一次性回显，列表永不带票）。
+// PublicView 列表/详情对外视图（不含完整 body 与 ticket）。票只在批准响应和发起人 claim 里出现。
 func (p *PendingExecution) PublicView() *PendingExecution {
 	if p == nil {
 		return nil

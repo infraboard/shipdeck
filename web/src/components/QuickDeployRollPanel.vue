@@ -33,10 +33,80 @@
     </div>
 
     <p class="quick-deploy-lead">
-      {{ leadText }}
+      {{ effectiveLeadText }}
     </p>
 
-    <div v-if="artifactLoadError" class="quick-deploy-notice is-warn">
+    <div v-if="capacityMode" class="quick-deploy-field quick-deploy-capacity">
+      <div class="quick-deploy-label">
+        {{ capacityTitle }}
+        <span class="req">*</span>
+      </div>
+      <div class="quick-deploy-capacity-preview">
+        <span class="cap-now">{{ currentDesired }}</span>
+        <span class="cap-arrow">→</span>
+        <span class="cap-target">{{ resolvedTargetReplicas ?? '—' }}</span>
+        <span class="cap-meta">期望副本 · Ready {{ currentReady }}</span>
+      </div>
+      <div v-if="capacityEnvelopeText" class="quick-deploy-capacity-envelope">
+        {{ capacityEnvelopeText }}
+      </div>
+      <a-radio-group v-model="capacity.kind" type="button" size="small" class="quick-deploy-capacity-kinds">
+        <a-radio value="delta">{{ capacityMode === 'shrink_primary' ? '本批减少' : '本批增加' }}</a-radio>
+        <a-radio value="absolute">设为目标副本</a-radio>
+        <a-radio
+          v-if="capacityMode === 'shrink_primary' && canShrinkToZero"
+          value="zero"
+        >
+          一次性缩到 0
+        </a-radio>
+      </a-radio-group>
+      <div v-if="capacity.kind === 'delta'" class="quick-deploy-capacity-row">
+        <span class="quick-deploy-capacity-label">{{ capacityMode === 'shrink_primary' ? '减少数量' : '增加数量' }}</span>
+        <a-input-number
+          v-model="capacity.delta"
+          :min="1"
+          :max="deltaMax"
+          :precision="0"
+          mode="button"
+          style="width: 140px"
+        />
+        <a-space :size="6">
+          <a-button size="mini" :disabled="deltaMax < 1" @click="capacity.delta = 1">1</a-button>
+          <a-button v-if="deltaMax >= 2" size="mini" @click="capacity.delta = Math.min(2, deltaMax)">2</a-button>
+          <a-button
+            v-if="capacityMode === 'shrink_primary' && shrinkDeltaMax > 0"
+            size="mini"
+            @click="applyShrinkMax"
+          >
+            {{ canShrinkToZero ? '全部' : `最多 -${shrinkDeltaMax}` }}
+          </a-button>
+          <a-button
+            v-if="capacityMode === 'expand_opposite' && expandHeadroom > 0"
+            size="mini"
+            @click="capacity.delta = expandHeadroom"
+          >
+            到上限
+          </a-button>
+        </a-space>
+      </div>
+      <div v-else-if="capacity.kind === 'absolute'" class="quick-deploy-capacity-row">
+        <span class="quick-deploy-capacity-label">目标副本</span>
+        <a-input-number
+          v-model="capacity.target"
+          :min="absoluteMin"
+          :max="absoluteMax"
+          :precision="0"
+          mode="button"
+          style="width: 140px"
+        />
+      </div>
+      <div v-if="capacity.kind === 'zero'" class="quick-deploy-extra" style="margin-top: 8px">
+        将把主侧直接缩到 0；对侧容量已覆盖基线 B，确认稳定接流后再执行。
+      </div>
+      <div v-else-if="capacityHint" class="quick-deploy-extra" style="margin-top: 8px">{{ capacityHint }}</div>
+    </div>
+
+    <div v-if="artifactLoadError && !artifactLocked && !isShrinkPrimary" class="quick-deploy-notice is-warn">
       <div class="quick-deploy-notice-msg">{{ artifactLoadError }}</div>
       <a-button
         v-if="activeUnit?.environment_id"
@@ -49,82 +119,133 @@
       </a-button>
     </div>
 
-    <div class="quick-deploy-field">
+    <div v-if="!isShrinkPrimary" class="quick-deploy-field">
       <div class="quick-deploy-label">
         上线版本
         <span class="req">*</span>
+        <a-tag v-if="artifactLocked" size="small" color="arcoblue" style="margin-left: 8px">本场固定</a-tag>
       </div>
-      <a-select
-        v-model="form.artifact_id"
-        placeholder="请选择版本"
-        allow-search
-        allow-clear
-        :loading="artifactsLoading"
-        :disabled="!activeUnit"
-        @change="onArtifactSelect"
-      >
-        <a-option
-          v-for="a in artifactOptions"
-          :key="a.id"
-          :value="a.id"
-          :label="artifactSelectLabel(a)"
-        >
-          <div class="version-option-title">
-            {{ artifactSelectLabel(a) }}
-            <a-tag
-              v-if="qualityMap[a.id]"
-              size="small"
-              :color="qualityEvalColor(qualityMap[a.id].result)"
-              style="margin-left: 6px"
+
+      <template v-if="artifactLocked">
+        <div class="quick-deploy-locked" :class="{ 'is-loading': artifactsLoading && !selectedArtifact }">
+          <div class="quick-deploy-locked-title">
+            {{ selectedArtifact ? artifactSelectLabel(selectedArtifact) : (lockedArtifactFallback || '本场目标制品') }}
+          </div>
+          <div v-if="selectedArtifactMeta || lockedArtifactMeta" class="quick-deploy-locked-meta">
+            {{ selectedArtifactMeta || lockedArtifactMeta }}
+          </div>
+          <div class="quick-deploy-locked-hint">
+            本场制品由发布会话 / 应用发版单决定，部署时不可更换，以免与发版单不一致。
+          </div>
+          <div class="quick-deploy-artifact-links">
+            <router-link
+              v-if="artifactDetailTo"
+              :to="artifactDetailTo"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="artifact-action-link"
             >
-              {{ qualityEvalLabel(qualityMap[a.id].result) }}
-            </a-tag>
+              <icon-launch />
+              查看制品详情
+            </router-link>
+            <router-link
+              v-if="artifactEvidenceTo && qualityEval && qualityEval.result !== 'pass' && qualityEval.result !== 'off'"
+              :to="artifactEvidenceTo"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="artifact-action-link"
+            >
+              <icon-launch />
+              查看质量证据
+            </router-link>
           </div>
-          <div class="version-option-meta">
-            {{ a.uri || a.repository || shortDigest(a.digest) }}
-          </div>
-        </a-option>
-        <template #empty>暂无可上线版本</template>
-      </a-select>
-      <div v-if="selectedArtifact" class="quick-deploy-artifact-foot">
-        <div class="quick-deploy-extra">
-          <span>{{ selectedArtifactMeta }}</span>
-          <template v-if="qualityEval">
-            <span class="dot">·</span>
+          <div v-if="qualityEval" class="quick-deploy-extra">
             门禁
             <a-tag size="small" :color="qualityEvalColor(qualityEval.result)">
               {{ qualityEvalLabel(qualityEval.result) }}
             </a-tag>
-          </template>
+            <span class="dot">·</span>
+            当前环境：{{ environmentLabel }}
+          </div>
         </div>
-        <div class="quick-deploy-artifact-links">
-          <router-link
-            v-if="artifactDetailTo"
-            :to="artifactDetailTo"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="artifact-action-link"
-          >
-            <icon-launch />
-            查看制品详情
-          </router-link>
-          <router-link
-            v-if="artifactEvidenceTo && qualityEval && qualityEval.result !== 'pass' && qualityEval.result !== 'off'"
-            :to="artifactEvidenceTo"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="artifact-action-link"
-          >
-            <icon-launch />
-            查看质量证据
-          </router-link>
+        <div v-if="artifactLoadError" class="quick-deploy-notice is-warn" style="margin-top: 10px">
+          <div class="quick-deploy-notice-msg">{{ artifactLoadError }}</div>
         </div>
-      </div>
-      <div v-else-if="activeUnit" class="quick-deploy-extra">
-        当前环境：{{ environmentLabel }}
-        <span class="dot">·</span>
-        目标架构：{{ activeUnit?.target?.cpu_arch || '未设置' }}
-      </div>
+      </template>
+
+      <template v-else>
+        <a-select
+          v-model="form.artifact_id"
+          placeholder="请选择版本"
+          allow-search
+          allow-clear
+          :loading="artifactsLoading"
+          :disabled="!activeUnit"
+          @change="onArtifactSelect"
+        >
+          <a-option
+            v-for="a in artifactOptions"
+            :key="a.id"
+            :value="a.id"
+            :label="artifactSelectLabel(a)"
+          >
+            <div class="version-option-title">
+              {{ artifactSelectLabel(a) }}
+              <a-tag
+                v-if="qualityMap[a.id]"
+                size="small"
+                :color="qualityEvalColor(qualityMap[a.id].result)"
+                style="margin-left: 6px"
+              >
+                {{ qualityEvalLabel(qualityMap[a.id].result) }}
+              </a-tag>
+            </div>
+            <div class="version-option-meta">
+              {{ a.uri || a.repository || shortDigest(a.digest) }}
+            </div>
+          </a-option>
+          <template #empty>暂无可上线版本</template>
+        </a-select>
+        <div v-if="selectedArtifact" class="quick-deploy-artifact-foot">
+          <div class="quick-deploy-extra">
+            <span>{{ selectedArtifactMeta }}</span>
+            <template v-if="qualityEval">
+              <span class="dot">·</span>
+              门禁
+              <a-tag size="small" :color="qualityEvalColor(qualityEval.result)">
+                {{ qualityEvalLabel(qualityEval.result) }}
+              </a-tag>
+            </template>
+          </div>
+          <div class="quick-deploy-artifact-links">
+            <router-link
+              v-if="artifactDetailTo"
+              :to="artifactDetailTo"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="artifact-action-link"
+            >
+              <icon-launch />
+              查看制品详情
+            </router-link>
+            <router-link
+              v-if="artifactEvidenceTo && qualityEval && qualityEval.result !== 'pass' && qualityEval.result !== 'off'"
+              :to="artifactEvidenceTo"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="artifact-action-link"
+            >
+              <icon-launch />
+              查看质量证据
+            </router-link>
+          </div>
+        </div>
+        <div v-else-if="activeUnit" class="quick-deploy-extra">
+          当前环境：{{ environmentLabel }}
+          <span class="dot">·</span>
+          目标架构：{{ activeUnit?.target?.cpu_arch || '未设置' }}
+        </div>
+      </template>
     </div>
 
     <div class="quick-deploy-field quick-deploy-strategy">
@@ -215,6 +336,16 @@ const props = defineProps({
   units: { type: Array, default: () => [] },
   environmentName: { type: String, default: '' },
   sessionArtifactTag: { type: String, default: '' },
+  /** 发布会话已钉死的制品 Id：自动填充且不可更换 */
+  sessionArtifactId: { type: String, default: '' },
+  /** 蓝绿本批：expand_opposite | shrink_primary | '' */
+  capacityMode: { type: String, default: '' },
+  /** 开场基线 B（总量下界 / 对侧上界） */
+  capacityBaseline: { type: Number, default: 0 },
+  /** 对侧扩容硬顶；优先等于 capacityBaseline */
+  capacityCeiling: { type: Number, default: 0 },
+  /** 缩主侧时对侧容量 headroom（desired/ready 较大者），用于合计 ≥ B */
+  capacityPeerHeadroom: { type: Number, default: 0 },
   leadText: {
     type: String,
     default:
@@ -236,6 +367,8 @@ const qualityEvalLoading = ref(false)
 const qualityMap = ref({})
 const deployControlHint = ref(null)
 const showBreakglassOption = ref(false)
+const lockedArtifactFallback = ref('')
+const lockedArtifactMeta = ref('')
 
 const form = reactive({
   artifact_id: '',
@@ -246,8 +379,214 @@ const form = reactive({
   breakglass_reason: '',
 })
 
+const capacity = reactive({
+  kind: 'delta',
+  delta: 1,
+  target: 1,
+})
+
+const artifactLocked = computed(() => Boolean(String(props.sessionArtifactId || '').trim()))
+const isShrinkPrimary = computed(() => props.capacityMode === 'shrink_primary')
+const isExpandOpposite = computed(() => props.capacityMode === 'expand_opposite')
+
+const capacityTitle = computed(() => {
+  if (isShrinkPrimary.value) return '本批缩主侧'
+  if (isExpandOpposite.value) return '本批扩对侧'
+  return '目标副本'
+})
+
+const effectiveLeadText = computed(() => {
+  if (isShrinkPrimary.value) {
+    return '缩主侧只改副本、保留旧版本镜像。Ready 变化后平台按就绪占比自动改网关权重。'
+  }
+  if (isExpandOpposite.value) {
+    return '对侧部署本场版本并 +N。Ready 后平台按就绪占比自动改网关权重，无需手填切流%。'
+  }
+  if (artifactLocked.value) {
+    return '本场制品已由发布会话固定（与应用发版单一致）。确认策略后即可开始部署，版本不可更换。'
+  }
+  return props.leadText
+})
+
 const activeUnit = computed(
   () => props.units.find((u) => u.id === props.deployUnitId) || props.units[0] || null,
+)
+
+const currentDesired = computed(() => {
+  const u = activeUnit.value
+  const d = Number(u?.desired_replicas)
+  if (Number.isFinite(d) && d >= 0) return d
+  const r = Number(u?.ready_replicas)
+  return Number.isFinite(r) && r >= 0 ? r : 0
+})
+
+const currentReady = computed(() => {
+  const r = Number(activeUnit.value?.ready_replicas)
+  return Number.isFinite(r) && r >= 0 ? r : 0
+})
+
+const effectiveCeiling = computed(() => {
+  const c = Number(props.capacityCeiling)
+  if (Number.isFinite(c) && c > 0) return Math.round(c)
+  const b = Number(props.capacityBaseline)
+  if (Number.isFinite(b) && b > 0) return Math.round(b)
+  return 0
+})
+
+const expandHeadroom = computed(() => {
+  if (!isExpandOpposite.value) return 0
+  const ceil = effectiveCeiling.value
+  if (ceil <= 0) return 0
+  return Math.max(0, ceil - currentDesired.value)
+})
+
+const peerHeadroom = computed(() => {
+  const n = Number(props.capacityPeerHeadroom)
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : 0
+})
+
+/** 缩主侧后主侧至少保留：max(0, B - 对侧容量)，保证合计 ≥ B */
+const shrinkFloor = computed(() => {
+  if (!isShrinkPrimary.value) return 0
+  const baseline = Number(props.capacityBaseline)
+  const b = Number.isFinite(baseline) && baseline > 0 ? Math.round(baseline) : 0
+  if (b <= 0) return 0
+  return Math.max(0, b - peerHeadroom.value)
+})
+
+const canShrinkToZero = computed(() => isShrinkPrimary.value && shrinkFloor.value <= 0)
+
+const shrinkDeltaMax = computed(() => {
+  if (!isShrinkPrimary.value) return 0
+  return Math.max(0, currentDesired.value - shrinkFloor.value)
+})
+
+const deltaMax = computed(() => {
+  if (isShrinkPrimary.value) return Math.max(1, shrinkDeltaMax.value || 1)
+  if (isExpandOpposite.value) {
+    const room = expandHeadroom.value
+    return room > 0 ? room : 1
+  }
+  return 999
+})
+
+const absoluteMin = computed(() => (isShrinkPrimary.value ? shrinkFloor.value : 0))
+
+const absoluteMax = computed(() => {
+  if (isExpandOpposite.value && effectiveCeiling.value > 0) return effectiveCeiling.value
+  if (isShrinkPrimary.value) return currentDesired.value
+  return 999
+})
+
+const capacityEnvelopeText = computed(() => {
+  const b = Number(props.capacityBaseline)
+  const baseline = Number.isFinite(b) && b > 0 ? Math.round(b) : effectiveCeiling.value
+  if (!baseline) return ''
+  if (isExpandOpposite.value) {
+    return `容量信封：开场基线 B=${baseline}；对侧最多扩到 ${baseline}（本批还可 +${expandHeadroom.value}）`
+  }
+  if (isShrinkPrimary.value) {
+    if (canShrinkToZero.value) {
+      return `容量信封：开场基线 B=${baseline}；对侧已有 ${peerHeadroom.value}，可覆盖基线，主侧可缩到 0`
+    }
+    return `容量信封：开场基线 B=${baseline}；对侧仅 ${peerHeadroom.value}，主侧至少保留 ${shrinkFloor.value}（本批最多 -${shrinkDeltaMax.value}），合计不低于 B`
+  }
+  return ''
+})
+
+const resolvedTargetReplicas = computed(() => {
+  if (!props.capacityMode) return null
+  if (capacity.kind === 'zero') {
+    return canShrinkToZero.value ? 0 : shrinkFloor.value
+  }
+  if (capacity.kind === 'absolute') {
+    const t = Number(capacity.target)
+    if (!Number.isFinite(t) || t < 0) return null
+    let next = Math.round(t)
+    if (isExpandOpposite.value && effectiveCeiling.value > 0) {
+      next = Math.min(next, effectiveCeiling.value)
+    }
+    if (isShrinkPrimary.value) {
+      next = Math.max(next, shrinkFloor.value)
+      next = Math.min(next, currentDesired.value)
+    }
+    return next
+  }
+  const n = Math.max(1, Math.round(Number(capacity.delta) || 1))
+  if (isShrinkPrimary.value) {
+    const capped = Math.min(n, Math.max(1, shrinkDeltaMax.value || 1))
+    return Math.max(shrinkFloor.value, currentDesired.value - capped)
+  }
+  let next = currentDesired.value + n
+  if (effectiveCeiling.value > 0) next = Math.min(next, effectiveCeiling.value)
+  return next
+})
+
+const capacityHint = computed(() => {
+  if (!props.capacityMode || resolvedTargetReplicas.value == null) return ''
+  if (isShrinkPrimary.value && capacity.kind === 'zero') {
+    return canShrinkToZero.value
+      ? '一次性将主侧缩到 0；对侧容量已覆盖基线。'
+      : `对侧容量不足以覆盖基线，主侧最多缩到 ${shrinkFloor.value}。`
+  }
+  if (isExpandOpposite.value) {
+    const ceil = effectiveCeiling.value
+    const capped = ceil > 0 && resolvedTargetReplicas.value >= ceil
+    return capped
+      ? `将把对侧期望副本设为 ${resolvedTargetReplicas.value}（已达基线上限），并部署本场制品。`
+      : `将把对侧期望副本设为 ${resolvedTargetReplicas.value}，并部署本场制品。`
+  }
+  if (isShrinkPrimary.value) {
+    const floorNote =
+      shrinkFloor.value > 0 && resolvedTargetReplicas.value <= shrinkFloor.value
+        ? `（已达合计下界，对侧需先 +N 到 ${Number(props.capacityBaseline) || 'B'} 后才能继续缩）`
+        : ''
+    return `将把主侧期望副本设为 ${resolvedTargetReplicas.value}（不换本场制品）${floorNote}`
+  }
+  return `将把主侧期望副本设为 ${resolvedTargetReplicas.value}（不换本场制品）。`
+})
+
+function applyShrinkMax() {
+  if (canShrinkToZero.value) {
+    capacity.kind = 'zero'
+    return
+  }
+  capacity.kind = 'delta'
+  capacity.delta = Math.max(1, shrinkDeltaMax.value)
+}
+
+watch(
+  () => props.capacityMode,
+  (mode) => {
+    capacity.kind = 'delta'
+    capacity.delta = 1
+    if (mode === 'shrink_primary') {
+      const maxN = shrinkDeltaMax.value
+      capacity.delta = maxN > 0 ? Math.min(1, maxN) : 1
+      capacity.target = Math.max(shrinkFloor.value, currentDesired.value - capacity.delta)
+    } else if (mode === 'expand_opposite') {
+      const room = expandHeadroom.value
+      capacity.delta = room > 0 ? Math.min(1, room) : 1
+      capacity.target = effectiveCeiling.value > 0
+        ? Math.min(currentDesired.value + 1, effectiveCeiling.value)
+        : currentDesired.value + 1
+    } else {
+      capacity.target = currentDesired.value + 1
+    }
+  },
+)
+
+watch(
+  () => [shrinkFloor.value, canShrinkToZero.value, capacity.kind],
+  () => {
+    if (capacity.kind === 'zero' && !canShrinkToZero.value) {
+      capacity.kind = 'delta'
+      capacity.delta = Math.max(1, shrinkDeltaMax.value || 1)
+    }
+    if (isShrinkPrimary.value && capacity.kind === 'delta' && capacity.delta > shrinkDeltaMax.value && shrinkDeltaMax.value > 0) {
+      capacity.delta = shrinkDeltaMax.value
+    }
+  },
 )
 
 const environmentLabel = computed(
@@ -281,6 +620,7 @@ const artifactEvidenceTo = computed(() => {
 })
 
 const qualityGateHint = computed(() => {
+  if (isShrinkPrimary.value) return null
   const e = qualityEval.value
   if (!e || e.result === 'pass' || e.result === 'off') return null
   const reasons = (e.reasons || [])
@@ -319,8 +659,31 @@ const needsBreakglass = computed(
 
 const submitBlockReason = computed(() => {
   if (!props.deployUnitId?.trim()) return '请选择部署单元'
-  if (!form.artifact_id?.trim()) return '请选择上线版本'
-  if (qualityEval.value?.blocked) return '质量门禁已阻断，请更换版本或先处理质量证据'
+  if (props.capacityMode) {
+    if (resolvedTargetReplicas.value == null) return '请设置本批目标副本'
+    if (isShrinkPrimary.value && shrinkDeltaMax.value <= 0) {
+      return `对侧容量不足以继续缩主侧（对侧 ${peerHeadroom.value} / 基线 ${Number(props.capacityBaseline) || '—'}）。请先对侧 +N`
+    }
+    if (resolvedTargetReplicas.value === currentDesired.value) {
+      if (isExpandOpposite.value && expandHeadroom.value <= 0) {
+        return `对侧已达开场基线上限 ${effectiveCeiling.value || '—'}，请改缩主侧 -N`
+      }
+      return isShrinkPrimary.value ? '目标副本与当前相同，请调整 -N' : '目标副本与当前相同，请调整 +N'
+    }
+    if (isShrinkPrimary.value && resolvedTargetReplicas.value > currentDesired.value) {
+      return '缩主侧不能提高副本'
+    }
+    if (isShrinkPrimary.value && resolvedTargetReplicas.value < shrinkFloor.value) {
+      return `缩主侧后合计将低于基线：主侧至少保留 ${shrinkFloor.value}（对侧仅 ${peerHeadroom.value}）`
+    }
+    if (isExpandOpposite.value && effectiveCeiling.value > 0 && resolvedTargetReplicas.value > effectiveCeiling.value) {
+      return `对侧不得超过开场基线 ${effectiveCeiling.value}`
+    }
+  }
+  if (!isShrinkPrimary.value) {
+    if (!form.artifact_id?.trim()) return '请选择上线版本'
+    if (qualityEval.value?.blocked) return '质量门禁已阻断，请更换版本或先处理质量证据'
+  }
   if (showBreakglassOption.value && !form.use_breakglass) {
     return '当前环境禁止直发，请开启「紧急上线」后再部署'
   }
@@ -375,10 +738,38 @@ function resetControlHint() {
   showBreakglassOption.value = false
 }
 
+async function ensureSessionArtifactInOptions(items) {
+  const want = String(props.sessionArtifactId || '').trim()
+  if (!want) return items
+  lockedArtifactFallback.value = want.length > 10 ? `${want.slice(0, 8)}…` : want
+  lockedArtifactMeta.value = ''
+  const hit = items.find((x) => x.id === want)
+  if (hit) {
+    lockedArtifactFallback.value = artifactSelectLabel(hit)
+    return items
+  }
+  try {
+    const art = await API.flow.ArtifactDetail(want)
+    if (art?.id) {
+      lockedArtifactFallback.value = artifactSelectLabel(art)
+      const parts = [art.git_ref, art.git_sha ? shortDigest(art.git_sha) : '', art.digest ? shortDigest(art.digest) : '']
+        .filter(Boolean)
+      lockedArtifactMeta.value = parts.join(' · ')
+      return [art, ...items]
+    }
+  } catch (e) {
+    artifactLoadError.value =
+      e?.message || '本场固定制品加载失败。请核对发版单绑定，或稍后重试。'
+  }
+  return items
+}
+
 async function loadDeployArtifacts() {
   artifactOptions.value = []
   artifactLoadError.value = ''
   qualityEval.value = null
+  lockedArtifactFallback.value = ''
+  lockedArtifactMeta.value = ''
   const unit = activeUnit.value
   const envId = unit?.environment_id
   const serviceId = unit?.service_id
@@ -412,25 +803,40 @@ async function loadDeployArtifacts() {
         if (!seen.has(m.id)) items.push(m)
       }
     }
+    items = await ensureSessionArtifactInOptions(items)
     artifactOptions.value = items
     qualityMap.value = await loadQualityEvalMap(
       items.map((x) => x.id),
       envId,
     )
-    if (!items.length) {
+    if (!items.length && !artifactLocked.value) {
       artifactLoadError.value = '当前环境还没有可上线的版本。请先到环境里登记可用版本，再回来部署。'
     }
+
+    const preferId = String(props.sessionArtifactId || '').trim() || unit?.workload_spec?.artifact_id
     const preferTag = props.sessionArtifactTag || unit?.workload_spec?.artifact_tag
-    const preferId = unit?.workload_spec?.artifact_id
     if (preferId && items.some((x) => x.id === preferId)) {
       onArtifactSelect(preferId)
-    } else if (preferTag) {
+    } else if (!artifactLocked.value && preferTag) {
       const hit = items.find((x) => x.tag === preferTag)
       if (hit) onArtifactSelect(hit.id)
+    } else if (artifactLocked.value && preferId) {
+      // 强制写入会话制品，即使列表/详情加载失败也带上 Id，提交由后端再校验
+      form.artifact_id = preferId
+      form.artifact_tag = props.sessionArtifactTag || ''
+      form.artifact_ref = ''
+      await loadQualityEval(preferId)
     }
   } catch (e) {
     artifactLoadError.value = e?.message || '加载可上线版本失败，请稍后重试'
     qualityMap.value = {}
+    if (artifactLocked.value) {
+      const preferId = String(props.sessionArtifactId || '').trim()
+      if (preferId) {
+        form.artifact_id = preferId
+        form.artifact_tag = props.sessionArtifactTag || ''
+      }
+    }
   } finally {
     artifactsLoading.value = false
   }
@@ -511,7 +917,7 @@ async function runDeployControlPrecheck() {
 }
 
 async function init() {
-  form.artifact_id = ''
+  form.artifact_id = String(props.sessionArtifactId || '').trim()
   form.artifact_tag = props.sessionArtifactTag || activeUnit.value?.workload_spec?.artifact_tag || ''
   form.artifact_ref = activeUnit.value?.workload_spec?.artifact_ref || ''
   form.strategy = 'rolling'
@@ -523,9 +929,12 @@ async function init() {
 }
 
 async function onUnitChange() {
-  form.artifact_id = ''
-  form.artifact_tag = ''
-  form.artifact_ref = ''
+  // 会话钉死制品时换单元也不改版本
+  if (!artifactLocked.value) {
+    form.artifact_id = ''
+    form.artifact_tag = ''
+    form.artifact_ref = ''
+  }
   resetControlHint()
   await loadDeployArtifacts()
   await runDeployControlPrecheck()
@@ -545,14 +954,21 @@ function goRegisterVersion() {
 
 function getPayload() {
   const source = form.use_breakglass ? 'breakglass' : 'direct'
-  return {
-    artifact_id: form.artifact_id,
-    artifact_tag: form.artifact_tag || undefined,
-    artifact_ref: form.artifact_ref || undefined,
+  const lockedId = String(props.sessionArtifactId || '').trim()
+  const payload = {
     strategy: form.strategy,
     deploy_source: source,
     breakglass_reason: source === 'breakglass' ? form.breakglass_reason?.trim() : undefined,
   }
+  if (!isShrinkPrimary.value) {
+    payload.artifact_id = lockedId || form.artifact_id
+    payload.artifact_tag = form.artifact_tag || undefined
+    payload.artifact_ref = form.artifact_ref || undefined
+  }
+  if (props.capacityMode && resolvedTargetReplicas.value != null) {
+    payload.target_replicas = resolvedTargetReplicas.value
+  }
+  return payload
 }
 
 async function validateBeforeSubmit() {
@@ -621,6 +1037,74 @@ defineExpose({
   margin-bottom: 12px;
 }
 
+.quick-deploy-capacity-meta {
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--color-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.quick-deploy-capacity-preview {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.quick-deploy-capacity-envelope {
+  margin: -4px 0 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--color-text-3);
+}
+
+.cap-now,
+.cap-target {
+  font-size: 22px;
+  font-weight: 650;
+  color: var(--color-text-1);
+  line-height: 1.2;
+}
+
+.cap-arrow {
+  color: var(--color-text-3);
+  font-size: 16px;
+}
+
+.cap-meta {
+  margin-left: 4px;
+  font-size: 12px;
+  color: var(--color-text-3);
+}
+
+.quick-deploy-capacity-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0;
+  margin-bottom: 10px;
+}
+
+.quick-deploy-capacity-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.quick-deploy-capacity-label {
+  font-size: 13px;
+  color: var(--color-text-2);
+  min-width: 64px;
+}
+
+.quick-deploy-capacity-prefix {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--color-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
 .quick-deploy-label {
   margin-bottom: 8px;
   font-size: 13px;
@@ -631,6 +1115,39 @@ defineExpose({
 .quick-deploy-label .req {
   margin-left: 2px;
   color: rgb(var(--danger-6));
+}
+
+.quick-deploy-locked {
+  padding: 12px 14px;
+  border: 1px solid var(--color-border-2);
+  background: var(--color-fill-1);
+}
+
+.quick-deploy-locked.is-loading {
+  color: var(--color-text-3);
+}
+
+.quick-deploy-locked-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--color-text-1);
+  word-break: break-all;
+}
+
+.quick-deploy-locked-meta {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--color-text-3);
+  word-break: break-all;
+}
+
+.quick-deploy-locked-hint {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--color-text-2);
 }
 
 .quick-deploy-extra {

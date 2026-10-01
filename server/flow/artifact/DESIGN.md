@@ -758,11 +758,38 @@ server/flow/artifact/
 | `status` | `succeeded` \| `failed` \| `error` \| `skipped`（工具执行态，非门禁） |
 | `summary` | 短摘要，列表用 |
 | `report_uri` | 完整报告入口（**平台稳定路径**或外链）；大 JSON **不进库内** |
-| `raw_ref` | 对象存储稳定引用（主用 `osf://{env}/{facility}/{bucket}/{key}`；兼容 `s3://`）；访问时动态预签名 / 控制面反代 |
+| `raw_ref` | 主报告的对象存储引用（`osf://`，兼容 `s3://`）。多份报告时等于排序最前的那一份 |
 
 > **环境对象存储设施**：报告全文落环境 `kind=object_storage`（MinIO/S3），Agent 预签名上传、制品详情按权限签发查看 — 见 [OBJECT_STORAGE_DESIGN.md](../../cmdb/facility/OBJECT_STORAGE_DESIGN.md)。
 | `recorded_at` / `create_by` | |
 | `schema_version` | 本表专有列演进版本 |
+
+#### 报告设计原则（已拍板）
+
+报告和门禁数据是两件事。平台只规定门禁要哪些数；报告长什么样由业务方自己的文件决定。
+
+| | 谁写 | 平台拿它做什么 |
+|--|------|----------------|
+| **门禁数据** | 插件按该 kind 的专有列上报。例如 `unit_test` 的 `failed` / `pass_rate`，`coverage` 的 `line_rate` / `diff_rate`，`sast` 的 `critical` | 质量门禁比较阈值。没有这些列，门禁无法判断 |
+| **报告正文** | 业务方的 `report_file`，或插件生成的一份到多份文件（HTML / Markdown / 文本） | 每份原样放进该环境的对象存储。证据行的 `raw_ref` 指向主报告。多份时写入 `mflow_artifact_evidence_reports`。`report_path` 只用来算门禁数字，不是报告 |
+
+一份证据可以带多份报告。插件在上报 body 里给 `reports[]`：`name`（稳定键）、`title`（给人看的名字）、`sort`（小的排前面，也是优先看的那份）、`raw_ref`（须为 `osf://` 或 `s3://`）。不按证据类型加列。上报时信封 `raw_ref` 写成 `sort` 最小的那份。不传 `name` 时打开排序最前的报告行；没有报告行时才用信封 `raw_ref`。同一幂等键重报时，旧证据行和它的报告行在同一事务里换掉。
+
+`GET /artifact/evidence/{id}/report` 打开主报告。`?name=` 打开其中一份。制品页按 `reports` 的顺序给每份一个入口，名称用 `title`，不在前端写死有哪几份。
+
+`report_file` 有文件时只上传这一份（`name=report`），不用插件生成的文件盖住它。
+
+查看时把对象里的字节原样流回。服务端不另画一版页面，也不从正文反推门禁数字。HTML 用浏览器打开，Markdown 按 Markdown 打开，纯文本原样打开。推荐自包含 HTML，因为浏览器能直接看；不强制是 HTML。
+
+没有 `report_file` 时，由插件自己生成 HTML 并上传。服务端不另画一版。验证轨套件不在此列：套件没留下 `report.html` / `report.md` / `report.txt`（或契约里的 `report`）时，证据记「这次没有报告」。
+
+**禁止：**
+
+- 用插件生成的页面盖住业务方的 `report_file`。有该文件时只上传该文件。
+- 把 `report_path`（工具 JSON / XML / coverprofile）当成给人看的报告上传。
+- 用报告正文反推门禁数字。数字只来自专有列。
+
+验证轨同样服从本原则，见 [apprelease/DESIGN.md](../../mdeploy/apprelease/DESIGN.md) §4.6.9。
 
 #### 行业常见能力 → 做成几项（拍板）
 
@@ -804,19 +831,18 @@ coverage                       sca
 |----|------|----------------|----------|
 | `mflow_artifact_unit_tests` | `unit_test` | `total`, `passed`, `failed`, `skipped`, `pass_rate`, `duration_ms` | `failed==0`；`pass_rate>=0.95` |
 | `mflow_artifact_coverage` | `coverage` | `line_rate`, `branch_rate`, `diff_rate` | `line_rate>=0.80`；可选 `min_diff_rate`（插件填 `base_ref` 后） |
-
-**增量覆盖产品定位（自研兜底）**
-
-- 默认：插件内自研 Patch Coverage（`git diff` ∩ 行覆盖）→ `diff_rate` + **IDE 风格 HTML**（绿已覆盖 / 红未覆盖）+ 内嵌 JSON；制品证据 Tab「查看增量覆盖」抽屉与行业 MR/IDE 认知对齐。语言：`go_coverage` / `java_coverage` / `node_coverage` / `python_coverage`。
-- 扩展：Codecov / Sonar / GitLab 等另做**对接插件**上报同一 `kind=coverage`（或 misc），不替换自研兜底。
-- 无独立「增量覆盖开放规范」；互通优先 Cobertura/JaCoCo 全量格式（后续可选）。
-
 | `mflow_artifact_code_qualities` | `code_quality` | `score` / `rating`（A–E）、`gate_status`、`duplication_pct`、`smell_count`、`dimensions` (json) | `gate_status=passed`；`rating` 不低于阈值 |
 | `mflow_artifact_sasts` | `sast` | `critical`, `high`, `medium`, `low`, `findings_count` | `critical==0`；`high<=N` |
 | `mflow_artifact_scas` | `sca` | `critical`, `high`, `medium`, `low`, `component_count` | `critical==0`；`high<=N` |
 | `mflow_artifact_image_scans` | `image_scan` | `critical`, `high`, `medium`, `low`, `target_image` | 生产常 `critical==0` |
 | `mflow_artifact_sboms` | `sbom` | `format` (cyclonedx/spdx), `component_count`, `report_uri` | 存在性必检（供应链，非上列四类） |
 | `mflow_artifact_signatures` | `signature` | `scheme` (cosign), `identity`, `verified` | `verified==true` |
+| `mflow_artifact_evidence_reports` | （挂在任一证据上） | `name`, `title`, `sort_order`, `raw_ref` | 不是门禁。一份证据多份报告 |
+
+**增量覆盖**
+
+- `diff_rate` 仍由插件计算后写入专有列（`git diff` ∩ 行覆盖，或对接插件填同一列）。这是门禁数据。
+- 给人看的文件走上面的多报告：`name=diff`、`title=增量覆盖`、`sort=0`（优先看）；`name=full`、`title=全量覆盖`、`sort=1`。不从报告正文里挖 `diff_rate`。补测清单读 `name=diff`；没有这份时才退回主报告。
 
 > 已废弃笼统的 `security_scan`：拆成 `sast` / `sca` / `image_scan`，避免门禁和工具对不上。
 
@@ -1134,6 +1160,7 @@ POST   /artifact/{id}/quality-eval            # 重算 / dry_run
 6. **符合** CMDB criticality + Sonar Quality Gate + 环境保护规则的常见组合。  
 7. **上报必须鉴权**；落地靠插件市场 Job 调上报 API（§12.10）。  
 8. **质量运营与策略分层**：实例看证据 Tab；空间看制品列表 + 独立分析页；**不**按项目再做一套分析产品（§12.11）。
+9. **报告正文与门禁分开** — 门禁只读专有列。给人看的文件：`report_file` 优先，否则插件自己生成 HTML，原样打开。禁止用插件页面盖住 `report_file`，也禁止从正文反推门禁数字（§12.4 报告设计原则）。
 
 ### 12.10 证据上报 API、凭证与 Job 集成（拍板）
 
@@ -1171,7 +1198,7 @@ idempotency_key?   # 建议：pipeline_task_id + kind + tool
 | 幂等 | 同 `idempotency_key`（或 task+kind+tool）重复提交 → upsert 最新度量，不炸多行垃圾 |
 | 历史 | 不同 task / 不同 tool 允许多版本；Eval 默认取该 kind **最新成功**一条 |
 | create_by | 取自 Token 用户名（机器凭证对应服务账号用户） |
-| 大报告 | 先传**环境 object_storage** 再报 `raw_ref`（+ 平台 `report_uri`）；禁止把数 MB XML/JSON 塞进 body；详见 [OBJECT_STORAGE_DESIGN.md](../../cmdb/facility/OBJECT_STORAGE_DESIGN.md) |
+| 大报告 | 先传**环境 object_storage** 再报 `raw_ref`（+ 平台 `report_uri`）；`report_file` 优先，否则是插件自己生成的 HTML，原样保存、原样打开（§12.4 报告设计原则）。禁止把数 MB XML/JSON 塞进 body，也禁止用插件页面盖住 `report_file`。详见 [OBJECT_STORAGE_DESIGN.md](../../cmdb/facility/OBJECT_STORAGE_DESIGN.md) |
 
 只读聚合仍走：`GET /artifact/{id}/evidence`（人用，ROLE_USER）。
 

@@ -116,12 +116,13 @@ func (h *ArtifactRestfulApiHandler) Init() error {
 
 	ws.Route(ws.GET("/evidence/{evidence_id}/report").To(h.GetEvidenceReport).
 		Doc("打开证据报告（控制面反代）").
-		Notes("鉴权后由控制面从对象存储拉取并反代对象流；Query redirect=1 时 302 到短时预签名。").
+		Notes("鉴权后由控制面从对象存储拉取并反代对象流。Query name 指定其中一份报告，空则打开主报告。Query redirect=1 时 302 到短时预签名。").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactRead)).
 		Metadata(middleware.OpenAPI(true)).
 		Param(restful.PathParameter("evidence_id", "证据 Id")).
+		Param(restful.QueryParameter("name", "报告稳定键；空则打开主报告").DataType("string")).
 		Param(restful.QueryParameter("redirect", "1 则 302 到预签名 URL").DataType("string")).
 		Returns(200, "OK", nil))
 

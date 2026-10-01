@@ -3,7 +3,8 @@ package apprelease
 import "fmt"
 
 // FullLinkTrafficText 发版单上的全链路放量摘要。只读：切流和调权重仍在会话 / 工作台。
-// 金丝雀以成员最低权重判断是否到 100%。蓝绿和灰度以是否已切到主流量槽判断。
+// 金丝雀：权重已收回主槽（全员 0%）视为流量就绪；仍 >0 表示抽检/放量中。
+// 蓝绿和灰度以是否已切到主流量槽判断。
 func FullLinkTrafficText(programStatus, sessionType string, members []MemberExecutionView) string {
 	body := trafficBody(sessionType, members)
 	switch programStatus {
@@ -44,19 +45,19 @@ func canaryTraffic(members []MemberExecutionView) string {
 		}
 		return "尚未放量"
 	}
-	minWeight := 100
+	maxWeight := 0
 	for _, m := range open {
 		if m.SessionId == "" {
 			return "还有服务没开会话"
 		}
-		if m.CanaryWeight < minWeight {
-			minWeight = m.CanaryWeight
+		if m.CanaryWeight > maxWeight {
+			maxWeight = m.CanaryWeight
 		}
 	}
-	if minWeight >= 100 {
-		return "已切全量"
+	if maxWeight <= 0 {
+		return "流量已在主版本槽"
 	}
-	return fmt.Sprintf("尚未切全量，最低权重 %d%%", minWeight)
+	return fmt.Sprintf("金丝雀放量中，最高权重 %d%%", maxWeight)
 }
 
 func slotTraffic(members []MemberExecutionView) string {

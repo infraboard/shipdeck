@@ -20,7 +20,7 @@ func TestBuildMemberExecutions_OpenedIsNotCompleted(t *testing.T) {
 		}},
 	}
 	got := BuildMemberExecutions(rel, map[string]SessionExecSnap{
-		"s-web": {Type: "direct", Status: "completed", Verified: true},
+		"s-web": {Type: "direct", Status: "completed", Verified: true, CurrentPhase: "formal"},
 		"s-api": {Type: "canary", Status: "awaiting_user", PhaseHint: "weight 50", CanaryWeight: 50},
 		"s-pay": {Type: "gray", Status: "awaiting_user", ProgramId: "prog-1"},
 	}, map[string]ProgramExecSnap{
@@ -33,7 +33,7 @@ func TestBuildMemberExecutions_OpenedIsNotCompleted(t *testing.T) {
 	for _, v := range got {
 		by[v.ServiceId] = v
 	}
-	if by["web"].SessionStatus != "completed" || by["web"].SessionType != "direct" {
+	if by["web"].SessionStatus != "completed" || by["web"].SessionType != "direct" || by["web"].ReleasePhase != "formal" {
 		t.Fatalf("web=%+v", by["web"])
 	}
 	if by["api"].SessionStatus != "awaiting_user" || by["api"].SessionType != "canary" {
@@ -44,6 +44,33 @@ func TestBuildMemberExecutions_OpenedIsNotCompleted(t *testing.T) {
 	}
 	if by["pay"].ProgramId != "prog-1" || by["pay"].ProgramSessionType != "gray" {
 		t.Fatalf("pay program=%+v", by["pay"])
+	}
+}
+
+func TestBuildMemberExecutions_PurposeEndLine(t *testing.T) {
+	rel := &ApplicationRelease{
+		Members: []ReleaseMember{{ServiceId: "web"}},
+		Stages: []ReleaseStage{{
+			StageKey: "env-prod",
+			Bindings: []ServiceBinding{{ServiceId: "web", SessionId: "s-web"}},
+		}},
+	}
+	got := BuildMemberExecutions(rel, map[string]SessionExecSnap{
+		"s-web": {
+			Type:             "gray",
+			Status:           "awaiting_user",
+			CurrentPhase:     "gray",
+			FinishedPhases:   []string{"pre"},
+			WhitelistApplied: true,
+			DeployCount:      1,
+		},
+	}, nil)
+	if len(got) != 1 {
+		t.Fatalf("len=%d", len(got))
+	}
+	view := got[0]
+	if view.ReleasePhase != "gray" || !view.WhitelistApplied || view.PhaseDeployCount != 1 || len(view.FinishedPhases) != 1 {
+		t.Fatalf("purpose facts=%+v", view)
 	}
 }
 

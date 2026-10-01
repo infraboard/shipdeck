@@ -326,7 +326,7 @@ ReleaseSession 扩展：
 | D4 | 按 provider 展开 Nacos / Consul / Eureka 连接 env + inject_preview |
 | D5 | 文档 / 模板：Spring & Dubbo 示例 → [APPLICATION.md](./APPLICATION.md) |
 | D6 | `DyeGroup` 多 lane 联动 + ReleaseSession inject_preview |
-| D7 | 发布会话 `sync_gateway_tag` → APISIX serving route 注入 `x-release-tag` |
+| D7 | 现行：`sync_gateway_tag` 向 serving route 注入 `x-release-tag`。目标：只由网关白名单规则盖标，见 [gateway/DESIGN.md](../gateway/DESIGN.md) §9 |
 
 D1–D4 即可支撑 **单服务注册染色 + 应用全链路扩展**；D6 面向多微服务编排。
 

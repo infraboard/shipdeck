@@ -70,12 +70,12 @@ func (e *CoverageEvidence) Kind() EVIDENCE_KIND {
 
 type CodeQualityEvidence struct {
 	EvidenceMeta
-	Score           float64 `json:"score" gorm:"column:score"`
-	Rating          string  `json:"rating,omitempty" gorm:"column:rating;type:varchar(16)"`
-	GateStatus      string  `json:"gate_status,omitempty" gorm:"column:gate_status;type:varchar(32)"`
-	SmellCount      int     `json:"smell_count" gorm:"column:smell_count"`
-	DuplicationPct  float64 `json:"duplication_pct" gorm:"column:duplication_pct"`
-	Dimensions      map[string]any `json:"dimensions,omitempty" gorm:"column:dimensions;serializer:json;type:json"`
+	Score          float64        `json:"score" gorm:"column:score"`
+	Rating         string         `json:"rating,omitempty" gorm:"column:rating;type:varchar(16)"`
+	GateStatus     string         `json:"gate_status,omitempty" gorm:"column:gate_status;type:varchar(32)"`
+	SmellCount     int            `json:"smell_count" gorm:"column:smell_count"`
+	DuplicationPct float64        `json:"duplication_pct" gorm:"column:duplication_pct"`
+	Dimensions     map[string]any `json:"dimensions,omitempty" gorm:"column:dimensions;serializer:json;type:json"`
 }
 
 func (e *CodeQualityEvidence) TableName() string { return "mflow_artifact_code_qualities" }
@@ -168,22 +168,45 @@ func (e *MiscEvidence) Kind() EVIDENCE_KIND {
 	return EVIDENCE_MISC
 }
 
+// EvidenceReport 一份证据上的一个报告文件。任何 kind 共用这张表，不按类型加列。
+type EvidenceReport struct {
+	Id         string `json:"-" gorm:"column:id;type:varchar(64);primaryKey"`
+	EvidenceId string `json:"-" gorm:"column:evidence_id;type:varchar(64);uniqueIndex:uk_evidence_report,priority:1"`
+	Name       string `json:"name" gorm:"column:name;type:varchar(32);uniqueIndex:uk_evidence_report,priority:2" description:"稳定键，打开时 ?name="`
+	Title      string `json:"title" gorm:"column:title;type:varchar(64)" description:"入口文案"`
+	Sort       int    `json:"sort" gorm:"column:sort_order" description:"越小越靠前；最小的一份是主报告"`
+	RawRef     string `json:"raw_ref,omitempty" gorm:"column:raw_ref;type:varchar(1024)" description:"对象存储稳定引用"`
+}
+
+func (e *EvidenceReport) TableName() string { return "mflow_artifact_evidence_reports" }
+
+func NewEvidenceReportID() string { return uuid.NewString() }
+
+// EvidenceReportInput 插件上报的一份报告。
+type EvidenceReportInput struct {
+	Name   string `json:"name" description:"稳定键，小写字母开头"`
+	Title  string `json:"title" description:"入口文案"`
+	Sort   int    `json:"sort" description:"越小越靠前"`
+	RawRef string `json:"raw_ref" description:"对象存储稳定引用"`
+}
+
 // EvidenceSummary 聚合列表中的一条（跨表统一形状）。
 type EvidenceSummary struct {
-	Kind           EVIDENCE_KIND   `json:"kind" description:"类型/形态"`
-	Id             string          `json:"id" description:"资源 Id"`
-	Digest         string          `json:"digest,omitempty" description:"内容摘要（digest）"`
-	ArtifactId     string          `json:"artifact_id,omitempty" description:"制品 Id"`
-	BuildId        string          `json:"build_id,omitempty" description:"构建 Id"`
-	PipelineTaskId string          `json:"pipeline_task_id,omitempty" description:"流水线任务 Id"`
-	Tool           string          `json:"tool,omitempty" description:"采集工具"`
-	Status         EVIDENCE_STATUS `json:"status" description:"状态"`
-	Summary        string          `json:"summary,omitempty" description:"汇总"`
-	ReportURI      string          `json:"report_uri,omitempty" description:"平台稳定报告入口"`
-	RawRef         string          `json:"raw_ref,omitempty" description:"对象存储稳定引用"`
-	HasReport      bool            `json:"has_report" description:"是否有可打开的全文报告"`
-	RecordedAt     time.Time       `json:"recorded_at" description:"记录时间"`
-	Metrics        map[string]any  `json:"metrics,omitempty" description:"指标"`
+	Kind           EVIDENCE_KIND    `json:"kind" description:"类型/形态"`
+	Id             string           `json:"id" description:"资源 Id"`
+	Digest         string           `json:"digest,omitempty" description:"内容摘要（digest）"`
+	ArtifactId     string           `json:"artifact_id,omitempty" description:"制品 Id"`
+	BuildId        string           `json:"build_id,omitempty" description:"构建 Id"`
+	PipelineTaskId string           `json:"pipeline_task_id,omitempty" description:"流水线任务 Id"`
+	Tool           string           `json:"tool,omitempty" description:"采集工具"`
+	Status         EVIDENCE_STATUS  `json:"status" description:"状态"`
+	Summary        string           `json:"summary,omitempty" description:"汇总"`
+	ReportURI      string           `json:"report_uri,omitempty" description:"平台稳定报告入口"`
+	RawRef         string           `json:"raw_ref,omitempty" description:"主报告对象存储引用"`
+	Reports        []EvidenceReport `json:"reports,omitempty" description:"可打开的报告，按 sort 排序"`
+	HasReport      bool             `json:"has_report" description:"是否有可打开的全文报告"`
+	RecordedAt     time.Time        `json:"recorded_at" description:"记录时间"`
+	Metrics        map[string]any   `json:"metrics,omitempty" description:"指标"`
 }
 
 // ArtifactEvidenceBundle 制品详情证据 Tab。
@@ -192,5 +215,5 @@ type ArtifactEvidenceBundle struct {
 	Digest     string                      `json:"digest,omitempty" description:"制品 digest"`
 	BuildId    string                      `json:"build_id,omitempty" description:"关联构建 Id"`
 	Latest     map[string]*EvidenceSummary `json:"latest" description:"按证据类型取最新一条"` // kind -> 最新一条
-	Items      []*EvidenceSummary          `json:"items" description:"证据历史列表"`  // 历史（可选截断）
+	Items      []*EvidenceSummary          `json:"items" description:"证据历史列表"`      // 历史（可选截断）
 }

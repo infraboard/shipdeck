@@ -44,6 +44,7 @@ type TRACK_STEP string
 
 const (
 	TRACK_STEP_STAGE  TRACK_STEP = "stage"
+	TRACK_STEP_PRE    TRACK_STEP = "pre"
 	TRACK_STEP_GRAY   TRACK_STEP = "gray"
 	TRACK_STEP_FORMAL TRACK_STEP = "formal"
 )

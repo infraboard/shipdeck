@@ -59,7 +59,7 @@ type CreateReleaseSessionSpec struct {
 
 	BlueprintRunId       string  `json:"blueprint_run_id,omitempty" gorm:"column:blueprint_run_id;type:varchar(64);index" description:"蓝图运行 Id"`
 	ApplicationReleaseId string  `json:"application_release_id,omitempty" gorm:"column:application_release_id;type:varchar(64);index" description:"应用发版单 Id"`
-	ReleasePhase         string  `json:"release_phase,omitempty" gorm:"column:release_phase;type:varchar(16)" description:"发版单里的发布阶段。gray 时办结不切主流量"`
+	ReleasePhase         string  `json:"release_phase,omitempty" gorm:"column:release_phase;type:varchar(16)" description:"会话当前阶段 pre|gray|formal。空表示旧会话"`
 	PipelineTaskId       string  `json:"pipeline_task_id,omitempty" gorm:"column:pipeline_task_id;type:varchar(100);index" description:"流水线任务 Id"`
 	TaskId               string  `json:"task_id,omitempty" gorm:"column:task_id;type:varchar(100);index" description:"任务 Id"`
 	PipelineWaitToken    string  `json:"pipeline_wait_token,omitempty" gorm:"column:pipeline_wait_token;type:varchar(128)" description:"流水线等待令牌"`
@@ -141,12 +141,63 @@ type SessionProgress struct {
 	DeployIds        []string `json:"deploy_ids,omitempty" description:"deploy ids"`
 	TrafficOpIds     []string `json:"traffic_op_ids,omitempty" description:"traffic op ids"`
 	ActiveSlotRole   string   `json:"active_slot_role,omitempty" description:"active slot role"`
-	// EphemeralGrayUnitId 灰度发布会话自动创建的临时验证槽。
-	// 普通灰度办结或取消时释放。发版单灰度阶段办结后先留着，等下一阶段打开再释放，验证还要打这个候选。
+	// BaselinePrimarySlotRole 蓝绿分批开场时的主版本侧（旧侧）slot_role；容量 +N/-N 以此为准，不随权重翻转改写。
+	BaselinePrimarySlotRole string `json:"baseline_primary_slot_role,omitempty" description:"蓝绿开场主版本侧"`
+	// BaselinePrimaryReplicas 开场时主侧期望副本 B：缩主侧时双侧合计下界，对侧 +N 上界。
+	BaselinePrimaryReplicas int `json:"baseline_primary_replicas,omitempty" description:"蓝绿开场主侧期望副本（容量信封 B）"`
+	// EphemeralGrayUnitId 灰度阶段自动创建的临时验证槽。办结或取消会话时释放。
 	EphemeralGrayUnitId string `json:"ephemeral_gray_unit_id,omitempty" description:"临时灰度验证槽"`
-	WhitelistApplied    bool   `json:"whitelist_applied,omitempty" description:"选定用户已经打到候选"`
+	WhitelistApplied    bool   `json:"whitelist_applied,omitempty" description:"规则已生效且临时槽入口可达"`
+	// GrayVerified 白名单已生效之后的确认验证。更早的 ack 不算完成本阶段。
+	GrayVerified bool `json:"gray_verified,omitempty" description:"灰度白名单确认验证"`
+	// AdmitStatus 灰度阶段这条会话的白名单规则状态。空表示还没写入。
+	AdmitStatus string `json:"admit_status,omitempty" description:"白名单规则状态"`
+	// RequiredPhases 开单抄下的会话阶段。空表示旧会话没抄列表。
+	// 当前仍是预发或灰度时，完成这一步进入正式，不关闭会话。只有正式办结才结束会话。
+	RequiredPhases []string `json:"required_phases,omitempty" description:"会话必开阶段"`
+	// FinishedPhases 已经达到结束线、正在等全体放行或已经离开的阶段。
+	FinishedPhases []string `json:"finished_phases,omitempty" description:"已结束的会话阶段"`
+	// FormalSessionType 进入正式阶段时用的方式。预发和灰度阶段不改这个值。
+	FormalSessionType string `json:"formal_session_type,omitempty" description:"正式方式"`
 	// UnitSnapshots 会话涉及单元快照（办结前落库，抗 live 删除）
 	UnitSnapshots []UnitSnapshot `json:"unit_snapshots,omitempty" description:"部署单元快照（办结后可见）"`
+	// ProcessEvents 部署和流量账本之外的步骤。确认验证、白名单写入和生效都记在这里。
+	ProcessEvents []ProcessEvent `json:"process_events,omitempty" description:"发布过程中的步骤记录"`
+}
+
+// ProcessEvent 发布过程里的一步。同一 Key 只记一次。
+type ProcessEvent struct {
+	Key    string    `json:"key" description:"去重键"`
+	Title  string    `json:"title" description:"过程标题"`
+	Detail string    `json:"detail,omitempty" description:"补充说明"`
+	At     time.Time `json:"at" description:"发生时间"`
+}
+
+// AddProcessEvent 追加一步。Key 已存在时不重复写。
+func (p *SessionProgress) AddProcessEvent(key, title, detail string, at time.Time) bool {
+	if p == nil {
+		return false
+	}
+	key = strings.TrimSpace(key)
+	title = strings.TrimSpace(title)
+	if key == "" || title == "" {
+		return false
+	}
+	for _, ev := range p.ProcessEvents {
+		if ev.Key == key {
+			return false
+		}
+	}
+	if at.IsZero() {
+		at = time.Now()
+	}
+	p.ProcessEvents = append(p.ProcessEvents, ProcessEvent{
+		Key:    key,
+		Title:  title,
+		Detail: strings.TrimSpace(detail),
+		At:     at,
+	})
+	return true
 }
 
 // ProgramID 所属全链路。旧数据可能只写在 dye_group_id。

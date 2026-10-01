@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"strconv"
 	"strings"
@@ -71,6 +72,27 @@ func (h *Handler) Registry() {
 		Metadata(middleware.RequiredPerm(permission.PermMcenterServiceAccountManage)).
 		Returns(200, "OK", executionapproval.PendingExecution{}))
 
+	ws.Route(ws.GET("/{id}/for_actor").To(h.DescribeForActor).
+		Doc("发起人查看自己的执行审批（不含 ticket）").
+		Notes("仅审批单上的发起人可读，用于发起页轮询结果。审批人处理仍走列表/详情。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Returns(200, "OK", executionapproval.PendingExecution{}))
+
+	ws.Route(ws.POST("/{id}/abandon").To(h.AbandonForActor).
+		Doc("发起人放弃已批准、尚未执行的申请").
+		Notes("仅发起人。作废票据，不调用原接口。审批人不能代为执行或放弃。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Returns(200, "OK", executionapproval.PendingExecution{}))
+
+	ws.Route(ws.POST("/{id}/claim").To(h.ClaimForActor).
+		Doc("发起人领取已批准的重放票据").
+		Notes("仅发起人、且状态为 approved 未消费时可领。列表与详情永不回票。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Returns(200, "OK", nil))
+
 	ws.Route(ws.POST("/{id}/approve").To(h.Approve).
 		Doc("批准执行申请（返回 ticket，调用方须原请求重放并带 X-Execution-Approval）").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
@@ -118,6 +140,65 @@ func (h *Handler) Describe(r *restful.Request, w *restful.Response) {
 		return
 	}
 	response.Success(w, ins)
+}
+
+func actorRequest(r *restful.Request) (*executionapproval.ActorRequest, error) {
+	id, _ := strconv.ParseUint(r.PathParameter("id"), 10, 64)
+	tk := token.GetTokenFromCtx(r.Request.Context())
+	if tk == nil || tk.UserId == 0 {
+		return nil, exception.NewUnauthorized("请先登录")
+	}
+	return &executionapproval.ActorRequest{
+		Id:      id,
+		ActorID: strconv.FormatUint(tk.UserId, 10),
+	}, nil
+}
+
+func (h *Handler) DescribeForActor(r *restful.Request, w *restful.Response) {
+	req, err := actorRequest(r)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	ins, err := h.svc.DescribeForActor(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, ins)
+}
+
+func (h *Handler) AbandonForActor(r *restful.Request, w *restful.Response) {
+	req, err := actorRequest(r)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	ins, err := h.svc.AbandonForActor(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, ins)
+}
+
+func (h *Handler) ClaimForActor(r *restful.Request, w *restful.Response) {
+	req, err := actorRequest(r)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	ins, err := h.svc.ClaimTicketForActor(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, map[string]any{
+		"id":           ins.Id,
+		"status":       ins.Status,
+		"ticket":       ins.Ticket,
+		"header_value": fmt.Sprintf("%d:%s", ins.Id, ins.Ticket),
+	})
 }
 
 func (h *Handler) Approve(r *restful.Request, w *restful.Response) {

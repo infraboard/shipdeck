@@ -4,11 +4,19 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"time"
 
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 	"github.com/infraboard/shipdeck/server/mdeploy/traffic"
 	"github.com/infraboard/shipdeck/server/pkg/apisix"
 )
+
+func stubBackendProbeOK(t *testing.T) {
+	t.Helper()
+	old := traffic.ProbeBackendTCP
+	traffic.ProbeBackendTCP = func(string, time.Duration) error { return nil }
+	t.Cleanup(func() { traffic.ProbeBackendTCP = old })
+}
 
 type fakeAdmin struct {
 	mu        sync.Mutex
@@ -78,6 +86,9 @@ func (f *fakeAdmin) PatchRoute(_ context.Context, id string, patch map[string]an
 	}
 	if v, ok := patch["upstream_id"].(string); ok {
 		r.UpstreamID = v
+	}
+	if v, ok := patch["plugins"].(map[string]any); ok {
+		r.Plugins = v
 	}
 	cp := *r
 	return &cp, nil
@@ -197,7 +208,35 @@ func sampleLaneUnits() []*deployunit.DeployUnit {
 	}
 }
 
+func TestInstallAdmitPluginKeepsExistingPlugins(t *testing.T) {
+	stubBackendProbeOK(t)
+	fake := newFakeAdmin()
+	ad := traffic.APISIXAdapter{Client: fake}
+	route := traffic.BuildRouteContext("ns", "svc-1", "env", "lane-1", sampleLaneUnits())
+	if err := ad.SwitchBlueGreen(context.Background(), route, deployunit.SLOT_BLUE, deployunit.SLOT_GREEN); err != nil {
+		t.Fatal(err)
+	}
+	routeID, err := traffic.RouteID(route)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake.routes[routeID].Plugins = map[string]any{"proxy-rewrite": map[string]any{"uri": "/"}}
+	plugin := map[string]any{"gateway_id": "gw-1", "snapshot_uri": "http://example/snapshot"}
+	if err := ad.InstallAdmitPlugin(context.Background(), route, plugin); err != nil {
+		t.Fatal(err)
+	}
+	got := fake.routes[routeID].Plugins
+	if got["proxy-rewrite"] == nil {
+		t.Fatal("existing plugin dropped")
+	}
+	inner, _ := got["shipdeck-admit"].(map[string]any)
+	if inner["snapshot_uri"] != "http://example/snapshot" || inner["gateway_id"] != "gw-1" {
+		t.Fatalf("plugin=%v", inner)
+	}
+}
+
 func TestAPISIXAdapter_SwitchBlueGreen(t *testing.T) {
+	stubBackendProbeOK(t)
 	fake := newFakeAdmin()
 	ad := traffic.APISIXAdapter{Client: fake}
 	route := traffic.BuildRouteContext("ns", "svc-1", "env", "lane-1", sampleLaneUnits())
@@ -230,6 +269,7 @@ func TestAPISIXAdapter_SwitchBlueGreen(t *testing.T) {
 }
 
 func TestAPISIXAdapter_UpstreamCheckUsesUnitPath(t *testing.T) {
+	stubBackendProbeOK(t)
 	fake := newFakeAdmin()
 	ad := traffic.APISIXAdapter{Client: fake}
 	units := sampleLaneUnits()
@@ -269,6 +309,7 @@ func TestAPISIXAdapter_RefuseUnmanaged(t *testing.T) {
 }
 
 func TestAPISIXAdapter_SetWeightsAndObserve(t *testing.T) {
+	stubBackendProbeOK(t)
 	fake := newFakeAdmin()
 	ad := traffic.APISIXAdapter{Client: fake}
 	route := traffic.BuildRouteContext("ns", "svc-1", "env", "lane-1", sampleLaneUnits())
@@ -285,6 +326,7 @@ func TestAPISIXAdapter_SetWeightsAndObserve(t *testing.T) {
 }
 
 func TestAPISIXAdapter_ApplyWhitelistPreservesCanaryWeights(t *testing.T) {
+	stubBackendProbeOK(t)
 	fake := newFakeAdmin()
 	ad := traffic.APISIXAdapter{Client: fake}
 	units := sampleLaneUnits()
@@ -302,9 +344,7 @@ func TestAPISIXAdapter_ApplyWhitelistPreservesCanaryWeights(t *testing.T) {
 	if err := ad.SetWeights(context.Background(), route, map[string]int{"blue": 80, "green": 20}); err != nil {
 		t.Fatal(err)
 	}
-	if err := ad.ApplyWhitelist(context.Background(), route, &deployunit.TrafficPolicy{
-		Uids: []string{"u1"},
-	}); err != nil {
+	if err := ad.SelectReleaseTagSlot(context.Background(), route, "rel-1"); err != nil {
 		t.Fatal(err)
 	}
 	got, err := ad.Observe(context.Background(), route)
@@ -317,6 +357,7 @@ func TestAPISIXAdapter_ApplyWhitelistPreservesCanaryWeights(t *testing.T) {
 }
 
 func TestAPISIXAdapter_ApplyWhitelistAndRelease(t *testing.T) {
+	stubBackendProbeOK(t)
 	fake := newFakeAdmin()
 	ad := traffic.APISIXAdapter{Client: fake}
 	units := sampleLaneUnits()
@@ -331,9 +372,7 @@ func TestAPISIXAdapter_ApplyWhitelistAndRelease(t *testing.T) {
 		},
 	})
 	route := traffic.BuildRouteContext("ns", "svc-1", "env", "lane-1", units)
-	if err := ad.ApplyWhitelist(context.Background(), route, &deployunit.TrafficPolicy{
-		Uids: []string{"u1", "u2"},
-	}); err != nil {
+	if err := ad.SelectReleaseTagSlot(context.Background(), route, "rel-1"); err != nil {
 		t.Fatal(err)
 	}
 	gray, err := fake.GetRoute(context.Background(), "lane-1--gray")
@@ -343,16 +382,16 @@ func TestAPISIXAdapter_ApplyWhitelistAndRelease(t *testing.T) {
 	if gray.Priority != 10 {
 		t.Fatalf("priority=%d", gray.Priority)
 	}
-	if len(gray.Vars) == 0 {
-		t.Fatal("expected vars")
+	if len(gray.Vars) != 1 || !varMatchesTag(gray.Vars[0], "rel-1") {
+		t.Fatalf("vars=%v", gray.Vars)
 	}
-	if err := ad.ApplyWhitelist(context.Background(), route, &deployunit.TrafficPolicy{}); err != nil {
+	if err := ad.SelectReleaseTagSlot(context.Background(), route, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := fake.GetRoute(context.Background(), "lane-1--gray"); !apisix.IsNotFound(err) {
 		t.Fatalf("expected gray route deleted, err=%v", err)
 	}
-	if err := ad.ApplyWhitelist(context.Background(), route, &deployunit.TrafficPolicy{Uids: []string{"u1"}}); err != nil {
+	if err := ad.SelectReleaseTagSlot(context.Background(), route, "rel-1"); err != nil {
 		t.Fatal(err)
 	}
 	if err := ad.ReleaseGray(context.Background(), route); err != nil {
@@ -361,6 +400,43 @@ func TestAPISIXAdapter_ApplyWhitelistAndRelease(t *testing.T) {
 	if _, err := fake.GetUpstream(context.Background(), "lane-1--gray"); !apisix.IsNotFound(err) {
 		t.Fatalf("expected gray upstream deleted, err=%v", err)
 	}
+}
+
+func TestSelectReleaseTagSlotLeavesServingWhenUnreachable(t *testing.T) {
+	old := traffic.ProbeBackendTCP
+	traffic.ProbeBackendTCP = func(string, time.Duration) error { return context.DeadlineExceeded }
+	t.Cleanup(func() { traffic.ProbeBackendTCP = old })
+	fake := newFakeAdmin()
+	ad := traffic.APISIXAdapter{Client: fake}
+	units := sampleLaneUnits()
+	units = append(units, &deployunit.DeployUnit{
+		Id: "u-gray",
+		CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{
+			SlotRole: deployunit.SLOT_GRAY,
+			TrafficBinding: &deployunit.TrafficBinding{
+				Provider:   deployunit.TRAFFIC_PROVIDER_APISIX,
+				BackendRef: "10.0.1.99:8080",
+			},
+		},
+	})
+	route := traffic.BuildRouteContext("ns", "svc-1", "env", "lane-1", units)
+	if err := ad.SelectReleaseTagSlot(context.Background(), route, "rel-1"); err == nil {
+		t.Fatal("unreachable slot should stay on the current line")
+	}
+	if _, err := fake.GetRoute(context.Background(), "lane-1--gray"); !apisix.IsNotFound(err) {
+		t.Fatalf("gray route should not stay, err=%v", err)
+	}
+}
+
+func varMatchesTag(item any, tag string) bool {
+	row, ok := item.([]any)
+	if !ok || len(row) != 3 {
+		return false
+	}
+	name, _ := row[0].(string)
+	op, _ := row[1].(string)
+	value, _ := row[2].(string)
+	return name == "http_x_release_tag" && op == "==" && value == tag
 }
 
 func TestParseBackendNodes_RejectURL(t *testing.T) {

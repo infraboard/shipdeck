@@ -7,6 +7,10 @@ func ComputeAvailableActions(sess *ReleaseSession) []SESSION_ACTION {
 	if sess == nil || !sess.Status.IsActive() {
 		return nil
 	}
+	phase := strings.ToLower(strings.TrimSpace(sess.ReleasePhase))
+	if phase == "formal" && !FormalModeChosen(string(sess.SessionType)) {
+		return nil
+	}
 	out := []SESSION_ACTION{
 		ACTION_DEPLOY_ROLL,
 		ACTION_DEPLOY_CONFIG_ONLY,
@@ -15,9 +19,15 @@ func ComputeAvailableActions(sess *ReleaseSession) []SESSION_ACTION {
 	}
 	switch sess.SessionType {
 	case SESSION_BLUE_GREEN:
-		out = append(out, ACTION_SWITCH_TRAFFIC)
+		// deploy.scale：蓝绿容量 +N/-N（仅扩缩）；首次对侧落地仍用 deploy.roll
+		out = append(out, ACTION_DEPLOY_SCALE, ACTION_SWITCH_TRAFFIC, ACTION_SYNC_CAPACITY_WEIGHTS, ACTION_SYNC_UNIT_RUNTIME)
 	case SESSION_GRAY:
-		out = append(out, ACTION_SWITCH_TRAFFIC, ACTION_APPLY_WHITELIST)
+		if phase == "gray" {
+			out = append(out, ACTION_APPLY_WHITELIST)
+			if sess.Progress.GrayVerified {
+				out = append(out, ACTION_PROMOTE_WEIGHT)
+			}
+		}
 	case SESSION_CANARY:
 		out = append(out, ACTION_PROMOTE_WEIGHT)
 	case SESSION_SEQUENTIAL:
@@ -34,26 +44,9 @@ func ComputeAvailableActions(sess *ReleaseSession) []SESSION_ACTION {
 	return dedupeActions(out)
 }
 
-func shouldOfferSyncGatewayTag(sess *ReleaseSession) bool {
-	if sess == nil || !sess.Status.IsActive() {
-		return false
-	}
-	if !sessionTypesWithReleaseTag(sess.SessionType) {
-		return false
-	}
-	if sess.ProgramID() != "" {
-		return false
-	}
-	return strings.TrimSpace(sess.Progress.ReleaseTag) != "" && strings.TrimSpace(sess.LaneId) != ""
-}
-
-func sessionTypesWithReleaseTag(t SESSION_TYPE) bool {
-	switch t {
-	case SESSION_CANARY, SESSION_GRAY, SESSION_BLUE_GREEN:
-		return true
-	default:
-		return false
-	}
+// shouldOfferSyncGatewayTag 无条件盖标已停用。新会话不再提供这个动作。
+func shouldOfferSyncGatewayTag(_ *ReleaseSession) bool {
+	return false
 }
 
 func dedupeActions(in []SESSION_ACTION) []SESSION_ACTION {

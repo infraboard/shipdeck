@@ -784,7 +784,7 @@
                               <dd>{{ releaseProviderLabel }}</dd>
                             </div>
                             <div class="delivery-hub-fact">
-                              <dt>发布阶段</dt>
+                              <dt>会话阶段</dt>
                               <dd>{{ releasePhaseSummary }}</dd>
                             </div>
                             <div class="delivery-hub-fact">
@@ -953,21 +953,10 @@
                       <DetailTabStatusPanel
                         label="建议下一步"
                         clickable
-                        :aria-label="
-                          canReviewExecution && pendingExecutionCount > 0
-                            ? '去处理执行审批'
-                            : '查看先选场景'
-                        "
+                        :aria-label="aiTabNextLabel"
                         @click="onAiNextClick"
                       >
-                        <a-tag
-                          v-if="canReviewExecution && pendingExecutionCount > 0"
-                          size="small"
-                          color="orangered"
-                        >
-                          {{ pendingExecutionCount }} 笔执行待批
-                        </a-tag>
-                        <a-tag v-else size="small" color="arcoblue">
+                        <a-tag size="small" color="arcoblue">
                           {{ aiTabNextLabel }}
                         </a-tag>
                       </DetailTabStatusPanel>
@@ -981,23 +970,6 @@
                     class="delivery-load-warn"
                   >
                     {{ aiLoadWarning }}
-                  </a-alert>
-
-                  <a-alert
-                    v-else-if="canReviewExecution && pendingExecutionCount > 0"
-                    type="warning"
-                    show-icon
-                    class="delivery-load-warn ai-onboarding-alert"
-                  >
-                    <div class="ai-onboarding-body">
-                      <div class="ai-onboarding-text">
-                        <strong>有 {{ pendingExecutionCount }} 笔高危 API 执行待审批</strong>
-                        <span>与是否 AI 无关；批准后调用方须带 ticket 重放。</span>
-                      </div>
-                      <a-button size="small" type="primary" @click="goExecutionApprovals">
-                        去处理
-                      </a-button>
-                    </div>
                   </a-alert>
 
                   <a-alert
@@ -1228,14 +1200,6 @@
                           </p>
                         </div>
                         <a-space wrap>
-                          <a-button
-                            v-if="aiIdeReady || (canReviewExecution && pendingExecutionCount > 0)"
-                            type="outline"
-                            @click="goExecutionApprovals"
-                          >
-                            执行审批<span v-if="canReviewExecution && pendingExecutionCount > 0">
-                              ({{ pendingExecutionCount }})</span>
-                          </a-button>
                           <template v-if="aiIdeReady">
                             <a-button type="outline" @click="goAiAgentOpsLog">操作记录</a-button>
                             <a-button
@@ -1823,7 +1787,6 @@ import { useTabAnchor } from '@/composables/useTabAnchor'
 import { hasPerm, accessRequestRoute } from '@/utils/perm'
 import { namespaceSystemTag, visibleNamespaceLabels } from '@/utils/namespace'
 import { usePendingAccessRequests } from '@/composables/usePendingAccessRequests'
-import { usePendingExecutionApprovals } from '@/composables/usePendingExecutionApprovals'
 import { useAuthzStore } from '@/stores/authz'
 import { agentHighestPurpose, agentRoleMeta, agentClientLabel, ensureAiCatalog, AI_AGENT_PURPOSE_OPTIONS, AI_SPACE_USAGE_PROMPTS, AI_CONSUME_OPTIONS, AI_GRANT_HINT_OPTIONS } from '@/utils/aiCatalog'
 import { isAiAgentAccount } from '@/utils/agentClientGuides'
@@ -1963,7 +1926,7 @@ const releaseFeatureChips = computed(() => {
   const patternCount = (p?.allowed_change_ref_patterns || []).length
   return [
     { key: 'sod', label: p?.require_critical_sod_disjoint ? 'SoD 开' : 'SoD 关', on: !!p?.require_critical_sod_disjoint },
-    { key: 'batch', label: p?.allow_auto_batch_remediation ? '自动合批' : '合批关', on: !!p?.allow_auto_batch_remediation },
+    { key: 'batch', label: p?.allow_auto_batch_remediation !== false ? '自动回上一版' : '逐服务回退', on: p?.allow_auto_batch_remediation !== false },
     { key: 'ref', label: patternCount ? `变更约束 ${patternCount}` : '无变更约束', on: patternCount > 0 },
     { key: 'notify', label: p?.notify_webhook_url ? '通知开' : '通知关', on: !!p?.notify_webhook_url },
   ]
@@ -2261,15 +2224,6 @@ const goEditAiBot = (record) => {
   })
 }
 
-const goExecutionApprovals = () => {
-  if (!detail.value?.id) return
-  router.push({
-    name: 'ProjectExecutionApprovals',
-    params: { id: detail.value.id },
-    query: { status: 'pending' },
-  })
-}
-
 const aiLlmEnabled = computed(() => !!aiLlmView.value?.effective?.enabled)
 
 /** 空态下一步：按缺口提示，双路径可并行起步 */
@@ -2493,7 +2447,6 @@ const loadAiSettings = async () => {
     // IDE 卡依赖服务账号列表（与「项目凭证」同源）
     await loadServiceAccounts()
     await loadAiAgentRecentOps()
-    await refreshPendingExecution()
     aiLoaded.value = true
     if (warnings.length) {
       aiLoadWarning.value = `${warnings.join('、')}加载失败（权限不足或网络异常）`
@@ -2514,21 +2467,11 @@ const deliveryPrimaryCta = computed(() => {
   return { label: '编辑发版策略', run: goReleasePolicyEdit }
 })
 const { count: pendingAccessCount, refresh: refreshPendingAccess } = usePendingAccessRequests()
-const {
-  count: pendingExecutionCount,
-  refresh: refreshPendingExecution,
-  canReview: canReviewExecutionFn,
-} = usePendingExecutionApprovals()
 const authzStore = useAuthzStore()
 const canReviewAccess = computed(() => authzStore.canReviewAccess())
-const canReviewExecution = computed(() => canReviewExecutionFn())
 const canCreateAccess = computed(() => authzStore.canCreateAccessRequest())
 
 const onAiNextClick = () => {
-  if (canReviewExecution.value && pendingExecutionCount.value > 0) {
-    goExecutionApprovals()
-    return
-  }
   if (!aiLlmEnabled.value) {
     scrollToAiSection('ai-path')
     return

@@ -13,6 +13,7 @@ import { resolveSourceLink, pickBrowseRef, buildSourceBrowseUrl } from '@/utils/
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
+  reportName: { type: String, default: '' },
   evidenceId: { type: String, default: '' },
   repoUrl: { type: String, default: '' },
   gitSha: { type: String, default: '' },
@@ -23,6 +24,7 @@ const props = defineProps({
 const emit = defineEmits(['update:visible'])
 
 const loading = ref(false)
+let loadSeq = 0
 const rawError = ref('')
 const data = ref(null)
 const expanded = ref({})
@@ -35,8 +37,13 @@ const drawerVisible = computed({
   set: (v) => emit('update:visible', v),
 })
 
+const shape = ref('diff')
+const isFull = computed(() => shape.value === 'full')
+
 const ratePct = computed(() => {
-  const r = data.value?.diff_rate ?? data.value?.Rate
+  const r = isFull.value
+    ? (data.value?.line_rate ?? data.value?.LineRate)
+    : (data.value?.diff_rate ?? data.value?.Rate)
   if (typeof r !== 'number') return null
   return Math.round(r * 1000) / 10
 })
@@ -88,7 +95,7 @@ const filteredFiles = computed(() => {
 })
 
 watch(
-  () => [props.visible, props.evidenceId],
+  () => [props.visible, props.evidenceId, props.reportName],
   async ([vis, id]) => {
     if (!vis || !id) return
     await load(id)
@@ -96,22 +103,30 @@ watch(
 )
 
 async function load(id) {
+  const seq = ++loadSeq
   loading.value = true
   rawError.value = ''
   data.value = null
   fileQuery.value = ''
+  shape.value = props.reportName === 'full' ? 'full' : 'diff'
   try {
-    const text = await client.get(`/api/devops-server/v1/artifact/evidence/${id}/report`, {
+    const name = String(props.reportName || '').trim()
+    const path = name
+      ? `/api/devops-server/v1/artifact/evidence/${id}/report?name=${encodeURIComponent(name)}`
+      : `/api/devops-server/v1/artifact/evidence/${id}/report`
+    const text = await client.get(path, {
       responseType: 'text',
       transformResponse: [(d) => d],
     })
+    if (seq !== loadSeq) return
     const body = typeof text === 'string' ? text : text?.data
-    const parsed = parseDiffCoverageReport(String(body || ''))
+    const parsed = parseCoverageReport(String(body || ''))
     if (!parsed) {
-      rawError.value = '报告中未找到可解析的增量覆盖数据（请确认流水线已配置 base_ref 并上报 HTML 报告）'
+      rawError.value = '这份报告里没有覆盖率明细。'
       return
     }
-    data.value = normalizeResult(parsed)
+    shape.value = parsed.shape
+    data.value = normalizeResult(parsed.data)
 
     // 默认：不铺开全部源码。少量未覆盖文件时只展开前 1 个，便于扫一眼。
     const exp = {}
@@ -122,16 +137,21 @@ async function load(id) {
     }
     expanded.value = exp
   } catch (e) {
-    rawError.value = e?.message || '加载增量覆盖报告失败'
+    if (seq !== loadSeq) return
+    rawError.value = e?.message || '加载覆盖率报告失败'
     Message.error(rawError.value)
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
 function normalizeResult(raw) {
   if (!raw || typeof raw !== 'object') return raw
   return {
+    line_rate: raw.line_rate ?? raw.LineRate ?? 0,
+    instrumented: raw.instrumented ?? raw.Instrumented ?? 0,
+    covered: raw.covered ?? raw.Covered ?? 0,
+    uncovered: raw.uncovered ?? raw.Uncovered ?? 0,
     diff_rate: raw.diff_rate ?? raw.Rate ?? 0,
     diff_status: raw.diff_status ?? raw.Status ?? raw.diffStatus ?? '',
     diff_message: raw.diff_message ?? raw.Message ?? raw.diffMessage ?? '',
@@ -160,27 +180,36 @@ const diffStatusMeta = computed(() => {
   }
 })
 
-function parseDiffCoverageReport(text) {
+function readCoverageScript(text, id) {
   const script = text.match(
-    /<script[^>]*id=["']diff-coverage-data["'][^>]*>([\s\S]*?)<\/script>/i,
+    new RegExp(`<script[^>]*id=["']${id}["'][^>]*>([\\s\\S]*?)<\\/script>`, 'i'),
   )
-  if (script?.[1]) {
-    try {
-      return JSON.parse(script[1].trim())
-    } catch {
-      /* fallthrough */
-    }
+  if (!script?.[1]) return null
+  try {
+    return JSON.parse(script[1].trim())
+  } catch {
+    return null
   }
+}
+
+function parseCoverageReport(text) {
+  const full = readCoverageScript(text, 'full-coverage-data')
+  const diff = readCoverageScript(text, 'diff-coverage-data')
+  if (full && !diff) return { data: full, shape: 'full' }
+  if (diff) return { data: diff, shape: 'diff' }
   try {
     const j = JSON.parse(text)
-    if (j && (j.files || j.Files || j.diff_rate != null)) return j
+    if (j && (j.files || j.Files || j.line_rate != null || j.diff_rate != null)) {
+      const shape = j.line_rate != null && j.diff_rate == null ? 'full' : 'diff'
+      return { data: j, shape }
+    }
   } catch {
     /* fallthrough */
   }
   const md = text.match(/## AI digest[\s\S]*?```json\s*([\s\S]*?)```/i)
   if (md?.[1]) {
     try {
-      return JSON.parse(md[1].trim())
+      return { data: JSON.parse(md[1].trim()), shape: 'diff' }
     } catch {
       /* fallthrough */
     }
@@ -317,7 +346,7 @@ function collapseAll() {
 
 function openRaw() {
   if (!props.evidenceId) return
-  window.open(API.flow.ArtifactEvidenceReportPath(props.evidenceId), '_blank', 'noopener,noreferrer')
+  window.open(API.flow.ArtifactEvidenceReportPath(props.evidenceId, false, props.reportName), '_blank', 'noopener,noreferrer')
 }
 
 function formatUncoveredBriefing(out) {
@@ -378,7 +407,9 @@ function briefingFromLocalFiles() {
     base_ref: data.value?.base_ref,
     compare_ref: data.value?.compare_ref,
     uncovered_changed: data.value?.uncovered_changed,
-    hint: '按 uncovered_count 降序补测；打开制品页「查看增量覆盖」验收红行变绿',
+    hint: isFull.value
+      ? '按 uncovered_count 降序补测；打开制品页「查看全量覆盖」验收红行变绿'
+      : '按 uncovered_count 降序补测；打开制品页「查看增量覆盖」验收红行变绿',
     files: missed.map((f) => ({
       path: f.path,
       uncovered_lines: f.missed,
@@ -407,19 +438,23 @@ async function copyAiBriefing() {
   copyingAi.value = true
   try {
     let text = ''
-    try {
-      const out = await AI_API.UncoveredLines({
-        evidence_id: props.evidenceId,
-        limit: 120,
-        max_files: 40,
-      })
-      if (out?.has_report === false || !Array.isArray(out?.files) || !out.files.length) {
-        text = briefingFromLocalFiles()
-      } else {
-        text = formatUncoveredBriefing(out)
-      }
-    } catch {
+    if (isFull.value) {
       text = briefingFromLocalFiles()
+    } else {
+      try {
+        const out = await AI_API.UncoveredLines({
+          evidence_id: props.evidenceId,
+          limit: 120,
+          max_files: 40,
+        })
+        if (out?.has_report === false || !Array.isArray(out?.files) || !out.files.length) {
+          text = briefingFromLocalFiles()
+        } else {
+          text = formatUncoveredBriefing(out)
+        }
+      } catch {
+        text = briefingFromLocalFiles()
+      }
     }
     await navigator.clipboard.writeText(text)
     Message.success('已复制补测清单，可粘贴给 AI / Cursor')
@@ -446,17 +481,22 @@ function close() {
   >
     <template #title>
       <div class="cov-diff-title">
-        <span>增量覆盖率</span>
-        <span class="cov-diff-title-sub">先看文件清单，再按需展开源码（绿/红 gutter）</span>
+        <span>{{ isFull ? '全量覆盖率' : '增量覆盖率' }}</span>
+        <span class="cov-diff-title-sub">先看文件清单，再按需展开源码（绿覆盖 / 红未覆盖）</span>
       </div>
     </template>
 
     <a-spin :loading="loading" class="cov-diff-spin">
-      <a-alert v-if="rawError" type="warning" :content="rawError" class="cov-diff-alert" />
+      <template v-if="rawError">
+        <a-alert type="warning" :content="rawError" class="cov-diff-alert" />
+        <div class="cov-diff-actions">
+          <a-button type="outline" @click="openRaw">在新标签打开这份报告</a-button>
+        </div>
+      </template>
 
       <template v-else-if="data">
         <a-alert
-          v-if="diffStatusMeta"
+          v-if="!isFull && diffStatusMeta"
           type="warning"
           show-icon
           class="cov-diff-alert"
@@ -475,10 +515,11 @@ function close() {
             {{ diffStatusMeta ? '—' : ratePct != null ? `${ratePct}%` : '—' }}
           </div>
           <div class="cov-diff-hero-meta">
-            <div class="cov-diff-hero-label">相对基线的改动行覆盖</div>
+            <div class="cov-diff-hero-label">{{ isFull ? '全部可度量行的覆盖' : '相对基线的改动行覆盖' }}</div>
             <div class="cov-diff-hero-nums">
-              {{ data.covered_changed || 0 }} / {{ data.instrumented_changed || 0 }} 可度量行已覆盖
-              · 未覆盖 {{ data.uncovered_changed || 0 }}
+              {{ isFull ? (data.covered || 0) : (data.covered_changed || 0) }} /
+              {{ isFull ? (data.instrumented || 0) : (data.instrumented_changed || 0) }} 可度量行已覆盖
+              · 未覆盖 {{ isFull ? (data.uncovered || 0) : (data.uncovered_changed || 0) }}
               · {{ fileStats.total }} 个文件
               <template v-if="fileStats.withMiss">
                 （{{ fileStats.withMiss }} 个有未覆盖行）
@@ -635,7 +676,7 @@ function close() {
           >
             复制补测清单
           </a-button>
-          <a-button type="outline" @click="openRaw">在新标签打开完整报告</a-button>
+          <a-button type="outline" @click="openRaw">在新标签打开这份报告</a-button>
         </div>
       </template>
     </a-spin>

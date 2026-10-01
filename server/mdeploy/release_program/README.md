@@ -13,8 +13,8 @@
 
 1. **开链路**：选环境 + 成员（服务/泳道）+ 可选入口服务；系统生成共享 `release_tag`，并为每个成员创建同型 `ReleaseSession`。
 2. **按矩阵推进**：在各会话内 deploy / 切流 / 验证；`order > 0` 为**软约束**（详情矩阵可提示阻塞，会话 API 仍可操作）。
-3. **入口染色在本页看、在独立页改**：工作台「入口染色」卡展示当前策略、标记（`x-release-tag` = 本次 tag）、入口成员和是否已写入。策略在「染色策略」页选择；还没选时「写入入口」不可用，不会给所有请求盖标。进行中点「写入入口」（`POST .../sync_entry_gateway`）。会话内灰度 Header 白名单是单服务观测，不是这条规则。
-4. **办结 / 取消**：`complete`（全员验证即可；入口会话仍进行时自动注入 tag；成员已办结则不再注入，也不再卡住。`force` 跳过未验证）或 `cancel`；成员会话办结时清入口 tag。
+3. **入口染色在本页看、在独立页改**：工作台卡片展示入口路由、`x-release-tag`、选中的 key、值的数量和规则同步状态。模式和 key 目录在网关上。本页选 key（不选则用默认）并填写这次的值，保存即写入入口路由上的规则。空名单不能保存，也不会给所有请求盖标。立即同步走 `/admit/sync`。`sync_entry_gateway` 已停用。单服务灰度写在自己的路由上；同一个值与全链路重叠时以全链路为准，两条全链路抢同一个值则拒绝。
+4. **办结 / 取消**：`complete`（全员验证即可。`force` 跳过未验证）或 `cancel` 时标记删除这条规则，等插件确认。办结不再盖标。
 
 详情矩阵提供 `next_hint`（建议下一步）与 `summary.complete_block_reason`（办结阻塞原因）。
 
@@ -39,7 +39,7 @@ make smoke-apisix-release-program
 # 或 ./server/scripts/apisix-release-program-smoke.sh
 ```
 
-冒烟覆盖：双服务 Program → 入口 promote 建路由 → 办结拦截（未验证 / 未染色）→ `sync_entry_gateway` 写入 `x-release-tag` → complete 清 tag。
+冒烟覆盖：双服务 Program → 入口 promote 建路由 → 办结拦截（未验证）→ 保存入口白名单并同步 → complete 标记删除规则。
 
 ## 设计边界（对照行业）
 

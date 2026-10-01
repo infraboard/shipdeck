@@ -78,7 +78,19 @@ func (c *Client) SetUpstreamNodes(ctx context.Context, id string, nodes Nodes) (
 	if err != nil {
 		return nil, err
 	}
-	raw, err := c.do(ctx, http.MethodPatch, path, map[string]any{"nodes": nodes})
+	// APISIX 的 PATCH 会合并 nodes。少写的旧地址要显式置空，否则解析失败的节点会留在上游里。
+	patchNodes := map[string]any{}
+	for k, v := range nodes {
+		patchNodes[k] = v
+	}
+	if existing, getErr := c.GetUpstream(ctx, id); getErr == nil && existing != nil {
+		for k := range existing.Nodes {
+			if _, ok := nodes[k]; !ok {
+				patchNodes[k] = nil
+			}
+		}
+	}
+	raw, err := c.do(ctx, http.MethodPatch, path, map[string]any{"nodes": patchNodes})
 	if err != nil {
 		return nil, err
 	}

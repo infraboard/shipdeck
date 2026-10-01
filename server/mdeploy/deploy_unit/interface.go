@@ -206,8 +206,8 @@ func (r *SetDesiredReplicasRequest) Validate() error {
 	if strings.TrimSpace(r.DeployUnitId) == "" {
 		return exception.NewBadRequest("deploy_unit_id is required")
 	}
-	if r.Replicas < 1 {
-		return exception.NewBadRequest("缩到 0 请用「停止」")
+	if r.Replicas < 0 {
+		return exception.NewBadRequest("期望副本不能为负数")
 	}
 	if r.Replicas > 999 {
 		return exception.NewBadRequest("期望副本不能超过 999")

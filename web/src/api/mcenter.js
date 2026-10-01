@@ -275,6 +275,18 @@ var MCENTER_API = {
     client.get('/api/devops-server/v1/execution_approval', { params }),
   ExecutionApprovalDetail: (id) =>
     client.get(`/api/devops-server/v1/execution_approval/${id}`),
+  ExecutionApprovalForActor: (id, opts = {}) =>
+    client.get(`/api/devops-server/v1/execution_approval/${id}/for_actor`, {
+      skipErrorMessage: !!opts.skipErrorMessage,
+    }),
+  ClaimExecutionApproval: (id, opts = {}) =>
+    client.post(`/api/devops-server/v1/execution_approval/${id}/claim`, {}, {
+      skipErrorMessage: !!opts.skipErrorMessage,
+    }),
+  AbandonExecutionApproval: (id, opts = {}) =>
+    client.post(`/api/devops-server/v1/execution_approval/${id}/abandon`, {}, {
+      skipErrorMessage: !!opts.skipErrorMessage,
+    }),
   ApproveExecutionApproval: (id, data) =>
     client.post(`/api/devops-server/v1/execution_approval/${id}/approve`, data || {}),
   RejectExecutionApproval: (id, data) =>

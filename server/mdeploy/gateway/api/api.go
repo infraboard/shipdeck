@@ -127,6 +127,69 @@ func (h *GatewayRestfulApiHandler) Init() error {
 		Writes(gateway.GatewayProbe{}).
 		Returns(200, "OK", gateway.GatewayProbe{}))
 
+	ws.Route(ws.POST("/{id}/admit/sync").To(h.SyncAdmit).
+		Doc("立即同步白名单").
+		Notes("每个网关同时只跑一次。锁被占用时返回同步进行中。确认前规则不会变成已生效。需鉴权。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployGatewayManage)).
+		Writes(gateway.AdmitSyncResult{}).
+		Returns(200, "OK", gateway.AdmitSyncResult{}))
+
+	ws.Route(ws.GET("/{id}/admit/snapshot").To(h.PullAdmitSnapshot).
+		Doc("白名单快照").
+		Notes("给数据面拉取。已删除的规则不在快照里。需鉴权。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployGatewayRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("id", "网关 Id")).
+		Writes(gateway.AdmitSnapshot{}).
+		Returns(200, "OK", gateway.AdmitSnapshot{}))
+
+	ws.Route(ws.POST("/{id}/admit/ack").To(h.AckAdmit).
+		Doc("数据面确认白名单世代").
+		Notes("旧世代的确认会被忽略。数据面 PAT 须具备网关管理权限。需鉴权。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployGatewayManage)).
+		Metadata(middleware.OpenAPI(true)).
+		Reads(gateway.AdmitAckRequest{}).
+		Writes(gateway.AdmitSyncResult{}).
+		Returns(200, "OK", gateway.AdmitSyncResult{}))
+
+	ws.Route(ws.GET("/{id}/admit/rules/{rule_id}").To(h.DescribeAdmitRule).
+		Doc("一条白名单规则详情").
+		Notes("只读。改值仍在发布会话或全链路。状态由清单和插件确认算出。需鉴权。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployGatewayRead)).
+		Param(restful.PathParameter("id", "网关 Id")).
+		Param(restful.PathParameter("rule_id", "规则 Id")).
+		Writes(gateway.AdmitRuleView{}).
+		Returns(200, "OK", gateway.AdmitRuleView{}))
+
+	ws.Route(ws.GET("/{id}/admit").To(h.DescribeAdmit).
+		Doc("网关白名单模式与规则清单").
+		Notes("规则状态在插件确认前停在未生效或删除未生效。需鉴权。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployGatewayRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("id", "网关 Id")).
+		Writes(gateway.AdmitView{}).
+		Returns(200, "OK", gateway.AdmitView{}))
+
+	ws.Route(ws.PUT("/{id}/admit").To(h.SaveAdmitMode).
+		Doc("保存白名单模式和 key").
+		Notes("还有规则不是已删除时不能切换模式。需鉴权。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployGatewayManage)).
+		Reads(gateway.SaveAdmitModeRequest{}).
+		Writes(gateway.AdmitConfig{}).
+		Returns(200, "OK", gateway.AdmitConfig{}))
+
 	ws.Route(ws.GET("/{id}").To(h.DescribeGateway).
 		Doc("网关详情").
 		Notes("网关详情。路径参数见 Path；部分字段可能按 Query 展开装配。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").

@@ -37,24 +37,12 @@ func ResolveAllowAutoBatchRemediation(ctx context.Context, nsCode string) (bool,
 	return p.AllowAutoBatchRemediation, nil
 }
 
-// AssertAutoBatchRemediationAllowed 校验空间开关 + 成员 criticality。
-func AssertAutoBatchRemediationAllowed(spaceAllowed bool, criticalities []application.SERVICE_CRITICALITY) error {
+// AssertAutoBatchRemediationAllowed 只看空间是否允许一次回到基线。
+// 高 / 核心不在这里拒绝：弹窗确认就是这次回退的确认。
+func AssertAutoBatchRemediationAllowed(spaceAllowed bool, _ []application.SERVICE_CRITICALITY) error {
 	if !spaceAllowed {
 		return exception.NewBadRequest(
 			"auto_batch remediation is disabled; enable allow_auto_batch_remediation in space release policy first",
-		)
-	}
-	blocked := make([]string, 0)
-	for _, c := range criticalities {
-		if AutoBatchAllowedCriticality(c) {
-			continue
-		}
-		blocked = append(blocked, string(c))
-	}
-	if len(blocked) > 0 {
-		return exception.NewBadRequest(
-			"auto_batch remediation requires all members criticality ≤ medium; found %v — use mode=manual",
-			blocked,
 		)
 	}
 	return nil

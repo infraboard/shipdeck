@@ -370,7 +370,7 @@ const handleUserOption = (option) => {
         case 'execution-review':
             goCurrentNamespaceExecutionApprovals(router).catch(() => {
                 Message.error('打开执行审批失败')
-                router.push({ name: 'ProjectList' })
+                router.push({ name: 'ExecutionApprovalList' })
             })
             break
         case 'logout':

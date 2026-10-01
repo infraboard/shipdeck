@@ -3,30 +3,38 @@ package artifact
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/infraboard/mcube/v2/exception"
 )
 
+// reportNameRe 报告稳定键：小写字母开头，供 ?name= 与唯一索引使用。
+var reportNameRe = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+
+const maxEvidenceReports = 8
+
 // ReportEvidenceRequest 上报证据（body 含信封 + 分型字段；kind 来自路径）。
 type ReportEvidenceRequest struct {
-	Kind           EVIDENCE_KIND   `json:"-"`
-	Digest         string          `json:"digest" description:"制品 digest，与 artifact_id 二选一"`
-	ArtifactId     string          `json:"artifact_id" description:"已登记制品 Id，与 digest 二选一"`
-	BuildId        string          `json:"build_id" description:"构建 Id"`
-	PipelineTaskId string          `json:"pipeline_task_id" description:"流水线任务 Id"`
-	ServiceId      string          `json:"service_id" description:"应用服务 Id"`
-	Namespace      string          `json:"namespace" description:"所属空间 code"`
-	GitSha         string          `json:"git_sha" description:"Git commit SHA"`
-	GitRef         string          `json:"git_ref" description:"Git 分支/Tag"`
-	Tool           string          `json:"tool" description:"扫描/测试工具名"`
-	ToolVersion    string          `json:"tool_version" description:"工具版本"`
-	Status         EVIDENCE_STATUS `json:"status" description:"证据状态，如 passed|failed|error"`
-	Summary        string          `json:"summary" description:"一句话摘要"`
-	ReportURI      string          `json:"report_uri" description:"完整报告地址"`
-	RawRef         string          `json:"raw_ref" description:"对象存储稳定引用 osf:// 或 s3://"`
-	IdempotencyKey string          `json:"idempotency_key" description:"幂等键，避免重复上报"`
-	CreateBy       string          `json:"-"`
+	Kind           EVIDENCE_KIND         `json:"-"`
+	Digest         string                `json:"digest" description:"制品 digest，与 artifact_id 二选一"`
+	ArtifactId     string                `json:"artifact_id" description:"已登记制品 Id，与 digest 二选一"`
+	BuildId        string                `json:"build_id" description:"构建 Id"`
+	PipelineTaskId string                `json:"pipeline_task_id" description:"流水线任务 Id"`
+	ServiceId      string                `json:"service_id" description:"应用服务 Id"`
+	Namespace      string                `json:"namespace" description:"所属空间 code"`
+	GitSha         string                `json:"git_sha" description:"Git commit SHA"`
+	GitRef         string                `json:"git_ref" description:"Git 分支/Tag"`
+	Tool           string                `json:"tool" description:"扫描/测试工具名"`
+	ToolVersion    string                `json:"tool_version" description:"工具版本"`
+	Status         EVIDENCE_STATUS       `json:"status" description:"证据状态，如 passed|failed|error"`
+	Summary        string                `json:"summary" description:"一句话摘要"`
+	ReportURI      string                `json:"report_uri" description:"完整报告地址"`
+	RawRef         string                `json:"raw_ref" description:"主报告对象存储引用；有 reports 时由 sort 最小的一份回填"`
+	Reports        []EvidenceReportInput `json:"reports" description:"多份报告；任何 kind 都可带"`
+	IdempotencyKey string                `json:"idempotency_key" description:"幂等键，避免重复上报"`
+	CreateBy       string                `json:"-"`
 
 	// unit_test
 	Total      int     `json:"total" description:"用例总数（unit_test）"`
@@ -98,6 +106,7 @@ func (r *ReportEvidenceRequest) Normalize() {
 	r.Summary = strings.TrimSpace(r.Summary)
 	r.ReportURI = strings.TrimSpace(r.ReportURI)
 	r.RawRef = strings.TrimSpace(r.RawRef)
+	r.normalizeReports()
 	r.IdempotencyKey = strings.TrimSpace(r.IdempotencyKey)
 	r.Rating = strings.TrimSpace(r.Rating)
 	r.GateStatus = strings.TrimSpace(r.GateStatus)
@@ -135,7 +144,67 @@ func (r *ReportEvidenceRequest) Validate() error {
 	if r.Kind == EVIDENCE_MISC && r.MiscKind == "" {
 		return exception.NewBadRequest("misc_kind is required for kind=misc")
 	}
+	if err := r.validateReports(); err != nil {
+		return err
+	}
 	return nil
+}
+
+func (r *ReportEvidenceRequest) normalizeReports() {
+	if r == nil || len(r.Reports) == 0 {
+		return
+	}
+	cleaned := make([]EvidenceReportInput, 0, len(r.Reports))
+	for _, rep := range r.Reports {
+		rep.Name = strings.ToLower(strings.TrimSpace(rep.Name))
+		rep.Title = strings.TrimSpace(rep.Title)
+		rep.RawRef = strings.TrimSpace(rep.RawRef)
+		if rep.Title == "" {
+			rep.Title = rep.Name
+		}
+		if len([]rune(rep.Title)) > 64 {
+			rep.Title = string([]rune(rep.Title)[:64])
+		}
+		cleaned = append(cleaned, rep)
+	}
+	sort.SliceStable(cleaned, func(i, j int) bool {
+		if cleaned[i].Sort != cleaned[j].Sort {
+			return cleaned[i].Sort < cleaned[j].Sort
+		}
+		return cleaned[i].Name < cleaned[j].Name
+	})
+	r.Reports = cleaned
+	if cleaned[0].RawRef != "" {
+		r.RawRef = cleaned[0].RawRef
+	}
+}
+
+func (r *ReportEvidenceRequest) validateReports() error {
+	if len(r.Reports) > maxEvidenceReports {
+		return exception.NewBadRequest("一份证据最多 %d 份报告", maxEvidenceReports)
+	}
+	seen := map[string]struct{}{}
+	for _, rep := range r.Reports {
+		if !reportNameRe.MatchString(rep.Name) {
+			return exception.NewBadRequest("报告 name 须为小写字母开头的短名: %s", rep.Name)
+		}
+		if _, ok := seen[rep.Name]; ok {
+			return exception.NewBadRequest("报告 name 重复: %s", rep.Name)
+		}
+		seen[rep.Name] = struct{}{}
+		if !validObjectRef(rep.RawRef) {
+			return exception.NewBadRequest("报告 %s 的 raw_ref 须为 osf:// 或 s3://", rep.Name)
+		}
+	}
+	if r.RawRef != "" && !validObjectRef(r.RawRef) {
+		return exception.NewBadRequest("raw_ref 须为 osf:// 或 s3://")
+	}
+	return nil
+}
+
+func validObjectRef(ref string) bool {
+	ref = strings.TrimSpace(ref)
+	return strings.HasPrefix(ref, "osf://") || strings.HasPrefix(ref, "s3://")
 }
 
 func (r *ReportEvidenceRequest) ApplyMeta(m *EvidenceMeta) {
@@ -164,6 +233,41 @@ func (r *ReportEvidenceRequest) ApplyMeta(m *EvidenceMeta) {
 // StableEvidenceReportPath 平台稳定报告入口（相对 API 前缀路径）。
 func StableEvidenceReportPath(evidenceID string) string {
 	return fmt.Sprintf("/api/devops-server/v1/artifact/evidence/%s/report", strings.TrimSpace(evidenceID))
+}
+
+// SelectReportRawRef 按 name 选出对象。
+// name 为空时打开主报告：有报告行则取调用方已按 sort 排好的第一份，否则用信封 raw_ref。
+func SelectReportRawRef(primary string, reports []EvidenceReport, name string) (string, error) {
+	name = strings.ToLower(strings.TrimSpace(name))
+	primary = strings.TrimSpace(primary)
+	if name == "" {
+		for _, rep := range reports {
+			if strings.TrimSpace(rep.Name) == "" {
+				continue
+			}
+			if ref := strings.TrimSpace(rep.RawRef); ref != "" {
+				return ref, nil
+			}
+		}
+		if primary == "" {
+			return "", exception.NewNotFound("没有可打开的报告")
+		}
+		return primary, nil
+	}
+	if !reportNameRe.MatchString(name) {
+		return "", exception.NewBadRequest("报告 name 不合法")
+	}
+	for _, rep := range reports {
+		if rep.Name != name {
+			continue
+		}
+		ref := strings.TrimSpace(rep.RawRef)
+		if ref == "" {
+			return "", exception.NewNotFound("没有可打开的报告")
+		}
+		return ref, nil
+	}
+	return "", exception.NewNotFound("没有名为 %s 的报告", name)
 }
 
 type ListArtifactEvidenceRequest struct {

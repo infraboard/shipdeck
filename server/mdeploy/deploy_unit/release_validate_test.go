@@ -6,6 +6,25 @@ import (
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 )
 
+func TestIsRollbackSideUnit(t *testing.T) {
+	pre := &deployunit.DeployUnit{}
+	pre.ReleaseShape = deployunit.SHAPE_PRE_RELEASE
+	if !deployunit.IsRollbackSideUnit(pre) {
+		t.Fatal("pre slot is not a rollback target")
+	}
+	gray := &deployunit.DeployUnit{}
+	gray.SlotRole = deployunit.SLOT_GRAY
+	if !deployunit.IsRollbackSideUnit(gray) {
+		t.Fatal("gray slot is not a rollback target")
+	}
+	main := &deployunit.DeployUnit{}
+	main.ReleaseShape = deployunit.SHAPE_MULTI_SLOT
+	main.SlotRole = "slot_a"
+	if deployunit.IsRollbackSideUnit(main) {
+		t.Fatal("standard slot is a rollback target")
+	}
+}
+
 func TestValidateReleaseProfileDefaults(t *testing.T) {
 	spec := deployunit.NewCreateDeployUnitSpec()
 	spec.AppId = "app"

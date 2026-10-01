@@ -19,6 +19,7 @@ import (
 
 const (
 	headerExecutionApproval = "X-Execution-Approval" // format: {id}:{ticket}
+	headerExecutionOrigin   = "X-Execution-Origin"   // 发起页站内路径，审批列表链回现场
 )
 
 // InterceptRequiredApproval 对标了 required_approval 的路由：无有效票则建 pending 并 202；有票则消费后放行。
@@ -121,6 +122,7 @@ func (c *Checker) InterceptRequiredApproval(r *restful.Request, w *restful.Respo
 		ActorName:      actorName,
 		CredentialKind: credKind,
 		CredentialID:   credID,
+		OriginPath:     executionapproval.SanitizeOriginPath(r.Request.Header.Get(headerExecutionOrigin)),
 	})
 	if err != nil {
 		response.Failed(w, err)

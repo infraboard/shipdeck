@@ -23,26 +23,19 @@ func main() {
 		_ = common.WriteOutputEnv(outputKV(cfg, status, summary))
 		fatal(err)
 	}
-	diffReport := ""
-	if len(m.Hits) > 0 {
-		res, path := common.ApplyDiffCoverage(cfg.Workspace, m.Hits)
-		if res.OK {
-			m.DiffRate = res.Rate
-		}
-		if path != "" {
-			diffReport = path
-		}
-		extra = m.extra()
-		for k, v := range common.DiffMetricsExtras(res) {
-			extra[k] = v
-		}
+	uploads, extras := common.CoverageReportUploads(cfg.Workspace, m.Hits, m.LineRate, func(rate float64) {
+		m.DiffRate = rate
+	})
+	extra = m.extra()
+	for k, v := range extras {
+		extra[k] = v
 	}
 	status, summary = "succeeded", m.summary()
 	if hint != "" {
 		fmt.Printf("[php_coverage] %s\n", hint)
 	}
 	payload := cfg.BasePayload("coverage", status, summary, extra)
-	common.AttachReport(cfg, &payload, diffReport, cfg.ReportPath, common.PathFromCollectHint(hint))
+	common.AttachReports(cfg, &payload, uploads)
 	if err := common.PostEvidence(cfg, payload); err != nil {
 		fatal(err)
 	}

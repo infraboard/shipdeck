@@ -366,8 +366,13 @@ const FLOW_API = {
     client.post('/api/devops-server/v1/artifact/evidence/upload-url', data),
   ArtifactEvidenceReportURL: (evidenceId) =>
     client.get(`/api/devops-server/v1/artifact/evidence/${evidenceId}/report-url`),
-  ArtifactEvidenceReportPath: (evidenceId, redirect = false) =>
-    `/api/devops-server/v1/artifact/evidence/${evidenceId}/report${redirect ? '?redirect=1' : ''}`,
+  ArtifactEvidenceReportPath: (evidenceId, redirect = false, name = '') => {
+    const qs = new URLSearchParams()
+    if (redirect) qs.set('redirect', '1')
+    if (name) qs.set('name', name)
+    const q = qs.toString()
+    return `/api/devops-server/v1/artifact/evidence/${evidenceId}/report${q ? `?${q}` : ''}`
+  },
   ArtifactEvidenceList: (id, params) =>
     client.get(`/api/devops-server/v1/artifact/${id}/evidence`, { params }),
   ArtifactQualityEval: (id, params) =>

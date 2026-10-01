@@ -20,8 +20,21 @@ tracks:
 	if !ok || item.Command != "npm run test:e2e" || !item.NeedsURL || item.Secrets[0] != "regression_user" {
 		t.Fatalf("%#v %v", item, ok)
 	}
+	if item.Report != "" {
+		t.Fatal("report is optional")
+	}
 	if _, ok := LookupTrack(doc, "api"); ok {
 		t.Fatal("missing kind must not run")
+	}
+	named, err := ParseContract([]byte("tracks:\n  e2e:\n    command: npm test\n    report: out/playwright.html\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if named["e2e"].Report != "out/playwright.html" {
+		t.Fatalf("%#v", named["e2e"])
+	}
+	if _, err := ParseContract([]byte("tracks:\n  e2e:\n    command: npm test\n    report: ../secret.html\n")); err == nil {
+		t.Fatal("escaped report path")
 	}
 	if _, err := ParseContract([]byte("services:\n  pay:\n    tracks: {}\n")); err == nil {
 		t.Fatal("nested services")

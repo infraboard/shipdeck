@@ -55,7 +55,7 @@ func main() {
 
 	payload := cfg.BasePayload("sast", status, summary, extra)
 	// 优先上传产品 HTML（含规则修复建议）；否则回落原始 gosec.json
-	common.AttachReport(cfg, &payload, productHTML, cfg.ReportPath, local)
+	common.AttachReport(cfg, &payload, productHTML, local)
 	if err := common.PostEvidence(cfg, payload); err != nil {
 		fatal(err)
 	}

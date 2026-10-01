@@ -275,16 +275,6 @@ const router = createRouter({
           },
         },
         {
-          path: ':id/execution-approvals',
-          name: 'ProjectExecutionApprovals',
-          component: () => import('@/pages/project/ProjectExecutionApprovalPage.vue'),
-          meta: {
-            title: '执行审批',
-            parentTitle: '项目管理',
-            activeMenu: 'ProjectList',
-          },
-        },
-        {
           path: ':id/service-accounts/:saId/api-keys/create',
           name: 'ServiceAccountApiKeyCreate',
           component: () => import('@/pages/project/ServiceAccountApiKeyFormPage.vue'),
@@ -1464,6 +1454,25 @@ const router = createRouter({
           },
         },
         {
+          path: 'gateways/:id/admit/:ruleId',
+          name: 'GatewayAdmitRule',
+          component: () => import('@/pages/ops/GatewayAdmitRulePage.vue'),
+          meta: {
+            title: '规则详情',
+            parentTitle: '网关管理',
+            activeMenu: 'GatewayList',
+          },
+        },
+        {
+          path: 'gateways/:id/admit',
+          name: 'GatewayAdmit',
+          redirect: (to) => ({
+            name: 'GatewayDetail',
+            params: { id: to.params.id },
+            query: { tab: 'admit' },
+          }),
+        },
+        {
           path: 'gateways/:id',
           name: 'GatewayDetail',
           component: () => import('@/pages/ops/GatewayDetailPage.vue'),
@@ -1522,6 +1531,15 @@ const router = createRouter({
           component: () => import('@/pages/ops/ReleaseSessionListPage.vue'),
           meta: {
             title: '发布会话',
+            parentTitle: '运维部署',
+          },
+        },
+        {
+          path: 'execution-approvals',
+          name: 'ExecutionApprovalList',
+          component: () => import('@/pages/ops/ExecutionApprovalListPage.vue'),
+          meta: {
+            title: '执行审批',
             parentTitle: '运维部署',
           },
         },

@@ -376,7 +376,7 @@ spec:
 
 func containerPortForUnit(unit *DeployUnit) int {
 	targetPort := 8080
-	if unit.Exposure.Ports != nil && len(unit.Exposure.Ports) > 0 {
+	if len(unit.Exposure.Ports) > 0 {
 		tp := unit.Exposure.Ports[0].TargetPort
 		if tp > 0 {
 			targetPort = tp

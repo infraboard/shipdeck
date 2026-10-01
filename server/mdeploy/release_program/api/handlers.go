@@ -223,3 +223,53 @@ func (h *ReleaseProgramRestfulApiHandler) SyncEntryGateway(r *restful.Request, w
 	}
 	response.Success(w, out)
 }
+
+func programNS(r *restful.Request) string {
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		return tk.CurrentNamespace()
+	}
+	return ""
+}
+
+func (h *ReleaseProgramRestfulApiHandler) DescribeAdmit(r *restful.Request, w *restful.Response) {
+	form, err := h.svc.DescribeAdmit(r.Request.Context(), r.PathParameter("id"), programNS(r))
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, form)
+}
+
+func (h *ReleaseProgramRestfulApiHandler) SaveAdmit(r *restful.Request, w *restful.Response) {
+	req := &releaseprogram.SaveAdmitRequest{}
+	if err := r.ReadEntity(req); err != nil {
+		response.Failed(w, err)
+		return
+	}
+	req.ReleaseProgramId = r.PathParameter("id")
+	req.Namespace = programNS(r)
+	form, err := h.svc.SaveAdmit(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, form)
+}
+
+func (h *ReleaseProgramRestfulApiHandler) MarkDeleteAdmit(r *restful.Request, w *restful.Response) {
+	form, err := h.svc.MarkDeleteAdmit(r.Request.Context(), r.PathParameter("id"), programNS(r))
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, form)
+}
+
+func (h *ReleaseProgramRestfulApiHandler) SyncAdmit(r *restful.Request, w *restful.Response) {
+	out, err := h.svc.SyncAdmit(r.Request.Context(), r.PathParameter("id"), programNS(r))
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
+}

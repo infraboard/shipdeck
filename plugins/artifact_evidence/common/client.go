@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
@@ -32,6 +33,7 @@ type EvidencePayload struct {
 	Summary        string         `json:"summary,omitempty"`
 	ReportURI      string         `json:"report_uri,omitempty"`
 	RawRef         string         `json:"raw_ref,omitempty"`
+	Reports        []ReportFile   `json:"reports,omitempty"`
 	IdempotencyKey string         `json:"idempotency_key,omitempty"`
 	Extra          map[string]any `json:"-"` // 合并进 body
 }
@@ -62,21 +64,24 @@ func (c ReportConfig) BasePayload(kind, status, summary string, extra map[string
 
 func (p EvidencePayload) marshal() ([]byte, error) {
 	m := map[string]any{
-		"digest":            p.Digest,
-		"artifact_id":       p.ArtifactID,
-		"build_id":          p.BuildID,
-		"pipeline_task_id":  p.PipelineTaskID,
-		"service_id":        p.ServiceID,
-		"namespace":         p.Namespace,
-		"git_sha":           p.GitSHA,
-		"git_ref":           p.GitRef,
-		"tool":              p.Tool,
-		"tool_version":      p.ToolVersion,
-		"status":            p.Status,
-		"summary":           p.Summary,
-		"report_uri":        p.ReportURI,
-		"raw_ref":           p.RawRef,
-		"idempotency_key":   p.IdempotencyKey,
+		"digest":           p.Digest,
+		"artifact_id":      p.ArtifactID,
+		"build_id":         p.BuildID,
+		"pipeline_task_id": p.PipelineTaskID,
+		"service_id":       p.ServiceID,
+		"namespace":        p.Namespace,
+		"git_sha":          p.GitSHA,
+		"git_ref":          p.GitRef,
+		"tool":             p.Tool,
+		"tool_version":     p.ToolVersion,
+		"status":           p.Status,
+		"summary":          p.Summary,
+		"report_uri":       p.ReportURI,
+		"raw_ref":          p.RawRef,
+		"idempotency_key":  p.IdempotencyKey,
+	}
+	if len(p.Reports) > 0 {
+		m["reports"] = p.Reports
 	}
 	for k, v := range p.Extra {
 		m[k] = v
@@ -109,7 +114,7 @@ func UploadReportFile(cfg ReportConfig, kind, localPath, contentType string) (ra
 		return "", nil
 	}
 	if cfg.EnvironmentID == "" {
-		fmt.Println("[artifact] skip upload: environment_id empty（增量覆盖 HTML 无法入库；请在 Job 注入 environment_id，且环境登记 object_storage）")
+		fmt.Println("[artifact] skip upload: environment_id empty（报告无法入库；请在 Job 注入 environment_id，且环境登记 object_storage）")
 		return "", nil
 	}
 	info, err := os.Stat(localPath)
@@ -177,15 +182,93 @@ func PathFromCollectHint(hint string) string {
 	return ""
 }
 
-// AttachReport 若本地报告存在则上传并写入 payload.RawRef（失败只打日志，不阻断指标上报）。
-func AttachReport(cfg ReportConfig, p *EvidencePayload, localPaths ...string) {
+// ReportFile 一份可打开的报告。Name 是稳定键，Title 是入口文案，Sort 越小越靠前。
+type ReportFile struct {
+	Name   string `json:"name"`
+	Title  string `json:"title"`
+	Sort   int    `json:"sort"`
+	RawRef string `json:"raw_ref,omitempty"`
+	Path   string `json:"-"`
+}
+
+// ReportUpload 插件准备上传的一份本地文件。
+type ReportUpload struct {
+	Name  string
+	Title string
+	Sort  int
+	Path  string
+}
+
+// AttachReports 上传多份报告。业务方 report_file 有则只上传那一份。
+// 成功的第一份（按 Sort）同时写入 raw_ref，作为不带 name 时打开的主报告。
+func AttachReports(cfg ReportConfig, p *EvidencePayload, files []ReportUpload) {
 	if p == nil {
 		return
 	}
-	path := firstExistingFile(localPaths...)
-	if path == "" {
+	if user := firstExistingFile(cfg.ReportFile); user != "" {
+		fmt.Printf("[artifact] report source=user file=%s\n", user)
+		rawRef, err := UploadReportFile(cfg, p.Kind, user, "")
+		if err != nil {
+			fmt.Printf("[artifact] upload report warn: %v\n", err)
+			return
+		}
+		if rawRef == "" {
+			return
+		}
+		p.RawRef = rawRef
+		p.Reports = []ReportFile{{Name: "report", Title: "报告", Sort: 0, RawRef: rawRef}}
 		return
 	}
+	uploads := append([]ReportUpload(nil), files...)
+	sort.SliceStable(uploads, func(i, j int) bool {
+		if uploads[i].Sort != uploads[j].Sort {
+			return uploads[i].Sort < uploads[j].Sort
+		}
+		return uploads[i].Name < uploads[j].Name
+	})
+	var out []ReportFile
+	for _, f := range uploads {
+		path := firstExistingFile(f.Path)
+		if path == "" {
+			fmt.Printf("[artifact] skip report name=%s (no file)\n", f.Name)
+			continue
+		}
+		fmt.Printf("[artifact] report name=%s file=%s\n", f.Name, path)
+		rawRef, err := UploadReportFile(cfg, p.Kind, path, "")
+		if err != nil {
+			fmt.Printf("[artifact] upload report %s warn: %v\n", f.Name, err)
+			continue
+		}
+		if rawRef == "" {
+			continue
+		}
+		title := strings.TrimSpace(f.Title)
+		if title == "" {
+			title = f.Name
+		}
+		out = append(out, ReportFile{Name: f.Name, Title: title, Sort: f.Sort, RawRef: rawRef})
+		fmt.Printf("[artifact] report name=%s raw_ref=%s\n", f.Name, rawRef)
+	}
+	if len(out) == 0 {
+		fmt.Println("[artifact] no report file; evidence keeps metrics only")
+		return
+	}
+	p.Reports = out
+	p.RawRef = out[0].RawRef
+}
+
+// AttachReport 上传给人看的报告。业务方的 report_file 优先；没有时才用插件自己生成的 HTML。
+// report_path 是算门禁数字的工具输出，不要把它当成这份报告。
+func AttachReport(cfg ReportConfig, p *EvidencePayload, pluginReports ...string) {
+	if p == nil {
+		return
+	}
+	path, source := chooseReportFile(cfg.ReportFile, pluginReports...)
+	if path == "" {
+		fmt.Println("[artifact] no report file; evidence keeps metrics only")
+		return
+	}
+	fmt.Printf("[artifact] report source=%s file=%s\n", source, path)
 	if cfg.EnvironmentID == "" {
 		fmt.Printf("[artifact] report ready at %s but environment_id empty → has_report 将为 false；请配置 Job environment_id + 环境 object_storage\n", path)
 	}
@@ -200,6 +283,17 @@ func AttachReport(cfg ReportConfig, p *EvidencePayload, localPaths ...string) {
 	} else if cfg.EnvironmentID != "" {
 		fmt.Printf("[artifact] report not uploaded (no object_storage or dry-run skip): %s\n", path)
 	}
+}
+
+// chooseReportFile 业务方 report_file 优先；否则用插件自己生成的报告。
+func chooseReportFile(user string, plugin ...string) (path, source string) {
+	if p := firstExistingFile(user); p != "" {
+		return p, "user"
+	}
+	if p := firstExistingFile(plugin...); p != "" {
+		return p, "plugin"
+	}
+	return "", ""
 }
 
 func firstExistingFile(paths ...string) string {

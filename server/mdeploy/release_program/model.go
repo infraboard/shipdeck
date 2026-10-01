@@ -75,6 +75,7 @@ type ProgramMemberProgress struct {
 	MemberStatus     MEMBER_STATUS                 `json:"member_status" description:"member status"`
 	Verified         bool                          `json:"verified,omitempty" description:"verified"`
 	GatewayTagSynced bool                          `json:"gateway_tag_synced,omitempty" description:"gateway tag synced"`
+	AdmitStatus      string                        `json:"admit_status,omitempty" description:"入口白名单规则状态"`
 	OrderBlocked     bool                          `json:"order_blocked,omitempty" description:"order blocked"`
 	OrderBlockReason string                        `json:"order_block_reason,omitempty" description:"order block reason"`
 	// NextHint 建议下一步（读时计算，软指引）
@@ -85,6 +86,18 @@ type CreateReleaseProgramRequest struct {
 	Name string `json:"name,omitempty" description:"名称"`
 	CreateReleaseProgramSpec
 	Members []ProgramMemberSpec `json:"members" description:"成员列表"`
+}
+
+// AdoptReleaseProgramRequest 把已经在正式阶段的会话并进一条全链路，不再另开会话。
+type AdoptReleaseProgramRequest struct {
+	Name string `json:"name,omitempty" description:"名称"`
+	CreateReleaseProgramSpec
+	Members []AdoptMember `json:"members" description:"已有会话"`
+}
+
+type AdoptMember struct {
+	ProgramMemberSpec
+	SessionId string `json:"session_id" description:"已有发布会话"`
 }
 
 type ProgramMemberSpec struct {
@@ -153,7 +166,10 @@ type ProgramSummary struct {
 	CompletedMembers    int    `json:"completed_members" description:"completed members"`
 	FailedMembers       int    `json:"failed_members,omitempty" description:"failed members"`
 	CancelledMembers    int    `json:"cancelled_members,omitempty" description:"cancelled members"`
-	EntryGatewaySynced  bool   `json:"entry_gateway_synced,omitempty" description:"entry gateway synced"`
+	EntryGatewaySynced  bool   `json:"entry_gateway_synced,omitempty" description:"入口白名单规则已生效"`
+	AdmitStatus         string `json:"admit_status,omitempty" description:"入口白名单规则状态"`
+	AdmitKey            string `json:"admit_key,omitempty" description:"入口白名单记下的 key"`
+	AdmitValueCount     int    `json:"admit_value_count,omitempty" description:"这次放行的值的数量"`
 	CompleteBlockReason string `json:"complete_block_reason,omitempty" description:"complete block reason"`
 }
 

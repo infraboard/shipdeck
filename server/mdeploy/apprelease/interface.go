@@ -238,13 +238,20 @@ func (r *OpenExecutionRequest) Validate() error {
 	return nil
 }
 
-// RequestPromoteRequest 触发制品晋升流水线（不在 apprelease 内做镜像复制）
+// 晋升模式：logical=同仓库只登记并绑定；physical=跑推送 Job（默认）。
+const (
+	PROMOTE_MODE_LOGICAL  = "logical"
+	PROMOTE_MODE_PHYSICAL = "physical"
+)
+
+// RequestPromoteRequest 触发制品晋升（logical 短路径登记，或 physical 流水线推送）
 type RequestPromoteRequest struct {
 	ApplicationReleaseId string            `json:"application_release_id" validate:"required"`
 	Namespace            string            `json:"namespace"`
 	StageKey             string            `json:"stage_key" validate:"required"` // 源阶段（已绑定制品）
 	TargetStageKey       string            `json:"target_stage_key,omitempty"`    // 默认下一阶段
-	TemplateId           string            `json:"template_id,omitempty"`         // 可选；空则回落空间 Extras 默认晋升模板
+	Mode                 string            `json:"mode,omitempty"`                // logical|physical；空=physical
+	TemplateId           string            `json:"template_id,omitempty"`         // physical：可选；空则回落空间默认晋升模板
 	Params               map[string]string `json:"params,omitempty"`
 	Operator             string            `json:"-"`
 }

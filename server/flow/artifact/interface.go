@@ -41,6 +41,8 @@ type Service interface {
 	CreateEvidenceUploadURL(ctx context.Context, in *CreateEvidenceUploadURLRequest) (*CreateEvidenceUploadURLResponse, error)
 	GetEvidenceReportURL(ctx context.Context, in *GetEvidenceReportURLRequest) (*EvidenceReportURLResponse, error)
 	OpenEvidenceReport(ctx context.Context, evidenceID string) (body io.ReadCloser, contentType string, contentLength int64, meta EvidenceMeta, err error)
+	// OpenEvidenceReportNamed name 为空打开主报告；否则按 reports.name 打开其中一份。
+	OpenEvidenceReportNamed(ctx context.Context, evidenceID, name string) (body io.ReadCloser, contentType string, contentLength int64, meta EvidenceMeta, err error)
 
 	ListQualityProfiles(ctx context.Context) ([]*ArtifactQualityProfile, error)
 	GetQualityProfile(ctx context.Context, criticality string) (*ArtifactQualityProfile, error)

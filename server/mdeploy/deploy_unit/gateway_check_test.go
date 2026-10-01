@@ -1,6 +1,7 @@
 package deployunit
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -23,6 +24,26 @@ func TestSelectGatewayCheckDoesNotCrossRoutes(t *testing.T) {
 	got, via = SelectGatewayCheck("http://127.0.0.1:9080/stock/1", "/stock*", "/stock/healthz")
 	if got != "http://127.0.0.1:9080/stock/healthz" || !via {
 		t.Fatalf("member prefix, url=%s via=%v", got, via)
+	}
+}
+
+func TestApplyGatewayCheckURL(t *testing.T) {
+	got, err := ApplyGatewayCheckURL("http://127.0.0.1:9080/payments*", "/payments*", "")
+	if err != nil || got != "http://127.0.0.1:9080/payments" {
+		t.Fatalf("strip star: %s %v", got, err)
+	}
+	got, err = ApplyGatewayCheckURL("http://127.0.0.1:9080/payments*", "/payments*", "http://127.0.0.1:9080/payments/1")
+	if err != nil || got != "http://127.0.0.1:9080/payments/1" {
+		t.Fatalf("same route: %s %v", got, err)
+	}
+	if _, err = ApplyGatewayCheckURL("http://127.0.0.1:9080/payments*", "/payments*", "http://127.0.0.1:9080/orders"); err == nil {
+		t.Fatal("other path should be rejected")
+	}
+	if _, err = ApplyGatewayCheckURL("http://127.0.0.1:9080/payments*", "/payments*", "http://evil.example/payments"); err == nil {
+		t.Fatal("other host should be rejected")
+	}
+	if _, err = ApplyGatewayCheckURL("http://127.0.0.1:9080/payments*", "/payments*", "http://127.0.0.1:9080/payments*"); err == nil {
+		t.Fatal("literal star should be rejected")
 	}
 }
 
@@ -89,6 +110,41 @@ func TestExecuteGatewayCheckTruncatesBody(t *testing.T) {
 	_, body, ok := strings.Cut(got.ResponseText, "\n\n")
 	if !ok || strings.Count(body, "a") != gatewayCheckBodyLimit {
 		t.Fatalf("body not limited, count=%d", strings.Count(body, "a"))
+	}
+}
+
+func TestExecuteGatewayCheckSendsAdmitHeader(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Gray-Uid") != "u10001" {
+			t.Fatalf("header %q", r.Header.Get("X-Gray-Uid"))
+		}
+		if r.Header.Get("X-Release-Tag") != "" {
+			t.Fatal("client must not supply the release tag")
+		}
+		if r.Method != http.MethodPost {
+			t.Fatalf("method %s", r.Method)
+		}
+		body, _ := io.ReadAll(r.Body)
+		if string(body) != `{"order_id":"gray"}` {
+			t.Fatalf("body %s", body)
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"version":"v1.0.0"}`))
+	}))
+	defer srv.Close()
+	got := ExecuteGatewayCheckCall(t.Context(), GatewayCheckCall{
+		URL: srv.URL + "/payments", Method: "POST", Body: `{"order_id":"gray"}`,
+		HeaderName: "X-Gray-Uid", HeaderValue: "u10001",
+	})
+	if !got.OK || !strings.Contains(got.RequestText, "X-Gray-Uid: u10001") || !strings.Contains(got.ResponseText, "v1.0.0") {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestPrepareGatewayCheckRejectsReleaseTag(t *testing.T) {
+	_, err := PrepareGatewayCheckCall(GatewayCheckCall{HeaderName: "x-release-tag", HeaderValue: "rs"})
+	if err == nil {
+		t.Fatal("release tag must not be supplied by the check")
 	}
 }
 

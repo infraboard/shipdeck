@@ -70,16 +70,16 @@ type UncoveredLineSample struct {
 
 // ListUncoveredLinesResponse AI 可直接消费的补测清单。
 type ListUncoveredLinesResponse struct {
-	EvidenceID       string                `json:"evidence_id"`
-	HasReport        bool                  `json:"has_report"`
-	DiffRate         *float64              `json:"diff_rate,omitempty"`
-	BaseRef          string                `json:"base_ref,omitempty"`
-	CompareRef       string                `json:"compare_ref,omitempty"`
-	UncoveredChanged int                   `json:"uncovered_changed"`
-	Files            []UncoveredFileLines  `json:"files"`
-	Truncated        bool                  `json:"truncated"`
-	Hint             string                `json:"hint,omitempty"`
-	ReportURI        string                `json:"report_uri,omitempty"`
+	EvidenceID       string               `json:"evidence_id"`
+	HasReport        bool                 `json:"has_report"`
+	DiffRate         *float64             `json:"diff_rate,omitempty"`
+	BaseRef          string               `json:"base_ref,omitempty"`
+	CompareRef       string               `json:"compare_ref,omitempty"`
+	UncoveredChanged int                  `json:"uncovered_changed"`
+	Files            []UncoveredFileLines `json:"files"`
+	Truncated        bool                 `json:"truncated"`
+	Hint             string               `json:"hint,omitempty"`
+	ReportURI        string               `json:"report_uri,omitempty"`
 }
 
 var diffCoverageScriptRe = regexp.MustCompile(`(?is)<script[^>]*id=["']diff-coverage-data["'][^>]*>([\s\S]*?)</script>`)
@@ -89,7 +89,14 @@ func FetchUncoveredLines(ctx context.Context, in *ListUncoveredLinesRequest) (*L
 	if err := in.Validate(); err != nil {
 		return nil, exception.NewBadRequest("%s", err.Error())
 	}
-	body, _, _, meta, err := artifact.GetService().OpenEvidenceReport(ctx, in.EvidenceID)
+	body, _, _, meta, err := artifact.GetService().OpenEvidenceReportNamed(ctx, in.EvidenceID, "diff")
+	if exception.IsNotFoundError(err) {
+		if body != nil {
+			_ = body.Close()
+			body = nil
+		}
+		body, _, _, meta, err = artifact.GetService().OpenEvidenceReport(ctx, in.EvidenceID)
+	}
 	if err != nil {
 		if exception.IsNotFoundError(err) && strings.TrimSpace(meta.Id) != "" {
 			return &ListUncoveredLinesResponse{
@@ -151,10 +158,10 @@ func FetchUncoveredLines(ctx context.Context, in *ListUncoveredLinesRequest) (*L
 		}
 	}
 	type fileAcc struct {
-		path     string
-		covered  []int
+		path      string
+		covered   []int
 		uncovered []int
-		samples  []UncoveredLineSample
+		samples   []UncoveredLineSample
 	}
 	var acc []fileAcc
 	for _, item := range filesRaw {

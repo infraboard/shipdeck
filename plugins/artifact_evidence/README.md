@@ -69,8 +69,8 @@
 3. 默认 `dry_run=true`；生产显式 `false`  
 4. 写 `/tmp/output.env`；禁止 Token 进 Git  
 5. **制品凭据不是独立 Job**：Secret `devops_api_token` 注入 `server_url` + `api_token`  
-6. **全文报告**：成功路径调用 `common.AttachReport`；须注入 **`environment_id`=制品所属环境**（非 Agent `env_name`）；环境需登记 `kind=object_storage`（本地 MinIO 见 [OBJECT_STORAGE_DESIGN §9](../../server/cmdb/facility/OBJECT_STORAGE_DESIGN.md)）  
-7. 库内只存 `raw_ref`（`osf://...`）；勿把本地路径或预签名 URL 写入 `report_uri`
+6. **报告分成两截**。平台约束数据是按列上报的门禁数字（`failed`、`pass_rate`、`line_rate` 等），来自 `report_path` 或插件自己跑命令。自主报告是给人看的文件：一份走 `common.AttachReport`，多份走 `common.AttachReports`（`name` / `title` / `sort`）。`report_file` 有则只上传该文件。须注入 **`environment_id`=制品所属环境**（非 Agent `env_name`）；环境需登记 `kind=object_storage`（本地 MinIO 见 [OBJECT_STORAGE_DESIGN §9](../../server/cmdb/facility/OBJECT_STORAGE_DESIGN.md)）  
+7. 主报告的 `raw_ref`（`osf://...`）等于 `sort` 最小的那一份；其余在 `reports[]`。勿把本地路径或预签名 URL 写入 `report_uri`
 
 ## 构建
 

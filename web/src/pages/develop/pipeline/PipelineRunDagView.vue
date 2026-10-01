@@ -39,7 +39,6 @@
         </ControlButton>
       </Controls>
       <MiniMap position="bottom-right" :pannable="!interactionLocked" :zoomable="!interactionLocked" />
-      <PipelineRunDagLegend class="dag-legend-overlay" />
       <PipelineRunDagFit
         :node-count="nodes.length"
         :fit-trigger="fitTrigger"
@@ -48,6 +47,7 @@
         :visible-node-ids="visibleNodeIds"
       />
     </VueFlow>
+    <PipelineRunDagLegend v-if="nodes.length" />
     <a-empty v-else description="暂无步骤数据" />
     <div v-if="nodes.length && interactionLocked" class="dag-lock-hint">画布已锁定</div>
   </div>
@@ -185,16 +185,16 @@ const onPaneClick = () => {
 <style scoped>
 .pipeline-run-dag-view {
   width: 100%;
-  min-height: 200px;
-  height: v-bind(dagHeight);
+  min-height: 0;
+  height: auto;
   background: #f7f8fa;
   min-width: 0;
   position: relative;
+  display: flex;
+  flex-direction: column;
 }
 
 .pipeline-run-dag-view.is-primary {
-  height: clamp(380px, 50vh, 640px);
-  min-height: 380px;
   border: none;
 }
 
@@ -209,7 +209,21 @@ const onPaneClick = () => {
 
 .pipeline-run-vue-flow {
   width: 100%;
-  height: 100%;
+  height: v-bind(dagHeight);
+  min-height: 200px;
+  flex: 1 1 auto;
+}
+
+.pipeline-run-dag-view.is-primary .pipeline-run-vue-flow {
+  height: clamp(380px, 50vh, 640px);
+  min-height: 380px;
+  flex: none;
+}
+
+.pipeline-run-dag-view.is-primary.is-fullscreen .pipeline-run-vue-flow {
+  height: auto;
+  min-height: 0;
+  flex: 1 1 auto;
 }
 
 /* 起点无入 / 终点无出：隐藏外侧连接点（TB：顶/底；兼容旧 LR：左/右） */
@@ -225,15 +239,6 @@ const onPaneClick = () => {
   min-width: 0 !important;
   min-height: 0 !important;
   border: none !important;
-}
-
-.dag-legend-overlay {
-  position: absolute;
-  left: 50%;
-  bottom: 12px;
-  transform: translateX(-50%);
-  z-index: 4;
-  max-width: calc(100% - 180px);
 }
 
 .dag-lock-hint {

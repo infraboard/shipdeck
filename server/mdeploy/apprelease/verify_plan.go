@@ -66,8 +66,13 @@ func TrackTargetModeForPhase(phase string, step TRACK_STEP) string {
 		return "public"
 	}
 	normalized, err := NormalizeTrackStep(step)
-	if err == nil && normalized == TRACK_STEP_GRAY {
-		return "candidate"
+	if err == nil {
+		switch normalized {
+		case TRACK_STEP_PRE:
+			return "pre"
+		case TRACK_STEP_GRAY:
+			return "candidate"
+		}
 	}
 	return "public"
 }

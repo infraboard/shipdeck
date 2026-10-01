@@ -10,7 +10,6 @@ import (
 	"github.com/infraboard/shipdeck/server/mdeploy/discovery"
 	releaseprogram "github.com/infraboard/shipdeck/server/mdeploy/release_program"
 	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"
-	"github.com/infraboard/shipdeck/server/mdeploy/traffic/dye"
 
 	"github.com/infraboard/mcube/v2/exception"
 	"github.com/infraboard/mcube/v2/http/request"
@@ -100,6 +99,116 @@ func (i *ReleaseProgramServiceImpl) CreateReleaseProgram(ctx context.Context, in
 	return i.buildDetail(program, createdSessions), nil
 }
 
+// AdoptReleaseProgram 正式波次把预发、灰度留下的会话并进全链路。
+func (i *ReleaseProgramServiceImpl) AdoptReleaseProgram(ctx context.Context, in *releaseprogram.AdoptReleaseProgramRequest) (*releaseprogram.ReleaseProgramDetail, error) {
+	if in == nil {
+		return nil, exception.NewBadRequest("request is required")
+	}
+	if len(in.Members) < 2 {
+		return nil, exception.NewBadRequest("全链路至少需要 2 个还要发布的服务")
+	}
+	spec := releaseprogram.CreateReleaseProgramRequest{
+		Name:                     in.Name,
+		CreateReleaseProgramSpec: in.CreateReleaseProgramSpec,
+	}
+	spec.Normalize()
+	if strings.TrimSpace(spec.Namespace) == "" || strings.TrimSpace(spec.EnvironmentId) == "" {
+		return nil, exception.NewBadRequest("namespace and environment_id are required")
+	}
+	if !discovery.SessionTypesWithReleaseTag(spec.SessionType) {
+		return nil, exception.NewBadRequest("session_type must be canary, gray, or blue_green")
+	}
+	duSvc := deployunit.GetService()
+	program := releaseprogram.NewReleaseProgram(spec.CreateReleaseProgramSpec)
+	if name := strings.TrimSpace(in.Name); name != "" {
+		program.Name = name
+	}
+	program.ReleaseTag = discovery.GenerateReleaseTag(program.Id)
+
+	var adopted []*releasesession.ReleaseSession
+	err := datasource.DBFromCtx(ctx).Transaction(func(tx *gorm.DB) error {
+		members := make([]releaseprogram.ProgramMember, 0, len(in.Members))
+		for _, specMember := range in.Members {
+			var sess releasesession.ReleaseSession
+			err := tx.Where("id = ? AND namespace = ?", strings.TrimSpace(specMember.SessionId), spec.Namespace).First(&sess).Error
+			if err != nil {
+				return exception.NewBadRequest("找不到要并入的发布会话 %s", specMember.SessionId)
+			}
+			if !sess.Status.IsActive() {
+				return exception.NewBadRequest("服务 %s 的会话已经结束，不能并入全链路", specMember.ServiceId)
+			}
+			if sess.ServiceId != specMember.ServiceId || sess.EnvironmentId != spec.EnvironmentId {
+				return exception.NewBadRequest("会话 %s 不属于这次要发布的服务和环境", sess.Id)
+			}
+			if !strings.EqualFold(strings.TrimSpace(sess.ReleasePhase), "formal") {
+				return exception.NewBadRequest("全链路只在正式阶段。请先在各自会话里走完预发和灰度")
+			}
+			if id := strings.TrimSpace(sess.ProgramID()); id != "" {
+				return exception.NewBadRequest("服务 %s 已经在全链路里", specMember.ServiceId)
+			}
+			laneID := strings.TrimSpace(sess.LaneId)
+			if laneID == "" {
+				return exception.NewBadRequest("服务 %s 没有泳道，不能并入全链路", specMember.ServiceId)
+			}
+			if want := strings.TrimSpace(specMember.LaneId); want != "" && want != laneID {
+				return exception.NewBadRequest("全链路沿用服务 %s 预发、灰度时的泳道", specMember.ServiceId)
+			}
+			units, err := queryLaneUnits(ctx, duSvc, spec.Namespace, specMember.ServiceId, spec.EnvironmentId, laneID)
+			if err != nil {
+				return err
+			}
+			if err := releaseprogram.ValidateMemberLaneUnits(spec.SessionType, units); err != nil {
+				return err
+			}
+			sess.SessionType = spec.SessionType
+			sess.Progress.FormalSessionType = string(spec.SessionType)
+			sess.Progress.ReleaseProgramId = program.Id
+			sess.Progress.ReleaseTag = program.ReleaseTag
+			sess.Message = "已并入全链路"
+			sess.Progress.PhaseHint = sess.Message
+			if sess.SessionType != releasesession.SESSION_DIRECT && sess.SessionType != releasesession.SESSION_SEQUENTIAL {
+				sess.DeployUnitId = ""
+			}
+			if err := tx.Save(&sess).Error; err != nil {
+				return err
+			}
+			copied := sess
+			adopted = append(adopted, &copied)
+			members = append(members, releaseprogram.ProgramMember{
+				ServiceId:   specMember.ServiceId,
+				LaneId:      laneID,
+				SessionId:   sess.Id,
+				Order:       specMember.Order,
+				Phase:       specMember.Phase,
+				ArtifactTag: specMember.ArtifactTag,
+			})
+		}
+		program.Members = members
+		if err := releaseprogram.ValidateEntryMember(program.EntryServiceId, program.EntryLaneId, memberSpecs(members)); err != nil {
+			return err
+		}
+		return tx.Create(program).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	i.linkProgramToPipelineTask(ctx, program)
+	return i.buildDetail(program, adopted), nil
+}
+
+func memberSpecs(members []releaseprogram.ProgramMember) []releaseprogram.ProgramMemberSpec {
+	out := make([]releaseprogram.ProgramMemberSpec, 0, len(members))
+	for _, member := range members {
+		out = append(out, releaseprogram.ProgramMemberSpec{
+			ServiceId: member.ServiceId,
+			LaneId:    member.LaneId,
+			Order:     member.Order,
+			Phase:     member.Phase,
+		})
+	}
+	return out
+}
+
 func (i *ReleaseProgramServiceImpl) QueryReleaseProgram(ctx context.Context, in *releaseprogram.QueryReleaseProgramRequest) (*types.Set[*releaseprogram.ReleaseProgramDetail], error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
@@ -180,29 +289,10 @@ func (i *ReleaseProgramServiceImpl) CompleteReleaseProgram(ctx context.Context, 
 	if err != nil {
 		return nil, err
 	}
-	if !in.Force &&
-		strings.TrimSpace(program.EntryServiceId) != "" &&
-		releaseprogram.EntrySessionActive(program, detail.Members) &&
-		!releaseprogram.EntryGatewaySynced(program, detail.Members) &&
-		dyePlanSelected(program.DyePolicy) {
-		if _, err := i.SyncEntryGateway(ctx, &releaseprogram.SyncEntryGatewayRequest{
-			ReleaseProgramId: program.Id,
-			Namespace:        in.Namespace,
-			Operator:         in.Operator,
-			Remark:           in.Remark,
-		}); err != nil {
-			return nil, err
-		}
-		program, err = i.getByID(ctx, in.ReleaseProgramId, in.Namespace)
-		if err != nil {
-			return nil, err
-		}
-		detail, err = i.loadDetail(ctx, program)
-		if err != nil {
-			return nil, err
-		}
-	}
 	if err := i.validateMembersForProgramComplete(ctx, program, detail.Members, in.Force); err != nil {
+		return nil, err
+	}
+	if err := i.retireProgramAdmit(ctx, program); err != nil {
 		return nil, err
 	}
 	rsSvc := releasesession.GetService()
@@ -257,6 +347,9 @@ func (i *ReleaseProgramServiceImpl) CancelReleaseProgram(ctx context.Context, in
 	if program.Status.IsTerminal() {
 		return nil, exception.NewBadRequest("release program already terminal: %s", program.Status)
 	}
+	if err := i.retireProgramAdmit(ctx, program); err != nil {
+		return nil, err
+	}
 	rsSvc := releasesession.GetService()
 	for _, m := range program.Members {
 		sid := strings.TrimSpace(m.SessionId)
@@ -295,85 +388,11 @@ func (i *ReleaseProgramServiceImpl) CancelReleaseProgram(ctx context.Context, in
 }
 
 func (i *ReleaseProgramServiceImpl) UpdateDyePolicy(ctx context.Context, in *releaseprogram.UpdateDyePolicyRequest) (*releaseprogram.ReleaseProgramDetail, error) {
-	if in == nil {
-		return nil, exception.NewBadRequest("request is required")
-	}
-	in.ReleaseProgramId = strings.TrimSpace(in.ReleaseProgramId)
-	if in.ReleaseProgramId == "" {
-		return nil, exception.NewBadRequest("release_program_id is required")
-	}
-	program, err := i.getByID(ctx, in.ReleaseProgramId, in.Namespace)
-	if err != nil {
-		return nil, err
-	}
-	if program.Status.IsTerminal() {
-		return nil, exception.NewBadRequest("全链路已结束，不能再改准入")
-	}
-	next := in.Policy
-	if in.Clear {
-		next = nil
-	} else if next == nil {
-		return nil, exception.NewBadRequest("还没有选择染色策略")
-	} else {
-		dye.RetainJWTSecret(program.DyePolicy, next)
-		next.Normalize()
-		if next.Mode == "" {
-			return nil, exception.NewBadRequest("还没有选择染色策略")
-		}
-		if err := next.ValidateAdmit(); err != nil {
-			return nil, err
-		}
-	}
-	now := time.Now()
-	program.DyePolicy = next
-	program.UpdateAt = &now
-	if err := datasource.DBFromCtx(ctx).Model(program).Select("DyePolicy", "UpdateAt").Updates(program).Error; err != nil {
-		return nil, err
-	}
-	return i.loadDetail(ctx, program)
+	return nil, exception.NewBadRequest("染色名单不再写在全链路上。请保存网关白名单规则")
 }
 
 func (i *ReleaseProgramServiceImpl) SyncEntryGateway(ctx context.Context, in *releaseprogram.SyncEntryGatewayRequest) (*releaseprogram.ReleaseProgramDetail, error) {
-	if in == nil {
-		return nil, exception.NewBadRequest("request is required")
-	}
-	in.ReleaseProgramId = strings.TrimSpace(in.ReleaseProgramId)
-	if in.ReleaseProgramId == "" {
-		return nil, exception.NewBadRequest("release_program_id is required")
-	}
-	program, err := i.getByID(ctx, in.ReleaseProgramId, in.Namespace)
-	if err != nil {
-		return nil, err
-	}
-	if program.Status.IsTerminal() {
-		return nil, exception.NewBadRequest("release program already terminal: %s", program.Status)
-	}
-	entrySessionID := releaseprogram.FindEntrySessionID(program)
-	if entrySessionID == "" {
-		return nil, exception.NewBadRequest("entry_service_id and entry_lane_id must be configured on a member")
-	}
-	if program.DyePolicy == nil {
-		return nil, exception.NewBadRequest("还没有选择染色策略")
-	}
-	policy := *program.DyePolicy
-	policy.Normalize()
-	if policy.Mode == "" {
-		return nil, exception.NewBadRequest("还没有选择染色策略")
-	}
-	rsSvc := releasesession.GetService()
-	if _, err := rsSvc.ExecuteSessionAction(ctx, &releasesession.ExecuteSessionActionRequest{
-		ReleaseSessionId: entrySessionID,
-		Namespace:        program.Namespace,
-		Action:           releasesession.ACTION_SYNC_GATEWAY_TAG,
-		Operator:         in.Operator,
-		SessionActionSpec: releasesession.SessionActionSpec{
-			Remark: in.Remark,
-			Dye:    &policy,
-		},
-	}); err != nil {
-		return nil, err
-	}
-	return i.loadDetail(ctx, program)
+	return nil, exception.NewBadRequest("插件同步尚未接通，规则保持未生效。名单保存在网关清单里")
 }
 
 func (i *ReleaseProgramServiceImpl) getByID(ctx context.Context, id, namespace string) (*releaseprogram.ReleaseProgram, error) {
@@ -411,7 +430,7 @@ func (i *ReleaseProgramServiceImpl) loadDetail(ctx context.Context, program *rel
 		}
 		sessions = append(sessions, sess)
 	}
-	return i.buildDetail(program, sessions), nil
+	return i.attachEntryAdmit(ctx, i.buildDetail(program, sessions)), nil
 }
 
 func (i *ReleaseProgramServiceImpl) buildDetail(program *releaseprogram.ReleaseProgram, sessions []*releasesession.ReleaseSession) *releaseprogram.ReleaseProgramDetail {
@@ -514,15 +533,6 @@ func (i *ReleaseProgramServiceImpl) notifyApplicationRelease(
 		Outcome:              outcome,
 		Operator:             operator,
 	})
-}
-
-func dyePlanSelected(policy *dye.Policy) bool {
-	switch policy.ResolvedMode() {
-	case dye.ModeNone, dye.ModeAll, dye.ModeMatch:
-		return true
-	default:
-		return false
-	}
 }
 
 func queryLaneUnits(

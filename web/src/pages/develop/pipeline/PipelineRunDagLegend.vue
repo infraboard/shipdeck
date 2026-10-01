@@ -2,7 +2,7 @@
   <div class="pipeline-run-dag-legend">
     <span class="legend-hint">同层并排=并行 · 上下=串行</span>
     <span v-for="item in items" :key="item.key" class="legend-item">
-      <i class="legend-dot" :class="`is-${item.key}`" />
+      <i class="legend-dot" :class="`is-${item.key}`" aria-hidden="true" />
       {{ item.label }}
     </span>
   </div>
@@ -26,11 +26,15 @@ const items = [
 .pipeline-run-dag-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 14px;
-  padding: 6px 10px;
-  background: rgb(255 255 255 / 0.92);
-  border: 1px solid var(--color-border-2);
+  align-items: center;
+  justify-content: center;
+  gap: 8px 14px;
+  flex-shrink: 0;
+  padding: 6px 12px;
+  background: #fff;
+  border-top: 1px solid var(--color-border-2);
   font-size: 11px;
+  line-height: 18px;
   color: var(--color-text-2);
   pointer-events: none;
 }

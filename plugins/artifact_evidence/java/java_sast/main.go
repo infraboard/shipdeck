@@ -32,7 +32,7 @@ func main() {
 		}); werr == nil {
 			productPath = p
 		}
-		common.AttachReport(cfg, &payload, productPath, cfg.ReportPath)
+		common.AttachReport(cfg, &payload, productPath)
 		_ = common.PostEvidence(cfg, payload)
 		_ = common.WriteOutputEnv(outputKV(cfg, status, summary))
 		fmt.Printf("[java_sast] skipped: %s\n", summary)
@@ -59,7 +59,7 @@ func main() {
 		productPath = p
 		fmt.Printf("[java_sast] product report: %s\n", p)
 	}
-	common.AttachReport(cfg, &payload, productPath, cfg.ReportPath, common.PathFromCollectHint(hint))
+	common.AttachReport(cfg, &payload, productPath, common.PathFromCollectHint(hint))
 	if err := common.PostEvidence(cfg, payload); err != nil {
 		fatal(err)
 	}

@@ -16,10 +16,10 @@ type SessionTypeGuide struct {
 
 // GuideDeployUnitSpec 该会话类型对部署单元的数量与角色要求（选型核心约束）。
 type GuideDeployUnitSpec struct {
-	CountSummary string              `json:"count_summary" description:"count summary"`
-	Description  string              `json:"description,omitempty" description:"描述"`
+	CountSummary string                `json:"count_summary" description:"count summary"`
+	Description  string                `json:"description,omitempty" description:"描述"`
 	Roles        []GuideDeployUnitRole `json:"roles,omitempty" description:"roles"`
-	LaneNote     string              `json:"lane_note,omitempty" description:"lane note"`
+	LaneNote     string                `json:"lane_note,omitempty" description:"lane note"`
 }
 
 // GuideDeployUnitRole 单个槽位 / 单元的角色说明。
@@ -67,7 +67,7 @@ func DefaultSessionTypeGuides() []*SessionTypeGuide {
 			AvoidWhen: []string{
 				"需要零停机「先验后切」→ 蓝绿分批",
 				"需要按百分比渐进放量 → 金丝雀",
-				"需要灰度槽白名单先验再切主流量 → 灰度发布",
+				"需要白名单先验 → 在发版策略里勾选灰度阶段",
 			},
 			CompareWith: []GuideCompare{
 				{Name: "K8s rollingUpdate", Note: "等价于单 Deployment 滚动升级；会话用于审计与 Pipeline 闸门。"},
@@ -75,121 +75,116 @@ func DefaultSessionTypeGuides() []*SessionTypeGuide {
 		},
 		{
 			SessionType:    string(SESSION_BLUE_GREEN),
-			Tagline:        "人工控批：先对新集群 +N 验活，再对老集群 -N",
-			IndustryAnalog: "对标网关/前置服务双池发布：两集群挂共用 LB，由人控制每批新旧实例个数与观察窗口",
-			Summary:        sessionGoal + " 典型：老版本集群现有 20 个实例；升级时对侧集群先 +2 并观察 LB 下这 2 个能否正常工作——异常则把这 2 个下掉、老版本不动；正常再对老版本 -2。循环直至老版本为 0、新版本承接全量。",
+			Tagline:        "人控本批 +N/-N，Ready 后平台按副本自动切流比例",
+			IndustryAnalog: "对标双池挂共用 LB：扩新缩旧迁容量；流量比例跟就绪实例走，不必人手填百分比",
+			Summary:        sessionGoal + " 典型：主版本侧 10 实例接流；对侧先 +N 拉起本场版本，Ready 后网关自动按就绪占比分流；观察通过后再对主侧 -N（可攒批一次缩完）。异常只撤回对侧本批。禁止扩容旧侧；未就绪时禁止减满载旧侧。",
 			DeployUnitSpec: &GuideDeployUnitSpec{
 				CountSummary: "同一泳道内恰好 2 个标准集群（blue + green），必须",
-				Description:  "一侧跑当前主版本（如 20 实例），另一侧空闲或承接增量；每批由人决定扩几个、观察多久，验证通过后再等量缩减老版本。",
+				Description:  "一侧为主版本（接流），另一侧为对侧增量；人定每批 N。流量由平台按 Ready 写入 Upstream，用户不手填切流%。",
 				Roles: []GuideDeployUnitRole{
-					{Name: "主版本集群（如 blue）", Desc: "slot_role=blue；当前承接主流量的集群，分批阶段保持实例数，仅在验证通过后按批 -N。"},
-					{Name: "对侧集群（如 green）", Desc: "slot_role=green；每批先 deploy.roll +N 拉起新版本实例，经验证后再配合主版本侧 -N。"},
+					{Name: "主版本集群（如 blue/green 中接流侧）", Desc: "当前承接主流量；分批中只允许 -N，禁止扩容。"},
+					{Name: "对侧集群", Desc: "先 deploy +N 本场版本；Ready 后自动获得对应入口权重。"},
 				},
-				LaneNote: "两集群须挂同一 LB。每批节奏：对侧 +N → 观察 →（失败：对侧 -N 回滚）/（成功：主版本 -N）→ 下一批。",
+				LaneNote: "两集群挂同一 LB/Upstream。节奏：对侧 +N → 自动权重 → 观察 → 主侧 -N。详情见 BLUE_GREEN_CAPACITY_TRAFFIC.md。",
 			},
 			WhenToUse: []string{
-				"需要人工控制每批新旧实例个数，而非一次性切流或自动权重",
-				"网关、网络前置等经 LB 多实例对外，可逐批观察健康与业务指标",
+				"需要人工控制每批新旧实例个数，而非按请求百分比金丝雀",
+				"网关/前置等多实例对外，希望流量随副本自然迁移",
 				"希望异常时仅撤回本批新增实例，不影响尚未迁移的老实例",
 			},
 			TypicalFlow: []string{
-				"初始：主版本集群 20 实例，对侧 0（或旧版残留）",
-				"deploy.roll → 对侧集群 +2（新版本，本批增量）",
-				"观察 LB 下新增 2 实例：健康检查、连接、业务指标",
-				"若异常：deploy.roll → 对侧 -2（仅下掉本批，主版本仍 20）",
-				"若正常：deploy.roll → 主版本集群 -2（变为 18，对侧保持 2）",
-				"重复「对侧 +N → 观察 → 主版本 -N」直至主版本 0、新版本全量",
-				"complete",
+				"初始：主版本侧 10 Ready，对侧 0",
+				"deploy.roll → 对侧首次落地本场制品并 +N",
+				"平台：Ready 后按就绪占比 SetWeights（用户不调权）",
+				"观察入口与业务指标",
+				"若异常：deploy.scale → 对侧 -N → 自动调权",
+				"若正常：deploy.scale → 主侧 -N（或最后一次性到 0）→ 自动调权；对侧继续 +N 也走 scale",
+				"主侧 0、对侧全量 → ack_verify → complete",
 			},
-			Prerequisites: "lane 内 blue + green 双单元；两集群已注册同一 LB 后端池。",
+			Prerequisites: "lane 内 blue + green；各槽 backend_ref 已挂同一网关 Upstream。",
 			AvoidWhen: []string{
 				"仅单槽 K8s Deployment 滚动即可 → 直发",
-				"希望按权重 5%→100% 渐进 → 金丝雀",
-				"需白名单灰度先验 → 灰度发布",
+				"希望按权重 5%→20% 人手抽检 → 金丝雀",
+				"需白名单先验 → 发版策略的灰度阶段",
 			},
 			CompareWith: []GuideCompare{
-				{Name: "一次性蓝绿切流", Note: "本类型不强调一切切换；强调人控每批个数，先验新再缩旧。"},
-				{Name: "金丝雀", Note: "金丝雀调 LB 权重百分比；蓝绿分批调两侧实例个数。"},
+				{Name: "金丝雀", Note: "金丝雀人控 LB 百分比；蓝绿人控副本 N，权重由 Ready 自动推。"},
+				{Name: "一次性蓝绿翻牌", Note: "仍可用 switch_traffic 作纠偏；默认叙事是分批 +N/-N + 自动权重。"},
 			},
 		},
 		{
 			SessionType:    string(SESSION_CANARY),
 			Tagline:        "slot_b 渐进接流，slot_a 稳态收尾",
 			IndustryAnalog: "对标 Argo Rollouts / Istio：stable + canary 双池，按 LB 权重 5%→100% 渐进放量",
-			Summary:        sessionGoal + " 典型：slot_a（stable）跑当前主版本满副本；slot_b（canary）先 deploy.roll 拉起新版本少量实例，再多次 promote_weight 把流量从 5% 调到 100%；全量验证通过后 slot_a 升版、slot_b 缩至 0 后办结。",
+			Summary:        sessionGoal + " 典型：slot_a（stable）跑当前主版本；slot_b（canary）先部署新版本并接入少部分流量抽检；通过后把 slot_a 升到新版本，再把权重调回 0% 由主槽承接全量，最后可缩容金丝雀槽。",
 			DeployUnitSpec: &GuideDeployUnitSpec{
 				CountSummary: "同一泳道内 2 个标准单元：slot_a（stable）+ slot_b（canary），必须",
-				Description:  "release_shape=multi_slot；两池挂同一 LB。权重由会话 promote_weight 记在 lane 级，不靠 is_active 离散切流。",
+				Description:  "release_shape=multi_slot；两池挂同一 LB。权重由会话 promote_weight 记在 lane 级：slot_b=weight%，slot_a=100-weight%。",
 				Roles: []GuideDeployUnitRole{
-					{Name: "slot_a（stable）", Desc: "主版本池，初始承接大部分流量；办结前应运行新版本并恢复 100% 权重。"},
-					{Name: "slot_b（canary）", Desc: "金丝雀池，先部署新版本；promote_weight 把 weight% 打到本槽，收尾缩容至 0。"},
+					{Name: "slot_a（stable）", Desc: "主版本池；金丝雀验证通过后升到新版本，并收回 100% 流量。"},
+					{Name: "slot_b（canary）", Desc: "金丝雀池，先部署新版本并接少量流量抽检；收尾权重回 0% 后可缩容。"},
 				},
-				LaneNote: "promote_weight 映射：slot_b=weight%，slot_a=100-weight%。异常回滚：promote_weight 0% + slot_b 缩容。",
+				LaneNote: "promote_weight 映射：slot_b=weight%，slot_a=100-weight%。异常回滚：promote_weight 0%。办结要求权重已回 0%，不强制曾到 100%。",
 			},
 			WhenToUse: []string{
-				"生产按百分比渐进放量（5%→20%→…→100%）",
+				"生产用少部分流量先验新版本，再升主槽并收回流量",
 				"有监控体系，每步调权前可人工确认",
-				"与蓝绿分批（控实例个数）、灰度发布（白名单先验）区分",
+				"与蓝绿分批（控实例个数）区分；白名单先验是会话的灰度阶段",
 			},
 			TypicalFlow: []string{
 				"初始：slot_a v1×N，slot_b 0",
 				"deploy.roll → slot_b（v2，拉起少量副本）",
-				"promote_weight 5% → 观察 / ack_verify",
-				"promote_weight 20% → 50% → … → 100%",
-				"deploy.roll → slot_a 升到 v2",
-				"promote_weight 100%→slot_a 或 0%→slot_b（稳态归位，可选）",
-				"deploy.roll → slot_b 缩容至 0",
-				"complete",
+				"promote_weight 5%～20% → 观察错误率/延迟（不必放到 100%）",
+				"抽检通过后 deploy.roll → slot_a 升到 v2",
+				"promote_weight 0% → 流量收回已升级的主版本槽",
+				"可选：deploy.roll → slot_b 缩容至 0",
+				"ack_verify → complete",
 			},
 			Prerequisites: "lane 内 slot_a + slot_b，均为 standard multi_slot；共用 gateway_ref/LB。",
 			AvoidWhen: []string{
 				"人控每批实例个数迁移 → 蓝绿分批",
-				"需白名单先验 → 灰度发布",
+				"需白名单先验 → 发版策略的灰度阶段",
 				"单槽 rolling 即可 → 直发",
 			},
 			CompareWith: []GuideCompare{
-				{Name: "Argo Rollouts", Note: "setWeight 对应 promote_weight；缩旧/升 stable 需会话内 deploy.roll。"},
+				{Name: "Argo Rollouts", Note: "setWeight 对应 promote_weight；常见是小步放量后 promote stable，而非必须先到 100%。"},
 				{Name: "蓝绿分批", Note: "蓝绿分批调两侧实例个数；金丝雀调 LB 权重百分比。"},
 			},
 		},
 		{
 			SessionType:    string(SESSION_GRAY),
-			Tagline:        "A/B 标准槽切流，灰度验证槽随会话自动创建",
-			IndustryAnalog: "对标「先灰度环境验证 → 再 A/B 生产切换」；灰度槽克隆当前主流量槽，会话结束自动释放",
-			Summary:        sessionGoal + " 泳道内持久保留标准 A/B 双槽（multi_slot，slot_a + slot_b）承接主流量切换；创建会话时系统克隆**当前承接主流量的 slot_a 或 slot_b** 自动创建临时灰度验证槽，白名单验证通过后升级空闲 A/B 槽、switch_traffic 切流、缩旧槽至 0，办结/取消时自动释放灰度槽。",
+			Tagline:        "会话的灰度阶段：临时验证槽 + 白名单，不切主流量",
+			IndustryAnalog: "对标「先让选定用户打到候选，再另选正式方式承接主流量」；灰度槽克隆当前主流量槽，会话办结或取消时释放",
+			Summary:        "这是发版策略打开的灰度阶段，不能单独新建。进入该阶段时系统克隆当前承接主流量的标准槽，自动创建临时验证槽。白名单已生效并在临时槽测通入口后，点确认验证，再完成灰度。主版本在同一场会话的正式阶段发出，全部发完才关闭。本阶段不切主流量。",
 			DeployUnitSpec: &GuideDeployUnitSpec{
 				CountSummary: "同一泳道内 2 个标准部署单元（slot_a + slot_b），必须",
-				Description:  "lane 内只需预置标准 A/B 双槽（multi_slot），用于新旧流量离散切换。灰度验证槽不要求预置——创建会话时由系统克隆当前有流量的 A 或 B 槽自动创建，办结/取消后自动释放。",
+				Description:  "lane 内预置标准 A/B 双槽（multi_slot），供正式阶段承接主流量。灰度验证槽不要求预置——进入灰度阶段时由系统克隆当前有流量的 A 或 B 槽自动创建，会话办结或取消后释放。",
 				Roles: []GuideDeployUnitRole{
-					{Name: "标准槽 A（slot_a）", Desc: "capacity_class=standard，release_shape=multi_slot；与 slot_b 组成 A/B 服务对，承接主流量切换。"},
-					{Name: "标准槽 B（slot_b）", Desc: "capacity_class=standard，release_shape=multi_slot；与 slot_a 对等；验证通过后 deploy.roll 升版，switch_traffic 切到新版。"},
+					{Name: "标准槽 A（slot_a）", Desc: "capacity_class=standard，release_shape=multi_slot；与 slot_b 组成 A/B 服务对。灰度阶段不动它。"},
+					{Name: "标准槽 B（slot_b）", Desc: "capacity_class=standard，release_shape=multi_slot；与 slot_a 对等。正式方式选定后才用于升版或切流。"},
 				},
-				LaneNote: "必须选择 lane_id。无需手工创建灰度槽（validation/gray）。预发槽（pre_release）为可选独立单元，用直发发布。",
+				LaneNote: "必须选择 lane_id。无需手工创建灰度槽（validation/gray）。预发槽（pre_release）属于会话的预发阶段，用直发。",
 			},
 			WhenToUse: []string{
-				"新版本必须先经白名单/小范围验证，再切 A/B 主流量",
-				"希望灰度验证槽随会话生命周期自动创建与释放，不长期占用 lane",
-				"合规要求「先验后切」，且收尾方式与蓝绿分批类似（A/B 离散切换）",
+				"发版策略勾选了灰度阶段，需要选定用户先打到候选",
+				"希望验证槽随会话自动创建，办结或取消时释放",
 			},
 			TypicalFlow: []string{
-				"创建会话 → 系统克隆当前主流量 A/B 槽，自动 provision 临时灰度槽",
-				"deploy.roll → 临时灰度槽（新版本）",
+				"发版单波次进入灰度 → 系统克隆当前主流量槽，自动 provision 临时验证槽",
+				"deploy.roll → 临时验证槽（新版本）",
 				"apply_whitelist 限制验证范围",
 				"ack_verify 确认灰度验证通过",
-				"deploy.roll → 空闲 A/B 标准槽（升版到新版本）",
-				"switch_traffic → 主流量切到新版本 A/B 槽",
-				"deploy.roll → 旧 A/B 槽缩容至 0",
-				"complete → 系统自动 release 临时灰度槽",
+				"完成灰度，进入正式。主版本在正式阶段发出，会话这时才可以关闭",
 			},
 			Prerequisites: "lane 内恰好 2 个 standard multi_slot 单元：slot_a + slot_b。不要求、也不需预置灰度槽。",
 			AvoidWhen: []string{
-				"生产主泳道按百分比渐进放量 → 金丝雀",
-				"双槽对等一切切换、无需灰度先验 → 蓝绿分批",
-				"单槽滚动即可 → 直发",
+				"只想按百分比放量、不需要白名单 → 正式方式选金丝雀",
+				"只想按批迁移实例 → 正式方式选蓝绿分批",
+				"单槽滚动即可、策略未开灰度 → 正式方式选直发",
 			},
 			CompareWith: []GuideCompare{
-				{Name: "蓝绿分批", Note: "蓝绿分批用持久 blue/green 双集群 + 共用 LB，按批 +N/-N 迁移；灰度多一步会话级临时灰度槽白名单先验。"},
-				{Name: "金丝雀", Note: "金丝雀用 multi_slot 权重渐进；灰度用白名单验证后离散 switch_traffic 到 A/B 标准槽。"},
+				{Name: "蓝绿分批", Note: "蓝绿是正式方式：持久 blue/green 双集群按批迁移。灰度阶段只做白名单，不代替蓝绿。"},
+				{Name: "金丝雀", Note: "金丝雀是正式方式：multi_slot 权重渐进。灰度阶段用白名单，不在这里切主流量。"},
 			},
 		},
 		{

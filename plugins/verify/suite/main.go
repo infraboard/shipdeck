@@ -82,12 +82,25 @@ func main() {
 			summary = fmt.Sprintf("exit %d", code)
 		}
 	}
+	reportPath := locateSuiteReport(suitePath, item.Report)
+	rawRef := ""
+	if reportPath == "" {
+		fmt.Println("suite left no report file")
+	} else {
+		ref, upErr := uploadSuiteReport(p, reportPath)
+		if upErr != nil {
+			fmt.Fprintf(os.Stderr, "upload report: %v\n", upErr)
+		} else {
+			rawRef = ref
+		}
+	}
 	for _, subject := range subjectsOf(p) {
 		one := p
 		one.ArtifactID = subject.ArtifactID
 		one.Digest = subject.Digest
 		one.ServiceID = subject.ServiceID
-		body := attachSuiteReport(suitePath, buildEvidence(one, code, summary, sha))
+		body := noteSuiteReport(buildEvidence(one, code, summary, sha), reportPath)
+		body.RawRef = rawRef
 		if err := postEvidence(p.ServerURL, p.APIToken, body); err != nil {
 			fmt.Fprintf(os.Stderr, "post evidence: %v\n", err)
 		}

@@ -294,6 +294,7 @@ func (h *ArtifactRestfulApiHandler) CreateEvidenceUploadURL(r *restful.Request, 
 func (h *ArtifactRestfulApiHandler) GetEvidenceReportURL(r *restful.Request, w *restful.Response) {
 	req := &artifact.GetEvidenceReportURLRequest{
 		EvidenceID: r.PathParameter("evidence_id"),
+		Name:       r.QueryParameter("name"),
 	}
 	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
 		req.Namespace = tk.CurrentNamespace()
@@ -308,10 +309,12 @@ func (h *ArtifactRestfulApiHandler) GetEvidenceReportURL(r *restful.Request, w *
 
 func (h *ArtifactRestfulApiHandler) GetEvidenceReport(r *restful.Request, w *restful.Response) {
 	evidenceID := r.PathParameter("evidence_id")
+	name := r.QueryParameter("name")
 	redirect := r.QueryParameter("redirect") == "1" || r.QueryParameter("redirect") == "true"
 	if redirect {
 		out, err := h.svc.GetEvidenceReportURL(r.Request.Context(), &artifact.GetEvidenceReportURLRequest{
 			EvidenceID: evidenceID,
+			Name:       name,
 		})
 		if err != nil {
 			response.Failed(w, err)
@@ -320,7 +323,7 @@ func (h *ArtifactRestfulApiHandler) GetEvidenceReport(r *restful.Request, w *res
 		http.Redirect(w.ResponseWriter, r.Request, out.URL, http.StatusFound)
 		return
 	}
-	body, contentType, contentLength, _, err := h.svc.OpenEvidenceReport(r.Request.Context(), evidenceID)
+	body, contentType, contentLength, _, err := h.svc.OpenEvidenceReportNamed(r.Request.Context(), evidenceID, name)
 	if err != nil {
 		response.Failed(w, err)
 		return

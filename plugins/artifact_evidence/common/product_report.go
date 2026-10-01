@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// UnitFailure 单测失败明细（跨语言产品报告 / UnitTestDrawer）。
+// UnitFailure 单测失败明细。插件在没有 report_file 时写进自己生成的 HTML。
 type UnitFailure struct {
 	Package string  `json:"package"`
 	Test    string  `json:"test"`
@@ -181,7 +181,7 @@ func formatElapsed(sec float64) string {
 	return fmt.Sprintf("%.2fs", sec)
 }
 
-// SastFinding 跨语言 SAST 明细（SastFindingsDrawer / #sast-findings-data）。
+// SastFinding 跨语言 SAST 明细。插件在没有 report_file 时写进自己生成的 HTML。
 type SastFinding struct {
 	Severity   string `json:"severity"`
 	Confidence string `json:"confidence,omitempty"`

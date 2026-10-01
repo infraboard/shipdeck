@@ -31,63 +31,63 @@ func (i *ArtifactServiceImpl) ReportEvidence(ctx context.Context, in *artifact.R
 		in.ApplyMeta(&row.EvidenceMeta)
 		row.Total, row.Passed, row.Failed, row.Skipped = in.Total, in.Passed, in.Failed, in.Skipped
 		row.PassRate, row.DurationMs = in.PassRate, in.DurationMs
-		if err := upsertEvidence(db, row, in.IdempotencyKey); err != nil {
+		if err := upsertEvidence(db, row, row.Id, in.IdempotencyKey, in.Reports); err != nil {
 			return nil, err
 		}
-		return summarizeUnitTest(row), nil
+		return finishEvidence(db, summarizeUnitTest(row), in.Reports)
 	case artifact.EVIDENCE_COVERAGE:
 		row := &artifact.CoverageEvidence{}
 		in.ApplyMeta(&row.EvidenceMeta)
 		row.LineRate, row.BranchRate, row.DiffRate = in.LineRate, in.BranchRate, in.DiffRate
-		if err := upsertEvidence(db, row, in.IdempotencyKey); err != nil {
+		if err := upsertEvidence(db, row, row.Id, in.IdempotencyKey, in.Reports); err != nil {
 			return nil, err
 		}
-		return summarizeCoverage(row), nil
+		return finishEvidence(db, summarizeCoverage(row), in.Reports)
 	case artifact.EVIDENCE_CODE_QUALITY:
 		row := &artifact.CodeQualityEvidence{}
 		in.ApplyMeta(&row.EvidenceMeta)
 		row.Score, row.Rating, row.GateStatus = in.Score, in.Rating, in.GateStatus
 		row.SmellCount, row.DuplicationPct, row.Dimensions = in.SmellCount, in.DuplicationPct, in.Dimensions
-		if err := upsertEvidence(db, row, in.IdempotencyKey); err != nil {
+		if err := upsertEvidence(db, row, row.Id, in.IdempotencyKey, in.Reports); err != nil {
 			return nil, err
 		}
-		return summarizeCodeQuality(row), nil
+		return finishEvidence(db, summarizeCodeQuality(row), in.Reports)
 	case artifact.EVIDENCE_SAST:
 		row := &artifact.SastEvidence{}
 		in.ApplyMeta(&row.EvidenceMeta)
 		row.Critical, row.High, row.Medium, row.Low = in.Critical, in.High, in.Medium, in.Low
 		row.FindingsCount = in.FindingsCount
-		if err := upsertEvidence(db, row, in.IdempotencyKey); err != nil {
+		if err := upsertEvidence(db, row, row.Id, in.IdempotencyKey, in.Reports); err != nil {
 			return nil, err
 		}
-		return summarizeSast(row), nil
+		return finishEvidence(db, summarizeSast(row), in.Reports)
 	case artifact.EVIDENCE_SCA:
 		row := &artifact.ScaEvidence{}
 		in.ApplyMeta(&row.EvidenceMeta)
 		row.Critical, row.High, row.Medium, row.Low = in.Critical, in.High, in.Medium, in.Low
 		row.ComponentCount = in.ComponentCount
-		if err := upsertEvidence(db, row, in.IdempotencyKey); err != nil {
+		if err := upsertEvidence(db, row, row.Id, in.IdempotencyKey, in.Reports); err != nil {
 			return nil, err
 		}
-		return summarizeSca(row), nil
+		return finishEvidence(db, summarizeSca(row), in.Reports)
 	case artifact.EVIDENCE_IMAGE_SCAN:
 		row := &artifact.ImageScanEvidence{}
 		in.ApplyMeta(&row.EvidenceMeta)
 		row.Critical, row.High, row.Medium, row.Low = in.Critical, in.High, in.Medium, in.Low
 		row.TargetImage = in.TargetImage
-		if err := upsertEvidence(db, row, in.IdempotencyKey); err != nil {
+		if err := upsertEvidence(db, row, row.Id, in.IdempotencyKey, in.Reports); err != nil {
 			return nil, err
 		}
-		return summarizeImageScan(row), nil
+		return finishEvidence(db, summarizeImageScan(row), in.Reports)
 	case artifact.EVIDENCE_SBOM:
 		row := &artifact.SbomEvidence{}
 		in.ApplyMeta(&row.EvidenceMeta)
 		row.Format = in.Format
 		row.ComponentCount = in.ComponentCount
-		if err := upsertEvidence(db, row, in.IdempotencyKey); err != nil {
+		if err := upsertEvidence(db, row, row.Id, in.IdempotencyKey, in.Reports); err != nil {
 			return nil, err
 		}
-		return summarizeSbom(row), nil
+		return finishEvidence(db, summarizeSbom(row), in.Reports)
 	case artifact.EVIDENCE_SIGNATURE:
 		row := &artifact.SignatureEvidence{}
 		in.ApplyMeta(&row.EvidenceMeta)
@@ -95,33 +95,142 @@ func (i *ArtifactServiceImpl) ReportEvidence(ctx context.Context, in *artifact.R
 		if in.Verified != nil {
 			row.Verified = *in.Verified
 		}
-		if err := upsertEvidence(db, row, in.IdempotencyKey); err != nil {
+		if err := upsertEvidence(db, row, row.Id, in.IdempotencyKey, in.Reports); err != nil {
 			return nil, err
 		}
-		return summarizeSignature(row), nil
+		return finishEvidence(db, summarizeSignature(row), in.Reports)
 	case artifact.EVIDENCE_MISC:
 		row := &artifact.MiscEvidence{}
 		in.ApplyMeta(&row.EvidenceMeta)
 		row.MiscKind, row.Title, row.Payload = in.MiscKind, in.Title, in.Payload
-		if err := upsertEvidence(db, row, in.IdempotencyKey); err != nil {
+		if err := upsertEvidence(db, row, row.Id, in.IdempotencyKey, in.Reports); err != nil {
 			return nil, err
 		}
-		return summarizeMisc(row), nil
+		return finishEvidence(db, summarizeMisc(row), in.Reports)
 	default:
 		return nil, exception.NewBadRequest("unsupported kind")
 	}
 }
 
-func upsertEvidence(db *gorm.DB, row any, idempotencyKey string) error {
+func upsertEvidence(db *gorm.DB, row any, evidenceID, idempotencyKey string, reports []artifact.EvidenceReportInput) error {
 	key := strings.TrimSpace(idempotencyKey)
+	evidenceID = strings.TrimSpace(evidenceID)
 	return db.Transaction(func(tx *gorm.DB) error {
 		if key != "" {
-			if err := tx.Where("idempotency_key = ?", key).Delete(row).Error; err != nil {
+			table := ""
+			if namer, ok := row.(interface{ TableName() string }); ok {
+				table = strings.TrimSpace(namer.TableName())
+			}
+			if !safeEvidenceTable(table) {
+				return exception.NewBadRequest("evidence table missing")
+			}
+			// 不用 Model(row)：row 已带新主键，GORM 会把它并进 WHERE，旧行和旧报告删不掉。
+			var oldIDs []string
+			if err := tx.Table(table).Where("idempotency_key = ?", key).Pluck("id", &oldIDs).Error; err != nil {
 				return err
 			}
+			if err := tx.Exec("DELETE FROM `"+table+"` WHERE idempotency_key = ?", key).Error; err != nil {
+				return err
+			}
+			if len(oldIDs) > 0 {
+				if err := tx.Where("evidence_id IN ?", oldIDs).Delete(&artifact.EvidenceReport{}).Error; err != nil {
+					return err
+				}
+			}
 		}
-		return tx.Create(row).Error
+		if err := tx.Create(row).Error; err != nil {
+			return err
+		}
+		return writeEvidenceReports(tx, evidenceID, reports)
 	})
+}
+
+func finishEvidence(db *gorm.DB, summary *artifact.EvidenceSummary, _ []artifact.EvidenceReportInput) (*artifact.EvidenceSummary, error) {
+	if summary == nil {
+		return nil, exception.NewBadRequest("evidence summary missing")
+	}
+	if err := loadEvidenceReports(db, []*artifact.EvidenceSummary{summary}); err != nil {
+		return nil, err
+	}
+	return summary, nil
+}
+
+func safeEvidenceTable(name string) bool {
+	if !strings.HasPrefix(name, "mflow_artifact_") || len(name) > 64 {
+		return false
+	}
+	for _, r := range name {
+		if (r < 'a' || r > 'z') && r != '_' {
+			return false
+		}
+	}
+	return true
+}
+
+func writeEvidenceReports(db *gorm.DB, evidenceID string, in []artifact.EvidenceReportInput) error {
+	evidenceID = strings.TrimSpace(evidenceID)
+	if evidenceID == "" || db == nil {
+		return nil
+	}
+	if err := db.Where("evidence_id = ?", evidenceID).Delete(&artifact.EvidenceReport{}).Error; err != nil {
+		return err
+	}
+	if len(in) == 0 {
+		return nil
+	}
+	rows := make([]artifact.EvidenceReport, 0, len(in))
+	for _, rep := range in {
+		rows = append(rows, artifact.EvidenceReport{
+			Id:         artifact.NewEvidenceReportID(),
+			EvidenceId: evidenceID,
+			Name:       rep.Name,
+			Title:      rep.Title,
+			Sort:       rep.Sort,
+			RawRef:     rep.RawRef,
+		})
+	}
+	return db.Create(&rows).Error
+}
+
+func loadEvidenceReports(db *gorm.DB, items []*artifact.EvidenceSummary) error {
+	if db == nil || len(items) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(items))
+	for _, s := range items {
+		if s != nil && s.Id != "" {
+			ids = append(ids, s.Id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	var rows []artifact.EvidenceReport
+	if err := db.Where("evidence_id IN ?", ids).Order("sort_order ASC, name ASC").Find(&rows).Error; err != nil {
+		return err
+	}
+	by := map[string][]artifact.EvidenceReport{}
+	for _, row := range rows {
+		by[row.EvidenceId] = append(by[row.EvidenceId], row)
+	}
+	for _, s := range items {
+		if s == nil {
+			continue
+		}
+		reps := by[s.Id]
+		if len(reps) == 0 {
+			if ref := strings.TrimSpace(s.RawRef); ref != "" {
+				s.Reports = []artifact.EvidenceReport{{Title: "报告", RawRef: ref}}
+			}
+			continue
+		}
+		s.Reports = reps
+		s.HasReport = true
+		if ref := strings.TrimSpace(reps[0].RawRef); ref != "" {
+			s.RawRef = ref
+		}
+	}
+	return nil
 }
 
 func (i *ArtifactServiceImpl) ListArtifactEvidence(ctx context.Context, in *artifact.ListArtifactEvidenceRequest) (*artifact.ArtifactEvidenceBundle, error) {
@@ -169,6 +278,27 @@ func (i *ArtifactServiceImpl) ListArtifactEvidence(ctx context.Context, in *arti
 		for _, s := range bundle.Latest {
 			bundle.Items = append(bundle.Items, s)
 		}
+	}
+	ptrs := make([]*artifact.EvidenceSummary, 0, len(bundle.Items)+len(bundle.Latest))
+	seen := map[*artifact.EvidenceSummary]struct{}{}
+	add := func(s *artifact.EvidenceSummary) {
+		if s == nil {
+			return
+		}
+		if _, ok := seen[s]; ok {
+			return
+		}
+		seen[s] = struct{}{}
+		ptrs = append(ptrs, s)
+	}
+	for _, s := range bundle.Items {
+		add(s)
+	}
+	for _, s := range bundle.Latest {
+		add(s)
+	}
+	if err := loadEvidenceReports(db, ptrs); err != nil {
+		return nil, err
 	}
 	return bundle, nil
 }
@@ -467,6 +597,11 @@ func (i *ArtifactServiceImpl) deleteEvidenceWhere(db *gorm.DB, query string, arg
 		&artifact.MiscEvidence{},
 	}
 	for _, m := range models {
+		var ids []string
+		_ = db.Model(m).Where(query, args...).Pluck("id", &ids).Error
+		if len(ids) > 0 {
+			_ = db.Where("evidence_id IN ?", ids).Delete(&artifact.EvidenceReport{}).Error
+		}
 		res := db.Where(query, args...).Delete(m)
 		if res.Error == nil {
 			total += int(res.RowsAffected)
@@ -516,6 +651,15 @@ func (i *ArtifactServiceImpl) gcOrphanEvidence(ctx context.Context, dryRun bool)
 			}
 			total += int(n)
 			continue
+		}
+		var ids []string
+		if err := db.Model(m).Where(orphanCond).Pluck("id", &ids).Error; err != nil {
+			return total, err
+		}
+		if len(ids) > 0 {
+			if err := db.Where("evidence_id IN ?", ids).Delete(&artifact.EvidenceReport{}).Error; err != nil {
+				return total, err
+			}
 		}
 		res := db.Where(orphanCond).Delete(m)
 		if res.Error != nil {

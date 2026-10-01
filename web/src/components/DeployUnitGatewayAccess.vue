@@ -7,6 +7,7 @@
         :href="accessUrl"
         target="_blank"
         rel="noopener noreferrer"
+        :title="urlOpenHint"
       >
         {{ accessUrl }}
       </a>
@@ -31,20 +32,23 @@
             type="outline"
             :disabled="disabled"
             :loading="gatewayChecking"
-            @click="runGatewayCheck"
+            @click="openGatewayCheck"
           >
-            测试连通
+            {{ checkButtonLabel }}
           </a-button>
         </template>
       </PermAction>
     </div>
+    <p v-if="trafficScopeHint" class="du-access-note" role="note">
+      {{ trafficScopeHint }}
+    </p>
     <p
       v-if="gatewayCheckResult && !checkVisible"
       class="du-access-check"
       :class="gatewayCheckResult.ok ? 'is-ok' : 'is-bad'"
       role="status"
     >
-      {{ gatewayCheckResult.message }}
+      {{ resultSummary }}
       <span v-if="gatewayCheckResult.status_code"> · HTTP {{ gatewayCheckResult.status_code }}</span>
       <a-button type="text" size="small" @click="checkVisible = true">查看报文</a-button>
     </p>
@@ -62,19 +66,33 @@
     </p>
     <a-modal
       :visible="checkVisible"
-      title="连通测试"
-      ok-text="关闭"
-      hide-cancel
+      title="连通测试 · 网关入口"
+      :footer="false"
       unmount-on-close
       width="720px"
-      @ok="checkVisible = false"
       @cancel="checkVisible = false"
       @update:visible="(v) => { checkVisible = v }"
     >
-      <p class="du-check-target">
-        <span class="is-muted">目标</span>
-        <span class="du-access-url">{{ gatewayCheckResult?.url || accessUrl }}</span>
-      </p>
+      <a-form layout="vertical" class="du-gray-form">
+        <a-form-item label="入口">
+          <a-input v-model="checkURL" placeholder="http://127.0.0.1:9080/payments" />
+          <template #extra>改成这条路由下要测的实际路径。地址里的 * 是匹配符，请求不会带上它。</template>
+        </a-form-item>
+        <a-form-item label="方法">
+          <a-radio-group v-model="grayMethod" type="button">
+            <a-radio value="GET">GET</a-radio>
+            <a-radio value="POST">POST</a-radio>
+          </a-radio-group>
+          <template #extra>接口若返回 405，改成 POST，并填写业务要求的 JSON。</template>
+        </a-form-item>
+        <a-form-item v-if="grayMethod === 'POST'" label="请求报文">
+          <a-textarea
+            v-model="grayBody"
+            placeholder='例如 {"order_id":"gray","amount":1}'
+            :auto-size="{ minRows: 2, maxRows: 6 }"
+          />
+        </a-form-item>
+      </a-form>
       <p
         class="du-access-check"
         :class="gatewayChecking ? '' : gatewayCheckResult?.ok ? 'is-ok' : gatewayCheckResult ? 'is-bad' : ''"
@@ -82,16 +100,31 @@
       >
         <template v-if="gatewayChecking">正在从网关入口请求…</template>
         <template v-else-if="gatewayCheckResult">
-          {{ gatewayCheckResult.message }}
+          {{ resultSummary }}
           <span v-if="gatewayCheckResult.status_code"> · HTTP {{ gatewayCheckResult.status_code }}</span>
           <span v-if="gatewayCheckResult.request_text && gatewayCheckResult.latency_ms != null">
             · {{ gatewayCheckResult.latency_ms }}ms
           </span>
         </template>
       </p>
-      <p v-if="unit?.lane_id && accessUrl" class="du-access-note">
-        只测本单元发布到网关上的这一条路由，不检查同泳道的其它服务。
+      <p v-if="modalScopeNote" class="du-access-note">
+        {{ modalScopeNote }}
       </p>
+      <div v-if="isGrayHeaderCheck" class="du-gray-check">
+        <p class="du-access-note">
+          临时槽不接主流量。先在会话「配置白名单」里保存放行值，等规则已生效。这里带上同一个头再测；不带头会落到当前线上。响应报文由业务决定，平台不解读字段。
+        </p>
+        <p v-if="grayStatusNote" class="du-access-note">{{ grayStatusNote }}</p>
+        <a-form layout="vertical" class="du-gray-form">
+          <a-form-item label="灰度头">
+            <a-input :model-value="grayHeaderName" readonly />
+            <template #extra>{{ grayHeaderExtra }}</template>
+          </a-form-item>
+          <a-form-item label="值">
+            <a-input v-model="grayHeaderValue" placeholder="与白名单里保存的值相同" />
+          </a-form-item>
+        </a-form>
+      </div>
       <section class="du-access-packet">
         <div class="du-access-packet-h">
           <span>请求报文</span>
@@ -120,12 +153,28 @@
         </div>
         <pre class="du-access-packet-body">{{ responsePacketText }}</pre>
       </section>
+      <div class="du-check-footer">
+        <a-tooltip v-if="retryBlockReason" :content="retryBlockReason">
+          <span class="disabled-btn-wrap">
+            <a-button type="primary" disabled>{{ isGrayHeaderCheck ? '带头发测试' : '再测一次' }}</a-button>
+          </span>
+        </a-tooltip>
+        <a-button
+          v-else
+          type="primary"
+          :loading="gatewayChecking"
+          @click="runGatewayCheck"
+        >
+          {{ isGrayHeaderCheck ? '带头发测试' : '再测一次' }}
+        </a-button>
+        <a-button :disabled="gatewayChecking" @click="checkVisible = false">关闭</a-button>
+      </div>
     </a-modal>
   </div>
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Message } from '@arco-design/web-vue'
 import { useRouter } from 'vue-router'
 import API from '@/api'
@@ -133,6 +182,20 @@ import PermAction from '@/components/PermAction.vue'
 
 const props = defineProps({
   unit: { type: Object, default: null },
+  /**
+   * 本单元当前网关接流比例 0..100。
+   * null：不适用（单槽详情等），按全量入口理解。
+   */
+  trafficPercent: { type: Number, default: null },
+  /**
+   * 多槽共享同一对外入口（金丝雀/蓝绿等）：连通测的是泳道路由，不是钉死本单元。
+   */
+  sharedEntry: { type: Boolean, default: false },
+  /**
+   * 临时灰度槽：不按权重接流。非空时连通测试可带白名单头。
+   * { key, values, status }
+   */
+  grayAdmit: { type: Object, default: null },
 })
 
 const router = useRouter()
@@ -146,12 +209,35 @@ const accessNeedsGateway = computed(
 const gatewayChecking = ref(false)
 const gatewayCheckResult = ref(null)
 const checkVisible = ref(false)
+const grayHeaderValue = ref('')
+const grayMethod = ref('GET')
+const grayBody = ref('')
+const checkURL = ref('')
+const isGrayHeaderCheck = computed(() => props.grayAdmit != null)
+const grayHeaderName = computed(() => String(props.grayAdmit?.key || '').trim())
+
+const trafficPct = computed(() => {
+  const n = Number(props.trafficPercent)
+  if (!Number.isFinite(n)) return null
+  return Math.min(100, Math.max(0, Math.round(n)))
+})
+
 const responsePacketText = computed(() => {
   if (gatewayCheckResult.value?.response_text) return gatewayCheckResult.value.response_text
   if (gatewayChecking.value) return '等待网关返回…'
   if (gatewayCheckResult.value?.message) return gatewayCheckResult.value.message
   return '等待网关返回…'
 })
+
+const trafficBlockReason = computed(() => {
+  if (isGrayHeaderCheck.value) return ''
+  if (!props.sharedEntry || trafficPct.value == null) return ''
+  if (trafficPct.value <= 0) {
+    return '本单元当前未接流（0%），网关不会把入口请求分到本单元，连通测试无法验证本单元'
+  }
+  return ''
+})
+
 const gatewayCheckBlock = computed(() => {
   if (!access.value) return '还没有访问信息'
   if (accessNotApplicable.value) return '该服务没有经网关的入口'
@@ -159,8 +245,107 @@ const gatewayCheckBlock = computed(() => {
     if (access.value?.blocker === 'gateway_missing') return '环境还没有网关数据面，请先添加网关'
     return '还没有可测试的访问地址'
   }
+  if (trafficBlockReason.value) return trafficBlockReason.value
   return ''
 })
+
+const checkButtonLabel = computed(() =>
+  props.sharedEntry ? '测网关入口' : '测试连通',
+)
+
+const grayHeaderExtra = computed(() => {
+  if (!grayHeaderName.value) return '网关还没有登记识别字段。先到网关的灰度名单里设置。'
+  const saved = (props.grayAdmit?.values || []).filter(Boolean)
+  if (!saved.length) return '先在会话「配置白名单」里保存这个头的值，再回到这里填同一个值。'
+  return `白名单已保存：${saved.join('、')}`
+})
+
+const grayStatusNote = computed(() => {
+  const status = String(props.grayAdmit?.status || '').trim()
+  if (!status || status === 'effective') return ''
+  return '规则还没已生效。在变成已生效之前，带头的请求仍会留在当前线上。'
+})
+
+function callableURL(raw) {
+  const text = String(raw || '').trim()
+  if (!text) return ''
+  try {
+    const parsed = new URL(text)
+    if (parsed.pathname.endsWith('*')) {
+      parsed.pathname = parsed.pathname.slice(0, -1) || '/'
+    }
+    parsed.hash = ''
+    return parsed.toString()
+  } catch {
+    return text.endsWith('*') ? text.slice(0, -1) : text
+  }
+}
+
+const retryBlockReason = computed(() => {
+  if (gatewayCheckBlock.value) return gatewayCheckBlock.value
+  if (!String(checkURL.value || '').trim()) return '请填写入口地址'
+  if (!isGrayHeaderCheck.value) return ''
+  if (!grayHeaderName.value) return '网关还没有登记白名单 key'
+  if (!String(grayHeaderValue.value || '').trim()) return '请填写和白名单相同的值'
+  return ''
+})
+
+const trafficScopeHint = computed(() => {
+  if (isGrayHeaderCheck.value && accessUrl.value) {
+    return '本槽不接主流量。先在会话里保存白名单，再点「测网关入口」带上同一个头。不带头会落到当前线上。'
+  }
+  if (!props.sharedEntry || !accessUrl.value) return ''
+  const w = trafficPct.value
+  if (w == null) {
+    return '测的是泳道对外入口是否可达；多槽时按网关权重分流，不保证命中本单元。'
+  }
+  if (w <= 0) {
+    return '本单元未接流。打开上方地址会落到当前接流的槽，不是本单元。'
+  }
+  if (w < 100) {
+    return `测的是泳道对外入口；当前约 ${w}% 流量到本单元，请求不一定命中本单元。`
+  }
+  return '本单元承接全量入口流量；连通结果可代表本入口到达本单元。'
+})
+
+const urlOpenHint = computed(() => {
+  if (!props.sharedEntry) return ''
+  const w = trafficPct.value
+  if (w != null && w <= 0) return '打开入口会落到当前接流单元，不是本单元'
+  if (w != null && w < 100) return `共享入口，约 ${w}% 可能到本单元`
+  return '泳道对外入口'
+})
+
+const modalScopeNote = computed(() => {
+  if (isGrayHeaderCheck.value) return ''
+  if (props.sharedEntry) {
+    const w = trafficPct.value
+    if (w != null && w > 0 && w < 100) {
+      return `只验证泳道对外路由是否可达（状态码 / 时延 / 报文）。当前本单元接流约 ${w}%，平台不保证本次请求命中本单元。响应体由业务决定，平台不做业务字段解读。`
+    }
+    if (w === 100) {
+      return '本单元承接全量。验证经网关入口到达本单元（状态码 / 时延 / 报文）。响应体由业务决定，平台不做业务字段解读。'
+    }
+    return '只验证泳道对外路由是否可达（状态码 / 时延 / 报文）。多槽按权重分流。响应体由业务决定，平台不做业务字段解读。'
+  }
+  if (props.unit?.lane_id && accessUrl.value) {
+    return '只验证本单元经网关的这一条路由是否可达（状态码 / 时延 / 报文）。响应体内容由业务决定，平台不做业务字段解读。'
+  }
+  return '验证经网关入口是否可达（状态码 / 时延 / 报文）。响应体由业务决定，平台不做业务字段解读。'
+})
+
+const resultSummary = computed(() => {
+  const raw = String(gatewayCheckResult.value?.message || '').trim()
+  if (!raw) return ''
+  if (!props.sharedEntry) return raw
+  const w = trafficPct.value
+  if (w != null && w > 0 && w < 100) {
+    return `${raw}（共享入口 · 约 ${w}% 到本单元）`
+  }
+  if (w === 100) return `${raw}（本单元全量）`
+  return raw
+})
+
 const probeURL = computed(() => String(access.value?.probe_url || '').trim())
 const probeHint = computed(() => {
   const path = String(access.value?.probe_path || '').trim()
@@ -173,6 +358,15 @@ const probeHint = computed(() => {
   return `探测 ${path}（${where}）。${gate}。`
 })
 
+watch(
+  () => [props.unit?.id, trafficPct.value],
+  () => {
+    gatewayCheckResult.value = null
+    checkVisible.value = false
+    checkURL.value = ''
+  },
+)
+
 const copyPacket = async (text) => {
   const value = String(text || '').trim()
   if (!value) return
@@ -184,19 +378,76 @@ const copyPacket = async (text) => {
   }
 }
 
+const prepareGrayFields = () => {
+  if (!String(grayHeaderValue.value || '').trim()) {
+    const first = (props.grayAdmit?.values || []).map((item) => String(item || '').trim()).find(Boolean)
+    if (first) grayHeaderValue.value = first
+  }
+}
+
+const openGatewayCheck = () => {
+  if (gatewayCheckBlock.value) return
+  if (!String(checkURL.value || '').trim()) {
+    checkURL.value = callableURL(accessUrl.value)
+  }
+  if (isGrayHeaderCheck.value) {
+    prepareGrayFields()
+    checkVisible.value = true
+    return
+  }
+  runGatewayCheck()
+}
+
+const resultFromCheckError = (err) => {
+  const status = Number(err?.response?.status || 0)
+  const data = err?.response?.data
+  let body = ''
+  if (typeof data === 'string') body = data
+  else if (data && typeof data === 'object') {
+    body = String(data.message || '')
+    try {
+      const pretty = JSON.stringify(data, null, 2)
+      if (pretty) body = pretty
+    } catch {
+      /* 保留 message */
+    }
+  }
+  if (status) {
+    return {
+      ok: false,
+      status_code: status,
+      message: (data && data.message) || `平台返回 HTTP ${status}，报文见下方`,
+      response_text: [`HTTP/1.1 ${status}`, '', body].join('\n').trim(),
+    }
+  }
+  const timedOut = err?.code === 'ECONNABORTED' || /timeout/i.test(String(err?.message || ''))
+  return {
+    ok: false,
+    message: timedOut ? '等待返回超时' : '没有连上平台',
+    response_text: timedOut ? '请求已发出，等待返回超时，没有收到报文。' : '没有收到返回报文。',
+  }
+}
+
 const runGatewayCheck = async () => {
   const id = String(props.unit?.id || '').trim()
-  if (!id || gatewayCheckBlock.value) return
+  if (!id || retryBlockReason.value) return
+  if (gatewayChecking.value) return
   gatewayChecking.value = true
   gatewayCheckResult.value = null
   checkVisible.value = true
+  const payload = {
+    url: String(checkURL.value || '').trim(),
+    method: grayMethod.value || 'GET',
+  }
+  if (payload.method === 'POST') payload.body = grayBody.value || ''
+  if (isGrayHeaderCheck.value) {
+    payload.header_name = grayHeaderName.value
+    payload.header_value = String(grayHeaderValue.value || '').trim()
+  }
   try {
-    gatewayCheckResult.value = await API.mdeploy.DeployUnitGatewayCheck(id)
+    gatewayCheckResult.value = await API.mdeploy.DeployUnitGatewayCheck(id, payload)
   } catch (err) {
-    gatewayCheckResult.value = {
-      ok: false,
-      message: err?.response?.data?.message || err?.message || '连通测试失败',
-    }
+    gatewayCheckResult.value = resultFromCheckError(err)
   } finally {
     gatewayChecking.value = false
   }
@@ -311,5 +562,25 @@ const goAddGateway = () => {
 
 .is-muted {
   color: var(--color-text-3);
+}
+
+.du-gray-check {
+  margin-top: 8px;
+}
+
+.du-gray-form {
+  margin-top: 8px;
+}
+
+.du-check-footer {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.disabled-btn-wrap {
+  display: inline-flex;
 }
 </style>

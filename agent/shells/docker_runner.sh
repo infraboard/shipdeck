@@ -285,8 +285,31 @@ run_docker() {
 		args+=(sh -c "$DOCKER_RUNNER_CONTAINER_CMD")
 	fi
 
-	log_highlight "docker ${args[*]}"
+	log_highlight "docker $(redact_docker_log "${args[@]}")"
 	docker "${args[@]}"
+}
+
+# redact_docker_log 打印 docker 命令时遮住令牌和口令。任务终端会保留这一行。
+redact_docker_log() {
+	local -a shown=()
+	local prev="" a lk
+	for a in "$@"; do
+		if [ "$prev" = "-e" ]; then
+			lk=$(printf '%s' "${a%%=*}" | tr '[:upper:]' '[:lower:]')
+			case "$lk" in
+			*token* | *password* | *secret* | *authorization* | *private_key*)
+				shown+=("${a%%=*}=<redacted>")
+				;;
+			*)
+				shown+=("$a")
+				;;
+			esac
+		else
+			shown+=("$a")
+		fi
+		prev=$a
+	done
+	printf '%s' "${shown[*]}"
 }
 
 main() {

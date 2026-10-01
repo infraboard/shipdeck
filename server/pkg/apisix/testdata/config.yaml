@@ -90,6 +90,7 @@ plugins:
   - graphql-proxy-cache
   - proxy-rewrite
   - shipdeck-dye
+  - shipdeck-admit
   - workflow
   - api-breaker
   - graphql-limit-count

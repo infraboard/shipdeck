@@ -253,8 +253,8 @@ const SLOT_ROLE_LABEL_FALLBACK = {
   stable: '稳定槽',
   blue: '蓝集群',
   green: '绿集群',
-  slot_a: 'slot_a（主版本）',
-  slot_b: 'slot_b（金丝雀）',
+  slot_a: '标准槽 A',
+  slot_b: '标准槽 B',
   slot_c: 'slot_c',
   pre_release: '预发槽',
   gray: '灰度槽',
@@ -266,6 +266,21 @@ export function deployUnitSlotRoleLabel(value) {
   const fromCatalog = labelOf(DEPLOY_UNIT_SLOT_ROLE_OPTIONS, key, '')
   if (fromCatalog && fromCatalog !== key) return fromCatalog
   return SLOT_ROLE_LABEL_FALLBACK[key] || key
+}
+
+/** 会话上下文下的槽位文案：灰度用 A/B；金丝雀才区分主版本池/金丝雀池。 */
+export function deployUnitSlotRoleLabelForSession(value, sessionType) {
+  const key = String(value || '').trim()
+  const st = String(sessionType || '').trim().toLowerCase()
+  if (st === 'canary') {
+    if (key === 'slot_a') return 'slot_a（主版本池）'
+    if (key === 'slot_b') return 'slot_b（金丝雀池）'
+  }
+  if (st === 'gray') {
+    if (key === 'slot_a') return '标准槽 A'
+    if (key === 'slot_b') return '标准槽 B'
+  }
+  return deployUnitSlotRoleLabel(value)
 }
 
 export function deployUnitTrafficProviderLabel(value) {

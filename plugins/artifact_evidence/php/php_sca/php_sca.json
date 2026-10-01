@@ -8,7 +8,7 @@
   "runner_type": "docker_runner",
   "icon": "",
   "document_url": "",
-  "readme": "## PHP SCA 上报\\n\\nkind=`sca`。详见 plugins/artifact_evidence/php/php_sca/README.md\\n",
+  "readme": "## PHP SCA 上报\\n\\nkind=`sca`。详见 plugins/artifact_evidence/php/php_sca/README.md\\n\n\n平台约束数据来自 report_path（或插件自己跑命令）按列上报。自主报告：report_file 有则上传该文件，否则插件生成 HTML。\n",
   "runner_spec": [
     {
       "number": 1,
@@ -234,6 +234,17 @@
     },
     {
       "number": 14,
+      "name": "report_file",
+      "name_desc": "自主报告",
+      "value_type": "text",
+      "required": false,
+      "is_hidden": false,
+      "value": "",
+      "example": "/tmp/report.html",
+      "value_desc": "给人看的 HTML / Markdown / 文本。有则只上传此文件；空则插件自己生成 HTML。不是 report_path（report_path 只用来算门禁数字）。"
+    },
+    {
+      "number": 15,
       "name": "dry_run",
       "name_desc": "Dry Run",
       "value_type": "boolean",
@@ -244,7 +255,7 @@
       "value_desc": "true=只打印不上报；联调/生产请设 false"
     },
     {
-      "number": 15,
+      "number": 16,
       "name": "tool",
       "name_desc": "工具名",
       "value_type": "text",
@@ -255,7 +266,7 @@
       "value_desc": "默认 composer_audit"
     },
     {
-      "number": 16,
+      "number": 17,
       "name": "tool_version",
       "name_desc": "工具版本",
       "value_type": "text",

@@ -148,7 +148,7 @@ const pendingReviewBanner = computed(() => {
   if (authzStore.canReviewExecution() && pendingExecutionCount.value > 0) {
     return {
       title: `当前空间有 ${pendingExecutionCount.value} 笔高危 API 执行待审批`,
-      desc: '批准后调用方须带 ticket 重放；可在项目「AI / 助手」→ 执行审批处理。',
+      desc: '批准后可在「运维部署 → 执行审批」立即执行；脚本 / Agent 须带 ticket 重放。',
       kind: 'execution',
     }
   }
@@ -174,7 +174,7 @@ const goExecutionInbox = async () => {
     const { goCurrentNamespaceExecutionApprovals } = await import('@/utils/namespaceNav')
     await goCurrentNamespaceExecutionApprovals(router)
   } catch {
-    router.push({ name: 'ProjectList' })
+    router.push({ name: 'ExecutionApprovalList' })
   }
 }
 

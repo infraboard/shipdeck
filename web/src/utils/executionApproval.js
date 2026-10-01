@@ -69,6 +69,21 @@ export function executionApprovalTitle(item) {
   if (path.includes('/deploy_unit/') && path.endsWith('/rollback')) {
     return '回滚到某版'
   }
+  if (path.includes('/release_session/') && path.includes('/action')) {
+    if (action === 'promote_weight') {
+      const w = Number(body.weight_percent)
+      if (Number.isFinite(w)) return `金丝雀调权到 ${w}%`
+      return '金丝雀调权'
+    }
+    if (action === 'switch_traffic') {
+      const slot = String(body.to_slot_role || '').trim()
+      return slot ? `切流到 ${slot}` : '切流'
+    }
+    if (action === 'apply_whitelist') return '应用灰度白名单'
+    if (action === 'sync_gateway_tag') return '同步网关染色'
+    if (action) return `发布场次 · ${action}`
+    return '发布场次动作'
+  }
   const method = String(item?.method || '').toUpperCase()
   const short = shortApiPath(path)
   return [method, short].filter(Boolean).join(' ') || '高危 API'

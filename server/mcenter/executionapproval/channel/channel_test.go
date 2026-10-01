@@ -12,11 +12,27 @@ func NewTestPending(id uint64) *executionapproval.PendingExecution {
 	return p
 }
 
+func TestWebAdapterDefaultPath(t *testing.T) {
+	got := DefaultWebPath(42)
+	want := "/ops/execution-approvals?status=pending&focus=42"
+	if got != want {
+		t.Fatalf("DefaultWebPath=%q want %q", got, want)
+	}
+	a := &WebAdapter{}
+	link, err := a.Notify(t.Context(), &NotifyRequest{Pending: NewTestPending(42)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if link.URL != want {
+		t.Fatalf("Notify URL=%q want %q", link.URL, want)
+	}
+}
+
 func TestWebAdapterPath(t *testing.T) {
 	a := &WebAdapter{}
 	link, err := a.Notify(t.Context(), &NotifyRequest{
 		Pending: NewTestPending(42),
-		WebPath: "/projects/1/execution-approvals?status=pending",
+		WebPath: "/ops/execution-approvals?status=pending",
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -42,8 +42,9 @@ func parseTruthy(raw string) bool {
 // SpecFromExtras 从 Namespace.Extras 构建策略（无键则默认）。
 func SpecFromExtras(extras map[string]string) SpaceReleasePolicySpec {
 	spec := SpaceReleasePolicySpec{
-		ApprovalProvider:         "builtin",
-		AllowedChangeRefPatterns: []string{},
+		ApprovalProvider:          "builtin",
+		AllowedChangeRefPatterns:  []string{},
+		AllowAutoBatchRemediation: true,
 	}
 	if extras == nil {
 		return spec
@@ -59,7 +60,9 @@ func SpecFromExtras(extras map[string]string) SpaceReleasePolicySpec {
 		}
 	}
 	spec.RequireCriticalSodDisjoint = parseTruthy(extras[ExtraKeyRequireCriticalSodDisjoint])
-	spec.AllowAutoBatchRemediation = parseTruthy(extras[ExtraKeyAllowAutoBatchRemediation])
+	if raw, ok := extras[ExtraKeyAllowAutoBatchRemediation]; ok && strings.TrimSpace(raw) != "" {
+		spec.AllowAutoBatchRemediation = parseTruthy(raw)
+	}
 	provider := strings.ToLower(strings.TrimSpace(extras[ExtraKeyApprovalProvider]))
 	if provider == "webhook" {
 		spec.ApprovalProvider = "webhook"

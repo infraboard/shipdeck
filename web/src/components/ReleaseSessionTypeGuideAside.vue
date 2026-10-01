@@ -141,7 +141,7 @@
 
         <p class="guide-pre-release-note">
           <strong>预发槽</strong>（validation / pre_release）不是独立会话类型，属于可选部署单元。
-          预发全量验证请用<strong>直发</strong>对准预发单元；<strong>灰度发布</strong>的临时灰度槽由会话自动创建，无需在 lane 内预置。
+          预发全量验证请用<strong>直发</strong>对准预发单元。白名单验证是发版会话里的灰度阶段，不在这里单选。
         </p>
       </template>
     </div>
@@ -156,7 +156,7 @@ import {
   releaseSessionTypeLabel,
 } from '@/utils/releaseSession'
 
-const SESSION_TYPE_ORDER = ['direct', 'blue_green', 'canary', 'gray', 'sequential']
+const SESSION_TYPE_ORDER = ['direct', 'blue_green', 'canary', 'sequential']
 
 const props = defineProps({
   guide: { type: Object, default: null },
@@ -188,7 +188,6 @@ const decisionMatrix = computed(() => [
   { need: '单槽滚动、测试/热修/预发单元', type: 'direct', label: releaseSessionTypeLabel('direct') },
   { need: '人控每批实例个数（先 +N 验活，再 -N）', type: 'blue_green', label: releaseSessionTypeLabel('blue_green') },
   { need: '按流量权重渐进（5% → 100%）', type: 'canary', label: releaseSessionTypeLabel('canary') },
-  { need: '白名单先验，再 A/B 切流', type: 'gray', label: releaseSessionTypeLabel('gray') },
   { need: 'VM / 主机逐台替换', type: 'sequential', label: releaseSessionTypeLabel('sequential') },
 ])
 

@@ -15,9 +15,15 @@ import (
 )
 
 // GatewayCheckRequest 经网关测试本单元连通性。
+// 临时灰度槽不接主流量。验证白名单时带上已登记的头，不带头的请求仍走当前线上。
 type GatewayCheckRequest struct {
 	DeployUnitId string `json:"deploy_unit_id" description:"部署单元 Id"`
 	Namespace    string `json:"namespace" description:"所属空间 code"`
+	HeaderName   string `json:"header_name,omitempty" description:"可选。白名单头名，须是网关已登记的 key"`
+	HeaderValue  string `json:"header_value,omitempty" description:"可选。与这次放行值相同"`
+	Method       string `json:"method,omitempty" description:"GET 或 POST，空则 GET"`
+	Body         string `json:"body,omitempty" description:"仅 POST。业务要求的报文，平台不解读"`
+	URL          string `json:"url,omitempty" description:"可选。仍须是这套网关、且路径落在本单元路由上"`
 }
 
 // GatewayCheckResult 从数据面经本单元已发布路由做的一次连通测试。
@@ -90,9 +96,149 @@ func SelectGatewayCheck(accessURL, routeURI, probePath string) (target string, v
 	return accessURL, false
 }
 
+// CallableGatewayURL 把路由模式收成一次真实请求。末尾的 * 是匹配符，不会出现在请求路径里。
+func CallableGatewayURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return strings.TrimRight(raw, "*")
+	}
+	if strings.HasSuffix(u.Path, "*") {
+		u.Path = strings.TrimSuffix(u.Path, "*")
+		if u.Path == "" {
+			u.Path = "/"
+		}
+	}
+	u.Fragment = ""
+	return u.String()
+}
+
+// ApplyGatewayCheckURL 用户改了入口时，仍只能打这套网关，且路径必须落在本单元路由上。
+func ApplyGatewayCheckURL(defaultURL, routeURI, override string) (string, error) {
+	base := CallableGatewayURL(defaultURL)
+	override = strings.TrimSpace(override)
+	if override == "" {
+		return base, nil
+	}
+	origin := requestOrigin(base)
+	if origin == "" {
+		return "", fmt.Errorf("还没有可测试的访问地址")
+	}
+	raw := override
+	if !strings.Contains(raw, "://") {
+		if !strings.HasPrefix(raw, "/") {
+			raw = "/" + raw
+		}
+		raw = origin + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return "", fmt.Errorf("入口只能使用这套网关的地址")
+	}
+	if u.Scheme+"://"+u.Host != origin {
+		return "", fmt.Errorf("入口只能使用这套网关的地址")
+	}
+	if strings.Contains(u.EscapedPath(), "*") || strings.Contains(u.Path, "*") {
+		return "", fmt.Errorf("路径里的 * 是匹配符，请改成实际路径")
+	}
+	path := u.Path
+	if path == "" {
+		path = "/"
+	}
+	if !routeCovers(routeURI, path) {
+		return "", fmt.Errorf("这个路径不在本单元的路由上")
+	}
+	u.Path = path
+	u.Fragment = ""
+	if len(u.String()) > 512 {
+		return "", fmt.Errorf("入口地址过长")
+	}
+	return u.String(), nil
+}
+
+// GatewayCheckCall 一次经网关的探测。Method 空则 GET。
+type GatewayCheckCall struct {
+	URL         string
+	Host        string
+	ViaProbe    bool
+	HeaderName  string
+	HeaderValue string
+	Method      string
+	Body        string
+}
+
+// PrepareGatewayCheckCall 校验可选的白名单头和报文。不改权重，也不代写 x-release-tag。
+func PrepareGatewayCheckCall(in GatewayCheckCall) (GatewayCheckCall, error) {
+	in.Method = strings.ToUpper(strings.TrimSpace(in.Method))
+	if in.Method == "" {
+		in.Method = http.MethodGet
+	}
+	if in.Method != http.MethodGet && in.Method != http.MethodPost {
+		return in, fmt.Errorf("连通测试只支持 GET 或 POST")
+	}
+	in.HeaderName = strings.TrimSpace(in.HeaderName)
+	in.HeaderValue = strings.TrimSpace(in.HeaderValue)
+	if in.HeaderName == "" && in.HeaderValue != "" {
+		return in, fmt.Errorf("填写了值就要带上头名")
+	}
+	if in.HeaderName != "" {
+		if !headerNameOK(in.HeaderName) || forbiddenCheckHeader(in.HeaderName) {
+			return in, fmt.Errorf("这个头不能由连通测试携带")
+		}
+		if in.HeaderValue == "" {
+			return in, fmt.Errorf("请填写和白名单相同的值")
+		}
+		if len(in.HeaderValue) > 256 {
+			return in, fmt.Errorf("头的值不能超过 256 个字符")
+		}
+	}
+	if in.Method != http.MethodPost {
+		in.Body = ""
+	}
+	if len(in.Body) > 2048 {
+		return in, fmt.Errorf("请求报文不能超过 2048 个字符")
+	}
+	return in, nil
+}
+
+func headerNameOK(name string) bool {
+	if name == "" || len(name) > 64 {
+		return false
+	}
+	for _, r := range name {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func forbiddenCheckHeader(name string) bool {
+	switch strings.ToLower(name) {
+	case "host", "cookie", "authorization", "x-release-tag", "content-length", "transfer-encoding", "connection":
+		return true
+	default:
+		return false
+	}
+}
+
 // ExecuteGatewayCheck 对数据面发 GET。2xx 视为网关已到达该服务。
 func ExecuteGatewayCheck(ctx context.Context, rawURL, hostHeader string, viaProbe bool) GatewayCheckResult {
-	out := GatewayCheckResult{URL: strings.TrimSpace(rawURL), ViaProbe: viaProbe}
+	return ExecuteGatewayCheckCall(ctx, GatewayCheckCall{URL: rawURL, Host: hostHeader, ViaProbe: viaProbe})
+}
+
+// ExecuteGatewayCheckCall 经网关发一次请求。可选带上白名单头，便于临时槽验证。
+func ExecuteGatewayCheckCall(ctx context.Context, call GatewayCheckCall) GatewayCheckResult {
+	prepared, err := PrepareGatewayCheckCall(call)
+	out := GatewayCheckResult{URL: strings.TrimSpace(prepared.URL), ViaProbe: prepared.ViaProbe}
+	if err != nil {
+		out.Message = err.Error()
+		return out
+	}
 	if out.URL == "" {
 		out.Message = "还没有可测试的访问地址"
 		return out
@@ -102,7 +248,11 @@ func ExecuteGatewayCheck(ctx context.Context, rawURL, hostHeader string, viaProb
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, out.URL, nil)
+	var reqBody io.Reader
+	if prepared.Body != "" {
+		reqBody = strings.NewReader(prepared.Body)
+	}
+	req, err := http.NewRequestWithContext(ctx, prepared.Method, out.URL, reqBody)
 	if err != nil {
 		out.Message = "访问地址无法发起请求"
 		return out
@@ -110,10 +260,19 @@ func ExecuteGatewayCheck(ctx context.Context, rawURL, hostHeader string, viaProb
 	req.Header.Set("Accept", "*/*")
 	req.Header.Set("Accept-Encoding", "identity")
 	req.Header.Set("User-Agent", gatewayCheckUserAgent)
-	if host := strings.TrimSpace(hostHeader); host != "" {
+	if prepared.Body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if prepared.HeaderName != "" {
+		req.Header.Set(prepared.HeaderName, prepared.HeaderValue)
+	}
+	if host := strings.TrimSpace(prepared.Host); host != "" {
 		req.Host = host
 	}
 	out.RequestText = formatRequestPacket(req)
+	if prepared.Body != "" {
+		out.RequestText += prepared.Body + "\n"
+	}
 	start := time.Now()
 	resp, err := gatewayCheckHTTPClient.Do(req)
 	out.LatencyMs = time.Since(start).Milliseconds()
@@ -129,13 +288,18 @@ func ExecuteGatewayCheck(ctx context.Context, rawURL, hostHeader string, viaProb
 	switch {
 	case resp.StatusCode >= 200 && resp.StatusCode < 300:
 		out.OK = true
-		if viaProbe {
+		if prepared.ViaProbe {
 			out.Message = "经网关访问探测路径成功"
 		} else {
 			out.Message = "经网关访问本服务路由成功"
 		}
 	case resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusGatewayTimeout:
 		out.Message = "网关没有从该服务节点拿到正常响应"
+		if us := strings.TrimSpace(resp.Header.Get("X-Apisix-Upstream-Status")); us != "" {
+			out.Message += "（上游 " + us + "：多为 traffic_binding.backend_ref 不可达，例如本地 port-forward 已断开）"
+		} else {
+			out.Message += "（请检查本单元 backend_ref 是否仍监听）"
+		}
 	default:
 		out.Message = fmt.Sprintf("请求已进入该路由，服务返回 HTTP %d", resp.StatusCode)
 	}

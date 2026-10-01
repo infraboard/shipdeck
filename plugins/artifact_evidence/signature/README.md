@@ -4,6 +4,16 @@
 > 证据 kind：`signature` · 工具：`cosign`（或解析 `{verified,identity,scheme}` JSON）  
 > 设计：[flow/artifact DESIGN §12](../../../server/flow/artifact/DESIGN.md) · [本目录总览](../README.md)
 
+## 平台约束与自主报告
+
+**平台约束数据**（门禁用，不读报告正文）：`scheme`、`identity`、`verified`。`report_path` 是验签结果 JSON，只用来算这三列。
+
+**自主报告**（给人看，原样进对象存储）：
+
+- 设置 `report_file` 为自己的 HTML、Markdown 或文本时，只上传这个文件。
+- 不设置时，上传验签留下的本地文件（若有）。本插件不另画一版页面。
+- 平台按文件格式打开，不从报告正文里取通过或失败。
+
 ## 行为
 
 1. `report_path` → 解析校验结果 JSON  

@@ -426,7 +426,7 @@ Agent 只是调用方之一（与脚本、误操作、CI 同源契约）。
 | 4 | **P4b** | ✅ L1/L2/L2r/Lt/L3 curated 角色 Ensure（含 `ai_tester` / `ai_ops`）；Ld `ai_debug` 仅超管可绑 + Debug 表面 | 少绑整包 biz_*；CD 写面 OpenAPI；Debug 不破硬禁 | 依赖档位 UX |
 | 5 | **P4c** | ✅ 知识写 OpenAPI+Audit；MCP/L1 文档；IDE 卡；`call_openapi` | Cursor 可写知识；via=mcp | 依赖 L1+ |
 | 6 | **P4d / A1** | ✅ pending_executions + 中间件 202 + approve/reject + `X-Execution-Approval` 重放 | Key/人调样板均走审批；禁止 Key 自批 | 依赖 A0 |
-| 7 | **A2** | ✅ 站内待办：铃铛 / 账户菜单 / 工作台 / AI Tab 角标 | 审批人可见待办并可深链进执行审批 | 依赖 A1 |
+| 7 | **A2** | ✅ 站内待办：铃铛 / 账户菜单 / 工作台；主入口 **运维部署 → 执行审批** | 审批人可见待办并可深链进执行审批 | 依赖 A1 |
 | 8 | **A3** | ✅ feishu stub/LIVE + `callbacks/feishu` → DecideByChannelCallback | 移动端批同一状态机 | 依赖 A1 |
 | — | **P5** | 另场 RFC | — | 不插队 |
 

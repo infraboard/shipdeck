@@ -65,24 +65,23 @@ func (i *ApplicationReleaseServiceImpl) RunStageTrack(ctx context.Context, in *a
 	if err != nil {
 		return nil, err
 	}
-	if phase != nil {
-		if phase.Status != apprelease.STAGE_STATUS_VERIFIED {
-			return nil, exception.NewBadRequest("本阶段还没发布完成")
-		}
-	} else if stage.Status != apprelease.STAGE_STATUS_VERIFIED {
+	if phase != nil && phase.Status != apprelease.STAGE_STATUS_VERIFIED {
 		return nil, exception.NewBadRequest("本阶段还没发布完成")
 	}
-	trackIdx := -1
-	for n := range tracks {
-		if tracks[n].TrackKey == strings.TrimSpace(in.TrackKey) {
-			trackIdx = n
-			break
-		}
+	purpose := ""
+	if phase == nil {
+		purpose = in.Phase
 	}
-	if trackIdx < 0 {
-		return nil, exception.NewBadRequest("没有这条验证")
+	trackIdx, err := apprelease.FindStageTrack(tracks, in.TrackKey, purpose, phase != nil)
+	if err != nil {
+		return nil, err
 	}
 	track := tracks[trackIdx]
+	if phase == nil {
+		if err := i.assertPurposeTrackReady(ctx, rel, stage, track); err != nil {
+			return nil, err
+		}
+	}
 	if track.Status == apprelease.TRACK_STATUS_PASSED && !in.Rerun {
 		return rel, nil
 	}
@@ -104,12 +103,7 @@ func (i *ApplicationReleaseServiceImpl) RunStageTrack(ctx context.Context, in *a
 		return nil, exception.NewBadRequest("这条验证还没配套件位置")
 	}
 
-	evidencePhase := "formal"
-	if phase != nil && phase.Phase != "" {
-		evidencePhase = phase.Phase
-	} else if step, err := apprelease.NormalizeTrackStep(track.Step); err == nil && step == apprelease.TRACK_STEP_GRAY {
-		evidencePhase = "gray"
-	}
+	evidencePhase := evidencePhaseOf(phase, track)
 	mode := apprelease.TrackTargetModeForPhase(evidencePhase, track.Step)
 	now := time.Now()
 	gaps, blocks, err := serviceLocationView(ctx, rel.Namespace, rel.Members, track.TrackKey)
@@ -175,7 +169,7 @@ func (i *ApplicationReleaseServiceImpl) RunStageTrack(ctx context.Context, in *a
 		return nil, err
 	}
 	accountEnv := envType
-	if phase != nil && phase.Phase == string(apprelease.RELEASE_PHASE_PRE) {
+	if evidencePhase == string(apprelease.RELEASE_PHASE_PRE) {
 		accountEnv = "pre"
 	}
 	accounts, err := verifyAccountParams(ctx, rel.Namespace, accountEnv)
@@ -528,10 +522,69 @@ func evidencePhaseOf(phase *apprelease.ReleasePhase, track apprelease.ReleaseSta
 	if phase != nil && strings.TrimSpace(phase.Phase) != "" {
 		return phase.Phase
 	}
-	if step, err := apprelease.NormalizeTrackStep(track.Step); err == nil && step == apprelease.TRACK_STEP_GRAY {
-		return "gray"
+	if step, err := apprelease.NormalizeTrackStep(track.Step); err == nil {
+		switch step {
+		case apprelease.TRACK_STEP_PRE:
+			return "pre"
+		case apprelease.TRACK_STEP_GRAY:
+			return "gray"
+		}
 	}
 	return "formal"
+}
+
+// assertPurposeTrackReady 预发、灰度的验证在该阶段结束线之后即可跑。正式验证仍等环境发布完成。
+func (i *ApplicationReleaseServiceImpl) assertPurposeTrackReady(ctx context.Context, rel *apprelease.ApplicationRelease, stage *apprelease.ReleaseStage, track apprelease.ReleaseStageTrack) error {
+	if stage != nil && stage.Status == apprelease.STAGE_STATUS_VERIFIED {
+		return nil
+	}
+	purpose := "formal"
+	if step, err := apprelease.NormalizeTrackStep(track.Step); err == nil {
+		switch step {
+		case apprelease.TRACK_STEP_PRE:
+			purpose = "pre"
+		case apprelease.TRACK_STEP_GRAY:
+			purpose = "gray"
+		}
+	}
+	if purpose == "formal" || rel == nil || stage == nil || len(stage.RequiredPhases) == 0 {
+		return exception.NewBadRequest("本阶段还没发布完成")
+	}
+	var sessions []releasesession.ReleaseSession
+	if err := datasource.DBFromCtx(ctx).
+		Where("application_release_id = ? AND environment_id = ?", rel.Id, stage.EnvironmentId).
+		Find(&sessions).Error; err != nil {
+		return err
+	}
+	byService := map[string]*releasesession.ReleaseSession{}
+	for i := range sessions {
+		sess := &sessions[i]
+		if !sess.Status.IsActive() {
+			continue
+		}
+		byService[sess.ServiceId] = sess
+	}
+	for _, member := range rel.Members {
+		sid := strings.TrimSpace(member.ServiceId)
+		if sid == "" {
+			continue
+		}
+		want := ""
+		if b := apprelease.BindingByService(stage.Bindings, sid); b != nil {
+			want = b.ArtifactId
+		}
+		sess := byService[sid]
+		if sess == nil {
+			if memberArtifactLive(ctx, rel.Namespace, sid, stage.EnvironmentId, want) {
+				continue
+			}
+			return exception.NewBadRequest("还有服务没到%s，验证先不跑", apprelease.PhaseLabel(purpose))
+		}
+		if err := apprelease.SessionPurposeReady(purpose, sess.ReleasePhase, sess.Progress.FinishedPhases, sess.Progress.WhitelistApplied, len(sess.Progress.DeployIds)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func concludeTrack(track *apprelease.ReleaseStageTrack, subjects []suiteSubject, allowPass bool) bool {
@@ -581,9 +634,10 @@ func subjectsSettledFailed(subjects []suiteSubject, runs []apprelease.TrackRun) 
 
 func latestRunStatus(runs []apprelease.TrackRun, subject string) string {
 	for i := len(runs) - 1; i >= 0; i-- {
-		if runs[i].Subject == subject {
-			return runs[i].Status
+		if runs[i].Superseded || runs[i].Subject != subject {
+			continue
 		}
+		return runs[i].Status
 	}
 	return ""
 }
@@ -976,7 +1030,7 @@ func phaseEntryURL(ctx context.Context, namespace string, stage *apprelease.Rele
 	case string(apprelease.RELEASE_PHASE_PRE):
 		unitID, _ = preReleaseUnitID(ctx, namespace, serviceID, stage.EnvironmentId)
 	case string(apprelease.RELEASE_PHASE_GRAY):
-		unitID = grayCandidateUnitID(ctx, namespace, phase, serviceID)
+		unitID = grayCandidateUnitID(ctx, namespace, stage, phase, serviceID)
 	default:
 		if unit, err := findDeployUnitForMember(ctx, deployunit.GetService(), namespace, serviceID, stage.EnvironmentId); err == nil && unit != nil {
 			unitID = unit.Id
@@ -985,17 +1039,8 @@ func phaseEntryURL(ctx context.Context, namespace string, stage *apprelease.Rele
 	return unitAccessURL(ctx, namespace, unitID)
 }
 
-func grayCandidateUnitID(ctx context.Context, namespace string, phase *apprelease.ReleasePhase, serviceID string) string {
-	if phase == nil {
-		return ""
-	}
-	sessionID := ""
-	for _, m := range phase.Members {
-		if m.ServiceId == serviceID {
-			sessionID = strings.TrimSpace(m.SessionId)
-			break
-		}
-	}
+func grayCandidateUnitID(ctx context.Context, namespace string, stage *apprelease.ReleaseStage, phase *apprelease.ReleasePhase, serviceID string) string {
+	sessionID := apprelease.GrayCandidateSessionID(stage, phase, serviceID)
 	if sessionID == "" {
 		return ""
 	}

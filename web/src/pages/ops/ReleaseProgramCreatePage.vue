@@ -357,7 +357,7 @@ const entryMemberOptions = computed(() =>
 )
 
 const sessionTypeOptions = computed(() =>
-  ['canary', 'gray', 'blue_green'].map((value) => ({
+  ['canary', 'blue_green'].map((value) => ({
     value,
     label: releaseSessionTypeLabel(value),
   })),

@@ -34,6 +34,8 @@ type StageExecutionView struct {
 	DyeMode               string `json:"dye_mode,omitempty"`
 	DyeRule               string `json:"dye_rule,omitempty"`
 	DyeCount              int    `json:"dye_count,omitempty"`
+	AdmitKey              string `json:"admit_key,omitempty"`
+	AdmitValueCount       int    `json:"admit_value_count,omitempty"`
 	EntryGatewaySynced    bool   `json:"entry_gateway_synced,omitempty"`
 	TrafficText           string `json:"traffic_text,omitempty"`
 	PipelineTaskId        string `json:"pipeline_task_id,omitempty"`
@@ -44,32 +46,40 @@ type StageExecutionView struct {
 // MemberExecutionView 某阶段某成员的发布进展（不落库）。
 // 有会话 ≠ 已发完；status=completed 才算该服务在本环境发完。
 type MemberExecutionView struct {
-	StageKey           string `json:"stage_key"`
-	ServiceId          string `json:"service_id"`
-	ReleasePhase       string `json:"release_phase,omitempty"`
-	SessionId          string `json:"session_id,omitempty"`
-	SessionType        string `json:"session_type,omitempty"`
-	SessionStatus      string `json:"session_status,omitempty"`
-	SessionVerified    bool   `json:"session_verified,omitempty"`
-	PhaseHint          string `json:"phase_hint,omitempty"`
-	CanaryWeight       int    `json:"canary_weight,omitempty"`
-	ActiveSlotRole     string `json:"active_slot_role,omitempty"`
-	ProgramId          string `json:"program_id,omitempty"`
-	ProgramStatus      string `json:"program_status,omitempty"`
-	ProgramSessionType string `json:"program_session_type,omitempty"`
-	RemediationStatus  string `json:"remediation_status,omitempty"`
-	RollbackDeployId   string `json:"rollback_deploy_id,omitempty"`
+	StageKey           string   `json:"stage_key"`
+	ServiceId          string   `json:"service_id"`
+	ReleasePhase       string   `json:"release_phase,omitempty"`
+	SessionId          string   `json:"session_id,omitempty"`
+	SessionType        string   `json:"session_type,omitempty"`
+	SessionStatus      string   `json:"session_status,omitempty"`
+	SessionVerified    bool     `json:"session_verified,omitempty"`
+	PhaseHint          string   `json:"phase_hint,omitempty"`
+	FinishedPhases     []string `json:"finished_phases,omitempty"`
+	WhitelistApplied   bool     `json:"whitelist_applied,omitempty"`
+	PhaseDeployCount   int      `json:"phase_deploy_count,omitempty"`
+	CanaryWeight       int      `json:"canary_weight,omitempty"`
+	ActiveSlotRole     string   `json:"active_slot_role,omitempty"`
+	ProgramId          string   `json:"program_id,omitempty"`
+	ProgramStatus      string   `json:"program_status,omitempty"`
+	ProgramSessionType string   `json:"program_session_type,omitempty"`
+	RemediationStatus  string   `json:"remediation_status,omitempty"`
+	RollbackDeployId   string   `json:"rollback_deploy_id,omitempty"`
 }
 
 // SessionExecSnap Describe 会话后抽出的成员行字段。
 type SessionExecSnap struct {
-	Type           string
-	Status         string
-	Verified       bool
-	PhaseHint      string
-	CanaryWeight   int
-	ActiveSlotRole string
-	ProgramId      string
+	Type             string
+	Status           string
+	Verified         bool
+	PhaseHint        string
+	FinishedPhases   []string
+	WhitelistApplied bool
+	DeployCount      int
+	CanaryWeight     int
+	ActiveSlotRole   string
+	ProgramId        string
+	// CurrentPhase 会话当前阶段。新模型没有环境内 phases 时，成员行用它。
+	CurrentPhase string
 }
 
 // ProgramExecSnap Describe Program 后抽出的阶段摘要。
@@ -79,6 +89,8 @@ type ProgramExecSnap struct {
 	DyeMode            string
 	DyeRule            string
 	DyeCount           int
+	AdmitKey           string
+	AdmitValueCount    int
 	EntryGatewaySynced bool
 }
 
@@ -147,8 +159,14 @@ func fillMemberExecution(view *MemberExecutionView, sessions map[string]SessionE
 			view.SessionStatus = snap.Status
 			view.SessionVerified = snap.Verified
 			view.PhaseHint = snap.PhaseHint
+			view.FinishedPhases = append([]string(nil), snap.FinishedPhases...)
+			view.WhitelistApplied = snap.WhitelistApplied
+			view.PhaseDeployCount = snap.DeployCount
 			view.CanaryWeight = snap.CanaryWeight
 			view.ActiveSlotRole = snap.ActiveSlotRole
+			if view.ReleasePhase == "" {
+				view.ReleasePhase = strings.TrimSpace(snap.CurrentPhase)
+			}
 			if id := strings.TrimSpace(snap.ProgramId); id != "" {
 				view.ProgramId = id
 			}

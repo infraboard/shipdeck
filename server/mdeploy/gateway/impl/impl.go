@@ -1,10 +1,14 @@
 package impl
 
 import (
+	"context"
+
 	"github.com/infraboard/shipdeck/server/mdeploy/gateway"
 
 	"github.com/infraboard/mcube/v2/ioc"
+	"github.com/infraboard/mcube/v2/ioc/config/datasource"
 	"github.com/infraboard/mcube/v2/ioc/config/log"
+	"github.com/infraboard/mcube/v2/ioc/config/mcron"
 	"github.com/rs/zerolog"
 )
 
@@ -23,5 +27,18 @@ func (i *GatewayServiceImpl) Name() string { return gateway.APP_NAME }
 
 func (i *GatewayServiceImpl) Init() error {
 	i.log = log.Sub(i.Name())
+	if datasource.Get().AutoMigrate {
+		if err := datasource.DB().AutoMigrate(&gateway.AdmitConfig{}, &gateway.AdmitRule{}, &gateway.AdmitInstance{}); err != nil {
+			i.log.Error().Msgf("auto migrate admit error, %s", err)
+			return err
+		}
+	}
+	if mcron.Get() != nil {
+		_, _ = mcron.Get().AddFunc("0 30 3 * * *", func() {
+			if _, err := i.PurgeExpiredAdmitRules(context.Background()); err != nil {
+				i.log.Error().Msgf("purge admit rules: %s", err)
+			}
+		})
+	}
 	return nil
 }

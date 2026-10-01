@@ -9,6 +9,7 @@ import (
 	"github.com/infraboard/mcube/v2/ioc"
 	"github.com/infraboard/mcube/v2/ioc/config/validator"
 	"github.com/infraboard/mcube/v2/types"
+	"github.com/infraboard/shipdeck/server/mdeploy/gateway"
 )
 
 const APP_NAME = "release_session"
@@ -27,6 +28,16 @@ type Service interface {
 	FailReleaseSession(context.Context, *FailReleaseSessionRequest) (*ReleaseSession, error)
 	ValidateReleaseSessionComplete(context.Context, *CompleteReleaseSessionRequest) error
 	ReleaseHeldGrayUnit(ctx context.Context, namespace, sessionID, operator string) error
+	// SyncBlueGreenWeightsAfterDeploy 部署成功后按 Ready 同步蓝绿网关权重（无会话或非蓝绿则 no-op）。
+	SyncBlueGreenWeightsAfterDeploy(ctx context.Context, namespace, releaseSessionID, operator string) error
+	DescribeAdmit(context.Context, string, string) (*AdmitForm, error)
+	SaveAdmit(context.Context, *SaveAdmitRequest) (*AdmitForm, error)
+	MarkDeleteAdmit(context.Context, string, string) (*AdmitForm, error)
+	SyncAdmit(context.Context, string, string) (*gateway.AdmitSyncResult, error)
+	// SyncGraySlotFromAdmit 插件确认这条会话的规则已生效后，按标签安装临时槽。已经装过则不再改路由。
+	SyncGraySlotFromAdmit(context.Context, string, string) error
+	// ClearGraySlot 插件确认规则已删除后，撤掉按标签选择临时槽的路由。
+	ClearGraySlot(context.Context, string, string) error
 }
 
 func NewCreateReleaseSessionRequest() *CreateReleaseSessionRequest {
@@ -38,6 +49,10 @@ type CreateReleaseSessionRequest struct {
 	// SharedReleaseTag 染色组创建时传入，多 lane 共享同一 tag。
 	SharedReleaseTag string `json:"shared_release_tag,omitempty" gorm:"-" description:"SharedReleaseTag 染色组创建时传入，多 lane 共享同一 tag"`
 	ReleaseProgramId string `json:"release_program_id,omitempty" gorm:"-" description:"release program id（Id）"`
+	// RequiredPhases 发版单环境抄下的会话阶段，写入 Progress，不单独落列。
+	RequiredPhases []string `json:"required_phases,omitempty" gorm:"-"`
+	// FormalSessionType 正式方式。当前阶段不是正式时，SessionType 仍按阶段覆盖。
+	FormalSessionType string `json:"formal_session_type,omitempty" gorm:"-"`
 }
 
 func (r *CreateReleaseSessionRequest) Validate() error { return r.CreateReleaseSessionSpec.Validate() }

@@ -85,6 +85,23 @@ export function deployAttentionMessage(record) {
   return ''
 }
 
+/** 发布会话视角：优先展示蓝绿容量 Remark，避免只剩 rollout complete。 */
+export function deploySessionFacingMessage(record) {
+  if (!record) return ''
+  const remark = String(record.remark || '').trim()
+  const msg = String(record.message || '').trim()
+  const attention = deployAttentionMessage(record)
+  if (remark && (remark.includes('蓝绿') || remark.includes('缩主侧') || remark.includes('对侧'))) {
+    if (attention && attention !== msg) return `${remark} · ${attention}`
+    if (msg && !msg.includes(remark) && !/rollout complete|native executor|updated \(native/i.test(msg)) {
+      return `${remark} · ${msg}`
+    }
+    return remark
+  }
+  if (msg && msg.includes('蓝绿')) return msg
+  return attention || msg || ''
+}
+
 export const DEPLOY_STATUS_OPTIONS = reactive([])
 export const DEPLOY_INTENT_OPTIONS = reactive([])
 export const DEPLOY_SOURCE_OPTIONS = reactive([])
@@ -222,7 +239,7 @@ export function diagnoseDeployIssue(deploy) {
           '优先点击「重试部署」再次执行（环境修复后通常可成功）',
           '检查部署单元「投放目标」中的 K8s 命名空间是否正确',
           '确认环境已配置 k8s/deployment 部署模版（无模版时使用内置起步模版）',
-          '若确认无法继续，可在发布会话页「标记失败并结束会话」',
+          '若确认无法继续，可在发布会话页点「发布失败」',
         ],
       }
     }
@@ -257,8 +274,8 @@ export function diagnoseDeployIssue(deploy) {
     return {
       type: 'warning',
       title: '部署已暂停',
-      description: msg || '等待人工推进下一批或切流。',
-      hints: ['返回发布会话执行泳道级操作', '或在部署单元页推进本条记录'],
+      description: msg || '分批升级暂停中：继续下一批实例，或做切流。',
+      hints: ['返回发布会话点「继续下一批」或切流', '直发成功后应确认验证，再点「发布成功」'],
     }
   }
 

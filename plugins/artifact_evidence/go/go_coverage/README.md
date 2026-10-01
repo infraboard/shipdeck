@@ -4,12 +4,22 @@
 > 证据 kind：`coverage` · 工具：`go_cover`  
 > 设计：[flow/artifact DESIGN §12](../../../../server/flow/artifact/DESIGN.md) · [本目录总览](../../README.md)
 
+## 平台约束与自主报告
+
+**平台约束数据**（门禁用，不读报告正文）：插件解析工具输出后按列上报，例如 `total` / `passed` / `failed` / `pass_rate` / `line_rate` / `diff_rate`，或本插件 kind 对应的计数。`report_path` 是工具原始输出（JSON、XML、coverprofile 等），只用来算这些数。
+
+**自主报告**（给人看，原样进对象存储）：
+
+- 设置 `report_file` 为自己的 HTML、Markdown 或文本时，只上传这个文件。
+- 不设置时，由本插件自己生成 HTML 并上传。
+- 平台按文件格式打开，不从报告正文里取通过或失败。
+
 ## 行为
 
 1. `report_path` 有值 → 识别 coverprofile（`mode:`）或 `go tool cover -func` 文本  
 2. 否则在 `workspace` 执行：`go test {packages} -coverprofile=… -covermode=set -count=1`  
 3. 度量：`line_rate`（语句覆盖）；`branch_rate` 暂为 0；`diff_rate` 在提供 `base_ref` 时由 **coverprofile ∩ git diff** 计算（仅统计报告中出现的改动行）  
-4. 有 `base_ref` 时生成 **IDE 风格 HTML 增量报告**（绿/红行 gutter + 内嵌 JSON + 文末 AI digest），优先作为证据全文；制品页「查看增量覆盖」抽屉解析展示  
+4. 插件按通用多报告上传两份 HTML：`name=diff`（增量，sort=0，优先看）和 `name=full`（全量，sort=1）。`base_ref` 为空时没有增量那一份，全量仍然有。  
 5. `POST …/artifact/evidence/coverage`  
 6. 写 `/tmp/output.env`
 

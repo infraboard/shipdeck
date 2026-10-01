@@ -70,14 +70,21 @@ func TestTracksForPhase(t *testing.T) {
 	if got := TracksForPhase(PATH_PROFILE_STANDARD, "prod", "formal", "critical", nil); len(got) != 0 {
 		t.Fatalf("prod formal %v", got)
 	}
+	flat := TracksForRequiredPhases(PATH_PROFILE_STANDARD, "prod", []string{"pre", "gray", "formal"}, "low", map[string]bool{"e2e": true})
+	if len(flat) != 1 || flat[0].Step != TRACK_STEP_GRAY {
+		t.Fatalf("prod required phases only prefill gray e2e, got %#v", flat)
+	}
 }
 
 func TestPublishReady(t *testing.T) {
 	t.Parallel()
 	if err := FormalPublishReady("canary", 5, ""); err == nil {
-		t.Fatal("canary below 100 is still rolling out")
+		t.Fatal("canary with weight>0 is still rolling out")
 	}
-	if err := FormalPublishReady("canary", 100, ""); err != nil {
+	if err := FormalPublishReady("canary", 100, ""); err == nil {
+		t.Fatal("canary at 100% still needs weight back to 0 on stable")
+	}
+	if err := FormalPublishReady("canary", 0, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := FormalPublishReady("blue_green", 0, ""); err == nil {
@@ -86,7 +93,7 @@ func TestPublishReady(t *testing.T) {
 	if err := FormalPublishReady("direct", 0, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := FormalPublishReady("gray", 0, ""); err == nil || !strings.Contains(err.Error(), "切主流量") {
+	if err := FormalPublishReady("gray", 0, ""); err == nil || !strings.Contains(err.Error(), "主流量槽未就绪") {
 		t.Fatal("gray archive on formal must switch main traffic")
 	}
 	if err := FormalPublishReady("gray", 0, "slot_b"); err != nil {
@@ -112,6 +119,43 @@ func TestEarlierPhasesBlockNext(t *testing.T) {
 	stage.Phases[0].Tracks[0].Status = TRACK_STATUS_PASSED
 	if err := EarlierPhasesReady(stage, "formal"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSessionPurposeReady(t *testing.T) {
+	t.Parallel()
+	if err := SessionPurposeReady("gray", "pre", nil, false, 1); err == nil {
+		t.Fatal("gray track must wait until the session reaches gray")
+	}
+	if err := SessionPurposeReady("gray", "gray", nil, false, 1); err == nil {
+		t.Fatal("gray track needs the whitelist")
+	}
+	if err := SessionPurposeReady("gray", "gray", nil, true, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := SessionPurposeReady("gray", "gray", []string{"gray"}, false, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := SessionPurposeReady("gray", "formal", nil, false, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := SessionPurposeReady("pre", "pre", nil, false, 0); err == nil {
+		t.Fatal("pre track needs a deploy")
+	}
+	if err := SessionPurposeReady("pre", "pre", nil, false, 1); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGrayCandidateSessionID(t *testing.T) {
+	t.Parallel()
+	stage := &ReleaseStage{Bindings: []ServiceBinding{{ServiceId: "web", SessionId: "from-binding"}}}
+	phase := &ReleasePhase{Members: []PhaseMember{{ServiceId: "web", SessionId: "from-phase"}}}
+	if got := GrayCandidateSessionID(stage, phase, "web"); got != "from-phase" {
+		t.Fatalf("phase member wins: %s", got)
+	}
+	if got := GrayCandidateSessionID(stage, nil, "web"); got != "from-binding" {
+		t.Fatalf("binding: %s", got)
 	}
 }
 

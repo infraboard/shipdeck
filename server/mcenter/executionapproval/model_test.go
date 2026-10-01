@@ -36,6 +36,25 @@ func TestHashBodyStable(t *testing.T) {
 	}
 }
 
+func TestSanitizeOriginPath(t *testing.T) {
+	ok := "/ops/deploy-units/abc?tab=instances"
+	if got := SanitizeOriginPath(ok); got != ok {
+		t.Fatalf("got %q", got)
+	}
+	for _, bad := range []string{
+		"",
+		"https://evil.example/ops",
+		"//evil.example/ops",
+		"/ops/../secret",
+		"ops/deploy-units",
+		"/ops/deploy\nunits",
+	} {
+		if got := SanitizeOriginPath(bad); got != "" {
+			t.Fatalf("accepted %q as %q", bad, got)
+		}
+	}
+}
+
 func TestApprovedTTLConstant(t *testing.T) {
 	if DefaultApprovedTTLSec <= 0 || DefaultApprovedTTLSec > DefaultTTLSec {
 		t.Fatalf("approved TTL=%d pending TTL=%d", DefaultApprovedTTLSec, DefaultTTLSec)

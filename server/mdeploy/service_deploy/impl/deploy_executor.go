@@ -50,6 +50,13 @@ func (i *ServiceDeployServiceImpl) runNativeExecutor(
 
 	ins.ApplyCanonicalStatus(res.Status)
 	ins.Message = res.Message
+	if rem := strings.TrimSpace(ins.Remark); rem != "" && strings.Contains(rem, "蓝绿") {
+		if msg := strings.TrimSpace(res.Message); msg != "" && !strings.Contains(msg, rem) {
+			ins.Message = rem + " · " + msg
+		} else {
+			ins.Message = rem
+		}
+	}
 	if servicedeploy.CanonicalStatus(ins.Status) == servicedeploy.DEPLOY_STATUS_RUNNING && ins.StartedAt == nil {
 		ins.StartedAt = &now
 	}
@@ -58,6 +65,9 @@ func (i *ServiceDeployServiceImpl) runNativeExecutor(
 	}
 	i.syncUnitPhaseFromDeploy(ctx, unit.Id, unit.Namespace, ins, false)
 	i.syncUnitInstancesFromK8s(ctx, unit)
+	if servicedeploy.CanonicalStatus(ins.Status) == servicedeploy.DEPLOY_STATUS_SUCCESS {
+		i.maybeSyncBlueGreenWeights(ctx, ins)
+	}
 	return nil
 }
 
@@ -70,6 +80,20 @@ func (i *ServiceDeployServiceImpl) syncFromExecutor(
 		return nil, nil
 	}
 	if isTerminalDeployStatus(ins.Status) {
+		// 已成功的部署仍可能 Ready 追赶：同步实例后按副本再写权重
+		if servicedeploy.CanonicalStatus(ins.Status) == servicedeploy.DEPLOY_STATUS_SUCCESS {
+			if unit == nil {
+				var err error
+				unit, err = deployunit.GetService().DescribeDeployUnit(ctx, deployunit.NewDescribeDeployUnitRequest(ins.DeployUnitId))
+				if err == nil {
+					i.syncUnitInstancesFromK8s(ctx, unit)
+					i.maybeSyncBlueGreenWeights(ctx, ins)
+				}
+			} else {
+				i.syncUnitInstancesFromK8s(ctx, unit)
+				i.maybeSyncBlueGreenWeights(ctx, ins)
+			}
+		}
 		return ins, nil
 	}
 	if unit == nil {
@@ -93,6 +117,13 @@ func (i *ServiceDeployServiceImpl) syncFromExecutor(
 	}
 	if res.Message != "" && res.Message != ins.Message {
 		ins.Message = res.Message
+		if rem := strings.TrimSpace(ins.Remark); rem != "" && strings.Contains(rem, "蓝绿") {
+			if !strings.Contains(res.Message, rem) {
+				ins.Message = rem + " · " + res.Message
+			} else {
+				ins.Message = rem
+			}
+		}
 		changed = true
 	}
 	if res.Done {
@@ -113,6 +144,7 @@ func (i *ServiceDeployServiceImpl) syncFromExecutor(
 
 	if !changed {
 		i.syncUnitInstancesFromK8s(ctx, unit)
+		i.maybeSyncBlueGreenWeights(ctx, ins)
 		return ins, nil
 	}
 
@@ -124,9 +156,23 @@ func (i *ServiceDeployServiceImpl) syncFromExecutor(
 	if servicedeploy.CanonicalStatus(ins.Status) == servicedeploy.DEPLOY_STATUS_SUCCESS {
 		i.markConfigLiveOnSuccess(ctx, ins)
 		i.syncUnitInstancesFromK8s(ctx, unit)
+		i.maybeSyncBlueGreenWeights(ctx, ins)
 	}
 	recordDeployTerminalEvent(ctx, ins, unit)
 	return ins, nil
+}
+
+func (i *ServiceDeployServiceImpl) maybeSyncBlueGreenWeights(ctx context.Context, ins *servicedeploy.ServiceDeploy) {
+	if ins == nil || servicedeploy.CanonicalStatus(ins.Status) != servicedeploy.DEPLOY_STATUS_SUCCESS {
+		return
+	}
+	sid := strings.TrimSpace(ins.ReleaseSessionId)
+	if sid == "" {
+		return
+	}
+	if err := releasesession.GetService().SyncBlueGreenWeightsAfterDeploy(ctx, ins.Namespace, sid, ins.CreateBy); err != nil {
+		i.log.Warn().Err(err).Str("deploy_id", ins.Id).Msg("sync blue_green weights after deploy")
+	}
 }
 
 func (i *ServiceDeployServiceImpl) syncUnitInstancesFromK8s(ctx context.Context, unit *deployunit.DeployUnit) {

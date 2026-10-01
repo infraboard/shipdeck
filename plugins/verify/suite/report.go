@@ -23,29 +23,76 @@ type suiteCase struct {
 	Detail    string `json:"detail,omitempty"`
 }
 
-// attachSuiteReport 读套件写下的用例和日志。没有这两份文件时保持原来的摘要。
-func attachSuiteReport(dir string, body EvidenceBody) EvidenceBody {
-	cases, log := readSuiteReport(dir)
-	if len(cases) == 0 && log == "" {
+// locateSuiteReport 只找套件留下的报告文件，不解析内容。
+// declared 非空时只认契约里的相对路径；否则认 report.html / report.md / report.txt。
+func locateSuiteReport(dir, declared string) string {
+	names := []string{"report.html", "report.htm", "report.md", "report.markdown", "report.txt"}
+	if strings.TrimSpace(declared) != "" {
+		names = []string{declared}
+	}
+	for _, name := range names {
+		path, err := reportPathWithin(dir, name)
+		if err != nil {
+			continue
+		}
+		info, err := os.Stat(path)
+		if err != nil || info.IsDir() {
+			continue
+		}
+		return path
+	}
+	return ""
+}
+
+func reportPathWithin(dir, name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || strings.HasPrefix(name, "/") || strings.Contains(name, "..") {
+		return "", fmt.Errorf("report path escapes the suite directory")
+	}
+	root, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(root, filepath.FromSlash(name))
+	rel, err := filepath.Rel(root, path)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		return "", fmt.Errorf("report path escapes the suite directory")
+	}
+	return path, nil
+}
+
+func reportFormat(path string) string {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".html", ".htm":
+		return "html"
+	case ".md", ".markdown":
+		return "markdown"
+	default:
+		return "text"
+	}
+}
+
+func reportContentType(path string) string {
+	switch reportFormat(path) {
+	case "html":
+		return "text/html; charset=utf-8"
+	case "markdown":
+		return "text/markdown; charset=utf-8"
+	default:
+		return "text/plain; charset=utf-8"
+	}
+}
+
+// noteSuiteReport 只记下文件名和格式。正文在对象存储，不写进证据 payload。
+func noteSuiteReport(body EvidenceBody, path string) EvidenceBody {
+	if path == "" {
 		return body
 	}
 	if body.Payload == nil {
 		body.Payload = map[string]any{}
 	}
-	if len(cases) > 0 {
-		passed, failed := 0, 0
-		for _, item := range cases {
-			if item.Passed {
-				passed++
-			} else {
-				failed++
-			}
-		}
-		summary := fmt.Sprintf("通过 %d，失败 %d", passed, failed)
-		body.Summary = summary
-		body.Payload["report"] = summary
-		body.Payload["cases"] = cases
-	}
+	body.Payload["report_name"] = filepath.Base(path)
+	body.Payload["report_format"] = reportFormat(path)
 	return body
 }
 
@@ -76,8 +123,15 @@ func writeSuiteTranscript(w io.Writer, dir string) {
 }
 
 func readSuiteReport(dir string) ([]suiteCase, string) {
+	// 套件自己写下的用例优先。curl 跟踪只在套件没有写报告时补上，避免同一条请求记两次。
 	cases := readSuiteCases(filepath.Join(dir, "shipdeck-verify-cases.tsv"))
 	log := readSuiteLog(filepath.Join(dir, "shipdeck-verify.log"))
+	if len(cases) == 0 {
+		cases = readSuiteCases(filepath.Join(dir, "shipdeck-curl-cases.tsv"))
+	}
+	if strings.TrimSpace(log) == "" {
+		log = readSuiteLog(filepath.Join(dir, "shipdeck-curl.log"))
+	}
 	return cases, log
 }
 
@@ -115,6 +169,9 @@ func readSuiteCases(path string) []suiteCase {
 			continue
 		}
 		cases = append(cases, item)
+	}
+	if sc.Err() != nil {
+		return nil
 	}
 	return cases
 }

@@ -57,7 +57,7 @@ func main() {
 	}
 
 	payload := cfg.BasePayload("unit_test", status, summary, extra)
-	common.AttachReport(cfg, &payload, productHTML, cfg.ReportPath, reportLocal)
+	common.AttachReport(cfg, &payload, productHTML)
 	if err := common.PostEvidence(cfg, payload); err != nil {
 		fatal(err)
 	}

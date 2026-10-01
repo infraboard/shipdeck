@@ -93,17 +93,17 @@
 
     <div class="list-body">
       <div class="list-panel page-panel">
-        <div class="list-toolbar">
-          <a-input-search
-            v-model="searchKey"
-            placeholder="搜索运行 ID 或描述"
-            allow-clear
-            class="search-input"
-            @search="handleSearch"
-            @press-enter="handleSearch"
-            @clear="handleSearch"
-          />
-          <a-space :size="12" wrap>
+        <div class="list-toolbar run-filter-bar">
+          <div class="run-filter-status">
+            <a-input-search
+              v-model="searchKey"
+              placeholder="搜索运行 ID 或描述"
+              allow-clear
+              class="search-input"
+              @search="handleSearch"
+              @press-enter="handleSearch"
+              @clear="handleSearch"
+            />
             <a-radio-group
               v-model="quickStatus"
               type="button"
@@ -119,12 +119,17 @@
               <a-radio value="canceled">已取消</a-radio>
               <a-radio value="success">成功</a-radio>
             </a-radio-group>
-            <a-checkbox v-model="filterMine" @change="handleSearch">我发起的</a-checkbox>
+            <a-checkbox v-model="filterMine" class="run-filter-mine" @change="handleSearch">
+              我发起的
+            </a-checkbox>
+          </div>
+          <div class="run-filter-fields">
+            <div class="run-filter-selects">
             <a-select
               v-model="filterWindow"
               placeholder="全部时间"
               allow-clear
-              style="width: 140px"
+              class="run-filter-select"
               @change="handleSearch"
             >
               <a-option
@@ -139,7 +144,7 @@
               v-model="filterTrigger"
               placeholder="触发来源"
               allow-clear
-              style="width: 140px"
+              class="run-filter-select"
               @change="handleSearch"
             >
               <a-option
@@ -155,7 +160,7 @@
               placeholder="全部模板"
               allow-clear
               allow-search
-              style="width: 200px"
+              class="run-filter-select is-wide"
               @change="handleSearch"
             >
               <a-option v-for="tpl in templateOptions" :key="tpl.id" :value="tpl.id">
@@ -166,7 +171,7 @@
               v-model="filterMinRunMs"
               placeholder="全部耗时"
               allow-clear
-              style="width: 160px"
+              class="run-filter-select"
               @change="handleSearch"
             >
               <a-option
@@ -181,7 +186,7 @@
               v-model="filterAnomaly"
               placeholder="全部异常"
               allow-clear
-              style="width: 160px"
+              class="run-filter-select"
               @change="onAnomalyChange"
             >
               <a-option
@@ -195,7 +200,7 @@
             <a-select
               v-model="filterOrderBy"
               placeholder="排序"
-              style="width: 150px"
+              class="run-filter-select"
               @change="handleSearch"
             >
               <a-option
@@ -206,23 +211,26 @@
                 {{ opt.label }}
               </a-option>
             </a-select>
-            <a-button @click="resetFilters">
-              <template #icon><icon-refresh /></template>
-              重置
-            </a-button>
-            <a-tooltip :content="batchSyncHint">
-              <span>
-                <a-button
-                  :loading="batchSyncing"
-                  :disabled="!runningOnPageCount"
-                  @click="syncAllRunning"
-                >
-                  <template #icon><icon-sync /></template>
-                  同步进行中
-                </a-button>
-              </span>
-            </a-tooltip>
-          </a-space>
+            </div>
+            <div class="run-filter-actions">
+              <a-button @click="resetFilters">
+                <template #icon><icon-refresh /></template>
+                重置
+              </a-button>
+              <a-tooltip :content="batchSyncHint">
+                <span>
+                  <a-button
+                    :loading="batchSyncing"
+                    :disabled="!runningOnPageCount"
+                    @click="syncAllRunning"
+                  >
+                    <template #icon><icon-sync /></template>
+                    同步进行中
+                  </a-button>
+                </span>
+              </a-tooltip>
+            </div>
+          </div>
         </div>
 
         <a-spin :loading="loading" class="table-spin">
@@ -814,6 +822,75 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.run-filter-bar {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.run-filter-status,
+.run-filter-fields {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.run-filter-status {
+  flex-wrap: wrap;
+}
+
+.run-filter-status .search-input {
+  width: 220px;
+  max-width: 220px;
+  flex: 0 0 220px;
+}
+
+.run-filter-mine {
+  margin-left: auto;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.run-filter-fields {
+  align-items: flex-start;
+}
+
+.run-filter-selects {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.run-filter-fields :deep(.run-filter-select),
+.run-filter-fields :deep(.run-filter-select.is-wide) {
+  width: 100%;
+}
+
+.run-filter-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+@media (max-width: 1100px) {
+  .run-filter-fields {
+    flex-wrap: wrap;
+  }
+
+  .run-filter-selects {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    flex: 1 1 100%;
+  }
+
+  .run-filter-actions {
+    margin-left: auto;
+  }
+}
+
 .table-spin {
   display: block;
   min-height: 280px;

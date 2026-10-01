@@ -2,6 +2,16 @@ package spacereleasepolicy
 
 import "testing"
 
+func TestSpecFromExtrasAutoBatchDefaultsOn(t *testing.T) {
+	if !SpecFromExtras(nil).AllowAutoBatchRemediation {
+		t.Fatal("missing extras should allow auto rollback")
+	}
+	off := SpecFromExtras(map[string]string{ExtraKeyAllowAutoBatchRemediation: "false"})
+	if off.AllowAutoBatchRemediation {
+		t.Fatal("explicit false should stay off")
+	}
+}
+
 func TestSpecFromExtrasAndStrip(t *testing.T) {
 	extras := map[string]string{
 		ExtraKeyDefaultPromoteTemplateID:   "tpl-1",

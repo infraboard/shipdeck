@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
+
+	"github.com/infraboard/shipdeck/plugins/artifact_evidence/common"
 )
 
 func envOr(k, def string) string {
@@ -61,7 +63,6 @@ func collectImageScan(reportPath, targetImage string) (imgMetrics, string, error
 	args := []string{
 		"image",
 		"--format", "json",
-		"--quiet",
 		"--exit-code", "0",
 		"--db-repository", dbRepo,
 		"--timeout", timeout,
@@ -70,28 +71,24 @@ func collectImageScan(reportPath, targetImage string) (imgMetrics, string, error
 		args = append(args, "--skip-db-update")
 	}
 	args = append(args, targetImage)
-	cmd := exec.Command("trivy", args...)
-	cmd.Env = append(os.Environ(), "TRIVY_DB_REPOSITORY="+dbRepo)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	runErr := cmd.Run()
-	_ = os.WriteFile(outPath, stdout.Bytes(), 0o644)
+	_ = os.Setenv("TRIVY_DB_REPOSITORY", dbRepo)
+	stdout, runErr := common.RunTrivy("image_scan", args, 20*time.Minute)
+	_ = os.WriteFile(outPath, stdout, 0o644)
 
-	if stdout.Len() == 0 {
-		msg := fmt.Sprintf("trivy produced no output: %v; stderr=%s", runErr, strings.TrimSpace(stderr.String()))
-		fmt.Printf("[image_scan] %s → empty report fallback\n", msg)
+	if len(stdout) == 0 {
+		msg := fmt.Sprintf("trivy produced no output: %v", runErr)
+		fmt.Fprintf(os.Stderr, "[image_scan] %s → empty report fallback\n", msg)
 		empty := []byte(`{"Results":[]}`)
 		_ = os.WriteFile(outPath, empty, 0o644)
 		return imgMetrics{TargetImage: targetImage}, outPath, nil
 	}
-	m, err := parseTrivyJSON(bytes.NewReader(stdout.Bytes()))
+	m, err := parseTrivyJSON(bytes.NewReader(stdout))
 	m.TargetImage = targetImage
 	if err != nil {
 		return m, outPath, err
 	}
 	if runErr != nil {
-		return m, outPath, fmt.Errorf("trivy failed: %w; stderr=%s", runErr, strings.TrimSpace(stderr.String()))
+		return m, outPath, fmt.Errorf("trivy failed: %w", runErr)
 	}
 	return m, outPath, nil
 }

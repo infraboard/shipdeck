@@ -20,7 +20,7 @@ func (a *WebAdapter) Notify(_ context.Context, req *NotifyRequest) (*Link, error
 	}
 	path := req.WebPath
 	if path == "" {
-		path = fmt.Sprintf("/execution-approvals/%d", req.Pending.Id)
+		path = DefaultWebPath(req.Pending.Id)
 	}
 	return &Link{
 		Channel: KindWeb,
@@ -30,10 +30,7 @@ func (a *WebAdapter) Notify(_ context.Context, req *NotifyRequest) (*Link, error
 	}, nil
 }
 
-// DefaultWebPath 生成与前端 ProjectExecutionApprovals 对齐的相对路径。
-func DefaultWebPath(nsID uint64, pendingID uint64) string {
-	if nsID == 0 {
-		return fmt.Sprintf("/execution-approvals?status=pending&focus=%d", pendingID)
-	}
-	return fmt.Sprintf("/projects/%d/execution-approvals?status=pending&focus=%d", nsID, pendingID)
+// DefaultWebPath 生成与前端 ExecutionApprovalList（运维部署）对齐的相对路径。
+func DefaultWebPath(pendingID uint64) string {
+	return fmt.Sprintf("/ops/execution-approvals?status=pending&focus=%d", pendingID)
 }

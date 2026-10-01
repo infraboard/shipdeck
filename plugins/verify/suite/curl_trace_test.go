@@ -47,7 +47,7 @@ func TestRunCurlShimRecordsCase(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d", code)
 	}
-	cases, err := os.ReadFile(filepath.Join(dir, "shipdeck-verify-cases.tsv"))
+	cases, err := os.ReadFile(filepath.Join(dir, "shipdeck-curl-cases.tsv"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,15 +55,18 @@ func TestRunCurlShimRecordsCase(t *testing.T) {
 	if !strings.Contains(text, "端到端") || !strings.Contains(text, "HTTP 200") || !strings.Contains(text, "Demo Shop") {
 		t.Fatalf("cases = %q", text)
 	}
-	log, err := os.ReadFile(filepath.Join(dir, "shipdeck-verify.log"))
+	log, err := os.ReadFile(filepath.Join(dir, "shipdeck-curl.log"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(log), "curl ") || !strings.Contains(string(log), srv.URL) {
 		t.Fatalf("log = %q", log)
 	}
-	body := attachSuiteReport(dir, EvidenceBody{Summary: "e2e ok"})
-	if body.Summary != "通过 1，失败 0" {
-		t.Fatalf("summary = %q", body.Summary)
+	if locateSuiteReport(dir, "") != "" {
+		t.Fatal("curl trace is the task log, not the report")
+	}
+	body := noteSuiteReport(EvidenceBody{Summary: "e2e ok"}, "")
+	if body.Summary != "e2e ok" || body.Payload["cases"] != nil {
+		t.Fatalf("body = %#v", body)
 	}
 }
