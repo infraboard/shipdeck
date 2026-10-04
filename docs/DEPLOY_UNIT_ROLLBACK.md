@@ -4,14 +4,14 @@
 > **日期**：2026-09-15  
 > **用户任务**：把**这一份部署单元**回到某一个曾经成功落地的版本。  
 > **用户模型**：单元 + 发版单 + 网关，见 [DEPLOY_DAY2_CONCEPTS.md](./DEPLOY_DAY2_CONCEPTS.md)。不发明 Recovery / RollbackSet。  
-> **权威交叉**：[mdeploy/DESIGN.md](../server/mdeploy/DESIGN.md) §3.9 / §4.7；发版单补救 [apprelease/DESIGN.md](../server/mdeploy/apprelease/DESIGN.md) §4.8；统计观察面 [DEPLOY_STATS.md](./DEPLOY_STATS.md)（公式仍以本文 §7 为准）。
+> **权威交叉**：[RELEASE_ROLLBACK.md](./RELEASE_ROLLBACK.md)（**发布收回**总册）、[mdeploy/DESIGN.md](../server/mdeploy/DESIGN.md) §3.9 / §4.7；发版单补救 [apprelease/DESIGN.md](../server/mdeploy/apprelease/DESIGN.md) §4.8；统计观察面 [DEPLOY_STATS.md](./DEPLOY_STATS.md)（公式仍以本文 §7 为准）。
 
 ---
 
 ## 0. 一句话
 
 **版本回滚** = 换**本单元**的制品+配置快照（独立接口、独立权限、独立状态族）。  
-**不是**再发一版，**不是**只切流量，**不是**发布会话里的放量撤回。
+**不是**再发一版，**不是**只切流量，**不是**发布会话里的「办结后回开场基线」（那是 [RELEASE_ROLLBACK.md](./RELEASE_ROLLBACK.md)）。
 
 人说的永远是：
 
@@ -32,16 +32,18 @@
 | 这个单元回到某次成功快照（换镜像/包/配置） | **是** | `POST /deploy_unit/{id}/rollback` |
 | 测试直发单槽回上一版 | **是** | 同上（无发版单也能滚） |
 | 蓝绿/金丝雀：本槽版本错了，要换回旧快照 | **是** | 本命令；多槽适配器**伴随**恢复基线切流（见 §3） |
-| 版本已经对，只是流量打在错槽 | **否** | **会话未办结** → 会话 `switch_traffic` / `promote_weight`。**会话已办结** → 发版单补救「只恢复切流」（只 `RestoreBaselineServing`，不写 `ServiceDeploy`）。本页主按钮 disabled：「制品与配置与目标相同，这不是版本回滚」 |
-| 发布会话还在进行：切回旧槽 / 金丝雀 0% / 对侧 `deploy.roll` | **否** | 会话工作台。本命令与发版单补救成员回滚均 **409**：请先办结或取消会话 |
-| 一张发版单里 **多个服务** 按发版前基线回 | **编排走发版单**；每服务执行仍是本命令 | 补救区点成员 → 见 §0.2：有 Diff 调本命令；无 Diff 只恢复切流 |
+| 版本已经对，只是流量打在错槽 | **否** | **会话未办结** → 会话 `switch_traffic` / `promote_weight`。**会话已办结** → 会话「回滚」或发版单补救「只恢复切流」（只 `RestoreBaselineServing`，不写 `ServiceDeploy`）。本页主按钮 disabled：「制品与配置与目标相同，这不是版本回滚」 |
+| 发布会话还在进行：切回旧槽 / 金丝雀 0% / 对侧 `deploy.roll` / 取消收口 | **否** | 会话工作台。本命令与发版单补救成员回滚均 **409**：请先办结或取消会话 |
+| 发布会话已办结：本服务回到本场开场基线 | **否（发布回滚）** | **会话「回滚」**。权威：[RELEASE_ROLLBACK.md](./RELEASE_ROLLBACK.md) |
+| 一张发版单里 **多个服务** 按发版前基线回 | **编排走发版单**；每服务优先会话回滚，否则本命令 | 补救区；见 §0.2 与 [RELEASE_ROLLBACK.md](./RELEASE_ROLLBACK.md) |
 | 只改副本、不换版本 | **否** | 运行面「调整副本」（`source=operate`） |
 | 取消一次进行中的升级/回滚 | **否** | 该条 `ServiceDeploy` 的取消（升级→`cancelled`，回滚→`rollback_cancelled`） |
 | 指标自动回滚 / 回数据库 | **否** | 非目标 |
 
-**主入口只有一个：** 单元独立页「回滚到某版」。  
-运行面「回上一版」= 同一页，预选「上一与当前有 Diff 的成功版」。  
-发版单补救 **不是**第二套选版产品，只是多服务编排器。
+**版本选版的主入口只有一个：** 单元独立页「回滚到某版」。  
+运行面「回上一版」= 同一页，预选「上一与当前有 Diff 的成功记录」。  
+**发布场次收回**（办结会话回开场基线、发版单多服务编排）见 [RELEASE_ROLLBACK.md](./RELEASE_ROLLBACK.md)，**不**在本页做形态向导。  
+发版单补救 **不是**第二套选版产品，只是多服务编排器（可转调会话 rollback 或本命令）。
 
 **禁止现网那种：** 双槽人被赶走发版单才能滚；直发行上无对照直接 POST。
 
@@ -53,17 +55,19 @@
 | **空间** | 哪些角色包默认带回滚权 | 不另做一套阈值/开关叫「允许回滚」 |
 | **环境** | 封网 / 变更窗口 **拦**回滚（`source=rollback`） | `direct_deploy=deny` / 配置须 published / 策略白名单 **不拦** |
 | **服务** | 无回滚配置 | 不按 criticality 改命令语义 |
-| **部署单元** | **版本回滚主入口**与执行主语 | 不在单元上手填权重、不顶替会话放量 |
-| **发版单补救** | 多服务按 `stage.baseline` 编排；关单后仍可补救 | 不是选版产品；不在补救区另做一套对照页 |
-| **发布会话** | 进行中的切流 / 钉旧版 / 取消 | 办结后不再承担「回上一版」 |
+| **部署单元** | **版本选版换版**主入口与执行主语 | 不在单元上手填权重、不顶替会话办结后回滚 |
+| **发版单补救** | 多服务按 `stage.baseline` 编排；**关单后不新开**，关单前 `in_progress` 可收尾 | 不是选版产品；不在补救区另做一套对照页 |
+| **发布会话** | 进行中的切流 / 钉旧版 / 取消收口；**办结后本服务回开场基线（会话回滚）** | 多服务编排；无会话维护换版仍走单元页 |
 
-补救成员点一次「回滚该服务」时，**按 Diff 分叉，禁止无脑两条都跑**：
+补救成员点一次「回滚该服务」时：**若该服务本环境有可回滚会话（`completed`/`rollback_failed`），优先转调会话 rollback**（形态收口完整）；否则按下表 Diff 分叉，禁止无脑两条都跑：
 
 | 该成员相对基线 | 执行 | 产出 |
 |----------------|------|------|
 | 制品或配置与基线有 Diff | 适配器：有切流形态则先 `RestoreBaselineServing`，再进程内 `RollbackDeployUnit`（目标 = `baseline_service_deploy_id`） | 一条 `rollback_*` 记录；须 `deploy:rollback`；**不再** HTTP 202 |
 | 制品+配置与基线无 Diff，切流偏离基线 | **只** `RestoreBaselineServing` | 无 `ServiceDeploy`；不算回滚次数 |
 | 无 Diff 且切流已在基线 | 该行 disabled：「已与基线一致」 | — |
+
+全景见 [RELEASE_ROLLBACK.md](./RELEASE_ROLLBACK.md)。
 
 **无发版单、无进行中会话、双槽无 Diff 但切流看起来不对**：单元页仍 disabled（切流不在单元上点）。不发明单元页切流。人只能开会话或先有发版单再补救。
 

@@ -161,9 +161,12 @@ else:
 |------|------|
 | 本场关联的 `ServiceDeploy` → `success` | 读两侧 Ready → `SetWeights` |
 | 单元 Ready 变化（deploy sync / 实例同步后）且存在活跃蓝绿会话 | 同上（防抖：权重未变则跳过） |
-| 会话动作显式「同步副本权重」（可选） | 手动补偿 |
+| 会话页自动轮询 `sync_live`（约 5s） | **统一现场同步**：未终态子部署 `SyncServiceDeploy` + 纠偏 Desired→集群 + 采 Ready + 按 Ready 写权重。触发：进行中部署，或本场任一单元 `Ready ≠ Desired`。页签隐藏暂停；蓝绿段 soft-fail；无 Message 变化不 Save |
+| 用户调用 `sync_live` / 「立即同步」 | 与自动同入口；手动兜底 |
+| 用户调用 `sync_unit_runtime` / 「同步运行态」 | 仅蓝绿运行态+权重；部分失败硬失败 |
+| 用户调用「同步副本权重」（可选） | 手动补偿仅权重 |
 
-失败：不阻断部署成功落库；会话 `message` / TrafficOp 记失败原因；引导提示「权重同步失败，可重试同步」。
+失败：不阻断部署成功落库；会话 `message` / TrafficOp 记失败原因；引导提示「权重同步失败，可重试同步」。自动轮询失败不弹窗，下一轮重试。
 
 ---
 

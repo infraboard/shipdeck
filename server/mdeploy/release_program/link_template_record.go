@@ -137,9 +137,11 @@ func validateLinkTemplateSpec(name, sessionType string, members []LinkTemplateMe
 	}
 	if sessionType != "" {
 		switch releasesession.SESSION_TYPE(sessionType) {
-		case releasesession.SESSION_CANARY, releasesession.SESSION_GRAY, releasesession.SESSION_BLUE_GREEN:
+		case releasesession.SESSION_CANARY, releasesession.SESSION_BLUE_GREEN:
+		case releasesession.SESSION_GRAY:
+			return exception.NewBadRequest("default_session_type 请选 canary 或 blue_green（灰度是发版单会话阶段，不是全链路正式方式）")
 		default:
-			return exception.NewBadRequest("default_session_type must be canary, gray, or blue_green")
+			return exception.NewBadRequest("default_session_type must be canary or blue_green")
 		}
 	}
 	if entryPhase != "" {

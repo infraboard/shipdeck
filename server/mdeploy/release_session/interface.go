@@ -26,6 +26,9 @@ type Service interface {
 	CompleteReleaseSession(context.Context, *CompleteReleaseSessionRequest) (*ReleaseSession, error)
 	CancelReleaseSession(context.Context, *CancelReleaseSessionRequest) (*ReleaseSession, error)
 	FailReleaseSession(context.Context, *FailReleaseSessionRequest) (*ReleaseSession, error)
+	// RollbackReleaseSession 办结后回开场基线（completed|rollback_failed → rolling_back → rolled_back）。
+	// 误标 rolled_back 但接流相对基线仍有 Diff 时，先降为 rollback_failed 再执行。
+	RollbackReleaseSession(context.Context, *RollbackReleaseSessionRequest) (*ReleaseSession, error)
 	ValidateReleaseSessionComplete(context.Context, *CompleteReleaseSessionRequest) error
 	ReleaseHeldGrayUnit(ctx context.Context, namespace, sessionID, operator string) error
 	// SyncBlueGreenWeightsAfterDeploy 部署成功后按 Ready 同步蓝绿网关权重（无会话或非蓝绿则 no-op）。
@@ -136,3 +139,12 @@ type FailReleaseSessionRequest struct {
 }
 
 func (r *FailReleaseSessionRequest) Validate() error { return validator.Validate(r) }
+
+type RollbackReleaseSessionRequest struct {
+	ReleaseSessionId string `json:"release_session_id" validate:"required" description:"发布会话 Id"`
+	Namespace        string `json:"-"`
+	Operator         string `json:"-"`
+	Remark           string `json:"remark" description:"备注"`
+}
+
+func (r *RollbackReleaseSessionRequest) Validate() error { return validator.Validate(r) }

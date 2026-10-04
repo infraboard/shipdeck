@@ -70,3 +70,23 @@ func TestPinnedImagePrefersDigest(t *testing.T) {
 		t.Fatalf("empty digest should keep tag, got %s", got)
 	}
 }
+
+func TestArtifactRepositoryPrefersURI(t *testing.T) {
+	got := ArtifactRepository("127.0.0.1:5001/demo-shop-api:v1.1.0", "demo-shop-api")
+	want := "127.0.0.1:5001/demo-shop-api"
+	if got != want {
+		t.Fatalf("got %s want %s", got, want)
+	}
+	if got := ArtifactRepository("", "demo-shop-api"); got != "demo-shop-api" {
+		t.Fatalf("empty uri should keep repository, got %s", got)
+	}
+	pinned := PinnedImage(
+		ArtifactRepository("127.0.0.1:5001/demo-shop-api:v1.1.0", "demo-shop-api"),
+		"v1.1.0",
+		"sha256:52645b2bc7a0f0047c2755f8675c93660dd3a751bef4ab922a6b40564a183863",
+	)
+	wantPinned := "127.0.0.1:5001/demo-shop-api@sha256:52645b2bc7a0f0047c2755f8675c93660dd3a751bef4ab922a6b40564a183863"
+	if pinned != wantPinned {
+		t.Fatalf("pinned got %s want %s", pinned, wantPinned)
+	}
+}

@@ -14,6 +14,10 @@ type eventCleanable struct{}
 
 func (eventCleanable) ResourceKind() string { return "event" }
 
+func (eventCleanable) Stock(ctx context.Context, cutoffs storagegrade.StockCutoffs) ([]storagegrade.PriorityCount, error) {
+	return storagegrade.QueryPriorityStock(ctx, &event.Event{}, "time", "", nil, cutoffs)
+}
+
 func (eventCleanable) PurgeBatch(ctx context.Context, priority storagegrade.StoragePriority, olderThan time.Time, limit int) (int64, error) {
 	if storagegrade.Normalize(priority) == storagegrade.StoragePriorityPermanent {
 		return 0, nil

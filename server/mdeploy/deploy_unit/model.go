@@ -140,8 +140,8 @@ type CreateDeployUnitSpec struct {
 	CapacityClass CAPACITY_CLASS `json:"capacity_class,omitempty" gorm:"column:capacity_class;type:varchar(32);index" description:"容量档位"`
 	ReleaseShape  RELEASE_SHAPE  `json:"release_shape,omitempty" gorm:"column:release_shape;type:varchar(32);index" description:"发布形态"`
 	SlotRole      SLOT_ROLE      `json:"slot_role,omitempty" gorm:"column:slot_role;type:varchar(32);index" description:"槽位角色"`
-	// IntendedSessionType multi_slot 一次钉死：canary | gray（蓝绿/单槽留空由形态推断）
-	IntendedSessionType string           `json:"intended_session_type,omitempty" gorm:"column:intended_session_type;type:varchar(32)" description:"multi_slot 放量方式：canary|gray"`
+	// IntendedSessionType multi_slot：仅 canary；灰度档案用 release_shape=gray
+	IntendedSessionType string           `json:"intended_session_type,omitempty" gorm:"column:intended_session_type;type:varchar(32)" description:"multi_slot 放量方式：canary"`
 	TrafficBinding      *TrafficBinding  `json:"traffic_binding,omitempty" gorm:"column:traffic_binding;serializer:json;type:json" description:"流量绑定"`
 	RegistryBinding     *RegistryBinding `json:"registry_binding,omitempty" gorm:"column:registry_binding;serializer:json;type:json" description:"注册中心绑定"`
 

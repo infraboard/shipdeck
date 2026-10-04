@@ -18,15 +18,26 @@ export function httpStatusOf(error) {
   return Number.isFinite(status) ? status : 0
 }
 
-/** 网关 / 上游不可用：502/503/504，或无响应的网络中断 */
+/** 没有在线 Agent 是任务排队，不是服务进程挂了。 */
+export function isAgentOfflineError(error) {
+  const data = error?.response?.data
+  const msg = [data?.message, data?.reason, error?.message].filter(Boolean).join(' ')
+  return /没有在线的\s*Agent|没有启用的\s*Agent|no live session|no enabled agent|no_agent/i.test(msg)
+}
+
+/**
+ * 只有网关明确返回 502/503/504，或连接被拒绝，才算服务不可用。
+ * 请求超时说明这一次没在时限内返回，进程还在，不能当成 502。
+ */
 export function isServiceUnavailableError(error) {
+  if (isAgentOfflineError(error)) return false
   const status = httpStatusOf(error)
   if (GATEWAY_STATUSES.has(status)) return true
   if (error?.response) return false
   const code = String(error?.code || '')
   const msg = String(error?.message || '')
-  if (code === 'ERR_NETWORK' || code === 'ECONNABORTED') return true
-  if (/network error/i.test(msg)) return true
+  if (code === 'ECONNABORTED' || /timeout/i.test(msg)) return false
+  if (code === 'ERR_NETWORK' || /network error/i.test(msg)) return true
   if (/Request failed with status code 50[234]/i.test(msg)) return true
   return false
 }

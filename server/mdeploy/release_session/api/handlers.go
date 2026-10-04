@@ -154,6 +154,25 @@ func (h *ReleaseSessionRestfulApiHandler) FailReleaseSession(r *restful.Request,
 	response.Success(w, ins)
 }
 
+func (h *ReleaseSessionRestfulApiHandler) RollbackReleaseSession(r *restful.Request, w *restful.Response) {
+	req := &releasesession.RollbackReleaseSessionRequest{ReleaseSessionId: r.PathParameter("id")}
+	if err := r.ReadEntity(req); err != nil {
+		// body 可选；空 body 仍可回滚
+		req = &releasesession.RollbackReleaseSessionRequest{ReleaseSessionId: r.PathParameter("id")}
+	}
+	req.ReleaseSessionId = r.PathParameter("id")
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		req.Operator = tk.UserName
+		req.Namespace = tk.CurrentNamespace()
+	}
+	ins, err := h.svc.RollbackReleaseSession(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, ins)
+}
+
 func sessionNS(r *restful.Request) string {
 	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
 		return tk.CurrentNamespace()

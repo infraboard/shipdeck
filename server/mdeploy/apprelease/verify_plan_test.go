@@ -52,6 +52,31 @@ func TestVerifyAccountEnvType(t *testing.T) {
 	}
 }
 
+func TestExternalSuiteGrouping(t *testing.T) {
+	t.Parallel()
+	if SuiteRepoExternal("", "https://git.example/app.git") {
+		t.Fatal("empty location stays in the application repo")
+	}
+	if SuiteRepoExternal("https://git.example/app.git", "https://git.example/app") {
+		t.Fatal(".git suffix is the same repository")
+	}
+	if !SuiteRepoExternal("https://git.example/qa.git", "https://git.example/app.git") {
+		t.Fatal("another repository is external")
+	}
+	a := ExternalSuiteGroupKey("https://git.example/qa.git", "scan/", "")
+	b := ExternalSuiteGroupKey("https://git.example/qa", "/scan", "")
+	if a != b {
+		t.Fatalf("same address must group together: %q %q", a, b)
+	}
+	pinned := ExternalSuiteGroupKey("https://git.example/qa.git", "scan", "v1")
+	if pinned == a {
+		t.Fatal("pinned ref is a different suite")
+	}
+	if ExternalSuiteSubjectKey("https://git.example/qa.git", "scan", "") != ExternalSuiteSubjectKey("https://git.example/qa", "scan", "") {
+		t.Fatal("subject key follows the address")
+	}
+}
+
 func TestEvidenceMatchesPhase(t *testing.T) {
 	t.Parallel()
 	payload := map[string]any{"environment_id": "env-1", "phase": "formal"}

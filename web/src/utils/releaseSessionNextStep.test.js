@@ -390,7 +390,7 @@ describe('resolveReleaseSessionNextStep', () => {
         },
       },
       deployRows: [{ id: 'd1', status: 'success', deploy_unit_id: 'u-blue' }],
-      operationalActions: ['deploy.roll', 'deploy.scale', 'ack_verify', 'sync_capacity_weights', 'sync_unit_runtime'],
+      operationalActions: ['deploy.roll', 'deploy.scale', 'ack_verify', 'sync_capacity_weights', 'sync_live', 'sync_unit_runtime'],
       extras: {
         laneUnits: [
           {
@@ -418,8 +418,8 @@ describe('resolveReleaseSessionNextStep', () => {
     })
     expect(guide?.title).toContain('等待')
     expect(guide?.currentStep).toBe(1)
-    expect(guide?.primaryLabel).toContain('同步运行态')
-    expect(guide?.primaryAction).toBe('sync_unit_runtime')
+    expect(guide?.primaryLabel).toContain('立即同步')
+    expect(guide?.primaryAction).toBe('sync_live')
     expect(guide?.blueGreenBatch).toBeUndefined()
   })
 
@@ -434,7 +434,7 @@ describe('resolveReleaseSessionNextStep', () => {
         },
       },
       deployRows: [{ id: 'd1', status: 'success', deploy_unit_id: 'u-blue' }],
-      operationalActions: ['deploy.scale', 'sync_unit_runtime'],
+      operationalActions: ['deploy.scale', 'sync_live', 'sync_unit_runtime'],
       extras: {
         laneUnits: [
           {
@@ -459,7 +459,7 @@ describe('resolveReleaseSessionNextStep', () => {
       },
     })
     expect(guide?.title).toContain('缩容')
-    expect(guide?.primaryAction).toBe('sync_unit_runtime')
+    expect(guide?.primaryAction).toBe('sync_live')
   })
 
   it('蓝绿：对侧已对齐后引导缩主版本侧', () => {

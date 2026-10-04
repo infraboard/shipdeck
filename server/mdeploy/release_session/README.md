@@ -13,14 +13,40 @@
 |----------|------|------|
 | `blue_green` | 首次 `deploy.roll`；之后 `deploy.scale` + `target_replicas` | **主路径**：对侧首次落地用部署；后续 +N/-N 用副本调整。Ready 后平台按就绪占比自动 `SetWeights`。容量信封 B=`baseline_primary_replicas`：对侧 ≤ B，缩主侧后合计 ≥ B，单侧 ≥ 0 |
 | `blue_green` | `sync_capacity_weights` | 手动补偿：按 Ready 再写网关权重 |
-| `blue_green` | `sync_unit_runtime` | 从集群同步两侧实例 Ready/Desired，并按 Ready 更新权重 |
+| `blue_green` | `sync_unit_runtime` | 手动兜底：仅蓝绿段（实例 Ready/Desired + 权重）；部分失败硬失败 |
+| *（所有活跃类型）* | `sync_live` | **统一现场同步**（自动轮询主入口）：子部署 Sync **⊃** 蓝绿运行态/权重（soft-fail）或本场单元实例 |
 | `blue_green` | `switch_traffic` | **逃生/纠偏**（须审批）；引导默认不主推 |
 | `blue_green` | ~~`promote_weight`~~ | **拒绝**；权重不由人手填 |
 | 灰度阶段（内部仍用 `gray`） | 写入 / 标记删除网关规则 | 按网关已启用的模式选 key、填这次的值，保存即写入该服务路由上的规则。已生效且槽可达后才进入临时槽。完成灰度、取消或失败时标记删除，已删除后才能进正式。现行代码仍是 `apply_whitelist`。不切主流量 |
 | `canary` | `promote_weight` | `0..100`；未传 weight 时 +10%；`0%` 回滚 |
 | canary/gray/blue_green | `sync_gateway_tag` | 旧动作：无条件注入 `x-release-tag`。新写入停用，盖标只走网关规则（gateway §9） |
 
+### 现场同步模型（统一入口）
+
+分层（外层包含内层）：
+
+```
+sync_live
+  ├─ SyncServiceDeploy（本场未终态子部署）
+  └─ 运行态
+       ├─ blue_green → sync_unit_runtime 同构段（Desired 纠偏 + Ready + 权重；自动路径 soft-fail）
+       └─ 其它类型 → 本场 DeployUnit SyncServiceInstances
+            └─ sync_capacity_weights（仅权重；手动补偿）
+```
+
+| 层 | 职责 |
+|----|------|
+| **后端 `sync_live`** | 子部署 Sync + 单元运行态；蓝绿权重失败不阻断整次；Message/LastAction 无变化则不 Save |
+| **前端 `useSessionLiveSync`** | 活跃会话且（进行中部署 **或** 本场任一侧 Ready≠Desired）约 5s 轮询；页签隐藏暂停；沉降后停。泳道会话 `loadLaneUnits` **按 lane 拉全侧**，禁止因 `deploy_unit_id` 早退只剩单卡 |
+| **引导「立即同步」** | 调 `sync_live`（与自动同入口）；泳道「同步运行态」仍为蓝绿专用硬失败兜底 |
+
+部署单元详情页的单次同步仍走实例 Sync；**本场多单元现场态以会话页 `sync_live` 为唯一自动模型**。
+
 切流顺序：**Admin API 成功后再改 `is_active`**。完成灰度、取消或失败会标记删除白名单（失败保留 Id 可重试）。规则要等全部数据面实例确认后才算已删除。临时单元可以随后释放，但已删除后不再接流量。
+
+**取消 / 失败关会话**：先 `RestoreBaselineServing`（金丝雀/灰度切主 → `promote_weight 0%`；蓝绿 → 切回 `baseline_primary_slot_role`），成功后再清白名单并关会话。禁止「会话已关、流量仍停在中间态」。收回失败则整笔取消失败，会话保持活跃以便重试。
+
+**办结后回滚（产品定稿）**：`completed` 会话允许「回滚」到开场基线（`rolling_back` → `rolled_back`）。`completed` **不**挡下一场正向发布；若同单元后续又有成功发布，本会话关闭路径 B（`rollback_available=false`）。API：`POST /release_session/{id}/rollback`。全景与场景矩阵见 [RELEASE_ROLLBACK.md](../../../docs/RELEASE_ROLLBACK.md)。
 
 ## 详情页「下一步」引导（按会话类型）
 

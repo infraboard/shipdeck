@@ -980,11 +980,12 @@ const coreEvidenceKinds = computed(() => evidenceKindOrder.value.filter((kind) =
 
 const verifyEvidenceRows = computed(() => {
   const order = ['functional', 'api', 'e2e', 'integration', 'loadtest', 'dast']
+  const trackKinds = new Set(order)
   const latest = new Map()
   for (const ev of evidenceBundle.value?.items || []) {
     if (ev?.kind !== 'misc') continue
     const key = ev.metrics?.misc_kind
-    if (!key) continue
+    if (!key || trackKinds.has(key)) continue
     const prev = latest.get(key)
     if (!prev || String(ev.recorded_at || '') > String(prev.recorded_at || '')) latest.set(key, ev)
   }

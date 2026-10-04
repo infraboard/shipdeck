@@ -141,8 +141,52 @@
                 </template>
               </PermAction>
             </template>
+            <template v-else-if="canRollback">
+              <a-tooltip v-if="rollbackBlockReason" :content="rollbackBlockReason">
+                <a-button status="warning" :disabled="true">{{ rollbackActionLabel }}</a-button>
+              </a-tooltip>
+              <PermAction v-else code="mdeploy.release:write">
+                <template #default="{ disabled }">
+                  <a-button
+                    status="warning"
+                    :disabled="disabled"
+                    :loading="acting"
+                    @click="doAction('rollback')"
+                  >
+                    {{ rollbackActionLabel }}
+                  </a-button>
+                </template>
+              </PermAction>
+            </template>
+            <a-tag
+              v-if="isReleaseSessionRollingBack(session?.status)"
+              color="orangered"
+              size="medium"
+            >
+              办结后回滚中
+            </a-tag>
+            <a-tag v-else-if="session?.status === 'rolled_back'" color="gray" size="medium">
+              已回滚到开场基线
+            </a-tag>
           </div>
         </section>
+
+        <a-alert
+          v-if="session?.status === 'rollback_failed'"
+          class="page-panel"
+          type="error"
+          style="margin-bottom: 12px"
+        >
+          办结后回滚未完成：{{ session.message || '请重试回滚或到发版单/单元页处理' }}
+        </a-alert>
+        <a-alert
+          v-else-if="isReleaseSessionRollingBack(session?.status)"
+          class="page-panel"
+          type="warning"
+          style="margin-bottom: 12px"
+        >
+          正在按开场基线收回本场。切流与回滚部署进度见时间线与子部署。
+        </a-alert>
 
         <div class="detail-body">
           <section class="progress-card page-panel">
@@ -485,6 +529,9 @@
               <template #title>{{ nextStepGuide.title }}</template>
               <div class="next-step-content">
                 <p class="next-step-desc">{{ nextStepGuide.description }}</p>
+                <p v-if="needsLiveSync" class="next-step-autosync muted">
+                  {{ liveSyncing ? '正在自动同步现场…' : '将自动同步现场（约每 5 秒）；「立即同步」为手动兜底' }}
+                </p>
                 <ol
                   v-if="nextStepGuide.steps?.length"
                   class="next-step-steps"
@@ -1391,6 +1438,7 @@ import ExecutionApprovalHold from '@/components/ExecutionApprovalHold.vue'
 import { useAssistant } from '@/composables/useAssistant'
 import { useExecutionApprovalHold } from '@/composables/useExecutionApprovalHold'
 import { useFootprintBack } from '@/composables/useFootprintBack'
+import { useSessionLiveSync } from '@/composables/useSessionLiveSync'
 import { useTabAnchor } from '@/composables/useTabAnchor'
 import token from '@/stores/token'
 import {
@@ -1413,7 +1461,9 @@ import {
   RELEASE_SESSION_TOOLTIP,
   ensureReleaseSessionCatalog,
   filterDirectAssociatedUnits,
+  canPostCompleteRollback,
   isReleaseSessionActive,
+  isReleaseSessionRollingBack,
   releaseSessionActionLabel,
   releaseSessionPhaseHintLabel,
   releaseSessionProgressLabel,
@@ -1445,6 +1495,7 @@ import {
   deployStrategyLabel,
   serviceDeployDetailRoute,
   shortDeployId,
+  syncDeployToast,
 } from '@/utils/serviceDeploy'
 
 const route = useRoute()
@@ -1502,6 +1553,17 @@ const { goBack } = useFootprintBack({ name: 'ReleaseSessionList' })
 const assistant = useAssistant()
 const { activeTab } = useTabAnchor(['timeline', 'units', 'deploys'], { defaultTab: 'units' })
 const active = computed(() => isReleaseSessionActive(session.value?.status))
+const canRollback = computed(() => canPostCompleteRollback(session.value?.status))
+const rollbackActionLabel = computed(() =>
+  session.value?.status === 'rollback_failed' ? '重试回滚' : '回滚',
+)
+const rollbackBlockReason = computed(() => {
+  if (!canRollback.value) return ''
+  if (session.value?.rollback_available === false) {
+    return String(session.value?.rollback_block_reason || '当前不可回滚').trim()
+  }
+  return ''
+})
 
 const targetArtifact = ref(null)
 const artifactById = ref({})
@@ -2016,6 +2078,8 @@ const hasSessionSuccessDeploy = computed(() =>
 const laneLevelActions = computed(() => {
   const filtered = operationalActions.value.filter((act) => {
     if (UNIT_LEVEL_ACTIONS.includes(act)) return false
+    // sync_live 由页面自动轮询；手动兜底仍用「同步运行态」
+    if (act === 'sync_live') return false
     if (act === 'ack_verify' && artifactBehind.value && !hasSessionSuccessDeploy.value) {
       if (session.value?.session_type !== 'canary') return false
     }
@@ -2064,6 +2128,7 @@ const laneActionLabel = (act) => {
   }
   if (act === 'sync_capacity_weights') return '同步副本权重'
   if (act === 'sync_unit_runtime') return '同步运行态'
+  if (act === 'sync_live') return '立即同步'
   return releaseSessionActionLabel(act)
 }
 
@@ -2518,6 +2583,10 @@ const executeGuideAction = async (action, guide = {}, which = 'primary') => {
     activeTab.value = 'units'
     return
   }
+  if (action === 'sync_live') {
+    await syncLiveNow()
+    return
+  }
   if (action === 'sync_unit_runtime') {
     await syncLaneRuntime()
     return
@@ -2627,14 +2696,28 @@ const syncLaneRuntime = async () => {
   }
 }
 
-const syncOneDeploy = async (record) => {
-  if (!record?.id) return
+const syncLiveNow = async () => {
+  const ok = await runAction({ action: 'sync_live' })
+  if (ok) {
+    activeTab.value = 'units'
+  }
+}
+
+const syncOneDeploy = async (record, { quiet = false } = {}) => {
+  if (!record?.id) return null
   try {
-    await API.mdeploy.SyncServiceDeploy(record.id)
-    Message.success('已同步部署状态')
-    await Promise.all([loadDeploys(), loadLaneUnits()])
+    const next = await API.mdeploy.SyncServiceDeploy(record.id)
+    if (!quiet) {
+      const toast = syncDeployToast(next || record)
+      if (toast.type === 'warning') Message.warning(toast.text)
+      else Message.success(toast.text)
+    }
+    // Sync 只改部署行；会话水合的 deploys 要重拉，否则界面仍停在 running。
+    await loadSession({ quiet: true })
+    return next
   } catch (e) {
-    Message.error(e?.message || '同步失败')
+    if (!quiet) Message.error(e?.message || '同步失败')
+    return null
   }
 }
 
@@ -3016,6 +3099,36 @@ const loadLaneUnits = async () => {
   }
   laneUnitsLoading.value = true
   try {
+    // 有泳道时必须拉全侧（蓝绿/金丝雀）；勿因 deploy_unit_id 早退只剩单卡，否则 Ready≠Desired 自动同步会漏对侧
+    if (s.lane_id) {
+      const resp = await API.mdeploy.DeployUnitList({
+        service_id: s.service_id,
+        environment_id: s.environment_id,
+        lane_id: s.lane_id,
+        page_size: 100,
+      })
+      const items = resp?.items || []
+      const ephemeralId = String(s?.progress?.ephemeral_gray_unit_id || '').trim()
+      if (ephemeralId && !items.some((u) => u.id === ephemeralId)) {
+        try {
+          const du = await API.mdeploy.DeployUnitDetail(ephemeralId)
+          if (du?.id) items.push({ ...du, _ephemeral: true })
+        } catch {
+          /* ephemeral unit may already be released */
+        }
+      }
+      const pinnedId = String(s.deploy_unit_id || '').trim()
+      if (pinnedId && !items.some((u) => u.id === pinnedId)) {
+        try {
+          const du = await API.mdeploy.DeployUnitDetail(pinnedId)
+          if (du?.id) items.push(du)
+        } catch {
+          /* pinned unit may be gone */
+        }
+      }
+      laneUnits.value = items
+      return
+    }
     if (s.deploy_unit_id) {
       try {
         const du = await API.mdeploy.DeployUnitDetail(s.deploy_unit_id)
@@ -3025,32 +3138,12 @@ const loadLaneUnits = async () => {
       }
       return
     }
-    if (!s.lane_id) {
-      const resp = await API.mdeploy.DeployUnitList({
-        service_id: s.service_id,
-        environment_id: s.environment_id,
-        page_size: 100,
-      })
-      laneUnits.value = filterDirectAssociatedUnits(resp?.items || [])
-      return
-    }
     const resp = await API.mdeploy.DeployUnitList({
       service_id: s.service_id,
       environment_id: s.environment_id,
-      lane_id: s.lane_id,
       page_size: 100,
     })
-    const items = resp?.items || []
-    const ephemeralId = String(s?.progress?.ephemeral_gray_unit_id || '').trim()
-    if (ephemeralId && !items.some((u) => u.id === ephemeralId)) {
-      try {
-        const du = await API.mdeploy.DeployUnitDetail(ephemeralId)
-        if (du?.id) items.push({ ...du, _ephemeral: true })
-      } catch {
-        /* ephemeral unit may already be released */
-      }
-    }
-    laneUnits.value = items
+    laneUnits.value = filterDirectAssociatedUnits(resp?.items || [])
   } catch {
     laneUnits.value = []
   } finally {
@@ -3127,8 +3220,8 @@ const loadDeploys = async () => {
   }
 }
 
-const loadSession = async () => {
-  loading.value = true
+const loadSession = async ({ quiet = false } = {}) => {
+  if (!quiet) loading.value = true
   try {
     session.value = await API.mdeploy.ReleaseSessionDetail(sessionId.value)
     await Promise.all([loadDeploys(), loadLaneUnits()])
@@ -3141,9 +3234,9 @@ const loadSession = async () => {
     const firstSlot = switchSlotOptions.value[0]?.value
     if (firstSlot) switchForm.to_slot_role = firstSlot
   } catch (e) {
-    Message.error(e?.message || '加载失败')
+    if (!quiet) Message.error(e?.message || '加载失败')
   } finally {
-    loading.value = false
+    if (!quiet) loading.value = false
   }
 }
 
@@ -3151,7 +3244,15 @@ const refreshSession = async () => {
   await loadSession()
 }
 
-const goPipelineRun = () => {
+const { needsLiveSync, liveSyncing } = useSessionLiveSync({
+  sessionId: () => sessionId.value,
+  session,
+  deployRows,
+  laneUnits,
+  reloadSession: loadSession,
+})
+
+const goPipelineRun = async () => {
   const id = session.value?.pipeline_task_id
   if (!id) return
   router.push({ name: 'PipelineTaskDetail', params: { id } })
@@ -3231,6 +3332,10 @@ const runAction = async (payload) => {
       await loadTrafficObserve()
       Message.success('已同步运行态（Ready/Desired）并更新权重')
     }
+    if (payload.action === 'sync_live') {
+      await loadTrafficObserve()
+      Message.success(session.value?.message || '现场已同步')
+    }
     return true
   } catch (e) {
     if (
@@ -3281,6 +3386,10 @@ const onActionClick = async (act) => {
   }
   if (act === 'sync_unit_runtime') {
     await syncLaneRuntime()
+    return
+  }
+  if (act === 'sync_live') {
+    await syncLiveNow()
     return
   }
   if (act === 'sync_gateway_tag') {
@@ -3605,7 +3714,7 @@ const doAction = (kind) => {
   if (kind === 'cancel') {
     Modal.confirm({
       title: '确认取消发布？',
-      content: '取消后关联流水线将按失败策略处理。若只是部署失败想重试，请用「重试部署」而非取消。',
+      content: '取消会先把入口收回基线接流（金丝雀权重归 0% / 蓝绿切回开场槽），再关闭本场。若只是部署失败想重试，请用「重试部署」而非取消。',
       okText: '取消发布',
       onOk: async () => {
         acting.value = true
@@ -3615,6 +3724,39 @@ const doAction = (kind) => {
           await loadLaneUnits()
         } catch (e) {
           Message.error(e?.message || '取消失败')
+        } finally {
+          acting.value = false
+        }
+      },
+    })
+    return
+  }
+  if (kind === 'rollback') {
+    if (rollbackBlockReason.value) {
+      Message.warning(rollbackBlockReason.value)
+      return
+    }
+    Modal.confirm({
+      title: rollbackActionLabel.value === '重试回滚' ? '确认重试回滚？' : '确认回滚到开场基线？',
+      content:
+        '将按本场开场基线收回：先恢复切流（金丝雀 0% / 蓝绿开场槽），有制品或配置 Diff 时再换回基线版本。不会另开回滚会话。',
+      okText: rollbackActionLabel.value,
+      okButtonProps: { status: 'warning' },
+      onOk: async () => {
+        acting.value = true
+        try {
+          session.value = await API.mdeploy.RollbackReleaseSession(sessionId.value, {})
+          if (session.value?.status === 'rolled_back') {
+            Message.success('已回滚到开场基线')
+          } else if (session.value?.status === 'rollback_failed') {
+            Message.error(session.value?.message || '回滚未完成')
+          } else {
+            Message.success(session.value?.message || '回滚已开始')
+          }
+          await Promise.all([loadDeploys(), loadLaneUnits()])
+        } catch (e) {
+          Message.error(e?.message || '回滚失败')
+          await loadSession()
         } finally {
           acting.value = false
         }
@@ -3632,7 +3774,17 @@ onMounted(async () => {
     loadScopeNameMaps(),
   ])
   await loadSession()
+  // 现场自动同步由 useSessionLiveSync 按 needsLiveSync 启停
 })
+
+watch(
+  () => sessionId.value,
+  async (id, prev) => {
+    if (!id || id === prev) return
+    stopLiveSync()
+    await loadSession()
+  },
+)
 
 /** P3：助手深链 ?action=… → 会话页写操作入口（仍人在环确认）。 */
 watch(
@@ -3643,7 +3795,7 @@ watch(
     const q = { ...route.query }
     delete q.action
     await router.replace({ query: q })
-    if (action === 'complete' || action === 'cancel' || action === 'fail') {
+    if (action === 'complete' || action === 'cancel' || action === 'fail' || action === 'rollback') {
       doAction(action)
       return
     }
@@ -3946,6 +4098,12 @@ watch(
   font-size: 13px;
   line-height: 1.55;
   color: var(--color-text-2);
+}
+
+.next-step-autosync {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .next-step-steps {

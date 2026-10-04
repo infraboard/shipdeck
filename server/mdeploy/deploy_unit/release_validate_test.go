@@ -103,6 +103,28 @@ func TestValidateReleaseProfileApisixRequiresBackendRef(t *testing.T) {
 	}
 }
 
+func TestValidateReleaseProfileMultiSlotGrayRejected(t *testing.T) {
+	spec := deployunit.NewCreateDeployUnitSpec()
+	spec.AppId = "app"
+	spec.ServiceId = "svc"
+	spec.EnvironmentId = "env"
+	spec.Name = "order-api-slot-a"
+	spec.Platform = deployunit.PLATFORM_K8S
+	spec.Kind = deployunit.KIND_DEPLOYMENT
+	spec.CapacityClass = deployunit.CAPACITY_STANDARD
+	spec.ReleaseShape = deployunit.SHAPE_MULTI_SLOT
+	spec.SlotRole = deployunit.SLOT_A
+	spec.LaneId = "order-api-prod-canary"
+	spec.IntendedSessionType = "gray"
+	spec.TrafficBinding = &deployunit.TrafficBinding{
+		Provider:   deployunit.TRAFFIC_PROVIDER_APISIX,
+		BackendRef: "10.0.1.21:8080",
+	}
+	if err := deployunit.ValidateReleaseProfile(spec); err == nil {
+		t.Fatal("multi_slot intended=gray must be rejected (use release_shape=gray for gray archive)")
+	}
+}
+
 func TestMultiSlotDynamicRole(t *testing.T) {
 	spec := deployunit.NewCreateDeployUnitSpec()
 	spec.AppId = "app"

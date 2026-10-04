@@ -77,7 +77,7 @@ func ResolveDeployVerifySource(snapshot, live string, liveKnown bool) (source st
 	return live, true
 }
 
-// ProfileWithoutDeployVerify 非生产环境不拿发布验证挡部署。规则留在档位上，评估时拿掉。
+// ProfileWithoutDeployVerify 验证轨报告属于发版单阶段，不参与制品质量评估。
 func ProfileWithoutDeployVerify(profile *ArtifactQualityProfile) *ArtifactQualityProfile {
 	if profile == nil {
 		return nil

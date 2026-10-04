@@ -278,6 +278,7 @@ import {
   formatDeployTime,
   isTerminalDeployStatus,
   shortDeployId,
+  syncDeployToast,
 } from '@/utils/serviceDeploy'
 
 const route = useRoute()
@@ -440,7 +441,9 @@ const syncDeploy = async () => {
   acting.value = true
   try {
     deploy.value = await API.mdeploy.SyncServiceDeploy(deploy.value.id)
-    Message.success('已同步部署状态')
+    const toast = syncDeployToast(deploy.value)
+    if (toast.type === 'warning') Message.warning(toast.text)
+    else Message.success(toast.text)
     await loadRelated()
   } catch (e) {
     Message.error(e?.message || '同步失败')

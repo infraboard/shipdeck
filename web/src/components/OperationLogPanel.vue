@@ -45,7 +45,7 @@
           <span v-if="latestEventText" class="latest-event is-muted" :title="latestEventText">
             {{ latestEventText }}
           </span>
-          <span v-else class="is-muted">暂无记录</span>
+          <span v-else class="is-muted">{{ loadError || '暂无记录' }}</span>
         </DetailTabStatusPanel>
       </template>
     </DetailTabOverviewShell>
@@ -121,7 +121,7 @@
             <span v-else class="muted-text">-</span>
           </template>
           <template #empty>
-            <a-empty description="暂无操作记录" />
+            <a-empty :description="loadError || '暂无操作记录'" />
           </template>
         </a-table>
       </div>
@@ -230,6 +230,7 @@ const props = defineProps({
 })
 
 const loading = ref(false)
+const loadError = ref('')
 const items = ref([])
 const localKind = ref(props.resourceKind || undefined)
 const pagination = reactive({
@@ -332,10 +333,12 @@ const loadData = async () => {
     const resp = await API.flow.EventList(buildParams())
     items.value = resp?.items || []
     pagination.total = Number(resp?.total || 0)
+    loadError.value = ''
     await resolveEventOperatorLabels(items.value)
   } catch {
     items.value = []
     pagination.total = 0
+    loadError.value = '操作记录没加载出来'
   } finally {
     loading.value = false
   }

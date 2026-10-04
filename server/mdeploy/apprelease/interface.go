@@ -31,6 +31,8 @@ type Service interface {
 	SetStageTracks(context.Context, *SetStageTracksRequest) (*ApplicationRelease, error)
 	DecideStageTrack(context.Context, *DecideStageTrackRequest) (*ApplicationRelease, error)
 	RunStageTrack(context.Context, *RunStageTrackRequest) (*ApplicationRelease, error)
+	AttachTrackReport(context.Context, *AttachTrackReportRequest) (*ApplicationRelease, error)
+	TrackReportFileURL(context.Context, *TrackReportFileURLRequest) (*TrackReportFileURLResponse, error)
 	AdmitStage(context.Context, *AdmitStageRequest) (*ApplicationRelease, error)
 	RejectStageAdmission(context.Context, *RejectStageAdmissionRequest) (*ApplicationRelease, error)
 	RequestAdmission(context.Context, *RequestAdmissionRequest) (*ApplicationRelease, error)
@@ -472,9 +474,41 @@ type RunStageTrackRequest struct {
 	StageKey             string `json:"stage_key" validate:"required"`
 	TrackKey             string `json:"track_key" validate:"required"`
 	Phase                string `json:"phase,omitempty"`
-	// Rerun 再跑一次。已通过、并且已经有本阶段证据时，普通运行会直接沿用证据；显式重跑会新开插件任务。
-	Rerun    bool   `json:"rerun,omitempty"`
+	// Rerun 再跑一次。本阶段这条运行已经通过时，普通运行不会再克隆；显式重跑会新开插件任务。
+	Rerun bool `json:"rerun,omitempty"`
+	// Subject 只重跑这一个主体。空则按整条轨。
+	Subject  string `json:"subject,omitempty"`
 	Operator string `json:"-"`
+}
+
+// AttachTrackReportRequest 套件插件把这一次运行的报告写回发版单。不写制品证据。
+type AttachTrackReportRequest struct {
+	Namespace      string            `json:"namespace"`
+	PipelineTaskId string            `json:"pipeline_task_id"`
+	Summary        string            `json:"summary,omitempty"`
+	RawRef         string            `json:"raw_ref,omitempty"`
+	TargetURL      string            `json:"target_url,omitempty"`
+	Cases          []TrackReportCase `json:"cases,omitempty"`
+}
+
+func (r *AttachTrackReportRequest) Validate() error {
+	if r == nil || strings.TrimSpace(r.PipelineTaskId) == "" {
+		return exception.NewBadRequest("pipeline_task_id is required")
+	}
+	return nil
+}
+
+// TrackReportFileURLRequest 打开这一次运行上的报告文件。
+type TrackReportFileURLRequest struct {
+	ApplicationReleaseId string `json:"application_release_id"`
+	Namespace            string `json:"namespace"`
+	PipelineTaskId       string `json:"pipeline_task_id"`
+}
+
+// TrackReportFileURLResponse 报告文件的短时地址。
+type TrackReportFileURLResponse struct {
+	URL    string `json:"url"`
+	RawRef string `json:"raw_ref"`
 }
 
 func (r *RunStageTrackRequest) Validate() error {

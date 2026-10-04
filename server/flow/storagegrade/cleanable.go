@@ -6,14 +6,30 @@ import (
 	"time"
 )
 
+// StockCutoffs 各可清理等级的过期时间点。零值表示该等级不按时间清理。
+type StockCutoffs struct {
+	Low    time.Time
+	Medium time.Time
+	High   time.Time
+}
+
+// PriorityCount 某一存储等级的现存与已过期数量。已过期口径与 PurgeBatch 相同。
+type PriorityCount struct {
+	Priority StoragePriority
+	Total    int64
+	Expired  int64
+}
+
 // Cleanable 可按存储等级批量清理的资源。
 type Cleanable interface {
 	ResourceKind() string
 	PurgeBatch(ctx context.Context, priority StoragePriority, olderThan time.Time, limit int) (int64, error)
+	// Stock 按等级统计现存与已过期。已过期必须沿用 PurgeBatch 的过滤（结束状态、时间列）。
+	Stock(ctx context.Context, cutoffs StockCutoffs) ([]PriorityCount, error)
 }
 
 var (
-	regMu     sync.RWMutex
+	regMu      sync.RWMutex
 	cleanables []Cleanable
 )
 
@@ -43,12 +59,12 @@ type RetentionLevel struct {
 
 // RetentionConfig 全局存储等级清理配置。
 type RetentionConfig struct {
-	Low       RetentionLevel `json:"low" description:"low"`
-	Medium    RetentionLevel `json:"medium" description:"medium"`
-	High      RetentionLevel `json:"high" description:"high"`
-	Permanent RetentionLevel `json:"permanent" description:"permanent"`
-	PurgeCron  string `json:"purge_cron" description:"purge cron"`
-	PurgeBatch int    `json:"purge_batch" description:"purge batch"`
+	Low        RetentionLevel `json:"low" description:"low"`
+	Medium     RetentionLevel `json:"medium" description:"medium"`
+	High       RetentionLevel `json:"high" description:"high"`
+	Permanent  RetentionLevel `json:"permanent" description:"permanent"`
+	PurgeCron  string         `json:"purge_cron" description:"purge cron"`
+	PurgeBatch int            `json:"purge_batch" description:"purge batch"`
 }
 
 const ConfigKeyStorageRetention = "storage.retention"

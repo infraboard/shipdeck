@@ -1,6 +1,9 @@
 package apprelease
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 const SuiteVerifyJobName = "suite_verify"
 
@@ -26,7 +29,7 @@ type SuiteCheckout struct {
 // ownRepo 为所属应用仓库。artifactSHA / artifactRef 来自制品质。locationRef 已填则钉住。
 func ResolveSuiteCheckout(kind, locationRepo, locationPath, locationRef, ownRepo, artifactSHA, artifactRef, appBranch string) SuiteCheckout {
 	repo := strings.TrimSpace(locationRepo)
-	external := repo != "" && repo != strings.TrimSpace(ownRepo)
+	external := SuiteRepoExternal(repo, ownRepo)
 	if repo == "" {
 		repo = strings.TrimSpace(ownRepo)
 	}
@@ -87,6 +90,53 @@ func VerifyAccountEnvType(envType string) string {
 	default:
 		return "test"
 	}
+}
+
+// NormalizeSuiteRepo 用来判断两个地址是不是同一个仓库。去掉末尾斜杠和 .git，不改克隆时用的原文。
+func NormalizeSuiteRepo(raw string) string {
+	s := strings.TrimSpace(raw)
+	s = strings.TrimRight(s, "/")
+	if strings.HasSuffix(strings.ToLower(s), ".git") {
+		s = s[:len(s)-4]
+	}
+	return strings.ToLower(s)
+}
+
+// SuiteRepoExternal 位置上写了仓库，且和所属应用不是同一个地址。空仓库表示就在应用仓库里。
+func SuiteRepoExternal(locationRepo, ownRepo string) bool {
+	repo := strings.TrimSpace(locationRepo)
+	if repo == "" {
+		return false
+	}
+	return NormalizeSuiteRepo(repo) != NormalizeSuiteRepo(ownRepo)
+}
+
+// ExternalSuiteGroupKey 同一阶段、同一条轨里，外部仓库按地址、目录和钉住的 ref 合并成一次运行。
+func ExternalSuiteGroupKey(repo, path, ref string) string {
+	return strings.Join([]string{
+		NormalizeSuiteRepo(repo),
+		strings.Trim(strings.TrimSpace(path), "/"),
+		strings.TrimSpace(ref),
+	}, "\n")
+}
+
+// ExternalSuiteSubjectKey 外部套件这一次运行的主体名。同一地址得到同一个名字，方便再次运行对上上一轮。
+func ExternalSuiteSubjectKey(repo, path, ref string) string {
+	base := NormalizeSuiteRepo(repo)
+	if i := strings.LastIndex(base, "/"); i >= 0 {
+		base = base[i+1:]
+	}
+	if base == "" {
+		base = "suite"
+	}
+	parts := []string{"ext", base}
+	if p := strings.Trim(strings.TrimSpace(path), "/"); p != "" && p != "." {
+		parts = append(parts, strings.ReplaceAll(p, "/", "-"))
+	}
+	if r := strings.TrimSpace(ref); r != "" {
+		parts = append(parts, r)
+	}
+	return strings.Join(parts, ":")
 }
 
 // TrackSuiteOwner 功能、接口在服务上；端到端、集成、压测、安全在应用上。
@@ -205,6 +255,14 @@ func MiscKindForTrack(trackKey string) string {
 	}
 }
 
+func finishTrackRun(run *TrackRun) {
+	if run == nil || run.FinishedAt != nil {
+		return
+	}
+	now := time.Now()
+	run.FinishedAt = &now
+}
+
 // SettleRunningRun 把还在跑的记录收成通过或失败。任务还没结束、也还没有本阶段证据时保持 running。
 func SettleRunningRun(run TrackRun, taskComplete, taskOK bool, evidenceNote, failNote string) (TrackRun, bool) {
 	if run.Status != "running" {
@@ -213,6 +271,7 @@ func SettleRunningRun(run TrackRun, taskComplete, taskOK bool, evidenceNote, fai
 	if note := strings.TrimSpace(evidenceNote); note != "" {
 		run.Status = "passed"
 		run.Note = note
+		finishTrackRun(&run)
 		return run, true
 	}
 	if !taskComplete {
@@ -221,9 +280,11 @@ func SettleRunningRun(run TrackRun, taskComplete, taskOK bool, evidenceNote, fai
 	if MissingVerifyCommand(failNote) {
 		run.Status = "not_run"
 		run.Note = NoteMissingCommand
+		finishTrackRun(&run)
 		return run, true
 	}
 	run.Status = "failed"
+	finishTrackRun(&run)
 	note := ShortVerifyNote(failNote)
 	if note == "" {
 		if taskOK {

@@ -26,22 +26,7 @@ func (i *ServiceInstanceServiceImpl) syncK8sPods(ctx context.Context, unit *depl
 	}
 	defer cli.Close()
 
-	ns := strings.TrimSpace(unit.Target.K8sNamespace)
-	if ns == "" {
-		ns = "default"
-	}
-	labelSelector := ""
-	if unit.WorkloadSpec.KindSpec != nil {
-		if v, ok := unit.WorkloadSpec.KindSpec["label_selector"].(string); ok {
-			labelSelector = strings.TrimSpace(v)
-		}
-	}
-	deployName := unit.Name
-	if unit.WorkloadSpec.KindSpec != nil {
-		if v, ok := unit.WorkloadSpec.KindSpec["deployment_name"].(string); ok && strings.TrimSpace(v) != "" {
-			deployName = strings.TrimSpace(v)
-		}
-	}
+	ns, deployName, labelSelector := k8sWorkloadRef(unit)
 
 	pods, err := cli.ListPodsByDeployment(ctx, ns, deployName, labelSelector)
 	if err != nil {
@@ -80,7 +65,7 @@ func (i *ServiceInstanceServiceImpl) syncK8sPods(ctx context.Context, unit *depl
 				Phase:   pod.Phase,
 				Message: podStatusMessage(pod),
 				Extras: map[string]string{
-					"source":           "k8s_sync",
+					"source":            "k8s_sync",
 					"container_waiting": pod.ContainerWaiting,
 				},
 			},
@@ -111,6 +96,62 @@ func (i *ServiceInstanceServiceImpl) syncK8sPods(ctx context.Context, unit *depl
 		}
 	}
 	return len(pods), nil
+}
+
+// reconcileK8sDesiredReplicas 把单元 Desired 推回集群 Deployment.spec.replicas。
+// 平台曾只改 Desired 未落集群时，会出现 Ready 3 / Desired 0，蓝绿门禁永久卡住。
+func (i *ServiceInstanceServiceImpl) reconcileK8sDesiredReplicas(ctx context.Context, unit *deployunit.DeployUnit, desired int) error {
+	if unit == nil || desired < 0 {
+		return nil
+	}
+	endpoint, cred, err := resolveRuntimeCredential(ctx, unit)
+	if err != nil {
+		return err
+	}
+	if len(cred) == 0 {
+		return fmt.Errorf("kubernetes 设施凭证为空")
+	}
+	cli, err := kube.NewClientFromCredential(endpoint, cred)
+	if err != nil {
+		return err
+	}
+	defer cli.Close()
+
+	ns, deployName, labelSelector := k8sWorkloadRef(unit)
+	obs, err := cli.ObserveDeployment(ctx, ns, deployName, labelSelector)
+	if err != nil {
+		return err
+	}
+	if obs == nil || !obs.Found {
+		return nil
+	}
+	if int(obs.DesiredReplicas) == desired {
+		return nil
+	}
+	i.log.Info().
+		Str("deploy_unit_id", unit.Id).
+		Str("deployment", deployName).
+		Int32("cluster_desired", obs.DesiredReplicas).
+		Int("unit_desired", desired).
+		Msg("reconcile k8s desired replicas to unit desired")
+	return cli.ScaleDeployment(ctx, ns, deployName, int32(desired))
+}
+
+func k8sWorkloadRef(unit *deployunit.DeployUnit) (ns, deployName, labelSelector string) {
+	ns = strings.TrimSpace(unit.Target.K8sNamespace)
+	if ns == "" {
+		ns = "default"
+	}
+	deployName = unit.Name
+	if unit.WorkloadSpec.KindSpec != nil {
+		if v, ok := unit.WorkloadSpec.KindSpec["label_selector"].(string); ok {
+			labelSelector = strings.TrimSpace(v)
+		}
+		if v, ok := unit.WorkloadSpec.KindSpec["deployment_name"].(string); ok && strings.TrimSpace(v) != "" {
+			deployName = strings.TrimSpace(v)
+		}
+	}
+	return ns, deployName, labelSelector
 }
 
 func mapPodStatus(pod kube.Pod) serviceinstance.INSTANCE_STATUS {

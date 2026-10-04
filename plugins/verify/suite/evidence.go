@@ -134,6 +134,62 @@ func subjectsOf(p runParams) []evidenceSubject {
 	}}
 }
 
+func postTrackReport(p runParams, exitCode int, summary, rawRef string, cases []suiteCase) error {
+	if strings.TrimSpace(p.PipelineTaskID) == "" || strings.TrimSpace(p.ServerURL) == "" {
+		return fmt.Errorf("pipeline_task_id and server_url are required")
+	}
+	body := map[string]any{
+		"namespace":        p.Namespace,
+		"pipeline_task_id": p.PipelineTaskID,
+		"summary":          summary,
+		"raw_ref":          rawRef,
+		"target_url":       p.TargetURL,
+		"cases":            reportCases(cases),
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	url := strings.TrimRight(p.ServerURL, "/") + "/api/devops-server/v1/application_release/track-runs/report"
+	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(raw))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if p.APIToken != "" {
+		req.Header.Set("Authorization", "Bearer "+p.APIToken)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return fmt.Errorf("track report %s: %s", resp.Status, strings.TrimSpace(string(b)))
+	}
+	return nil
+}
+
+func reportCases(cases []suiteCase) []map[string]any {
+	if len(cases) > 40 {
+		cases = cases[:40]
+	}
+	out := make([]map[string]any, 0, len(cases))
+	for _, item := range cases {
+		out = append(out, map[string]any{
+			"name":   item.Name,
+			"method": item.Method,
+			"url":    item.URL,
+			"expect": item.Expect,
+			"actual": item.Actual,
+			"passed": item.Passed,
+			"detail": oneLine(item.Detail, 160),
+		})
+	}
+	return out
+}
+
 func postEvidence(serverURL, token string, body EvidenceBody) error {
 	raw, err := json.Marshal(body)
 	if err != nil {

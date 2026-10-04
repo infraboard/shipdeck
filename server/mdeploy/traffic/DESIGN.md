@@ -183,6 +183,8 @@ APISIX 先匹配路由，再跑插件。白名单插件在 rewrite 里才盖上 
 
 本地演示若把 `backend_ref` 配成 `host.docker.internal:<kubectl port-forward>`：转发进程随 Pod/缩容断开后必 502——这不是蓝绿门禁 bug，而是 **backend_ref 不是稳定入口**。生产 / 长期演示请改用集群内 Service DNS（网关同集群）或 NodePort/LB。
 
+**本仓库本地（Docker APISIX + Docker Desktop k8s）推荐 NodePort**：网关在 compose 容器里解析不了 `*.svc.cluster.local`，把各槽 Service 改成 NodePort，`backend_ref=host.docker.internal:<nodePort>`。一键脚本：[`server/scripts/demo-backend-nodeport.sh`](../../scripts/demo-backend-nodeport.sh)（patch svc + 更新部署单元；无需再对业务槽 port-forward）。
+
 平台进程在宿主机上探测 `host.docker.internal` 时，这个名字经常解析不了，端口转发实际听在 `127.0.0.1`。探测失败会再试同一端口的 `127.0.0.1`，写给网关的地址仍是 `host.docker.internal`。已有 Upstream 只去掉账本里已经没有的节点，并保留其余节点的权重。留下一个解析失败的旧节点时，APISIX 会在每次请求里解析全部节点，DNS 失败会把这次请求拖到客户端超时。
 
 ---

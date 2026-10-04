@@ -150,10 +150,7 @@ func (i *ReleaseSessionServiceImpl) assertNoActiveSessionOnServiceScope(
 	if serviceID == "" || environmentID == "" {
 		return nil
 	}
-	active := []string{
-		string(releasesession.SESSION_STATUS_OPEN),
-		string(releasesession.SESSION_STATUS_AWAITING_USER),
-	}
+	active := releasesession.ActiveStatusStrings()
 	var count int64
 	q := datasource.DBFromCtx(ctx).Model(&releasesession.ReleaseSession{}).
 		Where("service_id = ? AND environment_id = ? AND session_type = ?", serviceID, environmentID, sessionType).

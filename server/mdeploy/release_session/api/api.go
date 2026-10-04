@@ -197,6 +197,19 @@ func (h *ReleaseSessionRestfulApiHandler) Init() error {
 		Writes(releasesession.ReleaseSession{}).
 		Returns(200, "OK", releasesession.ReleaseSession{}))
 
+	ws.Route(ws.POST("/{id}/rollback").To(h.RollbackReleaseSession).
+		Doc("办结后回滚到开场基线").
+		Notes("completed / rollback_failed 会话回到本场开场基线。需 release:write；换版步走单元回滚同一套门禁。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
+		Param(restful.PathParameter("id", "发布会话 Id")).
+		Reads(releasesession.RollbackReleaseSessionRequest{}).
+		Writes(releasesession.ReleaseSession{}).
+		Returns(200, "OK", releasesession.ReleaseSession{}))
+
 	return nil
 }
 

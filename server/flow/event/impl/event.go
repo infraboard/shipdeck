@@ -3,6 +3,7 @@ package impl
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -12,6 +13,9 @@ import (
 	"github.com/infraboard/mcube/v2/types"
 	"gorm.io/gorm"
 )
+
+// labelKeyPattern 只允许写入查询表达式的标签名。值仍然走参数，避免拼进 SQL。
+var labelKeyPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,63}$`)
 
 // AddEventSync 同步批量写入事件。
 func (i *EventServiceImpl) AddEventSync(ctx context.Context, specs ...*event.EventSpec) (*types.Set[*event.Event], error) {
@@ -32,6 +36,7 @@ func (i *EventServiceImpl) AddEventSync(ctx context.Context, specs ...*event.Eve
 		if spec.Meta == nil {
 			spec.Meta = map[string]string{}
 		}
+		spec.SyncIndexedLabels()
 		items = append(items, event.NewEvent(*spec))
 	}
 	if len(items) == 0 {
@@ -83,7 +88,7 @@ func (i *EventServiceImpl) QueryEvent(ctx context.Context, in *event.QueryEventR
 		}
 		in.ResourceKind = ""
 		var err error
-		query, err = applySpaceAuditScope(query, dialect, spaceCode, nsID, kindFilter)
+		query, err = applySpaceAuditScope(query, spaceCode, nsID, kindFilter)
 		if err != nil {
 			return nil, err
 		}
@@ -131,14 +136,15 @@ func (i *EventServiceImpl) QueryEvent(ctx context.Context, in *event.QueryEventR
 		if operatorFilter != "" && k == event.LabelOperator {
 			continue
 		}
-		switch dialect {
-		case "postgres":
-			query = query.Where("label->>? = ?", k, v)
-		case "mysql", "sqlite":
-			query = query.Where("JSON_UNQUOTE(JSON_EXTRACT(label, ?)) = ?", "$."+k, v)
-		default:
-			return nil, fmt.Errorf("unsupported dialect for label filter: %s", dialect)
+		if col, ok := event.IndexedLabelColumn(k); ok {
+			query = query.Where(col+" = ?", event.ClipIndexedID(v))
+			continue
 		}
+		expr, args, err := labelEqualsExpr(dialect, k, v)
+		if err != nil {
+			return nil, err
+		}
+		query = query.Where(expr, args...)
 	}
 
 	orderBy := in.OrderBy
@@ -163,9 +169,23 @@ func (i *EventServiceImpl) QueryEvent(ctx context.Context, in *event.QueryEventR
 	return set, nil
 }
 
+func labelEqualsExpr(dialect, key, value string) (string, []any, error) {
+	if !labelKeyPattern.MatchString(key) {
+		return "", nil, fmt.Errorf("invalid event label key %q", key)
+	}
+	switch dialect {
+	case "postgres":
+		return "label->>? = ?", []any{key, value}, nil
+	case "mysql", "sqlite":
+		return fmt.Sprintf("JSON_UNQUOTE(JSON_EXTRACT(label, '$.%s')) = ?", key), []any{value}, nil
+	default:
+		return "", nil, fmt.Errorf("unsupported dialect for label filter: %s", dialect)
+	}
+}
+
 func applySpaceAuditScope(
 	query *gorm.DB,
-	dialect, spaceCode, nsID, kindFilter string,
+	spaceCode, nsID, kindFilter string,
 ) (*gorm.DB, error) {
 	bizKinds := event.SpaceAuditBizResourceKinds()
 	sysNS := event.GlobalAuditNamespace()
@@ -176,28 +196,15 @@ func applySpaceAuditScope(
 		return query.Where("1 = 0"), nil
 	}
 
-	labelNSExpr := func() (string, []any, error) {
-		switch dialect {
-		case "postgres":
-			return "label->>? = ?", []any{event.LabelNamespaceID, nsID}, nil
-		case "mysql", "sqlite":
-			return "JSON_UNQUOTE(JSON_EXTRACT(label, ?)) = ?", []any{"$." + event.LabelNamespaceID, nsID}, nil
-		default:
-			return "", nil, fmt.Errorf("unsupported dialect for space audit: %s", dialect)
-		}
-	}
-
 	switch {
 	case wantNS && !wantBiz:
 		if nsID == "" {
 			return query.Where("1 = 0"), nil
 		}
-		expr, args, err := labelNSExpr()
-		if err != nil {
-			return nil, err
-		}
-		all := append([]any{sysNS, event.ResourceKindNamespace}, args...)
-		return query.Where("namespace = ? AND resource_kind = ? AND "+expr, all...), nil
+		return query.Where(
+			"namespace = ? AND resource_kind = ? AND namespace_id = ?",
+			sysNS, event.ResourceKindNamespace, event.ClipIndexedID(nsID),
+		), nil
 	case !wantNS && wantBiz:
 		if kindFilter != "" {
 			return query.Where("namespace = ? AND resource_kind = ?", spaceCode, kindFilter), nil
@@ -209,12 +216,8 @@ func applySpaceAuditScope(
 		if nsID == "" {
 			return query.Where(bizClause, bizArgs...), nil
 		}
-		expr, args, err := labelNSExpr()
-		if err != nil {
-			return nil, err
-		}
-		nsClause := "namespace = ? AND resource_kind = ? AND " + expr
-		nsArgs := append([]any{sysNS, event.ResourceKindNamespace}, args...)
+		nsClause := "namespace = ? AND resource_kind = ? AND namespace_id = ?"
+		nsArgs := []any{sysNS, event.ResourceKindNamespace, event.ClipIndexedID(nsID)}
 		return query.Where("("+nsClause+") OR ("+bizClause+")", append(nsArgs, bizArgs...)...), nil
 	}
 }

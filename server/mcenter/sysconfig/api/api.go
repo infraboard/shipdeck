@@ -52,14 +52,24 @@ func (h *SysConfigRestfulApiHandler) Init() error {
 		Writes(storagegrade.RetentionConfig{}).
 		Returns(200, "OK", storagegrade.RetentionConfig{}))
 
-	ws.Route(ws.POST("/storage_retention/purge").To(h.RunStoragePurge).
-		Doc("立即执行一轮数据保留清理").
-		Notes("立即执行一轮数据保留清理。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+	ws.Route(ws.GET("/storage_retention/stock").To(h.GetStorageStock).
+		Doc("当前数据存量").
+		Notes("按数据种类与存储等级统计现存条数，以及按当前保留策略已过期、清理时会删除的条数。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMcenterSysconfigManage)).
-		Writes(storagegrade.PurgeResult{}).
-		Returns(200, "OK", storagegrade.PurgeResult{}))
+		Writes(storagegrade.StockReport{}).
+		Returns(200, "OK", storagegrade.StockReport{}))
+
+	ws.Route(ws.POST("/storage_retention/purge").To(h.RunStoragePurge).
+		Doc("立即按保留策略清理过期数据").
+		Notes("请求马上返回。积压多时在后台按单批上限连续删除，直到没有过期数据；结果写入清理记录。已有清理在进行时返回冲突。需鉴权并具备对应权限（见 x-perm）。默认不对 API Key 开放，请使用用户会话或 PAT（若策略允许）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMcenterSysconfigManage)).
+		Consumes(restful.MIME_JSON).
+		Writes(storagegrade.PurgeAccepted{}).
+		Returns(200, "OK", storagegrade.PurgeAccepted{}))
 
 	return nil
 }
@@ -91,15 +101,26 @@ func (h *SysConfigRestfulApiHandler) UpdateStorageRetention(r *restful.Request, 
 	response.Success(w, cfg)
 }
 
+func (h *SysConfigRestfulApiHandler) GetStorageStock(r *restful.Request, w *restful.Response) {
+	report, err := storagegrade.CollectStock(r.Request.Context())
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, report)
+}
+
 func (h *SysConfigRestfulApiHandler) RunStoragePurge(r *restful.Request, w *restful.Response) {
 	operator := "admin"
 	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil && tk.UserName != "" {
 		operator = tk.UserName
 	}
-	res, err := storagegradeimpl.PurgeOnce(r.Request.Context(), operator)
-	if err != nil {
+	if err := storagegradeimpl.StartPurge(operator); err != nil {
 		response.Failed(w, err)
 		return
 	}
-	response.Success(w, res)
+	response.Success(w, &storagegrade.PurgeAccepted{
+		Accepted: true,
+		Message:  "已开始清理。数据多时会分批删完，结果记在清理记录",
+	})
 }

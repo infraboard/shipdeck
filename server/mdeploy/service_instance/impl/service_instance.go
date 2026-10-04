@@ -38,11 +38,16 @@ func (i *ServiceInstanceServiceImpl) SyncServiceInstances(ctx context.Context, i
 	if unit.WorkloadSpec.Replicas != nil && *unit.WorkloadSpec.Replicas >= 0 {
 		desired = *unit.WorkloadSpec.Replicas
 	}
-	// Desired 以部署单元期望为准（含 0=已缩空）；禁止用 Pod 数回写 Desired，否则缩容未完成时会把期望抬回去。
+	// Desired 以部署单元期望为准（含 0=已缩空）；禁止用 Pod 数回写 Desired。
+	// 若集群 Deployment.spec.replicas 与期望漂移，先把期望推回集群再采 Ready，
+	// 否则会出现 Ready 3 / Desired 0 卡死蓝绿门禁，「同步运行态」也解不开。
 
 	kind := defaultInstanceKind(unit)
 	syncedLive := false
 	if unit.Platform == deployunit.PLATFORM_K8S {
+		if rerr := i.reconcileK8sDesiredReplicas(ctx, unit, desired); rerr != nil {
+			i.log.Warn().Err(rerr).Str("deploy_unit_id", unit.Id).Msg("reconcile k8s desired replicas failed")
+		}
 		if n, serr := i.syncK8sPods(ctx, unit); serr != nil {
 			i.log.Warn().Msgf("k8s live sync failed, fallback placeholders: %s", serr)
 		} else if n > 0 {

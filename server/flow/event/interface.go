@@ -42,7 +42,7 @@ type QueryEventRequest struct {
 	// StartTime / EndTime 按事件时间过滤（RFC3339，含端点）
 	StartTime string `json:"start_time" form:"start_time" description:"StartTime / EndTime 按事件时间过滤（RFC3339，含端点）"`
 	EndTime   string `json:"end_time" form:"end_time"`
-	// 便捷过滤（写入 label 查询）
+	// 便捷过滤。详情页常用的 Id 查独立列，其余仍查 label。
 	BlueprintID     string `json:"blueprint_id" form:"blueprint_id" description:"便捷过滤（写入 label 查询）"`
 	PipelineTaskID  string `json:"pipeline_task_id" form:"pipeline_task_id" description:"流水线运行 Id"`
 	TaskID          string `json:"task_id" form:"task_id" description:"task Id"`

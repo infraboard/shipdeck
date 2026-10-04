@@ -189,6 +189,20 @@ func buildImage(ref, tag string) string {
 	return ref + sep + tag
 }
 
+// ArtifactRepository 从制品 URI / 短 repository 得到带 registry 的仓库路径（无 tag/digest）。
+// 优先 URI：手动登记常把 repository 写成 demo-shop-api，真正可拉的是 127.0.0.1:5001/demo-shop-api。
+func ArtifactRepository(uri, repository string) string {
+	uri = strings.TrimSpace(uri)
+	repository = strings.TrimSpace(repository)
+	if uri != "" {
+		if repo := imageRepository(uri, ""); repo != "" {
+			return repo
+		}
+		return uri
+	}
+	return repository
+}
+
 // PinnedImage 优先用钉住的 digest 拼 repo@sha256:…，避免回滚只滚可移动 tag。
 func PinnedImage(ref, tag, digest string) string {
 	digest = normalizeImageDigest(digest)

@@ -339,10 +339,10 @@ const FLOW_API = {
     return client.delete(`/api/devops-server/v1/application/${appId}/services/${serviceId}`)
   },
   EventCatalog: () => {
-    return client.get('/api/devops-server/v1/pipeline_events/catalog')
+    return client.get('/api/devops-server/v1/pipeline_events/catalog', { skipErrorMessage: true })
   },
   EventList: (params) => {
-    return client.get('/api/devops-server/v1/pipeline_events', { params })
+    return client.get('/api/devops-server/v1/pipeline_events', { params, skipErrorMessage: true })
   },
   ArtifactCatalog: () => client.get('/api/devops-server/v1/artifact/catalog'),
   ArtifactAnalytics: (params) =>

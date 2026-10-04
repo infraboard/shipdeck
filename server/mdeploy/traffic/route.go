@@ -230,6 +230,11 @@ func BuildWeightSplit(units []*deployunit.DeployUnit, weightPercent int) map[str
 	return out
 }
 
+// FindMultiSlotCanaryPair 金丝雀泳道约定：slot_a=stable，slot_b=canary。
+func FindMultiSlotCanaryPair(units []*deployunit.DeployUnit) (stable, canary *deployunit.DeployUnit) {
+	return findMultiSlotCanaryPair(units)
+}
+
 // findMultiSlotCanaryPair 金丝雀泳道约定：slot_a=stable，slot_b=canary。
 func findMultiSlotCanaryPair(units []*deployunit.DeployUnit) (stable, canary *deployunit.DeployUnit) {
 	for _, u := range units {

@@ -5,7 +5,7 @@
   "category": "test",
   "is_public": true,
   "runner_type": "docker_runner",
-  "description": "按应用或服务上的套件位置克隆仓库，只执行 .shipdeck/verify.yaml 里的命令，并把结果写成制品证据",
+  "description": "按应用或服务上的套件位置克隆仓库，只执行 .shipdeck/verify.yaml 里的命令，并把报告写回发版单这一次运行",
   "readme": "见 plugins/verify/suite/README.md。不要在入参里传 command。",
   "runner_spec": [
     {

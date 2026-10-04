@@ -57,7 +57,7 @@
                 field="default_session_type"
                 :rules="[{ required: true, message: '请选择会话类型' }]"
               >
-                <a-select v-model="form.default_session_type" placeholder="canary / gray / 蓝绿">
+                <a-select v-model="form.default_session_type" placeholder="金丝雀 / 蓝绿">
                   <a-option
                     v-for="opt in sessionTypeOptions"
                     :key="opt.value"

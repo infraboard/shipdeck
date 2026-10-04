@@ -109,6 +109,13 @@ func (i *ApplicationReleaseServiceImpl) runAutoBatchRemediation(
 			anyFailed = true
 			continue
 		}
+		if handled, herr := i.tryRemediationViaSession(ctx, rem, m, operator); handled {
+			if herr != nil {
+				anyFailed = true
+			}
+			continue
+		}
+		// 无本场可转调会话：单元 Diff 分叉
 		hasDiff, err := remediationHasVersionDiff(ctx, rem.Namespace, baseline)
 		if err != nil {
 			m.Status = apprelease.MEMBER_REMEDIATION_FAILED
@@ -157,16 +164,47 @@ func (i *ApplicationReleaseServiceImpl) runAutoBatchRemediation(
 			CreateBy:  operator,
 		})
 		if err != nil {
+			// 可能已有同基线回滚在飞/已成功：挂上部署 Id，交给读时对账，避免「部署成功、补救仍失败」
+			if d := i.findBaselineRollbackDeploy(ctx, rem, m); d != nil {
+				m.ServiceDeployId = d.Id
+				if next, ok := memberStatusFromRollbackDeploy(d); ok {
+					m.Status = next
+					if next == apprelease.MEMBER_REMEDIATION_DONE || next == apprelease.MEMBER_REMEDIATION_ROLLING {
+						continue
+					}
+				}
+			}
 			m.Status = apprelease.MEMBER_REMEDIATION_FAILED
 			anyFailed = true
 			continue
 		}
 		m.ServiceDeployId = deploy.Id
-		m.Status = apprelease.MEMBER_REMEDIATION_DONE
+		if next, ok := memberStatusFromRollbackDeploy(deploy); ok {
+			m.Status = next
+		} else {
+			m.Status = apprelease.MEMBER_REMEDIATION_ROLLING
+		}
+		if m.Status == apprelease.MEMBER_REMEDIATION_FAILED {
+			anyFailed = true
+		}
 	}
 	now := time.Now()
 	rem.UpdateAt = &now
-	if !anyFailed {
+	// 有进行中成员时不要标 completed；等读时对账或办结
+	allTerminal := true
+	for _, m := range rem.Members {
+		switch m.Status {
+		case apprelease.MEMBER_REMEDIATION_DONE,
+			apprelease.MEMBER_REMEDIATION_VERIFIED,
+			apprelease.MEMBER_REMEDIATION_SKIPPED:
+		case apprelease.MEMBER_REMEDIATION_FAILED:
+			anyFailed = true
+			allTerminal = false
+		default:
+			allTerminal = false
+		}
+	}
+	if !anyFailed && allTerminal {
 		rem.Status = apprelease.REMEDIATION_STATUS_COMPLETED
 	}
 	return i.saveRemediation(ctx, rem)
@@ -175,6 +213,16 @@ func (i *ApplicationReleaseServiceImpl) runAutoBatchRemediation(
 func remediationHasVersionDiff(ctx context.Context, namespace string, baseline *servicedeploy.ServiceDeploy) (bool, error) {
 	if baseline == nil {
 		return true, nil
+	}
+	// 多槽（金丝雀/蓝绿）时基线部署可能落在旁路槽；对账必须以接流槽线上制品为准。
+	sid := strings.TrimSpace(baseline.ServiceId)
+	env := strings.TrimSpace(baseline.EnvironmentId)
+	want := strings.TrimSpace(baseline.ArtifactId)
+	if sid != "" && env != "" && want != "" {
+		live := liveArtifactID(ctx, deployunit.GetService(), servicedeploy.GetService(), namespace, sid, env)
+		if live != "" {
+			return live != want, nil
+		}
 	}
 	q := servicedeploy.NewQueryServiceDeployRequest()
 	q.Namespace = namespace

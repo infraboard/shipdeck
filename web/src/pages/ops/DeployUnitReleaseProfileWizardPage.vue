@@ -64,7 +64,7 @@
                   {{
                     siblingCompleteMode
                       ? '已从详情/列表带入，无需更改。'
-                      : '与「新建发布会话」五种类型一致；将按类型自动创建对应数量与角色的部署单元。'
+                      : '选发布方式：直发 / 蓝绿 / 金丝雀 / 灰度档案 / 逐台。灰度与金丝雀分型，不互相改写。'
                   }}
                 </p>
               </div>
@@ -449,17 +449,10 @@ const sharedSlotNodeFields = computed(() => {
     case 'gray':
       fields = [
         {
-          role: 'slot_a',
-          label: 'slot_a 节点',
-          placeholder: '如 10.0.1.21:8080',
-          tooltip: '标准槽 A 的 APISIX upstream 节点',
-          extra,
-        },
-        {
-          role: 'slot_b',
-          label: 'slot_b 节点',
-          placeholder: '如 10.0.1.22:8080',
-          tooltip: '标准槽 B 的 APISIX upstream 节点',
+          role: 'gray',
+          label: '灰度验证槽节点',
+          placeholder: '如 10.0.1.31:8080',
+          tooltip: '持久灰度档案 APISIX upstream 节点',
           extra,
         },
       ]

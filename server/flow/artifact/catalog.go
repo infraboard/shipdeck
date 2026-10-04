@@ -47,12 +47,8 @@ func DefaultCatalog() *CatalogResponse {
 }
 
 func DeployVerifyKindOptions() []*catalog.Option {
-	return []*catalog.Option{
-		catalog.Opt("e2e", "端到端", catalog.Desc("认测试或集成环境的正式阶段、公网入口。不认预发和灰度")),
-		catalog.Opt("integration", "集成", catalog.Desc("认测试或集成环境的正式阶段、公网入口。不认预发和灰度")),
-		catalog.Opt("dast", "安全", catalog.Desc("环境侧 DAST。认测试或集成环境的正式阶段、公网入口")),
-		catalog.Opt("loadtest", "压测", catalog.Desc("只认有没有成功跑过。不把数字当成生产容量")),
-	}
+	// 验证轨报告在发版单阶段上。生产门禁不再提供这些可选项。
+	return nil
 }
 
 func EvalResultOptions() []*catalog.Option {

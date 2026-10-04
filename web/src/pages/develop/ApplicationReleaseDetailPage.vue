@@ -329,7 +329,12 @@
                       {{ applicationReleaseStageStatusLabel(s.status) }}
                     </a-tag>
                     <span class="stage-path-progress" :title="stageProgressTitle(s)">
-                      {{ stageProgress(s).completed }}/{{ stageProgress(s).total }}
+                      <template v-if="stageIsRollingBack(s)">
+                        {{ stageProgress(s).rolled_back }}/{{ stageProgress(s).total }}
+                      </template>
+                      <template v-else>
+                        {{ stageProgress(s).completed }}/{{ stageProgress(s).total }}
+                      </template>
                     </span>
                   </button>
                   <span v-if="idx < stages.length - 1" class="stage-path-arrow" aria-hidden="true">→</span>
@@ -555,33 +560,63 @@
                     </div>
                     <div class="stage-metric">
                       <div class="stage-metric-label">
-                        发布
-                        <HelpTip :text="FIELD_TIPS.execution" />
+                        <template v-if="stageIsRollingBack(record)">回滚</template>
+                        <template v-else>发布</template>
+                        <HelpTip :text="stageIsRollingBack(record) ? FIELD_TIPS.remediation : FIELD_TIPS.execution" />
                       </div>
                       <div class="stage-metric-value">
-                        <span
-                          class="stage-metric-count"
-                          :class="{
-                            'is-ok':
-                              stageProgress(record).completed === stageProgress(record).total &&
-                              stageProgress(record).total > 0,
-                          }"
-                        >
-                          {{ stageProgress(record).completed }}/{{ stageProgress(record).total }}
-                        </span>
-                        <span class="muted">已办结</span>
-                        <span
-                          v-if="stageProgress(record).rolled_back"
-                          class="muted"
-                        >
-                          · {{ stageProgress(record).rolled_back }} 已回滚
-                        </span>
-                        <span
-                          v-if="stageProgress(record).opened !== stageProgress(record).completed"
-                          class="muted"
-                        >
-                          · {{ stageProgress(record).opened }} 已开会话
-                        </span>
+                        <template v-if="stageIsRollingBack(record)">
+                          <span
+                            class="stage-metric-count"
+                            :class="{
+                              'is-ok':
+                                stageProgress(record).rolled_back === stageProgress(record).total &&
+                                stageProgress(record).total > 0 &&
+                                !stageProgress(record).rollback_failed &&
+                                !stageProgress(record).rolling,
+                              'is-warn':
+                                stageProgress(record).rolling > 0 ||
+                                stageProgress(record).rollback_failed > 0,
+                            }"
+                          >
+                            {{ stageProgress(record).rolled_back }}/{{ stageProgress(record).total }}
+                          </span>
+                          <span class="muted">已回滚</span>
+                          <span v-if="stageProgress(record).rolling" class="muted">
+                            · {{ stageProgress(record).rolling }} 进行中
+                          </span>
+                          <span v-if="stageProgress(record).rollback_failed" class="svc-sub is-danger">
+                            · {{ stageProgress(record).rollback_failed }} 失败
+                          </span>
+                          <span v-if="stageProgress(record).rollback_pending" class="muted">
+                            · {{ stageProgress(record).rollback_pending }} 待回滚
+                          </span>
+                        </template>
+                        <template v-else>
+                          <span
+                            class="stage-metric-count"
+                            :class="{
+                              'is-ok':
+                                stageProgress(record).completed === stageProgress(record).total &&
+                                stageProgress(record).total > 0,
+                            }"
+                          >
+                            {{ stageProgress(record).completed }}/{{ stageProgress(record).total }}
+                          </span>
+                          <span class="muted">已办结</span>
+                          <span
+                            v-if="stageIsRollingBack(record) && stageProgress(record).rolled_back"
+                            class="muted"
+                          >
+                            · {{ stageProgress(record).rolled_back }} 已回滚
+                          </span>
+                          <span
+                            v-if="stageProgress(record).opened !== stageProgress(record).completed"
+                            class="muted"
+                          >
+                            · {{ stageProgress(record).opened }} 已开会话
+                          </span>
+                        </template>
                         <router-link
                           v-if="promoteTaskId(record)"
                           class="primary-link"
@@ -723,19 +758,52 @@
                           {{ artifactHeadHint(record) }}
                         </span>
                       </div>
-                      <a-tooltip
-                        v-if="showLatestArtifacts(record)"
-                        content="把起点环境每个服务改成最新可用制品。已手选的会被盖掉，不会自动发布。后面的环境不再更换。"
-                      >
-                        <span class="latest-art-wrap">
-                          <a-button
-                            :loading="acting"
-                            @click="fillLatestArtifacts(record)"
+                      <div class="stage-services-head-actions">
+                        <template v-if="canCompleteRemediationOnStage(record)">
+                          <a-tag size="small" color="purple">
+                            {{ applicationReleaseRemediationModeLabel(remediation.mode) }}
+                          </a-tag>
+                          <a-tag
+                            size="small"
+                            :color="remediation.status === 'completed' ? 'green' : 'orangered'"
                           >
-                            用最新制品
-                          </a-button>
-                        </span>
-                      </a-tooltip>
+                            {{ applicationReleaseRemediationStatusLabel(remediation.status) }}
+                          </a-tag>
+                          <PermAction code="mdeploy.release:write">
+                            <template #default="{ disabled }">
+                              <a-tooltip
+                                :content="completeRemediationBlockReason(record) || '全部成员回滚办结后点此收口'"
+                                :disabled="!completeRemediationBlockReason(record) && !disabled"
+                              >
+                                <span>
+                                  <a-button
+                                    type="outline"
+                                    size="small"
+                                    :disabled="disabled || !!completeRemediationBlockReason(record)"
+                                    :loading="acting"
+                                    @click="doCompleteRemediation"
+                                  >
+                                    完成补救
+                                  </a-button>
+                                </span>
+                              </a-tooltip>
+                            </template>
+                          </PermAction>
+                        </template>
+                        <a-tooltip
+                          v-if="showLatestArtifacts(record)"
+                          content="把起点环境每个服务改成最新可用制品。已手选的会被盖掉，不会自动发布。后面的环境不再更换。"
+                        >
+                          <span class="latest-art-wrap">
+                            <a-button
+                              :loading="acting"
+                              @click="fillLatestArtifacts(record)"
+                            >
+                              用最新制品
+                            </a-button>
+                          </span>
+                        </a-tooltip>
+                      </div>
                     </div>
                     <div v-if="!stageServiceRows(record).length" class="stage-services-empty is-muted">
                       本发版单暂无成员服务
@@ -756,6 +824,10 @@
                             <th>
                               制品
                               <HelpTip :text="FIELD_TIPS.artifact" />
+                            </th>
+                            <th>
+                              部署单元
+                              <HelpTip :text="FIELD_TIPS.servingUnit" />
                             </th>
                             <th>
                               基线
@@ -810,7 +882,7 @@
                               <span v-else class="is-muted">未开</span>
                             </td>
                             <td class="col-release-status">
-                              <template v-if="isMemberRolledBack(row)">
+                              <template v-if="row.rem_observe && hasMemberRemediationFace(row)">
                                 <a-tag
                                   size="small"
                                   :color="applicationReleaseMemberRemediationStatusColor(row.remediation_status)"
@@ -820,16 +892,40 @@
                                 <div v-if="row.progress_hint" class="muted svc-sub">
                                   {{ row.progress_hint }}
                                 </div>
-                                <div v-if="row.rollback_deploy_id" class="svc-sub">
+                                <div
+                                  v-if="row.rem_version_diff === true"
+                                  class="svc-sub is-danger"
+                                >
+                                  相对基线有 Diff
+                                </div>
+                                <div
+                                  v-else-if="row.rem_version_diff === false"
+                                  class="svc-sub muted"
+                                >
+                                  相对基线无 Diff
+                                </div>
+                                <div v-if="row.rem_session_id" class="svc-sub">
                                   <router-link
                                     class="primary-link"
-                                    :to="serviceDeployDetailRoute(row.rollback_deploy_id)"
+                                    :to="releaseSessionDetailRoute(row.rem_session_id)"
                                   >
-                                    回滚部署 {{ shortId(row.rollback_deploy_id) }}
+                                    本场会话 {{ shortId(row.rem_session_id) }}
                                   </router-link>
                                 </div>
+                                <div
+                                  v-else-if="row.session_id && (row.remediation_status === 'failed' || row.remediation_status === 'rolling' || row.remediation_status === 'done' || row.remediation_status === 'verified')"
+                                  class="svc-sub"
+                                >
+                                  <router-link
+                                    class="primary-link"
+                                    :to="releaseSessionDetailRoute(row.session_id)"
+                                  >
+                                    本场会话 {{ shortId(row.session_id) }}
+                                  </router-link>
+                                  <span class="muted">（路径 B 不可用时走单元回滚）</span>
+                                </div>
                               </template>
-                              <template v-else-if="row.session_status">
+                              <template v-else-if="row.session_status && !(!row.rem_observe && isSessionPostRollbackFace(row.session_status))">
                                 <a-tag
                                   size="small"
                                   :color="releaseSessionStatusColor(row.session_status)"
@@ -848,7 +944,7 @@
                                   </router-link>
                                 </div>
                               </template>
-                              <template v-else-if="row.session_id">
+                              <template v-else-if="row.session_id && !isSessionPostRollbackFace(row.session_status)">
                                 <a-tag size="small" color="gold">已开会话</a-tag>
                                 <div class="svc-sub">
                                   <router-link
@@ -896,6 +992,31 @@
                                 </div>
                               </template>
                               <span v-else class="is-muted">未绑定</span>
+                            </td>
+                            <td class="col-serving">
+                              <template v-if="row.serving_units?.length">
+                                <div
+                                  v-for="u in row.serving_units"
+                                  :key="u.deploy_unit_id"
+                                  class="svc-sub serving-unit-row"
+                                >
+                                  <router-link
+                                    class="primary-link"
+                                    :to="{ name: 'DeployUnitDetail', params: { id: u.deploy_unit_id } }"
+                                  >
+                                    {{ u.name || shortId(u.deploy_unit_id) }}
+                                  </router-link>
+                                  <span v-if="u.slot_role" class="muted"> · {{ u.slot_role }}</span>
+                                  <a-tag
+                                    size="small"
+                                    :color="u.is_active ? 'green' : 'gray'"
+                                    class="serving-tag"
+                                  >
+                                    {{ u.is_active ? (u.weight_percent > 0 ? `接流 ${u.weight_percent}%` : '接流') : '旁路' }}
+                                  </a-tag>
+                                </div>
+                              </template>
+                              <span v-else class="is-muted">未登记</span>
                             </td>
                             <td>
                               <template v-if="row.baseline_ok">
@@ -963,14 +1084,21 @@
                                   :key="act.key"
                                 >
                                   <PermAction
-                                    code="mdeploy.release:write"
+                                    :code="act.perm || 'mdeploy.release:write'"
                                     :block-reason="act.blockReason"
                                   >
                                     <template #default="{ disabled }">
                                       <a-button
                                         type="text"
-                                        :disabled="disabled"
-                                        :loading="acting"
+                                        :disabled="
+                                          disabled ||
+                                          (!!actingRowKey &&
+                                            act.loadingKey &&
+                                            actingRowKey !== act.loadingKey)
+                                        "
+                                        :loading="
+                                          !!act.loadingKey && actingRowKey === act.loadingKey
+                                        "
                                         @click="act.run()"
                                       >
                                         {{ act.label }}
@@ -993,7 +1121,7 @@
                                       :key="act.key"
                                     >
                                       <PermAction
-                                        code="mdeploy.release:write"
+                                        :code="act.perm || 'mdeploy.release:write'"
                                         :block-reason="act.blockReason"
                                       >
                                         <template #default="{ disabled }">
@@ -1074,7 +1202,7 @@
                                 <div class="release-guide-concept">
                                   <span class="release-guide-concept-key">怎么用</span>
                                   <span class="release-guide-concept-val">
-                                    点「添加/配置验证轨」勾选检查项；做完后在行里点通过 / 跳过 / 失败
+                                    一行看结果、最近一次、报告和执行日志。多个服务的报告在「各次运行」里。人工改结论在「更多」里选通过、跳过或失败
                                   </span>
                                 </div>
                               </div>
@@ -1109,8 +1237,10 @@
                           <tr>
                             <th class="col-name">检查</th>
                             <th class="col-req">要求</th>
-                            <th class="col-status">状态</th>
-                            <th>说明</th>
+                            <th class="col-status">结果</th>
+                            <th class="col-when">最近一次</th>
+                            <th class="col-report">报告</th>
+                            <th class="col-process">过程</th>
                             <th class="col-ops">操作</th>
                           </tr>
                         </thead>
@@ -1132,80 +1262,111 @@
                                 {{ applicationReleaseTrackStatusLabel(t.status) }}
                               </a-tag>
                             </td>
-                            <td class="col-note">
-                              <div v-if="t.note">{{ t.note }}</div>
-                              <div v-if="latestRunText(t)" class="is-muted svc-sub">{{ latestRunText(t) }}</div>
-                              <span v-if="!t.note && !latestRunText(t)" class="is-muted">—</span>
+                            <td class="col-when">
+                              <div v-if="trackWhenText(t)">{{ trackWhenText(t) }}</div>
+                              <div v-if="trackFactText(t)" class="is-muted svc-sub">
+                                <button
+                                  v-if="runningTrackRuns(t).length > 1"
+                                  type="button"
+                                  class="track-running-link"
+                                  @click="openTrackReport(record, t)"
+                                >
+                                  {{ trackFactText(t) }}
+                                </button>
+                                <template v-else>{{ trackFactText(t) }}</template>
+                              </div>
+                              <span v-if="!trackWhenText(t) && !trackFactText(t)" class="is-muted">—</span>
+                            </td>
+                            <td class="col-report">
+                              <a-button
+                                v-if="trackIsMultiRun(t)"
+                                type="text"
+                                @click="openTrackReport(record, t)"
+                              >
+                                各次运行
+                              </a-button>
+                              <a-button
+                                v-else-if="soleTrackRun(t)?.rawRef"
+                                type="text"
+                                :loading="acting"
+                                @click="openTrackReportFile(soleTrackRun(t))"
+                              >
+                                打开报告
+                              </a-button>
+                              <span v-else-if="soleTrackRun(t)?.status === 'running'" class="is-muted">跑完才有</span>
+                              <span v-else-if="soleTrackRun(t) && soleTrackRun(t).status !== 'noted'" class="is-muted">这次没有报告</span>
+                              <span v-else class="is-muted">—</span>
+                            </td>
+                            <td class="col-process">
+                              <router-link
+                                v-if="trackProcess(t).to"
+                                class="track-log-link"
+                                :to="trackProcess(t).to"
+                              >
+                                执行日志
+                              </router-link>
+                              <a-tooltip v-else-if="trackProcess(t).reason" :content="trackProcess(t).reason">
+                                <span class="disabled-btn-wrap">
+                                  <a-button type="text" disabled>执行日志</a-button>
+                                </span>
+                              </a-tooltip>
+                              <span v-else class="is-muted">—</span>
                             </td>
                             <td class="col-ops">
                               <div class="svc-row-ops">
-                        <a-button
-                          v-if="trackEvidenceIds(t).length"
-                          type="text"
-                          @click="openTrackReport(record, t)"
-                        >
-                          查看报告
-                        </a-button>
-                        <template v-if="canDecideTracks(record) && (t.status === 'pending' || t.status === 'failed')">
-                          <a-tooltip
-                            v-if="trackRunBlock(record, t)"
-                            :content="trackRunBlock(record, t)"
-                          >
-                            <span class="disabled-btn-wrap">
-                              <a-button type="text" disabled>运行</a-button>
-                            </span>
-                          </a-tooltip>
-                          <PermAction v-else code="mdeploy.release:write">
-                            <template #default="{ disabled, reason }">
-                              <a-tooltip v-if="disabled" :content="reason || '没有发版写权限'">
-                                <span class="disabled-btn-wrap">
-                                  <a-button type="text" disabled>运行</a-button>
-                                </span>
-                              </a-tooltip>
-                              <a-button
-                                v-else
-                                type="text"
-                                :loading="acting"
-                                @click="runTrack(record, t)"
-                              >
-                                运行
-                              </a-button>
-                            </template>
-                          </PermAction>
-                          <PermAction code="mdeploy.release:write">
-                            <template #default="{ disabled }">
-                              <a-button
-                                type="text"
-                                :disabled="disabled"
-                                :loading="acting"
-                                @click="decideTrack(record, t, 'passed')"
-                              >
-                                通过
-                              </a-button>
-                              <a-button
-                                type="text"
-                                :disabled="disabled"
-                                :loading="acting"
-                                @click="decideTrack(record, t, 'skipped')"
-                              >
-                                跳过
-                              </a-button>
-                              <a-button
-                                type="text"
-                                status="danger"
-                                :disabled="disabled"
-                                :loading="acting"
-                                @click="decideTrack(record, t, 'failed')"
-                              >
-                                失败
-                              </a-button>
-                            </template>
-                          </PermAction>
-                        </template>
-                        <span
-                          v-if="!trackEvidenceIds(t).length && !(canDecideTracks(record) && (t.status === 'pending' || t.status === 'failed'))"
-                          class="is-muted"
-                        >—</span>
+                                <template v-for="act in trackActionPlan(record, t).primary" :key="act.key">
+                                  <a-tooltip v-if="act.disabled" :content="act.reason || '现在不能做'">
+                                    <span class="disabled-btn-wrap">
+                                      <a-button type="text" :status="act.danger ? 'danger' : undefined" disabled>
+                                        {{ act.label }}
+                                      </a-button>
+                                    </span>
+                                  </a-tooltip>
+                                  <PermAction v-else code="mdeploy.release:write">
+                                    <template #default="{ disabled, reason }">
+                                      <a-tooltip v-if="disabled" :content="reason || '没有发版写权限'">
+                                        <span class="disabled-btn-wrap">
+                                          <a-button type="text" :status="act.danger ? 'danger' : undefined" disabled>
+                                            {{ act.label }}
+                                          </a-button>
+                                        </span>
+                                      </a-tooltip>
+                                      <a-button
+                                        v-else
+                                        type="text"
+                                        :status="act.danger ? 'danger' : undefined"
+                                        :loading="acting"
+                                        @click="act.run()"
+                                      >
+                                        {{ act.label }}
+                                      </a-button>
+                                    </template>
+                                  </PermAction>
+                                </template>
+                                <a-dropdown
+                                  v-if="trackActionPlan(record, t).more.length"
+                                  trigger="click"
+                                  position="br"
+                                >
+                                  <a-button type="text">
+                                    <template #icon><icon-more-vertical /></template>
+                                    更多
+                                  </a-button>
+                                  <template #content>
+                                    <a-doption
+                                      v-for="act in trackActionPlan(record, t).more"
+                                      :key="act.key"
+                                      :disabled="act.disabled"
+                                      @click="!act.disabled && act.run()"
+                                    >
+                                      {{ act.label }}
+                                    </a-doption>
+                                  </template>
+                                </a-dropdown>
+                                <span
+                                  v-if="!trackActionPlan(record, t).primary.length && !trackActionPlan(record, t).more.length"
+                                  class="is-muted"
+                                >—</span>
                               </div>
                             </td>
                           </tr>
@@ -1215,106 +1376,6 @@
                   </div>
                 </article>
               </div>
-            </section>
-
-            <section
-              v-if="remediation"
-              class="detail-block page-panel release-remediation-block"
-            >
-              <div class="block-head">
-                <h3 class="detail-block-title">回上一版</h3>
-                <a-tag size="small" color="purple">
-                  {{ applicationReleaseRemediationModeLabel(remediation.mode) }}
-                </a-tag>
-                <a-tag size="small" :color="remediation.status === 'completed' ? 'green' : 'orangered'">
-                  {{ applicationReleaseRemediationStatusLabel(remediation.status) }}
-                </a-tag>
-                <PermAction
-                  v-if="remediation.status === 'in_progress' || remediation.status === 'pending'"
-                  code="mdeploy.release:write"
-                >
-                  <template #default="{ disabled }">
-                    <a-button
-                      size="small"
-                      type="outline"
-                      :disabled="disabled"
-                      :loading="acting"
-                      @click="doCompleteRemediation"
-                    >
-                      完成补救
-                    </a-button>
-                  </template>
-                </PermAction>
-              </div>
-              <a-table
-                :data="remediation.members || []"
-                :pagination="false"
-                row-key="service_id"
-                size="small"
-              >
-                <template #columns>
-                  <a-table-column title="服务">
-                    <template #cell="{ record }">
-                      <router-link
-                        v-if="serviceDetailTo(record)"
-                        class="primary-link"
-                        :to="serviceDetailTo(record)"
-                      >
-                        {{ serviceLabel(record.service_id) }}
-                      </router-link>
-                      <span v-else>{{ serviceLabel(record.service_id) }}</span>
-                    </template>
-                  </a-table-column>
-                  <a-table-column title="状态" :width="110">
-                    <template #cell="{ record }">
-                      {{ applicationReleaseMemberRemediationStatusLabel(record.status) }}
-                    </template>
-                  </a-table-column>
-                  <a-table-column title="会话" :width="120">
-                    <template #cell="{ record }">
-                      <router-link
-                        v-if="record.session_id"
-                        class="primary-link"
-                        :to="releaseSessionDetailRoute(record.session_id)"
-                      >
-                        {{ shortId(record.session_id) }}
-                      </router-link>
-                      <span v-else class="is-muted">-</span>
-                    </template>
-                  </a-table-column>
-                  <a-table-column title="相对基线" :width="120">
-                    <template #cell="{ record }">
-                      <span v-if="record.version_diff === true">有 Diff</span>
-                      <span v-else-if="record.version_diff === false">无 Diff</span>
-                      <span v-else class="is-muted">-</span>
-                    </template>
-                  </a-table-column>
-                  <a-table-column title="操作" :width="140" align="center">
-                    <template #cell="{ record }">
-                      <PermAction
-                        code="mdeploy.deploy:rollback"
-                        :block-reason="
-                          remediation.status === 'in_progress' || remediation.status === 'pending'
-                            ? remMemberBlockReason(record)
-                            : '这次回上一版已经结束，不能再改'
-                        "
-                      >
-                        <template #default="{ disabled }">
-                          <a-button
-                            type="text"
-                            size="small"
-                            :disabled="disabled"
-                            :loading="acting"
-                            @click="doRollbackMember(record)"
-                          >
-                            {{ remMemberActionLabel(record) }}
-                          </a-button>
-                        </template>
-                      </PermAction>
-                    </template>
-                  </a-table-column>
-                </template>
-              </a-table>
             </section>
           </div>
         </div>
@@ -1612,6 +1673,25 @@
         </a-form-item>
         <p v-if="execModal.lane_display" class="is-muted">{{ execModal.lane_display }}</p>
         <a-form-item
+          v-if="execModal.need_session_pick"
+          label="正式发布方式"
+          field="session_type"
+          :rules="[{ required: true, message: '请选择正式发布方式' }]"
+        >
+          <a-radio-group v-model="execModal.session_type" @change="onExecSessionTypeChange">
+            <a-radio v-for="opt in execFormalTypeOptions" :key="opt.value" :value="opt.value">
+              {{ opt.label }}
+            </a-radio>
+          </a-radio-group>
+          <template #extra>
+            {{
+              envTypeOf({ environment_id: execModalEnvId }) === 'prod'
+                ? '生产环境须明确选择，系统不会猜测'
+                : '档案未钉死正式方式时，非生产默认直发；可改选'
+            }}
+          </template>
+        </a-form-item>
+        <a-form-item
           v-if="execModal.execution_mode === 'full_link'"
           label="入口服务"
         >
@@ -1756,94 +1836,125 @@
 
     <a-drawer
       v-model:visible="trackReportVisible"
-      :width="760"
+      :width="860"
       :footer="false"
       :title="trackReportTitle"
       unmount-on-close
     >
       <template v-if="trackReport">
         <div class="track-report-toolbar">
-          <div class="verify-report-result">
-            <a-tag color="green">成功 {{ trackReportStats.passed }}</a-tag>
-            <a-tag :color="trackReportStats.failed ? 'red' : 'gray'">失败 {{ trackReportStats.failed }}</a-tag>
-          </div>
-          <a-tooltip v-if="trackReportNeedsRerun && trackReportRerunReason" :content="trackReportRerunReason">
-            <span class="disabled-btn-wrap">
-              <a-button size="small" disabled>重新运行</a-button>
-            </span>
-          </a-tooltip>
-          <a-button
-            v-else-if="trackReportNeedsRerun"
-            size="small"
-            :loading="acting"
-            @click="runTrack(trackReport.stage, trackReport.track, true)"
-          >
-            重新运行
-          </a-button>
-          <a-button size="small" @click="askTrackReport">
+          <p class="track-report-note">每一次是套件自己的报告文件。执行过程打开这次 Job 的运行日志。</p>
+          <a-button @click="askTrackReport">
             <template #icon><icon-bulb /></template>
             让助手分析
           </a-button>
         </div>
-        <p v-if="trackReport.track?.note" class="track-report-note">{{ trackReport.track.note }}</p>
-        <p v-if="trackReportRunNote" class="track-report-note">{{ trackReportRunNote }}</p>
-        <a-spin v-if="trackReportState.loading" />
-        <p v-else-if="trackReportState.error" class="track-report-note">{{ trackReportState.error }}</p>
-        <template v-if="trackReportShared">
-          <div
-            v-for="item in trackReportState.items"
-            :key="item.id"
-            class="track-evidence-row"
-          >
-            <span class="track-evidence-svc">{{ item.service_label }}</span>
-            <router-link
-              class="stage-track-evidence-link"
-              :to="{
-                name: 'AppArtifactDetail',
-                params: { id: item.artifact_id },
-                query: { tab: 'evidence', report: item.id },
-              }"
-            >
-              在制品中打开
-            </router-link>
-          </div>
-          <VerifyReportBody :report="trackReportShared" />
-        </template>
-        <template v-else>
-        <section
-          v-for="item in trackReportState.items"
-          :key="item.id"
-          class="track-report-section"
-        >
-          <div class="track-evidence-row">
-            <span class="track-evidence-svc">{{ item.service_label }}</span>
-            <router-link
-              class="stage-track-evidence-link"
-              :to="{
-                name: 'AppArtifactDetail',
-                params: { id: item.artifact_id },
-                query: { tab: 'evidence', report: item.id },
-              }"
-            >
-              在制品中打开
-            </router-link>
-          </div>
-          <VerifyReportBody :report="item" />
-        </section>
-        </template>
+        <p v-if="!trackReportItems.length" class="track-report-note">还没有运行</p>
+        <div v-else class="stage-track-table-wrap">
+          <table class="stage-track-table">
+            <thead>
+              <tr>
+                <th class="col-name">服务</th>
+                <th class="col-status">结果</th>
+                <th class="col-when">时间</th>
+                <th class="col-report">报告</th>
+                <th class="col-ops">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="item in trackReportItems" :key="item.id">
+                <td class="col-name">{{ item.service_label }}</td>
+                <td class="col-status">
+                  <a-tag size="small" :color="trackRunStatusColor(item.status, item.note)">
+                    {{ trackRunStatusLabel(item.status, item.note) }}
+                  </a-tag>
+                </td>
+                <td class="col-when">{{ runWhenText(item) }}</td>
+                <td class="col-report">
+                  <a-button
+                    v-if="item.rawRef"
+                    type="text"
+                    :loading="acting"
+                    @click="openTrackReportFile(item)"
+                  >
+                    打开报告
+                  </a-button>
+                  <span v-else-if="item.status === 'running'" class="is-muted">跑完才有</span>
+                  <span v-else-if="item.status !== 'noted'" class="is-muted">这次没有报告</span>
+                  <span v-else class="is-muted">—</span>
+                </td>
+                <td class="col-ops">
+                  <div class="svc-row-ops">
+                    <router-link
+                      v-if="item.pipelineTaskId"
+                      class="track-log-link"
+                      :to="trackLogTo(item.pipelineTaskId)"
+                    >
+                      执行日志
+                    </router-link>
+                    <PermAction v-if="item.status === 'running' && item.pipelineTaskId" code="mdeploy.release:write">
+                      <template #default="{ disabled, reason }">
+                        <a-tooltip v-if="disabled" :content="reason || '没有发版写权限'">
+                          <span class="disabled-btn-wrap">
+                            <a-button type="text" status="danger" disabled>取消</a-button>
+                          </span>
+                        </a-tooltip>
+                        <a-button
+                          v-else
+                          type="text"
+                          status="danger"
+                          :loading="acting"
+                          @click="cancelTrackRun(item)"
+                        >
+                          取消
+                        </a-button>
+                      </template>
+                    </PermAction>
+                    <a-tooltip
+                      v-else-if="item.status === 'running'"
+                      content="任务还没派出去，稍后再取消"
+                    >
+                      <span class="disabled-btn-wrap">
+                        <a-button type="text" status="danger" disabled>取消</a-button>
+                      </span>
+                    </a-tooltip>
+                    <PermAction v-else-if="item.subject && item.status !== 'noted'" code="mdeploy.release:write">
+                      <template #default="{ disabled, reason }">
+                        <a-tooltip v-if="disabled" :content="reason || '没有发版写权限'">
+                          <span class="disabled-btn-wrap">
+                            <a-button type="text" disabled>重新跑</a-button>
+                          </span>
+                        </a-tooltip>
+                        <a-button
+                          v-else
+                          type="text"
+                          :loading="acting"
+                          @click="rerunTrackSubject(item)"
+                        >
+                          重新跑
+                        </a-button>
+                      </template>
+                    </PermAction>
+                    <span v-else class="is-muted">—</span>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </template>
     </a-drawer>
   </div>
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Message, Modal } from '@arco-design/web-vue'
 import { IconBulb, IconLeft, IconMoreVertical, IconQuestionCircle, IconRefresh } from '@arco-design/web-vue/es/icon'
 import API from '@/api'
+import { permDenyReason } from '@/utils/perm'
 import ModalSubmitFooter from '@/components/ModalSubmitFooter.vue'
-import VerifyReportBody from '@/components/VerifyReportBody.vue'
 import HelpTip from '@/components/HelpTip.vue'
 import PermAction from '@/components/PermAction.vue'
 import { useFootprintBack } from '@/composables/useFootprintBack'
@@ -1887,7 +1998,7 @@ import {
 } from '@/utils/releaseSession'
 import { releaseSessionDetailRoute } from '@/utils/releaseSessionRoutes'
 import { serviceDeployDetailRoute } from '@/utils/serviceDeploy'
-import { artifactSelectLabel, shortDigestHex, verifyEvidenceReport } from '@/utils/artifact'
+import { artifactSelectLabel, shortDigestHex } from '@/utils/artifact'
 
 const route = useRoute()
 const router = useRouter()
@@ -1903,13 +2014,14 @@ const FIELD_TIPS = {
   focusEnv: '发版单当前正在推进的环境。请先在该环境做完绑定、基线与执行，再「通过并推进」。',
   focusTag: '「焦点」= 发版单当前正在发的环境；非焦点环境多为只读回顾或已完成。',
   application: '本单主要关联的应用；跨应用发版时成员服务可能来自多个应用。',
-  members: '本次要一起发版的服务列表。启动后不可再改成员；操作在下方「成员服务进度」按行进行。',
+  members: '本次要一起发版的服务列表。启动后不可再改成员；发布与回上一版都在下方「成员服务进度」按行操作。',
   remark: '可选说明；热修未填事故单号时，备注也可作为原因审计依据。',
   admission:
     '部分环境要求审批通过后才能「去发布」。待审时可在本页点「准入通过」，或去右上角「准入待办」。',
-  artifact: '制品 = 这次要发的构建版本。只在路径第一个环境、且该环境是待开始或就绪时选定，打回就绪后可以再选。用表头「用最新制品」或服务行「换制品」，只改绑定不发布。正在发布时不能中途换。后面的环境只能晋升同源 digest。「已到本环境」= 绑定与上一阶段同源；「集群已运行」= 线上已是这一版。基线只用于回上一版。',
+  artifact: '制品 = 这次要发的构建版本。只在路径第一个环境、且该环境是待开始或就绪时选定，打回就绪后可以再选。用表头「用最新制品」或服务行「换制品」，只改绑定不发布。正在发布时不能中途换。后面的环境只能晋升同源 digest。「已到本环境」= 绑定与上一阶段同源。「已部署接流」= 接流槽线上已是本发版制品；「未到集群」= 还没落到接流槽。回上一版观察期才显示「已回基线 / 仍为本发版」。基线只用于回上一版。',
+  servingUnit: '本环境正式槽部署单元。接流 = 当前承接主流量；旁路 = 同泳道另一侧。用来对账回滚后流量是否回到基线槽。',
   baseline: '基线 = 发版前线上版本快照。列上展示记下的制品 Id（可点进详情）、tag 与 digest。点「记回滚点」记下现状，出问题可按基线回退。',
-  execution: '发布状态：会话办结，或绑定制品已在集群运行（已对齐/免发），都算本环境发完。已对齐时不必再发；配置变了可在更多里「强制再发」。按基线回滚后显示「已回滚」，不算发版成功。',
+  execution: '发布状态：会话办结，或绑定制品已在集群接流（已对齐/免发），都算本环境发完。已对齐时不必再发；配置变了可在更多里「强制再发」。回上一版观察期显示「已回滚」；办结后回到正向态，可再去发布。',
   rollout:
     '正式方式。预发、灰度还没走完时不在这里选全链路。进入正式后，多个服务可以走全链路；各自发布仍在服务行。调权重和切流在发布会话。',
   memberSessionType: '预发、灰度显示当前会话阶段。正式方式选定后显示直发、金丝雀、蓝绿或逐台；还没选时写未开。全链路成员旁边再标「全链路」。',
@@ -1943,6 +2055,8 @@ const STAGE_ACTION_TIPS = {
 
 const loading = ref(false)
 const acting = ref(false)
+/** 成员行操作 loading 键，避免一点「重试回滚」整列一起转圈。如 rem_rollback:<service_id> */
+const actingRowKey = ref('')
 const detail = ref(null)
 const executions = ref([])
 const memberExecutions = ref([])
@@ -1972,7 +2086,27 @@ const execModal = reactive({
   abandoned_program_id: '',
   abandoned_session_id: '',
   release_phase: '',
+  session_type: '',
+  need_session_pick: false,
 })
+
+const EXEC_FORMAL_TYPE_VALUES = ['direct', 'canary', 'blue_green', 'sequential']
+const execFormalTypeOptions = computed(() =>
+  EXEC_FORMAL_TYPE_VALUES.map((value) => ({
+    value,
+    label: releaseSessionTypeLabel(value),
+  })),
+)
+const execModalEnvId = computed(
+  () =>
+    (detail.value?.stages || []).find((s) => s.stage_key === execModal.stage_key)?.environment_id ||
+    '',
+)
+const onExecSessionTypeChange = () => {
+  if (execModal.session_type) {
+    execModal.rollout_label = releaseSessionTypeLabel(execModal.session_type)
+  }
+}
 
 const tracksModal = reactive({
   visible: false,
@@ -2138,17 +2272,41 @@ const stageProgress = (stage) => {
   let opened = 0
   let completed = 0
   let rolledBack = 0
+  let rolling = 0
+  let rollbackFailed = 0
+  let rollbackPending = 0
+  const remObserve = stage?.status === 'rolling_back'
   for (const m of members) {
     const exec = memberExecOf(stage, m.service_id)
     const b = bindings.find((x) => x.service_id === m.service_id)
-    const sid = exec?.session_id || sessionIdForService(b, stage)
+    const phaseMember = (activePhaseOf(stage)?.members || []).find(
+      (item) => item.service_id === m.service_id,
+    )
+    const sid = String(
+      phaseMember?.session_id || exec?.session_id || sessionIdForService(b, stage) || '',
+    ).trim()
     const want = String(b?.artifact_id || '').trim()
     const live = String(b?.live_artifact_id || '').trim()
     const liveAligned = !!(want && live && want === live)
-    if (sid) opened += 1
+    const remSt = remObserve ? String(exec?.remediation_status || '').trim() : ''
+    const sessSt = remObserve ? exec?.session_status : ''
+    const artifactBehind = !!(want && live && want !== live)
+    const currentRound = isCurrentRoundPublishFace({
+      liveAligned,
+      artifactBehind,
+      sessionId: sid,
+      sessionStatus: exec?.session_status || phaseMember?.status || '',
+    })
+    if (currentRound && sid) opened += 1
     else if (liveAligned) opened += 1
-    if (isMemberRolledBack(exec)) rolledBack += 1
-    else if (exec?.session_status === 'completed' || liveAligned) completed += 1
+    if (remSt === 'done' || remSt === 'verified' || remSt === 'skipped') rolledBack += 1
+    else if (remSt === 'rolling') rolling += 1
+    else if (remSt === 'failed') rollbackFailed += 1
+    else if (remSt === 'pending') rollbackPending += 1
+    else if (sessSt === 'rolled_back') rolledBack += 1
+    else if (sessSt === 'rolling_back') rolling += 1
+    else if (sessSt === 'rollback_failed') rollbackFailed += 1
+    else if (liveAligned || (currentRound && exec?.session_status === 'completed')) completed += 1
   }
   return {
     total,
@@ -2157,14 +2315,28 @@ const stageProgress = (stage) => {
     opened,
     completed,
     rolled_back: rolledBack,
+    rolling,
+    rollback_failed: rollbackFailed,
+    rollback_pending: rollbackPending,
     executing: opened,
   }
 }
 
 const stageProgressTitle = (stage) => {
   const p = stageProgress(stage)
+  if (
+    stage?.status === 'rolling_back' ||
+    p.rolling ||
+    p.rollback_failed ||
+    p.rollback_pending ||
+    p.rolled_back
+  ) {
+    return `回滚 完成 ${p.rolled_back} · 进行中 ${p.rolling} · 失败 ${p.rollback_failed} · 待回滚 ${p.rollback_pending}（共 ${p.total}）`
+  }
   return `已办结 ${p.completed}/${p.total}（会话完成或集群已是本单制品）`
 }
+
+const stageIsRollingBack = (stage) => stage?.status === 'rolling_back'
 
 /** 本阶段成员是否都已发布完成（会话办结或 live 对齐）。 */
 const stagePublishSettled = (stage) => {
@@ -2187,7 +2359,41 @@ const memberExecOf = (stage, serviceId) => {
 
 const isMemberRolledBack = (execOrRow) => {
   const st = execOrRow?.remediation_status
-  return st === 'done' || st === 'verified'
+  if (st === 'done' || st === 'verified') return true
+  return execOrRow?.session_status === 'rolled_back'
+}
+
+/** 成员行发布列应以补救态为主（含进行中/失败），不能再叠正向「已成功」。 */
+const hasMemberRemediationFace = (execOrRow) => {
+  const st = String(execOrRow?.remediation_status || '').trim()
+  return (
+    st === 'pending' ||
+    st === 'rolling' ||
+    st === 'failed' ||
+    st === 'done' ||
+    st === 'verified' ||
+    st === 'skipped'
+  )
+}
+
+const isSessionPostRollbackFace = (status) =>
+  status === 'rolling_back' || status === 'rolled_back' || status === 'rollback_failed'
+
+/** 本轮发布脸：活跃会话一律算本轮；接流已对齐可保留；制品落后时旧终态/回滚不算本轮。 */
+const isActivePublishSessionStatus = (status) =>
+  status === 'open' || status === 'awaiting_user' || status === 'rolling_back'
+
+const isCurrentRoundPublishFace = ({ liveAligned, artifactBehind, sessionId, sessionStatus }) => {
+  if (liveAligned) return true
+  if (!sessionId) return false
+  // 进行中的会话不能因「未到集群」被滤成未开，否则会再点去发布撞 409。
+  if (isActivePublishSessionStatus(sessionStatus)) return true
+  // 有会话 Id 但状态尚未水合：仍算本轮（避免「未开」误导）
+  if (!sessionStatus) return true
+  if (artifactBehind) return false
+  if (isSessionPostRollbackFace(sessionStatus)) return false
+  if (sessionStatus === 'cancelled' || sessionStatus === 'failed') return false
+  return true
 }
 
 const rowExempt = (row) => Boolean(row?.live_aligned && !row?.release_phase)
@@ -2355,7 +2561,9 @@ const stageServiceRows = (stage) => {
     (stage?.gate_snapshot?.items || []).map((g) => [g.service_id, g]),
   )
   const remBySvc = new Map(
-    (remediation.value?.stage_key === stage?.stage_key
+    (stage?.status === 'rolling_back' &&
+    remIsActive.value &&
+    remediation.value?.stage_key === stage?.stage_key
       ? remediation.value?.members || []
       : []
     ).map((m) => [m.service_id, m]),
@@ -2368,13 +2576,17 @@ const stageServiceRows = (stage) => {
     const phaseMember = (activePhaseOf(stage)?.members || []).find(
       (item) => item.service_id === m.service_id,
     )
-    const sessionId = phaseMember
-      ? phaseMember.session_id || ''
-      : sessionIdForService(binding, stage)
+    const exec = memberExecOf(stage, m.service_id)
+    // 阶段成员 / 水合成员行 / 绑定：任一有会话都算已开，避免「未开」再撞 409
+    const sessionId = String(
+      phaseMember?.session_id || exec?.session_id || sessionIdForService(binding, stage) || '',
+    ).trim()
     const baseline = baselineBySvc.get(m.service_id)
     const baselineOk = isBaselineMemberCaptured(baseline)
     const gate = gateBySvc.get(m.service_id)
     const rem = remBySvc.get(m.service_id)
+    // 仅阶段 rolling_back 观察期盖回滚脸；ready/failed 再访一律正向（即使历史 rem 未终止）。
+    const remObserve = stage?.status === 'rolling_back'
 
     let gateLabel = ''
     let gateColor = 'gray'
@@ -2391,7 +2603,7 @@ const stageServiceRows = (stage) => {
         gateLabel = gate.summary || '待评'
         gateColor = 'orangered'
       }
-    } else if (rem && rem.status && rem.status !== 'pending') {
+    } else if (remObserve && rem && rem.status && rem.status !== 'pending') {
       gateLabel = `补救·${rem.status}`
       gateColor = rem.status === 'done' || rem.status === 'completed' ? 'green' : 'orangered'
     }
@@ -2413,34 +2625,87 @@ const stageServiceRows = (stage) => {
         lineageColor = 'orangered'
       }
     }
-    const exec = memberExecOf(stage, m.service_id)
-    const sessionType = (exec?.program_id && exec?.program_session_type)
-      ? exec.program_session_type
-      : (exec?.session_type || '')
-    const sessionStatus = exec?.session_status || ''
-    const programId = exec?.program_id || ''
+    const rawSessionStatus = String(exec?.session_status || phaseMember?.status || '').trim()
+    const currentRound = remObserve || isCurrentRoundPublishFace({
+      liveAligned: artifactOnLive,
+      artifactBehind,
+      sessionId,
+      sessionStatus: rawSessionStatus,
+    })
+    const sessionType = currentRound
+      ? ((exec?.program_id && exec?.program_session_type)
+        ? exec.program_session_type
+        : (exec?.session_type || ''))
+      : ''
+    const sessionStatus = currentRound ? rawSessionStatus : ''
+    const displaySessionId = currentRound ? sessionId : ''
+    const programId = currentRound ? (exec?.program_id || '') : ''
 
-    const remStatus = exec?.remediation_status || rem?.status || ''
-    const rollbackDeployId = exec?.rollback_deploy_id || rem?.service_deploy_id || ''
+    // 非观察期卸掉补救态；历史 rem 不算本轮发布脸。
+    const remStatus = remObserve
+      ? exec?.remediation_status || rem?.status || ''
+      : ''
+    const remFace = remObserve && hasMemberRemediationFace({ remediation_status: remStatus })
+    const sessionRbFace = remObserve && isSessionPostRollbackFace(sessionStatus)
+    const baselineArtifactId = String(baseline?.artifact_id || '').trim()
+    const liveMatchesBaseline =
+      baselineArtifactId !== '' && liveArtifactId !== '' && liveArtifactId === baselineArtifactId
+    const liveMatchesRelease = artifactOnLive
+
+    let deployLabel = ''
+    let deployColor = ''
+    if (remFace || sessionRbFace) {
+      if (liveMatchesBaseline || (remStatus === 'skipped' && !liveMatchesRelease && liveArtifactId)) {
+        deployLabel = '已回基线'
+        deployColor = 'green'
+      } else if (liveMatchesRelease) {
+        deployLabel = '仍为本发版'
+        deployColor = 'orangered'
+      } else if (liveArtifactId) {
+        deployLabel = '线上其它版'
+        deployColor = 'orangered'
+      } else {
+        deployLabel = '未读到线上'
+        deployColor = 'gray'
+      }
+    } else if (artifactOnLive) {
+      deployLabel = '已部署接流'
+      deployColor = 'green'
+    } else if (artifactBehind) {
+      deployLabel = '未到集群'
+      deployColor = 'orangered'
+    } else if (bound && !liveArtifactId) {
+      deployLabel = '未读到线上'
+      deployColor = 'gray'
+    }
 
     let nextHint = '本服务已办结'
     if (ticketIsClosed.value && !remIsActive.value) {
       nextHint = '发版单已结束，本行只可查看'
+    } else if (remObserve && remStatus === 'failed') {
+      nextHint = '基线回滚失败，点「看会话」或行操作「重试回滚」'
+    } else if (remObserve && remStatus === 'rolling') {
+      nextHint = '正在按基线回滚，点「看会话」观察'
+    } else if (remObserve && remStatus === 'pending') {
+      nextHint = '待按基线回滚，点行操作「回滚」'
     } else if (phaseMember?.block_reason) nextHint = phaseMember.block_reason
     else if (!bound) nextHint = '本行可点「绑定制品」'
-    else if (!sessionId && (activePhaseOf(stage)?.execution_ref?.release_program_id || (!(stage?.phases || []).length && stage?.execution_ref?.release_program_id))) nextHint = '这一阶段已走全链路，不要再单独去发布'
-    else if (!sessionId && artifactOnLive) nextHint = '线上已是这一版，不必再发'
-    else if (!sessionId) nextHint = '本行可点「去发布」'
+    else if (!displaySessionId && (activePhaseOf(stage)?.execution_ref?.release_program_id || (!(stage?.phases || []).length && stage?.execution_ref?.release_program_id))) nextHint = '这一阶段已走全链路，不要再单独去发布'
+    else if (!displaySessionId && artifactOnLive) nextHint = '线上已是这一版，不必再发'
+    else if (!displaySessionId) nextHint = '本行可点「去发布」'
     else if (gateBlocked) nextHint = '门禁阻断，需处理'
-    else if (isMemberRolledBack({ remediation_status: remStatus })) nextHint = '本服务已按基线回滚'
-    else if (sessionStatus === 'failed' && artifactBehind) nextHint = '上一轮没发出去，当前绑定的制品还没落到线上'
-    else if (sessionStatus === 'failed') nextHint = '发布失败，点「看会话」'
-    else if (sessionStatus === 'cancelled' && artifactBehind) nextHint = '会话已取消，当前绑定的制品还没落到线上'
+    else if (remObserve && isMemberRolledBack({ remediation_status: remStatus, session_status: sessionStatus })) {
+      nextHint = '本服务已按基线回滚'
+    } else if (remObserve && sessionStatus === 'rolling_back') {
+      nextHint = '办结后回滚中，点「看会话」观察'
+    } else if (remObserve && sessionStatus === 'rollback_failed') {
+      nextHint = '办结后回滚失败，点「看会话」重试'
+    }     else if (sessionStatus === 'failed') nextHint = '发布失败，点「看会话」'
     else if (sessionStatus === 'cancelled') nextHint = '会话已取消，需重新去发布'
-    else if (sessionStatus && sessionStatus !== 'completed') {
+    else if (sessionStatus && sessionStatus !== 'completed' && !isSessionPostRollbackFace(sessionStatus)) {
       nextHint = '发布未办结，点「看会话」继续'
-    } else if (!sessionStatus && sessionId) nextHint = '发布未办结，点「看会话」继续'
-    else if (sessionStatus === 'completed' && artifactBehind) nextHint = '上一轮已办结，当前绑定的制品还没落到线上'
+    } else if (!sessionStatus && displaySessionId) nextHint = '发布未办结，点「看会话」继续'
+    else if (sessionStatus === 'completed' && artifactBehind) nextHint = '本行可点「去发布」'
     else if (sessionStatus === 'completed') nextHint = '本服务已办结'
     else if (stage?.status === 'verified') {
       const next = nextStageAfter(stage)
@@ -2460,12 +2725,13 @@ const stageServiceRows = (stage) => {
       artifact_id: artifactId,
       git_ref: binding?.git_ref || '',
       git_sha: binding?.git_sha || '',
-      deploy_label: artifactOnLive ? '集群已运行' : artifactBehind ? '未到集群' : '',
-      deploy_color: artifactOnLive ? 'green' : artifactBehind ? 'orangered' : '',
+      deploy_label: deployLabel,
+      deploy_color: deployColor,
       live_aligned: artifactOnLive,
+      serving_units: exec?.serving_units || [],
       lineage_label: lineageLabel,
       lineage_color: lineageColor,
-      session_id: sessionId,
+      session_id: displaySessionId,
       session_type: sessionType,
       session_status: sessionStatus,
       release_phase: exec?.release_phase || '',
@@ -2474,7 +2740,11 @@ const stageServiceRows = (stage) => {
       phase_deploy_count: Number(exec?.phase_deploy_count) || 0,
       program_id: programId,
       remediation_status: remStatus,
-      rollback_deploy_id: rollbackDeployId,
+      rem_observe: remObserve,
+      rem_version_diff: rem?.version_diff,
+      rem_traffic_aligned: rem?.traffic_aligned,
+      rem_baseline_service_deploy_id: rem?.baseline_service_deploy_id || '',
+      rem_session_id: remObserve ? (rem?.session_id || '') : '',
       progress_hint: memberProgressHint(exec),
       in_program: !!(programId || (inProgram && bound)),
       baseline_ok: baselineOk,
@@ -2507,10 +2777,40 @@ const canBaselineServiceRow = (stage, row) => {
 
 const serviceRowBaselineBlock = (stage, _row) => stageInactiveReason(stage) || ''
 
-/** 服务行操作：≤3 全部直出；超过 3 个时前 2 直出，其余进「更多」（含更多最多 3 个按钮位）。 */
+/** 服务行操作：补救态优先；≤3 全部直出；超过 3 个时前 2 直出，其余进「更多」。 */
 const serviceRowActionPlan = (stage, row) => {
   const all = []
-  if (canBindServiceRow(stage, row)) {
+  const remStageActive =
+    stage?.status === 'rolling_back' &&
+    remIsActive.value &&
+    remediation.value?.stage_key === stage?.stage_key
+  const remMember =
+    remStageActive && row?.service_id
+      ? (remediation.value?.members || []).find((m) => m.service_id === row.service_id)
+      : null
+
+  if (remMember) {
+    const block = remMemberBlockReason(remMember)
+    const label = remMemberActionLabel(remMember)
+    const needsOp =
+      !block ||
+      remMember.status === 'failed' ||
+      remMember.status === 'pending' ||
+      remMember.status === 'rolling' ||
+      remMember.version_diff === true
+    if (needsOp) {
+      all.push({
+        key: 'rem_rollback',
+        label,
+        perm: 'mdeploy.deploy:rollback',
+        loadingKey: `rem_rollback:${row.service_id}`,
+        blockReason: block,
+        run: () => doRollbackMember(remMember),
+      })
+    }
+  }
+
+  if (!remStageActive && canBindServiceRow(stage, row)) {
     all.push({
       key: 'bind',
       label: row.artifact_id ? '换制品' : '绑定制品',
@@ -2518,12 +2818,18 @@ const serviceRowActionPlan = (stage, row) => {
       run: () => openBindArtifactModal(stage, row.service_id),
     })
   }
-  if (canOpenServiceExecution(stage, row)) {
+  if (!remStageActive && canOpenServiceExecution(stage, row)) {
     const formalModeUnset = row.release_phase === 'formal' && row.session_id && !row.session_type
     const reopenBusy = !!row.session_id && !formalModeUnset && (stage.status === 'releasing' || stage.status === 'rolling_back')
+    const postRb =
+      !row.rem_observe && isSessionPostRollbackFace(row.session_status)
     all.push({
       key: 'open',
-      label: formalModeUnset ? '选择正式方式' : row.live_aligned ? '强制再发' : '去发布',
+      label: formalModeUnset
+        ? '选择正式方式'
+        : row.live_aligned && !postRb
+          ? '强制再发'
+          : '去发布',
       blockReason:
         row.block_reason ||
         phaseOpenBlock(stage) ||
@@ -2532,18 +2838,25 @@ const serviceRowActionPlan = (stage, row) => {
           : '') ||
         applicationReleaseOpenBlockReason(readinessFor(row.service_id, stage.environment_id)) ||
         stageOpBlockReason(stage, 'open'),
-      run: () => openExecModal(stage, row.service_id, reopenBusy ? { force: true } : {}),
+      run: () => openExecModal(stage, row.service_id, reopenBusy || postRb ? { force: true } : {}),
     })
   }
-  if (row.session_id) {
+  if (row.session_id && !(!row.rem_observe && isSessionPostRollbackFace(row.session_status))) {
     all.push({
       key: 'session',
       label: '看会话',
       blockReason: '',
       run: () => router.push(releaseSessionDetailRoute(row.session_id)),
     })
+  } else if (remMember?.session_id) {
+    all.push({
+      key: 'rem_session',
+      label: '看会话',
+      blockReason: '',
+      run: () => router.push(releaseSessionDetailRoute(remMember.session_id)),
+    })
   }
-  if (canBaselineServiceRow(stage, row)) {
+  if (!remStageActive && canBaselineServiceRow(stage, row)) {
     all.push({
       key: 'baseline',
       label: row.baseline_ok ? '刷新基线' : '记回滚点',
@@ -2565,9 +2878,10 @@ const hasServiceRowOps = (stage, row) => {
 const canOpenServiceExecution = (stage, row) => {
   if (stageInactiveReason(stage)) return false
   if (!row?.artifact_id) return false
-  const terminal = ['completed', 'failed', 'cancelled'].includes(row.session_status)
+  const terminal = ['completed', 'failed', 'cancelled', 'rolled_back'].includes(row.session_status)
   const needDeploy = row.deploy_label === '未到集群'
-  const redeploy = needDeploy && (!row.session_id || terminal)
+  const postRbDone = !row.rem_observe && isSessionPostRollbackFace(row.session_status)
+  const redeploy = (needDeploy || postRbDone) && (!row.session_id || terminal || postRbDone)
   // 有进行中会话且未要求重发：不开第二份。已对齐允许「强制再发」（无会话或终态会话）。
   if (row.session_id && !redeploy) {
     if (!row.live_aligned) return false
@@ -2618,6 +2932,9 @@ const execBlockReason = computed(() => {
   }
   if (execModal.execution_mode === 'single' && !execModal.service_id) {
     return '缺少服务'
+  }
+  if (execModal.need_session_pick && !execModal.session_type) {
+    return '请选择正式发布方式'
   }
   if (execModal.execution_mode === 'full_link') {
     const bound = (detail.value?.stages || []).find((s) => s.stage_key === execModal.stage_key)
@@ -2818,14 +3135,14 @@ const closedRemediationCta = () => {
   if (!remediation.value) return null
   return {
     kind: 'focus_remediation',
-    label: remIsActive.value ? '去收尾回上一版' : '查看回上一版记录',
+    label: remIsActive.value ? '去成员进度收尾' : '查看回滚记录',
   }
 }
 
 const applyRemediationFocus = () => {
   if (!wantsRemediationFocus.value) return
   nextTick(() => {
-    const el = document.querySelector('.release-remediation-block')
+    const el = document.querySelector('.stage-services')
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'start' })
       return
@@ -2833,9 +3150,28 @@ const applyRemediationFocus = () => {
     Message.info(
       ticketIsClosed.value
         ? '发版单已结束，不能再从本单回上一版。要回到上一版，请新建发版单'
-        : '请点本环境「回上一版」发起，再按服务回滚',
+        : '请点本环境「回上一版」发起，再在成员服务进度行操作回滚',
     )
   })
+}
+
+const canCompleteRemediationOnStage = (stage) =>
+  stage?.status === 'rolling_back' &&
+  remIsActive.value &&
+  remediation.value?.stage_key === stage?.stage_key
+
+const completeRemediationBlockReason = (stage) => {
+  if (!canCompleteRemediationOnStage(stage)) return '当前环境没有进行中的回上一版'
+  const members = remediation.value?.members || []
+  const busy = members.filter((m) => m.status === 'rolling' || m.status === 'pending')
+  if (busy.length) {
+    return `还有 ${busy.length} 个服务待回滚或回滚中，先在行操作处理完`
+  }
+  const failed = members.filter((m) => m.status === 'failed')
+  if (failed.length) {
+    return `还有 ${failed.length} 个服务回滚失败，先在行操作「重试回滚」`
+  }
+  return ''
 }
 
 const canActStage = (stage) => {
@@ -2923,12 +3259,13 @@ const submitRetreatModal = () => {
     return
   }
   return withAct(async () => {
-    detail.value = await API.mdeploy.ApplicationReleaseRetreat(
+    await API.mdeploy.ApplicationReleaseRetreat(
       detail.value.id,
       target.stage_key,
       {},
     )
     retreatModal.visible = false
+    await loadDetail()
     selectStage(target.stage_key)
     Message.success(
       `已回退到「${envLabel(target.environment_id || target.stage_key)}」`,
@@ -3048,89 +3385,195 @@ const saveTracksModal = () =>
         }
       })
     }
-    const stageForPhase = stage
-    detail.value = await API.mdeploy.ApplicationReleaseSetTracks(
+    await API.mdeploy.ApplicationReleaseSetTracks(
       detail.value.id,
       tracksModal.stage_key,
-      { tracks, phase: activePhaseOf(stageForPhase)?.phase },
+      { tracks, phase: activePhaseOf(stage)?.phase },
     )
     tracksModal.visible = false
+    await loadDetail()
     Message.success('验证轨已保存')
   })
 
-const evidencePreview = ref({ key: '', loading: false, items: [], error: '' })
-
-const trackEvidenceIds = (track) => {
+const latestTrackRuns = (track) => {
   const latest = new Map()
   for (const run of track?.runs || []) {
-    const group = []
-    for (const id of run?.evidence_ids || []) {
-      const value = String(id || '').trim()
-      if (value) group.push(value)
-    }
-    if (group.length) latest.set(run.subject || '', group)
+    if (run?.superseded) continue
+    latest.set(run.subject || '', run)
   }
-  const ids = []
+  return [...latest.values()]
+}
+
+const trackRunEntries = (track) => {
+  const runs = latestTrackRuns(track)
+  return runs.map((run, index) => {
+    const report = run?.report || {}
+    return {
+      id: run.pipeline_task_id || run.subject || String(index),
+      subject: run.subject || '',
+      service_label: serviceLabel(run.subject),
+      rawRef: report.raw_ref || '',
+      status: run.status,
+      note: run.note || '',
+      startedAt: run.started_at || '',
+      finishedAt: run.finished_at || '',
+      pipelineTaskId: run.pipeline_task_id || '',
+    }
+  })
+}
+
+const trackIsMultiRun = (track) => trackRunEntries(track).length > 1
+
+const soleTrackRun = (track) => {
+  const runs = trackRunEntries(track)
+  return runs.length === 1 ? runs[0] : null
+}
+
+const trackCanRerun = (stage, track) =>
+  canDecideTracks(stage) && track?.status === 'passed'
+
+const formatTrackWhen = (value) => {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+const trackMoment = (track) => {
+  let best = 0
+  let iso = ''
+  let running = false
+  for (const item of trackRunEntries(track)) {
+    const raw = item.status === 'running' ? (item.startedAt || item.finishedAt) : (item.finishedAt || item.startedAt)
+    if (!raw) continue
+    const ms = new Date(raw).getTime()
+    if (Number.isNaN(ms) || ms < best) continue
+    best = ms
+    iso = raw
+    running = item.status === 'running'
+  }
+  if (iso) return { text: formatTrackWhen(iso), running }
+  if (track?.decided_at) return { text: formatTrackWhen(track.decided_at), decided: true }
+  return null
+}
+
+const trackWhenText = (track) => {
+  const moment = trackMoment(track)
+  if (!moment?.text) return ''
+  if (moment.running) return `开始于 ${moment.text}`
+  if (moment.decided) return `结论于 ${moment.text}`
+  return moment.text
+}
+
+const runWhenText = (item) => {
+  if (item?.status === 'running' && item.startedAt) return `开始于 ${formatTrackWhen(item.startedAt)}`
+  if (item?.finishedAt) return formatTrackWhen(item.finishedAt)
+  if (item?.startedAt) return formatTrackWhen(item.startedAt)
+  return '—'
+}
+
+const TRACK_REPORT_NOISE = new Set(['已有符合本阶段的证据', '已有报告', '套件没有留下报告', '这次没有报告'])
+
+const trackFactText = (track) => {
+  if (runningTrackRuns(track).length) return runningSummary(track)
+  const parts = []
   const seen = new Set()
-  for (const group of latest.values()) {
-    for (const value of group) {
-      if (seen.has(value)) continue
-      seen.add(value)
-      ids.push(value)
-    }
+  const push = (text) => {
+    if (!text || seen.has(text) || TRACK_REPORT_NOISE.has(text)) return
+    seen.add(text)
+    parts.push(text)
   }
-  return ids
+  push(track?.note || '')
+  for (const item of trackRunEntries(track)) {
+    if (item.status === 'running') continue
+    if (item.status === 'noted') push(item.note || '无入口')
+    else if (item.note === '已取消' || item.status === 'failed') push(item.note)
+  }
+  return parts.join(' · ')
 }
 
-const trackEvidenceKey = (stage, track) =>
-  `${stage?.stage_key || stage?.environment_id || ''}:${track?.track_key || ''}`
-
-const trackEvidenceState = (stage, track) => {
-  if (evidencePreview.value.key !== trackEvidenceKey(stage, track)) {
-    return { loading: false, items: [], error: '' }
-  }
-  return evidencePreview.value
+const trackProcess = (track) => {
+  const running = runningTrackRuns(track)
+  const one = soleTrackRun(track)
+  if (running.length === 1 && running[0].pipelineTaskId) return { to: trackLogTo(running[0].pipelineTaskId) }
+  if (running.length === 1) return { reason: '任务还没派出去，稍后再看日志' }
+  if (running.length > 1) return {}
+  if (one?.pipelineTaskId) return { to: trackLogTo(one.pipelineTaskId) }
+  return {}
 }
 
-const loadTrackEvidence = async (stage, track) => {
-  const key = trackEvidenceKey(stage, track)
-  const ids = new Set(trackEvidenceIds(track))
-  if (!ids.size) return
-  if (evidencePreview.value.key === key && evidencePreview.value.items.length) return
-  evidencePreview.value = { key, loading: true, items: [], error: '' }
-  const bindings = (stage?.bindings || []).filter((item) => item?.artifact_id)
-  try {
-    const bundles = await Promise.all(
-      bindings.map((item) =>
-        API.flow.ArtifactEvidenceList(item.artifact_id, { history: true }).catch(() => null),
-      ),
-    )
-    const items = []
-    const seen = new Set()
-    bindings.forEach((binding, index) => {
-      const bundle = bundles[index] || {}
-      for (const ev of bundle.items || []) {
-        if (!ev?.id || !ids.has(ev.id) || seen.has(ev.id)) continue
-        seen.add(ev.id)
-        const report = verifyEvidenceReport(ev)
-        items.push({
-          ...report,
-          id: ev.id,
-          artifact_id: binding.artifact_id,
-          service_label: serviceLabel(binding.service_id),
-        })
-      }
+const trackActionPlan = (stage, track) => {
+  const primary = []
+  const more = []
+  const running = runningTrackRuns(track)
+  if (running.length === 1 && running[0].pipelineTaskId) {
+    primary.push({
+      key: 'cancel',
+      label: '取消',
+      danger: true,
+      run: () => cancelTrackRun(running[0]),
     })
-    evidencePreview.value = {
-      key,
-      loading: false,
-      items,
-      error: items.length ? '' : '证据编号还在，但制品记录里没有找到对应内容',
-    }
-  } catch {
-    evidencePreview.value = { key, loading: false, items: [], error: '证据加载失败' }
+  } else if (running.length === 1) {
+    primary.push({
+      key: 'cancel',
+      label: '取消',
+      danger: true,
+      disabled: true,
+      reason: '任务还没派出去，稍后再取消',
+    })
   }
+  const block = trackRunBlock(stage, track)
+  if (trackCanRerun(stage, track)) {
+    primary.push({
+      key: 'rerun',
+      label: '重新运行',
+      disabled: !!block,
+      reason: block,
+      run: () => runTrack(stage, track, true),
+    })
+  } else if (canDecideTracks(stage) && (track.status === 'pending' || track.status === 'failed')) {
+    const runAct = {
+      key: 'run',
+      label: '运行',
+      disabled: !!block,
+      reason: block,
+      run: () => runTrack(stage, track),
+    }
+    if (running.length) more.push(runAct)
+    else primary.push(runAct)
+  }
+  if (canDecideTracks(stage) && (track.status === 'pending' || track.status === 'failed')) {
+    const deny = permDenyReason('mdeploy.release:write')
+    more.push(
+      { key: 'pass', label: '通过', disabled: !!deny, reason: deny, run: () => decideTrack(stage, track, 'passed') },
+      { key: 'skip', label: '跳过', disabled: !!deny, reason: deny, run: () => decideTrack(stage, track, 'skipped') },
+      { key: 'fail', label: '标为失败', danger: true, disabled: !!deny, reason: deny, run: () => decideTrack(stage, track, 'failed') },
+    )
+  }
+  return { primary, more }
 }
+
+const trackLogTo = (id) => ({ name: 'TaskDetail', params: { id }, query: { tab: 'logs' } })
+
+const runningTrackRuns = (track) => trackRunEntries(track).filter((item) => item.status === 'running')
+
+const trackRunStatusLabel = (status, note) => {
+  if (note === '已取消') return '已取消'
+  if (status === 'running') return '正在跑'
+  if (status === 'noted') return '无入口'
+  if (status === 'passed') return '已通过'
+  if (status === 'failed') return '失败'
+  return applicationReleaseTrackStatusLabel(status)
+}
+
+const trackRunStatusColor = (status, note) => {
+  if (note === '已取消' || status === 'noted') return 'gray'
+  if (status === 'running') return 'arcoblue'
+  return applicationReleaseTrackStatusColor(status)
+}
+
+const trackReportItems = computed(() => trackRunEntries(trackReport.value?.track))
 
 const trackReportVisible = ref(false)
 const trackReport = ref(null)
@@ -3138,66 +3581,62 @@ const trackReport = ref(null)
 const trackReportTitle = computed(() => {
   const track = trackReport.value?.track
   const label = track?.label || applicationReleaseTrackKeyLabel(track?.track_key)
-  return label ? `${label}报告` : '验证报告'
+  return label ? `${label}的各次运行` : '各次运行'
 })
 
-const trackReportState = computed(() => {
-  const current = trackReport.value
-  if (!current) return { loading: false, items: [], error: '' }
-  return trackEvidenceState(current.stage, current.track)
-})
-
-const trackReportStats = computed(() => {
-  const items = trackReportState.value.items || []
-  return items.reduce(
-    (acc, item) => {
-      if (item.status === 'failed' || item.status === 'error') acc.failed += 1
-      else if (item.status === 'succeeded') acc.passed += 1
-      return acc
-    },
-    { passed: 0, failed: 0 },
-  )
-})
-
-const trackReportShared = computed(() => {
-  const items = trackReportState.value.items || []
-  if (items.length < 2) return null
-  const keyOf = (item) => {
-    if (item.rawRef) return `ref:${item.rawRef}`
-    if (item.hasReport) return `id:${item.id}`
-    return `none:${item.status || ''}:${item.pipelineTaskId || ''}`
-  }
-  const first = keyOf(items[0])
-  if (!items.every((item) => keyOf(item) === first)) return null
-  return items[0]
-})
-
-const trackReportRunNote = computed(() => latestRunText(trackReport.value?.track))
-
-const trackReportNeedsRerun = computed(() => {
-  const items = trackReportState.value.items || []
-  return items.length > 0 && items.some((item) => !item.pipelineTaskId)
-})
-
-const trackReportRerunReason = computed(() => {
-  const stage = trackReport.value?.stage
-  if (!stage) return '没有这一阶段'
-  if (stage.status === 'passed') return '这个环境已经通过，不能再跑验证'
-  return stageInactiveReason(stage) || trackRunBlock(stage, trackReport.value?.track)
-})
-
-const openTrackReport = async (stage, track) => {
+const openTrackReport = (stage, track) => {
   trackReport.value = { stage, track }
   trackReportVisible.value = true
-  await loadTrackEvidence(stage, track)
+}
+
+const syncOpenTrackReport = () => {
+  const current = trackReport.value
+  if (!trackReportVisible.value || !current) return
+  const stage = (detail.value?.stages || []).find((item) => item.stage_key === current.stage?.stage_key)
+  const track = tracksOf(stage).find((item) => item.track_key === current.track?.track_key && trackPurpose(item) === trackPurpose(current.track))
+  if (stage && track) trackReport.value = { stage, track }
+}
+
+const cancelTrackRun = (item) => {
+  if (!item?.pipelineTaskId) return
+  const name = item.service_label || '这一条'
+  Modal.confirm({
+    title: `取消「${name}」这次验证？`,
+    content: '取消后可以再跑这一条。其他服务不受影响。',
+    onOk: () => withAct(async () => {
+      await API.flow.CancelTask(item.pipelineTaskId, { reason: '取消这次验证' })
+      await loadDetail({ quiet: true })
+      Message.success(`已取消 ${name}`)
+    }),
+  })
+}
+
+const rerunTrackSubject = (item) => {
+  const current = trackReport.value
+  if (!current?.stage || !current?.track || !item?.subject) return
+  const name = item.service_label || '这一条'
+  Modal.confirm({
+    title: `重新跑「${name}」？`,
+    content: '只新开这一条的插件任务。其他服务这次的结果还在。',
+    onOk: () => withAct(async () => {
+      await API.mdeploy.ApplicationReleaseRunTrack(
+        detail.value.id,
+        current.stage.stage_key,
+        current.track.track_key,
+        { phase: trackRunPhase(current.stage, current.track), rerun: true, subject: item.subject },
+      )
+      await loadDetail({ quiet: true })
+      Message.success(`已提交 ${name}`)
+    }),
+  })
 }
 
 const askTrackReport = () => {
   const current = trackReport.value
   const releaseId = detail.value?.id
   if (!current || !releaseId) return
-  const ids = trackEvidenceIds(current.track)
   const label = current.track?.label || applicationReleaseTrackKeyLabel(current.track?.track_key)
+  const taskIds = trackReportItems.value.map((item) => item.pipelineTaskId).filter(Boolean)
   assistant.open({
     namespace: detail.value?.namespace || token.value?.namespace_name || 'default',
     surface: 'verify_report',
@@ -3207,32 +3646,41 @@ const askTrackReport = () => {
       track_key: current.track?.track_key || '',
       track_label: `${label}报告`,
       stage_key: current.stage?.stage_key || '',
-      evidence_ids: ids.join(','),
+      pipeline_task_ids: taskIds.join(','),
     },
-    preset_prompt: '看这份验证报告：哪些检查没过，执行日志里的原因是什么，要改哪里才能让报告通过',
+    preset_prompt: '看这次验证的 Job 执行日志：哪一步没过，日志里的原因是什么，要改哪里再跑',
   })
 }
 
-const latestRunText = (track) => {
-  const runs = track?.runs || []
-  const latest = new Map()
-  for (const run of runs) {
-    if (run.superseded) continue
-    latest.set(run.subject || '', run)
+const runningSummary = (track) => {
+  const running = runningTrackRuns(track)
+  const names = running.map((item) => item.service_label).filter(Boolean)
+  if (!names.length) return `${running.length} 个正在跑`
+  if (names.length <= 3) return `${names.join('、')}正在跑`
+  return `${names.slice(0, 2).join('、')}等 ${names.length} 个正在跑`
+}
+
+const openTrackReportFile = async (item) => {
+  const ref = item?.rawRef || ''
+  if (!ref) return
+  if (/^https?:\/\//.test(ref)) {
+    window.open(ref, '_blank', 'noopener')
+    return
   }
-  const parts = []
-  const seen = new Set()
-  for (const run of latest.values()) {
-    let text = ''
-    if (run.status === 'running') text = '正在跑'
-    else if (run.note) text = run.note
-    else if (run.status === 'passed') text = '已有证据'
-    else if (run.status === 'failed') text = '上次失败'
-    if (!text || seen.has(text) || text === track?.note) continue
-    seen.add(text)
-    parts.push(text)
+  const releaseId = detail.value?.id
+  if (!releaseId || !item.pipelineTaskId) {
+    Message.warning('这次运行没有可打开的报告文件')
+    return
   }
-  return parts.join(' · ')
+  await withAct(async () => {
+    const out = await API.mdeploy.ApplicationReleaseTrackReportFile(releaseId, item.pipelineTaskId)
+    const url = out?.url || out?.data?.url
+    if (!url) {
+      Message.warning('这次运行没有可打开的报告文件')
+      return
+    }
+    window.open(url, '_blank', 'noopener')
+  })
 }
 
 const runTrack = (stage, track, rerun = false) => {
@@ -3241,23 +3689,22 @@ const runTrack = (stage, track, rerun = false) => {
     title: rerun ? `重新运行验证轨「${label}」？` : `运行验证轨「${label}」？`,
     content: rerun
       ? '再跑一次套件。命令和响应写在插件运行日志里，报告会换成这一次的结果。'
-      : '按套件位置克隆仓库，只执行仓库里的命令。已有构建证据或本阶段证据时直接通过。没配位置的成员记为无入口。',
+      : '按套件位置克隆仓库，只执行仓库里的命令。报告写在这一阶段上。没配位置的成员记为无入口。',
     onOk: () =>
       withAct(async () => {
-        detail.value = await API.mdeploy.ApplicationReleaseRunTrack(
+        await API.mdeploy.ApplicationReleaseRunTrack(
           detail.value.id,
           stage.stage_key,
           track.track_key,
           { phase: trackRunPhase(stage, track), rerun: !!rerun },
         )
+        await loadDetail()
         Message.success(rerun ? `已重新提交 ${label}` : `已提交 ${label}`)
         if (trackReportVisible.value && trackReport.value?.track?.track_key === track.track_key) {
           const nextStage = (detail.value?.stages || []).find((item) => item.stage_key === stage.stage_key)
           const nextTrack = tracksOf(nextStage).find((item) => item.track_key === track.track_key)
           if (nextStage && nextTrack) {
             trackReport.value = { stage: nextStage, track: nextTrack }
-            evidencePreview.value = { key: '', loading: false, items: [], error: '' }
-            await loadTrackEvidence(nextStage, nextTrack)
           }
         }
       }),
@@ -3277,12 +3724,13 @@ const decideTrack = (stage, track, status) => {
         : '决裁后可影响「通过并推进」门禁。',
     onOk: () =>
       withAct(async () => {
-        detail.value = await API.mdeploy.ApplicationReleaseDecideTrack(
+        await API.mdeploy.ApplicationReleaseDecideTrack(
           detail.value.id,
           stage.stage_key,
           track.track_key,
           { status, phase: trackRunPhase(stage, track) },
         )
+        await loadDetail()
         Message.success(`已标记 ${label}：${statusText}`)
       }),
   })
@@ -3306,6 +3754,14 @@ const artifactSelectionBlock = (stage) => {
 }
 
 const artifactHeadHint = (stage) => {
+  if (stageIsRollingBack(stage)) {
+    const p = stageProgress(stage)
+    const parts = [`已回滚 ${p.rolled_back}/${p.total}`]
+    if (p.rolling) parts.push(`${p.rolling} 进行中`)
+    if (p.rollback_failed) parts.push(`${p.rollback_failed} 失败`)
+    if (p.rollback_pending) parts.push(`${p.rollback_pending} 待回滚`)
+    return `回滚观察：发布状态列以补救态为准。${parts.join(' · ')}。失败/待回滚在行操作处理，办结后点表头「完成补救」`
+  }
   const base = '看每个服务怎么发、发到哪了；制品/基线/门禁齐了还不等于已发完'
   const block = artifactSelectionBlock(stage)
   if (block) return `${base}。${block}`
@@ -3359,7 +3815,7 @@ const stageInactiveReason = (stage) => {
   if (st === 'draft') return '草稿阶段：请先点右上角「启动发版」'
   if (st === 'completed' || st === 'aborted' || st === 'failed') {
     if (remediation.value && remediation.value.stage_key === stage?.stage_key && remIsActive.value) {
-      return '发版单已关。这次回上一版还没做完，请到下方逐个服务点「回滚」。'
+      return '发版单已关。这次回上一版还没做完，请到成员服务进度逐个服务点「回滚」。'
     }
     if (remediation.value && remediation.value.stage_key === stage?.stage_key) {
       return '发版单已关。回上一版记录只可查看。'
@@ -3790,16 +4246,37 @@ const nextStepGuide = computed(() => {
       }
     }
     if (stage.status === 'rolling_back') {
+      const p = stageProgress(stage)
+      const leftover = p.total - p.rolled_back
+      const failN = p.rollback_failed
+      const rollN = p.rolling
+      const pendingN = p.rollback_pending
+      let desc = '看成员服务进度「发布状态」：谁在回滚、谁失败、谁待回滚一目了然。'
+      if (failN > 0) {
+        desc = `有 ${failN} 个服务基线回滚失败。在成员行操作「重试回滚」，办结后再点阶段回退。`
+      } else if (rollN > 0) {
+        desc = `正在回滚 ${rollN} 个服务。点成员行「看会话」观察本场回滚进度。`
+      } else if (pendingN > 0) {
+        desc = `还有 ${pendingN} 个服务待回滚。在成员行操作点「回滚」。`
+      } else if (leftover <= 0) {
+        desc = '成员已按基线回滚完。点成员表头「完成补救」，再继续阶段回退。'
+      }
       return {
-        title: `按基线回上一版「${env}」`,
-        desc: '在下方「回上一版」区逐个点「回滚」。全部完成后点「完成补救」。',
+        title: failN > 0
+          ? `「${env}」回滚有失败`
+          : leftover > 0
+            ? `「${env}」回滚中 · 还剩 ${leftover} 个`
+            : `「${env}」回滚待办结`,
+        desc,
         steps: [
-          '每个已发服务点「回滚」（会先收回流量再换制品）',
-          '全部完成后点「完成补救」',
-          '路径走完后若单未关，关单结果选「已回滚」',
+          '成员表「发布状态」以补救态为准（回滚中 / 回滚失败 / 已回滚），不再叠正向「已成功」',
+          failN > 0
+            ? '失败行在行操作「重试回滚」，或打开会话看失败原因'
+            : '进行中点「看会话」观察；待回滚在行操作点「回滚」',
+          '全部完成后点成员表头「完成补救」，再继续阶段回退',
         ],
-        hint: '打回阶段不会把线上改回发版前；按基线回滚才会。',
-        cta: { kind: 'focus_remediation', label: '去回上一版' },
+        hint: '打回阶段不会把线上改回发版前；按基线回滚才会。阶段回退前须先办结本环境补救单。',
+        cta: { kind: 'focus_remediation', label: failN > 0 ? '去处理失败回滚' : '去成员进度收尾' },
       }
     }
     if (stage.status === 'releasing') {
@@ -3861,7 +4338,7 @@ const nextStepGuide = computed(() => {
             '确认下一环境成员表出现「已到本环境」',
             '再点「通过并推进」',
           ],
-          hint: '「已到本环境」≠「集群已运行」；推进后还要在下一环境去发布。',
+          hint: '「已到本环境」≠「已部署接流」；推进后还要在下一环境去发布。',
           cta: {
             kind: 'stage_op',
             op: 'promote',
@@ -3932,10 +4409,10 @@ const nextStepGuide = computed(() => {
       return {
         alertType: 'warning',
         title: '正在按基线回上一版',
-        desc: '关单前已经开始的回上一版还没做完。到下方按服务点「回滚」，全部完成后点「完成补救」。不能从已结束的单再新开一次。',
-        steps: ['每个已发服务点「回滚」', '全部完成后点「完成补救」'],
+        desc: '关单前已经开始的回上一版还没做完。到成员服务进度按服务点「回滚」，全部完成后点表头「完成补救」。不能从已结束的单再新开一次。',
+        steps: ['每个已发服务在行操作点「回滚」', '全部完成后点成员表头「完成补救」'],
         hint: '不会重开整张发版单。',
-        cta: { kind: 'focus_remediation', label: '去回上一版' },
+        cta: { kind: 'focus_remediation', label: '去成员进度收尾' },
       }
     }
     return closedTicketGuide(d)
@@ -4013,10 +4490,10 @@ const closedTicketGuide = (d) => {
         ? '关单前已经开始的回上一版还没做完。收尾不会重开整张单，也不能再新开一次。'
         : '这次回上一版已经结束，记录只可查看。要再改线上，请新建发版单。',
       steps: remIsActive.value
-        ? ['到下方「回上一版」区按服务点「回滚」', '全部完成后点「完成补救」']
-        : ['查看下方回上一版记录'],
+        ? ['到成员服务进度按服务点「回滚」', '全部完成后点表头「完成补救」']
+        : ['在成员服务进度查看回滚结果'],
       hint: remIsActive.value
-        ? '做完下方每个服务后再点「完成补救」。'
+        ? '做完每个服务后再点成员表头「完成补救」。'
         : '记录只可查看。要改线上，请新建发版单。',
       cta: remCta,
       secondaryCta: { ...unitCta, label: '去看这次发布' },
@@ -4091,7 +4568,7 @@ const runCta = (cta) => {
       return undefined
     }
     case 'focus_remediation': {
-      const el = document.querySelector('.release-remediation-block')
+      const el = document.querySelector('.stage-services')
       if (el) {
         el.scrollIntoView({ behavior: 'smooth', block: 'start' })
         return undefined
@@ -4099,7 +4576,7 @@ const runCta = (cta) => {
       Message.info(
         ticketIsClosed.value
           ? '发版单已结束，不能再从本单回上一版。要回到上一版，请新建发版单'
-          : '请点本环境「回上一版」发起，再按服务回滚',
+          : '请点本环境「回上一版」发起，再在成员服务进度行操作回滚',
       )
       return undefined
     }
@@ -4152,6 +4629,7 @@ const unopenedBindings = (stage) =>
   })
 
 // 有发布阶段时，办结记在阶段成员上，不在环境级 bindings.session_id。
+// 与后端 assertMembersReadyForPass 对齐：live 已是本单制品 / 会话已办结 / 阶段成员 done|有会话 → 不算「未去发布」。
 const membersNotDone = (stage) => {
   const phases = Array.isArray(stage?.phases) ? stage.phases : []
   if (!phases.length) return unopenedBindings(stage)
@@ -4162,9 +4640,20 @@ const membersNotDone = (stage) => {
     const want = String(b?.artifact_id || '').trim()
     const live = String(b?.live_artifact_id || '').trim()
     if (want && live && want === live) return false
+    const exec = memberExecOf(stage, m.service_id)
+    if (
+      exec?.session_status === 'completed' ||
+      exec?.session_verified ||
+      (exec?.session_id && !isSessionPostRollbackFace(exec?.session_status))
+    ) {
+      return false
+    }
     return phases.some((ph) => {
       const row = (ph.members || []).find((x) => x.service_id === m.service_id)
-      return !row || row.status !== 'done'
+      if (!row) return true
+      if (row.status === 'done') return false
+      if (String(row.session_id || '').trim()) return false
+      return true
     })
   })
 }
@@ -4319,19 +4808,31 @@ const loadNameMaps = async (rel) => {
 const loadRemediation = async (rel) => {
   remediation.value = null
   const list = Array.isArray(rel?.remediations) ? rel.remediations : []
+  // 优先最新进行中的补救单；execution_ref 可能钉着旧单，导致「部署已回滚成功、发版卡仍失败」
+  const activeSorted = [...list]
+    .filter((r) => r?.status === 'in_progress' || r?.status === 'pending')
+    .sort((a, b) => String(b?.create_at || '').localeCompare(String(a?.create_at || '')))
+  if (activeSorted[0]) {
+    remediation.value = activeSorted[0]
+    return
+  }
   const rid = (rel?.stages || [])
     .map((s) => s.execution_ref?.remediation_id)
     .find(Boolean)
   if (rid) {
+    const hit = list.find((r) => r?.id === rid)
+    if (hit) {
+      remediation.value = hit
+      return
+    }
     try {
       remediation.value = await API.mdeploy.ApplicationReleaseRemediationDetail(rid)
       return
     } catch {
-      /* fall through to hydrated list */
+      /* fall through */
     }
   }
-  const active = list.find((r) => r?.status === 'in_progress' || r?.status === 'pending')
-  remediation.value = active || list[0] || null
+  remediation.value = list[0] || null
 }
 
 const applyRelease = (data) => {
@@ -4365,23 +4866,27 @@ const loadCdReadiness = async (rel) => {
   }
 }
 
-const loadDetail = async () => {
+const loadDetail = async (options = {}) => {
   const id = route.params.id
   if (!id) return
-  loading.value = true
+  const quiet = options.quiet === true
+  if (!quiet) loading.value = true
   try {
     const data = await API.mdeploy.ApplicationReleaseDetail(id)
     applyRelease(data)
     await Promise.all([loadNameMaps(data), loadRemediation(data), loadCdReadiness(data)])
     applyRemediationFocus()
+    syncOpenTrackReport()
   } catch (e) {
-    detail.value = null
-    executions.value = []
-    memberExecutions.value = []
-    admissions.value = []
+    if (!quiet) {
+      detail.value = null
+      executions.value = []
+      memberExecutions.value = []
+      admissions.value = []
+    }
     Message.error(e?.message || '加载失败')
   } finally {
-    loading.value = false
+    if (!quiet) loading.value = false
   }
 }
 
@@ -4396,6 +4901,43 @@ const withAct = async (fn) => {
   }
 }
 
+const withRowAct = async (key, fn) => {
+  actingRowKey.value = key
+  try {
+    await fn()
+  } catch (e) {
+    // client 拦截器已 Toast 时仍可能带 message；短提示即可
+    const msg = e?.response?.data?.message || e?.message
+    if (msg && !e?.config?.skipErrorMessage) {
+      // 拦截器已提示过，避免双份；仅当无拦截提示时补一条
+    } else if (msg) {
+      Message.error(msg)
+    } else {
+      Message.error('操作失败')
+    }
+  } finally {
+    if (actingRowKey.value === key) actingRowKey.value = ''
+  }
+}
+
+const doRollbackMember = (member) => {
+  const sid = String(member?.service_id || '').trim()
+  if (!sid || !remediation.value?.id) {
+    Message.warning('缺少补救单或服务，请刷新后重试')
+    return
+  }
+  return withRowAct(`rem_rollback:${sid}`, async () => {
+    remediation.value = await API.mdeploy.ApplicationReleaseRollbackMember(
+      remediation.value.id,
+      sid,
+    )
+    Message.success(
+      member?.version_diff === false ? '已恢复基线切流' : '已触发成员回滚',
+    )
+    await loadDetail()
+  })
+}
+
 const doStart = () =>
   withAct(async () => {
     if (startBlockReason.value) {
@@ -4404,7 +4946,7 @@ const doStart = () =>
     }
     detail.value = await API.mdeploy.ApplicationReleaseStart(detail.value.id)
     Message.success('已启动，请在焦点环境绑定制品')
-    await loadRemediation(detail.value)
+    await loadDetail()
   })
 
 const goEditDraft = () => {
@@ -4567,7 +5109,7 @@ const doCaptureBaseline = (stage, serviceId) =>
     const row = sid
       ? stageServiceRows(stage).find((r) => r.service_id === sid)
       : null
-    detail.value = await API.mdeploy.ApplicationReleaseCaptureBaseline(
+    await API.mdeploy.ApplicationReleaseCaptureBaseline(
       detail.value.id,
       stage.stage_key,
       {
@@ -4575,6 +5117,7 @@ const doCaptureBaseline = (stage, serviceId) =>
         force_refresh: !!(sid ? row?.baseline_ok : stage.baseline?.captured_at),
       },
     )
+    await loadDetail()
     Message.success(
       sid
         ? row?.baseline_ok
@@ -4721,13 +5264,28 @@ const openExecModal = (stage, serviceId, opts = {}) => {
   execModal.entry_service_id = prefer
   const row = readinessFor(prefer, stage.environment_id)
   const tableRow = stageServiceRows(stage).find((r) => r.service_id === prefer)
-  execModal.rollout_label = rolloutLabelOf(row?.allowed_session_types)
-  if (execModal.rollout_label === '档案形态') {
-    const shape = (row?.units || [])[0]?.shape
-    if (shape === 'single') execModal.rollout_label = '直发'
-    else if (shape === 'blue_green') execModal.rollout_label = '蓝绿'
-    else if (shape === 'gray') execModal.rollout_label = '灰度'
-    else if (shape === 'multi_slot') execModal.rollout_label = '金丝雀/灰度'
+  const allowed = row?.allowed_session_types || []
+  const ambiguous = (row?.blockers || []).some((b) => b?.code === 'session_type_ambiguous')
+  const activePh = activePhaseOf(stage)?.phase
+  execModal.release_phase = activePh || ''
+  execModal.need_session_pick = false
+  execModal.session_type = ''
+  if (activePh === 'gray') {
+    execModal.rollout_label = '灰度阶段'
+  } else if (activePh === 'pre') {
+    execModal.rollout_label = '直发'
+    execModal.session_type = 'direct'
+  } else if (ambiguous || allowed.length !== 1) {
+    execModal.need_session_pick = true
+    if (envTypeOf(stage) !== 'prod') {
+      execModal.session_type = 'direct'
+      execModal.rollout_label = releaseSessionTypeLabel('direct')
+    } else {
+      execModal.rollout_label = '请选择'
+    }
+  } else {
+    execModal.session_type = allowed[0]
+    execModal.rollout_label = rolloutLabelOf(allowed)
   }
   execModal.env_label = envLabel(stage.environment_id)
   execModal.service_label =
@@ -4746,7 +5304,6 @@ const openExecModal = (stage, serviceId, opts = {}) => {
   execModal.cancel_abandoned = true
   execModal.abandoned_program_id = stage?.execution_ref?.release_program_id || ''
   execModal.abandoned_session_id = stage?.execution_ref?.release_session_id || ''
-  execModal.release_phase = activePhaseOf(stage)?.phase || ''
   execModal.visible = true
 }
 
@@ -4768,6 +5325,7 @@ const doOpenExecution = () =>
             execution_mode: 'full_link',
             release_phase: execModal.release_phase || undefined,
             entry_service_id: execModal.entry_service_id || undefined,
+            session_type: execModal.session_type || undefined,
             force: forced ? true : undefined,
             cancel_abandoned: cancelAbandoned || undefined,
           }
@@ -4775,6 +5333,10 @@ const doOpenExecution = () =>
             execution_mode: 'single',
             release_phase: execModal.release_phase || undefined,
             service_id: execModal.service_id,
+            session_type:
+              execModal.release_phase === 'gray' || execModal.release_phase === 'pre'
+                ? undefined
+                : execModal.session_type || undefined,
             force: forced ? true : undefined,
             cancel_abandoned: cancelAbandoned || undefined,
           }
@@ -4826,11 +5388,14 @@ const doOpenExecution = () =>
 
 const doVerify = (stage) =>
   withAct(async () => {
-    detail.value = await API.mdeploy.ApplicationReleaseAdvance(
+    await API.mdeploy.ApplicationReleaseAdvance(
       detail.value.id,
       stage.stage_key,
       { mark_passed: false },
     )
+    // Advance 返回未水合单据（无 live_artifact_id / member_executions），须重拉详情，
+    // 否则会误报「还有 N 个服务未去发布」。
+    await loadDetail()
     Message.success('已标记验证')
   })
 
@@ -4918,10 +5483,11 @@ const openCloseModal = () => {
 
 const doClose = () =>
   withAct(async () => {
-    detail.value = await API.mdeploy.ApplicationReleaseClose(detail.value.id, {
+    await API.mdeploy.ApplicationReleaseClose(detail.value.id, {
       outcome: closeModal.outcome,
     })
     closeModal.visible = false
+    await loadDetail()
     Message.success('已关单')
   })
 
@@ -4952,12 +5518,22 @@ const submitRemediationModal = () => {
     remediationModal.visible = false
     await loadDetail()
     Message.success(
-      rem?.mode === 'auto_batch' ? '已按基线回上一版' : '补救单已创建，请逐个服务确认',
+      rem?.mode === 'auto_batch' ? '已按基线回上一版' : '已创建。到成员服务进度按行回滚',
     )
   })
 }
 
 const remMemberBlockReason = (record) => {
+  // 接流槽仍相对基线有 Diff 时，即使曾标 skipped/done 也允许重试
+  if (record?.version_diff === true) {
+    if (record?.status === 'rolling') {
+      return '该服务正在回滚，请稍候或刷新'
+    }
+    if (!record?.baseline_service_deploy_id) {
+      return '该服务没有可回滚的基线部署，请先采集基线'
+    }
+    return ''
+  }
   if (record?.status === 'done' || record?.status === 'verified') {
     return record?.version_diff === false
       ? '已与基线一致（切流已恢复或无需换版）'
@@ -4965,6 +5541,9 @@ const remMemberBlockReason = (record) => {
   }
   if (record?.status === 'skipped') {
     return '已与基线一致，无需操作'
+  }
+  if (record?.status === 'rolling') {
+    return '该服务正在回滚，请稍候或刷新'
   }
   if (!record?.baseline_service_deploy_id) {
     return '该服务没有可回滚的基线部署，请先采集基线'
@@ -4976,23 +5555,15 @@ const remMemberBlockReason = (record) => {
 }
 
 const remMemberActionLabel = (record) => {
+  if (record?.status === 'failed' || (record?.version_diff === true && (record?.status === 'skipped' || record?.status === 'done' || record?.status === 'verified'))) {
+    return '重试回滚'
+  }
+  if (record?.status === 'rolling') return '回滚中…'
   if (record?.version_diff === false && record?.traffic_aligned === true) return '已与基线一致'
   if (record?.version_diff === false) return '只恢复切流'
   if (record?.version_diff === true) return '回滚到基线版'
   return '回滚'
 }
-
-const doRollbackMember = (member) =>
-  withAct(async () => {
-    remediation.value = await API.mdeploy.ApplicationReleaseRollbackMember(
-      remediation.value.id,
-      member.service_id,
-    )
-    Message.success(
-      member?.version_diff === false ? '已恢复基线切流' : '已触发成员回滚',
-    )
-    await loadDetail()
-  })
 
 const doCompleteRemediation = () =>
   withAct(async () => {
@@ -5015,6 +5586,20 @@ watch(
   },
 )
 
+const anyTrackRunning = computed(() => (detail.value?.stages || []).some((stage) =>
+  tracksOf(stage).some((track) => runningTrackRuns(track).length > 0),
+))
+
+let trackPoll = 0
+watch(anyTrackRunning, (running) => {
+  clearInterval(trackPoll)
+  trackPoll = 0
+  if (!running) return
+  trackPoll = setInterval(() => {
+    if (!loading.value && !acting.value) loadDetail({ quiet: true })
+  }, 4000)
+})
+
 onMounted(async () => {
   await Promise.all([
     ensureApplicationReleaseCatalog(),
@@ -5022,6 +5607,10 @@ onMounted(async () => {
     ensureReleaseProgramCatalog(),
   ])
   await loadDetail()
+})
+
+onUnmounted(() => {
+  clearInterval(trackPoll)
 })
 </script>
 
@@ -5524,17 +6113,52 @@ onMounted(async () => {
 .stage-track-table .col-status {
   width: 12%;
 }
-.stage-track-table .col-note {
+.stage-track-table .col-when {
+  width: 168px;
   color: var(--color-text-2);
-  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.stage-track-table .col-report,
+.stage-track-table .col-process {
+  width: 120px;
+  white-space: nowrap;
 }
 .stage-track-table .col-ops {
-  width: 220px;
+  width: 168px;
   text-align: right;
   white-space: nowrap;
 }
 .stage-track-table .col-ops .svc-row-ops {
+  flex-wrap: nowrap;
   justify-content: flex-end;
+}
+.track-log-link {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 12px;
+  color: rgb(var(--primary-6));
+  font-size: 14px;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.track-log-link:hover {
+  background: var(--color-fill-2);
+}
+.track-running-link {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: rgb(var(--primary-6));
+  font: inherit;
+  cursor: pointer;
+}
+.track-running-link:hover {
+  text-decoration: underline;
 }
 .stage-track-evidence-link {
   color: rgb(var(--link-6));
@@ -5589,6 +6213,13 @@ onMounted(async () => {
   gap: 12px;
   margin-bottom: 12px;
 }
+.track-report-toolbar .track-report-note {
+  margin: 0;
+  flex: 1;
+}
+.track-report-file {
+  margin: 8px 0 0;
+}
 .track-report-note {
   margin: 0 0 12px;
   font-size: 13px;
@@ -5599,24 +6230,6 @@ onMounted(async () => {
   margin-top: 16px;
   padding-top: 12px;
   border-top: 1px solid var(--color-border-2);
-}
-.track-report-section .verify-report-result {
-  display: flex;
-  gap: 8px;
-}
-.track-evidence-cases {
-  margin: 6px 0 0;
-  padding: 0;
-  list-style: none;
-}
-.track-evidence-cases li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 6px;
-  margin-top: 4px;
-  font-size: 12px;
-  word-break: break-all;
 }
 .track-evidence-meta {
   display: flex;
@@ -5767,6 +6380,12 @@ onMounted(async () => {
 .stage-metric-count.is-ok {
   color: rgb(var(--success-6));
 }
+.stage-metric-count.is-warn {
+  color: rgb(var(--warning-6));
+}
+.svc-sub.is-danger {
+  color: rgb(var(--danger-6));
+}
 .stage-services {
   margin-top: 14px;
   padding-top: 12px;
@@ -5778,6 +6397,12 @@ onMounted(async () => {
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 10px;
+}
+.stage-services-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 .stage-services-titles {
   display: flex;
@@ -5855,6 +6480,20 @@ onMounted(async () => {
 .stage-service-table .col-artifact {
   min-width: 132px;
   white-space: nowrap;
+}
+.stage-service-table .col-serving {
+  min-width: 148px;
+  max-width: 220px;
+}
+.serving-unit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  line-height: 1.45;
+}
+.serving-unit-row .serving-tag {
+  margin: 0;
 }
 .stage-service-table .col-ops {
   position: sticky;

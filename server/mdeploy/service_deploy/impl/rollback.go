@@ -28,6 +28,7 @@ func (i *ServiceDeployServiceImpl) RollbackDeployUnit(ctx context.Context, in *s
 		DeployUnitId:      in.DeployUnitId,
 		ToServiceDeployId: in.ToServiceDeployId,
 		Namespace:         in.Namespace,
+		AllowSessionId:    in.ReleaseSessionId,
 	})
 	if err != nil {
 		return nil, err
@@ -103,6 +104,7 @@ func (i *ServiceDeployServiceImpl) RollbackDeployUnit(ctx context.Context, in *s
 		ReplacedServiceDeployId: replacedID,
 		DeployIntent:            servicedeploy.DEPLOY_INTENT_ROLLBACK,
 		DeploySource:            string(deploycontrol.DEPLOY_SOURCE_ROLLBACK),
+		ReleaseSessionId:        in.ReleaseSessionId,
 	}
 	i.copyArtifactFromSnapshot(to, &spec)
 	if spec.Strategy == servicedeploy.STRATEGY_BLUE_GREEN || spec.Strategy == servicedeploy.STRATEGY_CANARY {
@@ -150,11 +152,15 @@ func (i *ServiceDeployServiceImpl) DescribeRollbackPlan(ctx context.Context, in 
 		out.ReleaseId = strings.TrimSpace(rel.ApplicationReleaseId)
 	}
 
-	active, err := unitHasActiveReleaseSession(ctx, unit)
+	active, err := unitHasActiveReleaseSession(ctx, unit, in.AllowSessionId)
 	if err != nil {
 		return nil, err
 	}
 	out.HasActiveSession = active
+	if sid, hint := suggestPostCompleteSessionRollback(ctx, unit); sid != "" {
+		out.SuggestedSessionId = sid
+		out.SuggestedSessionHint = hint
+	}
 
 	var current *servicedeploy.ServiceDeploy
 	var observeDigest string
@@ -598,10 +604,11 @@ func detectRollbackDrift(current *servicedeploy.ServiceDeploy, observeDigest str
 	return false
 }
 
-func unitHasActiveReleaseSession(ctx context.Context, unit *deployunit.DeployUnit) (bool, error) {
+func unitHasActiveReleaseSession(ctx context.Context, unit *deployunit.DeployUnit, allowSessionID string) (bool, error) {
 	if unit == nil || strings.TrimSpace(unit.Id) == "" {
 		return false, nil
 	}
+	allowSessionID = strings.TrimSpace(allowSessionID)
 	svc := releasesession.GetService()
 	q := releasesession.NewQueryReleaseSessionRequest()
 	q.Namespace = unit.Namespace
@@ -612,7 +619,7 @@ func unitHasActiveReleaseSession(ctx context.Context, unit *deployunit.DeployUni
 	if err != nil {
 		return false, err
 	}
-	if set != nil && len(set.Items) > 0 {
+	if set != nil && hasOtherActiveSession(set.Items, allowSessionID) {
 		return true, nil
 	}
 	lane := strings.TrimSpace(unit.LaneId)
@@ -630,5 +637,50 @@ func unitHasActiveReleaseSession(ctx context.Context, unit *deployunit.DeployUni
 	if err != nil {
 		return false, err
 	}
-	return set2 != nil && len(set2.Items) > 0, nil
+	return set2 != nil && hasOtherActiveSession(set2.Items, allowSessionID), nil
+}
+
+func hasOtherActiveSession(items []*releasesession.ReleaseSession, allowSessionID string) bool {
+	for _, s := range items {
+		if s == nil {
+			continue
+		}
+		if allowSessionID != "" && strings.TrimSpace(s.Id) == allowSessionID {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+func suggestPostCompleteSessionRollback(ctx context.Context, unit *deployunit.DeployUnit) (string, string) {
+	if unit == nil || strings.TrimSpace(unit.ServiceId) == "" || strings.TrimSpace(unit.EnvironmentId) == "" {
+		return "", ""
+	}
+	q := releasesession.NewQueryReleaseSessionRequest()
+	q.Namespace = unit.Namespace
+	q.ServiceId = unit.ServiceId
+	q.EnvironmentId = unit.EnvironmentId
+	if lid := strings.TrimSpace(unit.LaneId); lid != "" {
+		q.LaneId = lid
+	}
+	q.PageSize = 20
+	set, err := releasesession.GetService().QueryReleaseSession(ctx, q)
+	if err != nil || set == nil {
+		return "", ""
+	}
+	for _, s := range set.Items {
+		if s == nil || !s.Status.CanPostCompleteRollback() {
+			continue
+		}
+		detail, err := releasesession.GetService().DescribeReleaseSession(ctx, &releasesession.DescribeReleaseSessionRequest{
+			ReleaseSessionId: s.Id,
+			Namespace:        unit.Namespace,
+		})
+		if err != nil || detail == nil || !detail.RollbackAvailable {
+			continue
+		}
+		return detail.Id, "本场办结回基线请到发布会话；本页仍可维护选任意历史版"
+	}
+	return "", ""
 }

@@ -16,6 +16,7 @@ func ComputeAvailableActions(sess *ReleaseSession) []SESSION_ACTION {
 		ACTION_DEPLOY_CONFIG_ONLY,
 		ACTION_ACK_VERIFY,
 		ACTION_COMPLETE,
+		ACTION_SYNC_LIVE, // 所有活跃会话：页面自动刷新 / 手动兜底统一入口
 	}
 	switch sess.SessionType {
 	case SESSION_BLUE_GREEN:

@@ -38,6 +38,25 @@ export function canSyncDeploy(record) {
   return false
 }
 
+/** 同步后 Toast：终态给明确成败，进行中带上最新说明，避免「已同步但仍回滚中」像坏了。 */
+export function syncDeployToast(record) {
+  const status = record?.status || ''
+  const msg = String(record?.message || '').trim()
+  if (status === 'rollback_failed' || status === 'failed') {
+    return { type: 'warning', text: msg || (status === 'rollback_failed' ? '同步后判定回滚失败' : '同步后判定部署失败') }
+  }
+  if (status === 'rollback_success' || status === 'success') {
+    return { type: 'success', text: msg || (status === 'rollback_success' ? '回滚已完成' : '部署已完成') }
+  }
+  if (status === 'rollback_cancelled' || status === 'cancelled' || status === 'canceled') {
+    return { type: 'success', text: msg || '已取消' }
+  }
+  if (msg) {
+    return { type: 'success', text: `已同步（仍进行中）：${msg}` }
+  }
+  return { type: 'success', text: '已同步部署状态' }
+}
+
 /** 失败的原生升级可同记录重试；回滚失败须重新发起 */
 export function canRetryDeploy(record) {
   if (!record || record.status !== 'failed') return false

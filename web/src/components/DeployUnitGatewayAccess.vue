@@ -75,15 +75,15 @@
     >
       <a-form layout="vertical" class="du-gray-form">
         <a-form-item label="入口">
-          <a-input v-model="checkURL" placeholder="http://127.0.0.1:9080/payments" />
-          <template #extra>改成这条路由下要测的实际路径。地址里的 * 是匹配符，请求不会带上它。</template>
+          <a-input v-model="checkURL" placeholder="http://127.0.0.1:9080/payments/version" />
+          <template #extra>默认走平台约定的 GET /&lt;service&gt;/version。地址里的 * 是匹配符，请求不会带上它。</template>
         </a-form-item>
         <a-form-item label="方法">
           <a-radio-group v-model="grayMethod" type="button">
             <a-radio value="GET">GET</a-radio>
             <a-radio value="POST">POST</a-radio>
           </a-radio-group>
-          <template #extra>接口若返回 405，改成 POST，并填写业务要求的 JSON。</template>
+          <template #extra>默认 GET /&lt;service&gt;/version。只有改去测业务接口时才需要 POST 与报文。</template>
         </a-form-item>
         <a-form-item v-if="grayMethod === 'POST'" label="请求报文">
           <a-textarea
@@ -388,7 +388,9 @@ const prepareGrayFields = () => {
 const openGatewayCheck = () => {
   if (gatewayCheckBlock.value) return
   if (!String(checkURL.value || '').trim()) {
-    checkURL.value = callableURL(accessUrl.value)
+    checkURL.value = callableURL(
+      props.unit?.access?.gateway_check_url || accessUrl.value,
+    )
   }
   if (isGrayHeaderCheck.value) {
     prepareGrayFields()

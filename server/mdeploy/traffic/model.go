@@ -174,13 +174,16 @@ type RestoreServingPlan struct {
 }
 
 type RestoreServingRequest struct {
-	Namespace        string               `json:"namespace"`
-	ServiceId        string               `json:"service_id"`
-	EnvironmentId    string               `json:"environment_id"`
-	LaneId           string               `json:"lane_id,omitempty"`
-	BaselineSlotRole deployunit.SLOT_ROLE `json:"baseline_slot_role,omitempty"`
-	Operator         string               `json:"-"`
-	Remark           string               `json:"remark,omitempty"`
+	Namespace         string               `json:"namespace"`
+	ServiceId         string               `json:"service_id"`
+	EnvironmentId     string               `json:"environment_id"`
+	LaneId            string               `json:"lane_id,omitempty"`
+	BaselineSlotRole  deployunit.SLOT_ROLE `json:"baseline_slot_role,omitempty"`
+	// PreferSwitchToBaseline 灰度/蓝绿：multi_slot 上也切到基线槽，而不是金丝雀式 weight=0。
+	PreferSwitchToBaseline bool   `json:"prefer_switch_to_baseline,omitempty"`
+	ReleaseSessionId       string `json:"release_session_id,omitempty"`
+	Operator               string `json:"-"`
+	Remark                 string `json:"remark,omitempty"`
 }
 
 func (r *RestoreServingRequest) Normalize() {
@@ -191,6 +194,7 @@ func (r *RestoreServingRequest) Normalize() {
 	r.ServiceId = strings.TrimSpace(r.ServiceId)
 	r.EnvironmentId = strings.TrimSpace(r.EnvironmentId)
 	r.LaneId = strings.TrimSpace(r.LaneId)
+	r.ReleaseSessionId = strings.TrimSpace(r.ReleaseSessionId)
 	r.Operator = strings.TrimSpace(r.Operator)
 	r.Remark = strings.TrimSpace(r.Remark)
 }

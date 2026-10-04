@@ -14,16 +14,31 @@ func TestSelectGatewayCheckDoesNotCrossRoutes(t *testing.T) {
 		t.Fatalf("exact route must not use another path, url=%s via=%v", got, via)
 	}
 	got, via = SelectGatewayCheck("http://127.0.0.1:9080/", "/*", "/healthz")
-	if got != "http://127.0.0.1:9080/healthz" || !via {
-		t.Fatalf("catch-all should use probe, url=%s via=%v", got, via)
+	if got != "http://127.0.0.1:9080/version" || !via {
+		t.Fatalf("catch-all should use /version, url=%s via=%v", got, via)
 	}
 	got, via = SelectGatewayCheck("http://127.0.0.1:9080/payments", "/payments*", "/healthz")
-	if got != "http://127.0.0.1:9080/payments" || via {
-		t.Fatalf("prefix route must cover the probe, url=%s via=%v", got, via)
+	if got != "http://127.0.0.1:9080/payments/version" || !via {
+		t.Fatalf("prefix route should use /<service>/version, url=%s via=%v", got, via)
 	}
 	got, via = SelectGatewayCheck("http://127.0.0.1:9080/stock/1", "/stock*", "/stock/healthz")
-	if got != "http://127.0.0.1:9080/stock/healthz" || !via {
-		t.Fatalf("member prefix, url=%s via=%v", got, via)
+	if got != "http://127.0.0.1:9080/stock/version" || !via {
+		t.Fatalf("member prefix prefers /version over health, url=%s via=%v", got, via)
+	}
+}
+
+func TestGatewayVersionPath(t *testing.T) {
+	cases := map[string]string{
+		"/*":         "/version",
+		"/payments*": "/payments/version",
+		"/stock*":    "/stock/version",
+		"/orders":    "/orders/version",
+		"/":          "/version",
+	}
+	for in, want := range cases {
+		if got := GatewayVersionPath(in); got != want {
+			t.Fatalf("%s => %s, want %s", in, got, want)
+		}
 	}
 }
 

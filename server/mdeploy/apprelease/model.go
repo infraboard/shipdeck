@@ -193,17 +193,41 @@ type ReleaseStageTrack struct {
 
 // TrackRun 一次套件执行。命令留在仓库契约里。
 type TrackRun struct {
-	Subject        string   `json:"subject" description:"应用或服务 Id"`
-	Status         string   `json:"status" description:"running|passed|failed"`
-	PipelineTaskId string   `json:"pipeline_task_id,omitempty"`
-	EvidenceIds    []string `json:"evidence_ids,omitempty"`
-	Note           string   `json:"note,omitempty"`
+	Subject        string       `json:"subject" description:"应用或服务 Id"`
+	Status         string       `json:"status" description:"running|passed|failed"`
+	PipelineTaskId string       `json:"pipeline_task_id,omitempty"`
+	EvidenceIds    []string     `json:"evidence_ids,omitempty"`
+	Report         *TrackReport `json:"report,omitempty"`
+	Note           string       `json:"note,omitempty"`
+	StartedAt      *time.Time   `json:"started_at,omitempty"`
+	FinishedAt     *time.Time   `json:"finished_at,omitempty"`
 	// Superseded 制品更换后这一轮只供回看，不参与验证轨办结。
 	Superseded bool   `json:"superseded,omitempty"`
 	TargetMode string `json:"target_mode,omitempty" description:"candidate|public"`
 	RepoURL    string `json:"repo_url,omitempty"`
 	GitRef     string `json:"git_ref,omitempty"`
 	Path       string `json:"path,omitempty"`
+}
+
+// TrackReport 这一次运行的报告。属于发版单上的这个阶段，不属于某一个制品。
+type TrackReport struct {
+	Summary   string            `json:"summary,omitempty"`
+	RawRef    string            `json:"raw_ref,omitempty"`
+	TargetURL string            `json:"target_url,omitempty"`
+	Passed    int               `json:"passed,omitempty"`
+	Failed    int               `json:"failed,omitempty"`
+	Cases     []TrackReportCase `json:"cases,omitempty"`
+}
+
+// TrackReportCase 用例摘要。响应正文不放这里，大段内容只留在对象存储的报告文件里。
+type TrackReportCase struct {
+	Name   string `json:"name,omitempty"`
+	Method string `json:"method,omitempty"`
+	URL    string `json:"url,omitempty"`
+	Expect string `json:"expect,omitempty"`
+	Actual string `json:"actual,omitempty"`
+	Passed bool   `json:"passed"`
+	Detail string `json:"detail,omitempty"`
 }
 
 // GateSnapshot 阶段门槛只读快照（P2.5）

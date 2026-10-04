@@ -1,6 +1,9 @@
 package apprelease
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestBuildMemberExecutions_OpenedIsNotCompleted(t *testing.T) {
 	rel := &ApplicationRelease{
@@ -81,6 +84,7 @@ func TestOverlayMemberRemediations_DoneIsNotSuccess(t *testing.T) {
 	}
 	rems := []*ReleaseRemediation{{
 		StageKey: "env-test",
+		Status:   REMEDIATION_STATUS_IN_PROGRESS,
 		Members: []RemediationMember{
 			{ServiceId: "web", Status: MEMBER_REMEDIATION_DONE, ServiceDeployId: "dep-rb"},
 			{ServiceId: "api", Status: MEMBER_REMEDIATION_ROLLING},
@@ -92,6 +96,136 @@ func TestOverlayMemberRemediations_DoneIsNotSuccess(t *testing.T) {
 	}
 	if got[1].RemediationStatus != "rolling" || got[1].PhaseHint != "正在按基线回滚" {
 		t.Fatalf("api overlay %+v", got[1])
+	}
+}
+
+func TestOverlayMemberRemediations_AppliesToGrayPhase(t *testing.T) {
+	views := []MemberExecutionView{
+		{StageKey: "env-test", ServiceId: "pay", ReleasePhase: "gray", SessionStatus: "cancelled"},
+	}
+	rems := []*ReleaseRemediation{{
+		StageKey: "env-test",
+		Status:   REMEDIATION_STATUS_IN_PROGRESS,
+		Members: []RemediationMember{
+			{ServiceId: "pay", Status: MEMBER_REMEDIATION_FAILED, ServiceDeployId: "dep-rb"},
+		},
+	}}
+	got := OverlayMemberRemediations(views, rems)
+	if got[0].RemediationStatus != "failed" || got[0].RollbackDeployId != "dep-rb" {
+		t.Fatalf("gray must overlay remediation: %+v", got[0])
+	}
+}
+
+func TestOverlayMemberRemediations_MergesDeployFromSiblingRem(t *testing.T) {
+	views := []MemberExecutionView{
+		{StageKey: "env-test", ServiceId: "web", ReleasePhase: "formal"},
+	}
+	older := time.Date(2026, 10, 1, 10, 0, 0, 0, time.UTC)
+	newer := older.Add(time.Minute)
+	rems := []*ReleaseRemediation{
+		{
+			CreateAt: newer,
+			StageKey: "env-test",
+			Status:   REMEDIATION_STATUS_IN_PROGRESS,
+			Members:  []RemediationMember{{ServiceId: "web", Status: MEMBER_REMEDIATION_FAILED}},
+		},
+		{
+			CreateAt: older,
+			StageKey: "env-test",
+			Status:   REMEDIATION_STATUS_COMPLETED,
+			Members: []RemediationMember{
+				{ServiceId: "web", Status: MEMBER_REMEDIATION_DONE, ServiceDeployId: "dep-from-old"},
+			},
+		},
+	}
+	got := OverlayMemberRemediations(views, rems)
+	if got[0].RemediationStatus != "failed" || got[0].RollbackDeployId != "dep-from-old" {
+		t.Fatalf("should keep latest status but merge deploy link: %+v", got[0])
+	}
+}
+
+func TestOverlayMemberRemediations_FillsSessionFromRemMember(t *testing.T) {
+	views := []MemberExecutionView{
+		{StageKey: "env-test", ServiceId: "web", SessionId: "old-sess"},
+	}
+	rems := []*ReleaseRemediation{{
+		StageKey: "env-test",
+		Status:   REMEDIATION_STATUS_IN_PROGRESS,
+		Members: []RemediationMember{{
+			ServiceId:       "web",
+			Status:          MEMBER_REMEDIATION_DONE,
+			SessionId:       "rb-sess",
+			ServiceDeployId: "dep-rb",
+		}},
+	}}
+	got := OverlayMemberRemediations(views, rems)
+	if got[0].SessionId != "rb-sess" || got[0].RollbackDeployId != "dep-rb" {
+		t.Fatalf("rem session should overlay for 原会话 link: %+v", got[0])
+	}
+}
+
+func TestOverlayMemberRemediations_CompletedDoesNotOverlay(t *testing.T) {
+	views := []MemberExecutionView{
+		{
+			StageKey:      "env-test",
+			ServiceId:     "web",
+			SessionId:     "fwd-sess",
+			SessionStatus: "completed",
+			PhaseHint:     "本服务已办结",
+		},
+	}
+	rems := []*ReleaseRemediation{{
+		StageKey: "env-test",
+		Status:   REMEDIATION_STATUS_COMPLETED,
+		Members: []RemediationMember{{
+			ServiceId:       "web",
+			Status:          MEMBER_REMEDIATION_DONE,
+			SessionId:       "rb-sess",
+			ServiceDeployId: "dep-rb",
+		}},
+	}}
+	got := OverlayMemberRemediations(views, rems)
+	if got[0].RemediationStatus != "" || got[0].RollbackDeployId != "" {
+		t.Fatalf("completed rem must not overlay face: %+v", got[0])
+	}
+	if got[0].SessionId != "fwd-sess" || got[0].PhaseHint != "本服务已办结" {
+		t.Fatalf("forward face must stay: %+v", got[0])
+	}
+}
+
+func TestRemediationsEligibleForMemberOverlay_RequiresRollingBackStage(t *testing.T) {
+	rel := &ApplicationRelease{
+		Stages: []ReleaseStage{
+			{StageKey: "env-test", Status: STAGE_STATUS_READY},
+			{StageKey: "env-prod", Status: STAGE_STATUS_ROLLING_BACK},
+		},
+	}
+	rems := []*ReleaseRemediation{
+		{
+			StageKey: "env-test",
+			Status:   REMEDIATION_STATUS_IN_PROGRESS,
+			Members:  []RemediationMember{{ServiceId: "web", Status: MEMBER_REMEDIATION_DONE}},
+		},
+		{
+			StageKey: "env-prod",
+			Status:   REMEDIATION_STATUS_IN_PROGRESS,
+			Members:  []RemediationMember{{ServiceId: "web", Status: MEMBER_REMEDIATION_ROLLING}},
+		},
+	}
+	got := RemediationsEligibleForMemberOverlay(rel, rems)
+	if len(got) != 1 || got[0].StageKey != "env-prod" {
+		t.Fatalf("only rolling_back stage rem eligible: %+v", got)
+	}
+	views := []MemberExecutionView{
+		{StageKey: "env-test", ServiceId: "web", SessionStatus: "completed"},
+		{StageKey: "env-prod", ServiceId: "web"},
+	}
+	over := OverlayMemberRemediations(views, got)
+	if over[0].RemediationStatus != "" {
+		t.Fatalf("ready stage must not overlay: %+v", over[0])
+	}
+	if over[1].RemediationStatus != "rolling" {
+		t.Fatalf("rolling_back stage must overlay: %+v", over[1])
 	}
 }
 

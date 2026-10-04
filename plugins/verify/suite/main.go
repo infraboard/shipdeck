@@ -94,16 +94,10 @@ func main() {
 			rawRef = ref
 		}
 	}
-	for _, subject := range subjectsOf(p) {
-		one := p
-		one.ArtifactID = subject.ArtifactID
-		one.Digest = subject.Digest
-		one.ServiceID = subject.ServiceID
-		body := noteSuiteReport(buildEvidence(one, code, summary, sha), reportPath)
-		body.RawRef = rawRef
-		if err := postEvidence(p.ServerURL, p.APIToken, body); err != nil {
-			fmt.Fprintf(os.Stderr, "post evidence: %v\n", err)
-		}
+	cases, _ := readSuiteReport(suitePath)
+	if err := postTrackReport(p, code, summary, rawRef, cases); err != nil {
+		fmt.Printf("post report: %v\n", err)
+		os.Exit(1)
 	}
 	if code != 0 {
 		os.Exit(code)
@@ -111,13 +105,7 @@ func main() {
 }
 
 func postFailure(p runParams, summary string) {
-	for _, subject := range subjectsOf(p) {
-		one := p
-		one.ArtifactID = subject.ArtifactID
-		one.Digest = subject.Digest
-		one.ServiceID = subject.ServiceID
-		_ = postEvidence(p.ServerURL, p.APIToken, buildEvidence(one, 1, summary, p.GitSHA))
-	}
+	_ = postTrackReport(p, 1, summary, "", nil)
 }
 
 func fail(err error) {

@@ -14,6 +14,19 @@ type taskCleanable struct{}
 
 func (taskCleanable) ResourceKind() string { return "task" }
 
+func (taskCleanable) Stock(ctx context.Context, cutoffs storagegrade.StockCutoffs) ([]storagegrade.PriorityCount, error) {
+	return storagegrade.QueryPriorityStock(ctx, &task.Task{}, "create_at", " AND status IN ?", []any{taskTerminalStatuses()}, cutoffs)
+}
+
+func taskTerminalStatuses() []string {
+	return []string{
+		string(task.STATUS_SUCCESS),
+		string(task.STATUS_FAILED),
+		string(task.STATUS_SKIP),
+		string(task.STATUS_CANCELED),
+	}
+}
+
 func (taskCleanable) PurgeBatch(ctx context.Context, priority storagegrade.StoragePriority, olderThan time.Time, limit int) (int64, error) {
 	if storagegrade.Normalize(priority) == storagegrade.StoragePriorityPermanent {
 		return 0, nil
@@ -21,12 +34,7 @@ func (taskCleanable) PurgeBatch(ctx context.Context, priority storagegrade.Stora
 	if limit <= 0 {
 		limit = 5000
 	}
-	terminal := []string{
-		string(task.STATUS_SUCCESS),
-		string(task.STATUS_FAILED),
-		string(task.STATUS_SKIP),
-		string(task.STATUS_CANCELED),
-	}
+	terminal := taskTerminalStatuses()
 	var ids []string
 	err := datasource.DBFromCtx(ctx).Model(&task.Task{}).
 		Select("id").

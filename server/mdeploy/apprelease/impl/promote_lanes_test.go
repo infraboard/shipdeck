@@ -18,6 +18,9 @@ func TestPromoteImageRef(t *testing.T) {
 	if got := promoteImageRef("  ", "", "  "); got != "" {
 		t.Fatalf("empty → %q", got)
 	}
+	if got := promoteImageRef("demo-shop-api", "v1.1.0", "127.0.0.1:5001/demo-shop-api:v1.1.0"); got != "127.0.0.1:5001/demo-shop-api:v1.1.0" {
+		t.Fatalf("bare repository should prefer uri → %s", got)
+	}
 }
 
 func TestPromoteLaneParamsPadsEmptyLanes(t *testing.T) {

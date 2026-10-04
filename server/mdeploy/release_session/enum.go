@@ -19,19 +19,55 @@ type SESSION_STATUS string
 func (s SESSION_STATUS) String() string { return string(s) }
 
 const (
-	SESSION_STATUS_OPEN          SESSION_STATUS = "open"
-	SESSION_STATUS_AWAITING_USER SESSION_STATUS = "awaiting_user"
-	SESSION_STATUS_COMPLETED     SESSION_STATUS = "completed"
-	SESSION_STATUS_FAILED        SESSION_STATUS = "failed"
-	SESSION_STATUS_CANCELLED     SESSION_STATUS = "cancelled"
+	SESSION_STATUS_OPEN           SESSION_STATUS = "open"
+	SESSION_STATUS_AWAITING_USER  SESSION_STATUS = "awaiting_user"
+	SESSION_STATUS_COMPLETED      SESSION_STATUS = "completed"
+	SESSION_STATUS_ROLLING_BACK   SESSION_STATUS = "rolling_back"
+	SESSION_STATUS_ROLLED_BACK    SESSION_STATUS = "rolled_back"
+	SESSION_STATUS_ROLLBACK_FAILED SESSION_STATUS = "rollback_failed"
+	SESSION_STATUS_FAILED         SESSION_STATUS = "failed"
+	SESSION_STATUS_CANCELLED      SESSION_STATUS = "cancelled"
 )
 
 func (s SESSION_STATUS) IsActive() bool {
 	switch s {
-	case SESSION_STATUS_OPEN, SESSION_STATUS_AWAITING_USER:
+	case SESSION_STATUS_OPEN, SESSION_STATUS_AWAITING_USER, SESSION_STATUS_ROLLING_BACK:
 		return true
 	default:
 		return false
+	}
+}
+
+// ActiveStatusStrings 并发锁查询用的活跃状态列表。
+func ActiveStatusStrings() []string {
+	return []string{
+		string(SESSION_STATUS_OPEN),
+		string(SESSION_STATUS_AWAITING_USER),
+		string(SESSION_STATUS_ROLLING_BACK),
+	}
+}
+
+// CanPostCompleteRollback 办结后是否允许 POST /rollback（不含覆盖判定）。
+func (s SESSION_STATUS) CanPostCompleteRollback() bool {
+	return s == SESSION_STATUS_COMPLETED || s == SESSION_STATUS_ROLLBACK_FAILED
+}
+
+// RollbackStatusBlockReason 仅按 status 给出不可回滚原因；可回滚状态返回空串。
+func (s SESSION_STATUS) RollbackStatusBlockReason() string {
+	if s.CanPostCompleteRollback() {
+		return ""
+	}
+	switch s {
+	case SESSION_STATUS_ROLLING_BACK:
+		return "回滚进行中"
+	case SESSION_STATUS_ROLLED_BACK:
+		return "本场已回滚"
+	case SESSION_STATUS_CANCELLED, SESSION_STATUS_FAILED:
+		return "中途结束的会话请用发版单回上一版或单元页"
+	case SESSION_STATUS_OPEN, SESSION_STATUS_AWAITING_USER:
+		return "会话尚未办结，请用取消收口或继续正向发布"
+	default:
+		return "当前状态不可回滚"
 	}
 }
 
@@ -51,6 +87,8 @@ const (
 	ACTION_SYNC_GATEWAY_TAG      SESSION_ACTION = "sync_gateway_tag"
 	ACTION_SYNC_CAPACITY_WEIGHTS SESSION_ACTION = "sync_capacity_weights"
 	ACTION_SYNC_UNIT_RUNTIME     SESSION_ACTION = "sync_unit_runtime"
+	// ACTION_SYNC_LIVE 会话页自动刷新用的统一同步：子部署 Sync + 单元运行态（蓝绿含权重）。
+	ACTION_SYNC_LIVE SESSION_ACTION = "sync_live"
 	ACTION_ACK_VERIFY            SESSION_ACTION = "ack_verify"
 	ACTION_COMPLETE              SESSION_ACTION = "complete"
 )

@@ -118,6 +118,7 @@ const MDEPLOY_API = {
   CompleteReleaseSession: (id, data) => client.post(`/api/devops-server/v1/release_session/${id}/complete`, data || {}),
   CancelReleaseSession: (id, data) => client.post(`/api/devops-server/v1/release_session/${id}/cancel`, data || {}),
   FailReleaseSession: (id, data) => client.post(`/api/devops-server/v1/release_session/${id}/fail`, data || {}),
+  RollbackReleaseSession: (id, data) => client.post(`/api/devops-server/v1/release_session/${id}/rollback`, data || {}),
 
   TrafficSwitch: (data) => client.post('/api/devops-server/v1/traffic/switch', data),
   TrafficPromote: (data) => client.post('/api/devops-server/v1/traffic/promote', data),
@@ -284,6 +285,11 @@ const MDEPLOY_API = {
     client.put(
       `/api/devops-server/v1/application_release/${id}/stages/${encodeURIComponent(stageKey)}/tracks`,
       data || {},
+    ),
+  ApplicationReleaseTrackReportFile: (id, pipelineTaskId) =>
+    client.get(
+      `/api/devops-server/v1/application_release/${id}/track-runs/report-file`,
+      { params: { pipeline_task_id: pipelineTaskId } },
     ),
   ApplicationReleaseRunTrack: (id, stageKey, trackKey, data) =>
     client.post(

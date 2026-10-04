@@ -41,6 +41,10 @@ type ReleaseSession struct {
 	// TrafficOps / Deploys：Describe 水合字段，不落库；办结后过程可见性以账本为准
 	TrafficOps []*mtraffic.TrafficOp          `json:"traffic_ops,omitempty" gorm:"-" description:"本会话流量操作账本"`
 	Deploys    []*servicedeploy.ServiceDeploy `json:"deploys,omitempty" gorm:"-" description:"本会话子部署记录"`
+
+	// RollbackAvailable / RollbackBlockReason：读时计算，办结后回滚入口门禁
+	RollbackAvailable   bool   `json:"rollback_available,omitempty" gorm:"-" description:"是否可办结后回滚"`
+	RollbackBlockReason string `json:"rollback_block_reason,omitempty" gorm:"-" description:"回滚不可用原因"`
 }
 
 func (r *ReleaseSession) TableName() string { return "mdeploy_release_sessions" }
@@ -145,6 +149,8 @@ type SessionProgress struct {
 	BaselinePrimarySlotRole string `json:"baseline_primary_slot_role,omitempty" description:"蓝绿开场主版本侧"`
 	// BaselinePrimaryReplicas 开场时主侧期望副本 B：缩主侧时双侧合计下界，对侧 +N 上界。
 	BaselinePrimaryReplicas int `json:"baseline_primary_replicas,omitempty" description:"蓝绿开场主侧期望副本（容量信封 B）"`
+	// BaselineServiceDeployId 本场开场/阶段基线部署记录（办结后回滚换版目标）。
+	BaselineServiceDeployId string `json:"baseline_service_deploy_id,omitempty" description:"开场基线 ServiceDeploy Id"`
 	// EphemeralGrayUnitId 灰度阶段自动创建的临时验证槽。办结或取消会话时释放。
 	EphemeralGrayUnitId string `json:"ephemeral_gray_unit_id,omitempty" description:"临时灰度验证槽"`
 	WhitelistApplied    bool   `json:"whitelist_applied,omitempty" description:"规则已生效且临时槽入口可达"`

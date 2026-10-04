@@ -647,11 +647,9 @@ func (i *ServiceDeployServiceImpl) resolveArtifactSelection(
 			return "", "", "", "", "", exception.NewBadRequest("artifact platform %q does not match target arch %q", art.Platform, targetArch)
 		}
 		in.ArtifactId = art.Id
-		if in.ArtifactRef == "" {
-			in.ArtifactRef = art.Repository
-			if in.ArtifactRef == "" {
-				in.ArtifactRef = art.URI
-			}
+		// 有制品 Id 时以 URI 为准拼仓库路径；短 repository 会丢掉 registry 主机导致 ErrImagePull。
+		if repo := executor.ArtifactRepository(art.URI, art.Repository); repo != "" {
+			in.ArtifactRef = repo
 		}
 		if in.ArtifactTag == "" {
 			in.ArtifactTag = art.Tag

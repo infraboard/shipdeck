@@ -37,6 +37,9 @@ func TestComputeAvailableActionsBlueGreen(t *testing.T) {
 	if !has(releasesession.ACTION_SYNC_UNIT_RUNTIME) {
 		t.Fatal("expected sync_unit_runtime for blue_green")
 	}
+	if !has(releasesession.ACTION_SYNC_LIVE) {
+		t.Fatal("expected sync_live for blue_green")
+	}
 }
 
 func TestGrayPhaseOffersWhitelistOnlyWhilePhaseIsGray(t *testing.T) {

@@ -141,6 +141,7 @@ type RollbackDeployUnitRequest struct {
 	Reason             string `json:"reason" validate:"required" description:"回滚原因"`
 	Namespace          string `json:"namespace" description:"所属空间 code"`
 	CreateBy           string `json:"create_by" description:"创建人"`
+	ReleaseSessionId   string `json:"release_session_id,omitempty" description:"挂接发布会话；办结后回滚时忽略该会话的活跃锁"`
 	SkipTrafficRestore bool   `json:"-" description:"仅测试；生产路径由适配器决定"`
 }
 
@@ -169,6 +170,7 @@ func (r *RollbackDeployUnitRequest) Normalize() {
 	r.Reason = strings.TrimSpace(r.Reason)
 	r.Namespace = strings.TrimSpace(r.Namespace)
 	r.CreateBy = strings.TrimSpace(r.CreateBy)
+	r.ReleaseSessionId = strings.TrimSpace(r.ReleaseSessionId)
 }
 
 type DescribeRollbackPlanRequest struct {
@@ -176,6 +178,8 @@ type DescribeRollbackPlanRequest struct {
 	ToServiceDeployId string `json:"to_service_deploy_id" form:"to_service_deploy_id" description:"目标成功记录"`
 	Focus             string `json:"focus" form:"focus" description:"previous=预选上一有 Diff 的成功版"`
 	Namespace         string `json:"namespace" form:"-"`
+	// AllowSessionId 办结后会话回滚：忽略该会话自身的活跃锁（rolling_back）
+	AllowSessionId string `json:"-" form:"-"`
 }
 
 func (r *DescribeRollbackPlanRequest) Normalize() {
@@ -186,6 +190,7 @@ func (r *DescribeRollbackPlanRequest) Normalize() {
 	r.ToServiceDeployId = strings.TrimSpace(r.ToServiceDeployId)
 	r.Focus = strings.TrimSpace(r.Focus)
 	r.Namespace = strings.TrimSpace(r.Namespace)
+	r.AllowSessionId = strings.TrimSpace(r.AllowSessionId)
 }
 
 type RollbackPlan struct {
@@ -200,6 +205,9 @@ type RollbackPlan struct {
 	SupportsRollback bool                 `json:"supports_rollback"`
 	HasActiveSession bool                 `json:"has_active_session"`
 	ReleaseId        string               `json:"application_release_id,omitempty"`
+	// SuggestedSessionId 存在可办结后回滚的会话时提示主入口（不禁用本页选版）
+	SuggestedSessionId   string `json:"suggested_session_id,omitempty"`
+	SuggestedSessionHint string `json:"suggested_session_hint,omitempty"`
 }
 
 type RollbackSideView struct {

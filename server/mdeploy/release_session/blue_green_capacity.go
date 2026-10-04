@@ -260,12 +260,24 @@ func ValidateBlueGreenCapacityChange(units []*deployunit.DeployUnit, unitID stri
 	}
 	if isOpposite && expanding {
 		if !UnitReplicasSettled(opposite) {
+			if opposite.ReadyReplicas > opposite.DesiredReplicas {
+				return exception.NewBadRequest(
+					"对侧副本尚未缩到位（Ready %d / Desired %d）。请点「同步运行态」把期望推回集群，或等待旧 Pod 退出后再 +N",
+					opposite.ReadyReplicas, opposite.DesiredReplicas,
+				)
+			}
 			return exception.NewBadRequest(
 				"对侧上一批扩容尚未完成（Ready %d / Desired %d）。请等待就绪后再继续 +N",
 				opposite.ReadyReplicas, opposite.DesiredReplicas,
 			)
 		}
 		if !UnitReplicasSettled(primary) {
+			if primary.ReadyReplicas > primary.DesiredReplicas {
+				return exception.NewBadRequest(
+					"主侧缩容尚未完成（Ready %d / Desired %d）。请点「同步运行态」或等待旧节点降完后再对侧 +N",
+					primary.ReadyReplicas, primary.DesiredReplicas,
+				)
+			}
 			return exception.NewBadRequest(
 				"主侧缩容尚未完成（Ready %d / Desired %d）。请等待旧节点降完后再对侧 +N",
 				primary.ReadyReplicas, primary.DesiredReplicas,

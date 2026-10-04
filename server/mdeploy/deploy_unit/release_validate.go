@@ -170,10 +170,13 @@ func ValidateReleaseProfile(spec *CreateDeployUnitSpec) error {
 		spec.IntendedSessionType = "gray"
 	}
 	if spec.ReleaseShape == SHAPE_MULTI_SLOT {
-		switch spec.IntendedSessionType {
-		case "canary", "gray":
+		switch strings.ToLower(strings.TrimSpace(spec.IntendedSessionType)) {
+		case "canary":
+			spec.IntendedSessionType = "canary"
+		case "gray":
+			return exception.NewBadRequest("multi_slot 请用 intended_session_type=canary；灰度档案请用 release_shape=gray（勿把 gray 写成金丝雀）")
 		default:
-			return exception.NewBadRequest("intended_session_type must be canary or gray for multi_slot")
+			return exception.NewBadRequest("intended_session_type must be canary for multi_slot")
 		}
 	}
 	return nil

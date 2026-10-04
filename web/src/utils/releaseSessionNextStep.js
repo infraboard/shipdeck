@@ -383,7 +383,7 @@ function resolveCommonDeployGuides({ session, actions, deploys, activeDeploys })
       title: '部署进行中',
       description:
         deployAttentionMessage(runningDeploy) ||
-        '正在发布到目标环境。可同步进度；若长时间卡住，可标为发布失败。',
+        '正在发布到目标环境。页面约每 5 秒自动同步现场（子部署 + 单元运行态）；也可手动点同步。若长时间卡住，可标为发布失败。',
       primaryLabel: '同步进度',
       primaryAction: 'sync_deploy',
       deployId: runningDeploy.id,
@@ -663,6 +663,9 @@ function resolveBlueGreenNextStep(ctx) {
   const canCapacity =
     actions.includes('deploy.roll') || actions.includes('deploy.scale')
   const canSyncRuntime = actions.includes('sync_unit_runtime')
+  const canSyncLive = actions.includes('sync_live')
+  const syncNowLabel = canSyncLive ? '立即同步' : canSyncRuntime ? '同步运行态' : ''
+  const syncNowAction = canSyncLive ? 'sync_live' : canSyncRuntime ? 'sync_unit_runtime' : ''
 
   // 1) 对侧尚未本场版本或仍为 0 副本：先 +N
   if (canCapacity && opposite && (!oppositeOnTarget || (oppReady <= 0 && oppDesired <= 0))) {
@@ -703,7 +706,7 @@ function resolveBlueGreenNextStep(ctx) {
     )
   }
 
-  // 1.5) 任一侧副本未沉降（扩未齐 / 缩未降完）：等待 + 手动同步运行态
+  // 1.5) 任一侧副本未沉降（扩未齐 / 缩未降完）：等待；页面自动 sync_live，「立即同步」仅兜底
   if ((opposite && !oppositeSettled) || (primary && !primarySettled && priDesired >= 0)) {
     const waitingShrink = primary && !primarySettled && priReady > priDesired
     const waitingExpand = opposite && !oppositeSettled && oppReady < oppDesired
@@ -723,10 +726,10 @@ function resolveBlueGreenNextStep(ctx) {
             ? '蓝绿第 2 步：等待主侧缩容完成'
             : '蓝绿第 2 步：等待副本稳定',
           description: waitingShrink && !waitingExpand
-            ? `${detail}。旧节点尚未降到期望副本，请等待缩容完成后再继续 +N/-N。可点「同步运行态」从集群刷新 Ready。`
-            : `${detail}。扩要等新节点 Ready，缩要等旧节点降完，稳定后才能下一步。可点「同步运行态」从集群刷新。`,
-          primaryLabel: canSyncRuntime ? '同步运行态' : '刷新部署单元',
-          primaryAction: canSyncRuntime ? 'sync_unit_runtime' : 'tab_units',
+            ? `${detail}。旧节点尚未降到期望副本。页面会自动同步现场；也可点「立即同步」。稳定后再继续 +N/-N。`
+            : `${detail}。扩要等新节点 Ready，缩要等旧节点降完。页面会自动同步；也可点「立即同步」。`,
+          primaryLabel: syncNowLabel || '刷新部署单元',
+          primaryAction: syncNowAction || 'tab_units',
           secondaryLabel: actions.includes('sync_capacity_weights') ? '同步副本权重' : '查看部署单元',
           secondaryAction: actions.includes('sync_capacity_weights')
             ? 'sync_capacity_weights'
@@ -824,17 +827,13 @@ function resolveBlueGreenNextStep(ctx) {
           title: settled ? '蓝绿：观察中（自动权重）' : '蓝绿：等待副本稳定',
           description: settled
             ? `「${oppositeName}」Ready ${oppReady}，主侧「${primaryName}」仍有容量 ${priCapacity}。可测网关入口；通过后缩主侧 -N。`
-            : `副本未稳定：对侧 ${oppReady}/${oppDesired}，主侧 ${priReady}/${priDesired}。请同步运行态后再继续。`,
+            : `副本未稳定：对侧 ${oppReady}/${oppDesired}，主侧 ${priReady}/${priDesired}。页面会自动同步；也可点「立即同步」。`,
           primaryLabel: settled && canCapacity
             ? '缩主侧 -N'
-            : canSyncRuntime
-              ? '同步运行态'
-              : '查看部署单元',
+            : syncNowLabel || '查看部署单元',
           primaryAction: settled && canCapacity
             ? 'redeploy_unit'
-            : canSyncRuntime
-              ? 'sync_unit_runtime'
-              : 'tab_units',
+            : syncNowAction || 'tab_units',
           unitId: settled && canCapacity ? primary?.id : undefined,
           blueGreenBatch: settled && canCapacity ? 'shrink_primary' : undefined,
           secondaryLabel: actions.includes('sync_capacity_weights') ? '同步副本权重' : '查看部署单元',

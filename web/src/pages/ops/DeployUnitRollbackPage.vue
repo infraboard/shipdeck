@@ -53,6 +53,16 @@
         >
           线上与最近成功记录不一致。回滚仍可进行，请核对 digest。
         </a-alert>
+        <a-alert
+          v-if="plan?.suggested_session_id"
+          type="info"
+          class="rb-alert"
+        >
+          {{ plan.suggested_session_hint || '本场办结回基线请到发布会话' }}
+          <a class="primary-link" href="#" @click.prevent="goSession(plan.suggested_session_id)">
+            去会话回滚
+          </a>
+        </a-alert>
         <a-alert v-if="plan?.plan?.length" type="info" class="rb-alert">
           <ul class="rb-plan">
             <li v-for="(line, idx) in plan.plan" :key="idx">{{ line }}</li>

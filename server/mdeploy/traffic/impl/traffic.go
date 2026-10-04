@@ -531,27 +531,42 @@ func (i *TrafficServiceImpl) RestoreBaselineServing(ctx context.Context, in *tra
 			units = filtered
 		}
 	}
-	plan := traffic.PlanRestoreServing(units, in.BaselineSlotRole)
+	plan := traffic.PlanRestoreServing(units, in.BaselineSlotRole, in.PreferSwitchToBaseline)
 	switch plan.Kind {
 	case traffic.RestorePromoteZero:
-		return i.PromoteWeight(ctx, &traffic.PromoteWeightRequest{
-			Namespace:     in.Namespace,
-			ServiceId:     in.ServiceId,
-			EnvironmentId: in.EnvironmentId,
-			LaneId:        plan.LaneId,
-			WeightPercent: 0,
-			Operator:      in.Operator,
-			Remark:        in.Remark,
+		top, err := i.PromoteWeight(ctx, &traffic.PromoteWeightRequest{
+			Namespace:        in.Namespace,
+			ServiceId:        in.ServiceId,
+			EnvironmentId:    in.EnvironmentId,
+			LaneId:           plan.LaneId,
+			WeightPercent:    0,
+			ReleaseSessionId: in.ReleaseSessionId,
+			Operator:         in.Operator,
+			Remark:           in.Remark,
 		})
+		if err != nil {
+			return nil, err
+		}
+		// 金丝雀收回后主槽（slot_a）接流；对齐 is_active，避免 UI/账本停在中间态
+		laneUnits, lerr := i.listLaneUnits(ctx, in.Namespace, in.ServiceId, in.EnvironmentId, plan.LaneId)
+		if lerr == nil {
+			if stable, _ := traffic.FindMultiSlotCanaryPair(laneUnits); stable != nil {
+				if uerr := i.updateLaneActiveSlot(ctx, laneUnits, stable.SlotRole); uerr != nil {
+					i.log.Warn().Err(uerr).Str("lane_id", plan.LaneId).Msg("restore baseline: update is_active failed")
+				}
+			}
+		}
+		return top, nil
 	case traffic.RestoreSwitchSlot:
 		return i.SwitchTraffic(ctx, &traffic.SwitchTrafficRequest{
-			Namespace:     in.Namespace,
-			ServiceId:     in.ServiceId,
-			EnvironmentId: in.EnvironmentId,
-			LaneId:        plan.LaneId,
-			ToSlotRole:    plan.ToSlotRole,
-			Operator:      in.Operator,
-			Remark:        in.Remark,
+			Namespace:        in.Namespace,
+			ServiceId:        in.ServiceId,
+			EnvironmentId:    in.EnvironmentId,
+			LaneId:           plan.LaneId,
+			ToSlotRole:       plan.ToSlotRole,
+			ReleaseSessionId: in.ReleaseSessionId,
+			Operator:         in.Operator,
+			Remark:           in.Remark,
 		})
 	default:
 		return nil, nil

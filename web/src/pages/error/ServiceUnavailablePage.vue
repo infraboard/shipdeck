@@ -24,15 +24,11 @@
           {{ statusLabel }}
         </div>
 
-        <h1 class="title">服务暂时不可用</h1>
-        <p class="desc">
-          后端或网关暂时无法响应。这通常是短暂故障，稍后重试即可；若持续出现，请联系平台管理员。
-        </p>
+        <h1 class="title">{{ title }}</h1>
+        <p class="desc">{{ desc }}</p>
 
         <ul class="hints" aria-label="排查建议">
-          <li>确认 devops-server 已启动且端口可达</li>
-          <li>检查反向代理 / 负载均衡是否返回 502</li>
-          <li>查看服务端日志是否有 panic 或启动失败</li>
+          <li v-for="hint in hints" :key="hint">{{ hint }}</li>
         </ul>
 
         <div class="actions">
@@ -67,12 +63,22 @@ const codeLabel = computed(() => {
   if (statusRaw.value === 'network' || statusRaw.value === '0') return '—'
   return statusRaw.value
 })
+const isGatewayDown = computed(() => ['502', '503', '504'].includes(statusRaw.value))
 const statusLabel = computed(() => {
-  if (statusRaw.value === 'network' || statusRaw.value === '0') {
-    return serviceUnavailableLabel(0)
-  }
-  return serviceUnavailableLabel(Number(statusRaw.value) || 502)
+  if (!isGatewayDown.value) return serviceUnavailableLabel(0)
+  return serviceUnavailableLabel(Number(statusRaw.value))
 })
+const title = computed(() => (isGatewayDown.value ? '服务暂时不可用' : '无法连接服务'))
+const desc = computed(() =>
+  isGatewayDown.value
+    ? '网关返回 502、503 或 504，表示上游进程没有正常应答。'
+    : '浏览器这次没有拿到响应。没有在线 Agent、验证还在排队，不会进这一页。',
+)
+const hints = computed(() =>
+  isGatewayDown.value
+    ? ['确认 devops-server 已启动且端口可达', '检查反向代理是否把上游错误当成了 502', '查看服务端日志是否有 panic 或启动失败']
+    : ['确认 devops-server 已启动且端口可达', '服务进程还在时，刷新即可回到刚才的页面'],
+)
 
 const redirectPath = computed(() => {
   const value = typeof route.query.redirect === 'string' ? route.query.redirect : ''

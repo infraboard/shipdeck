@@ -904,6 +904,10 @@ func accessForUnit(ctx context.Context, ins *deployunit.DeployUnit, cache *acces
 	acc.GatewayFacilityID = gwID
 	probe := deployunit.ResolveProbePath(deployunit.UnitExplicitProbePath(ins), serviceHealthCached(ctx, ins.ServiceId, cache))
 	deployunit.AttachProbe(&acc, probe)
+	route := deployunit.PublishedRouteURI(ins.Exposure, acc.URL)
+	if target, _ := deployunit.SelectGatewayCheck(acc.URL, route, acc.ProbePath); target != "" {
+		acc.GatewayCheckURL = deployunit.CallableGatewayURL(target)
+	}
 	return &acc
 }
 

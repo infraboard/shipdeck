@@ -268,7 +268,10 @@ export function applicationReleaseCdBlockerHint(code) {
 
 /** Hub / 去发布硬拦：access_unbound 只警告。 */
 export function applicationReleaseOpenBlockers(row) {
-  return (row?.blockers || []).filter((b) => b?.code && b.code !== 'access_unbound')
+  // session_type_ambiguous：去发布弹窗内手选正式方式（非生产默认直发），不挡打开弹窗
+  return (row?.blockers || []).filter(
+    (b) => b?.code && b.code !== 'access_unbound' && b.code !== 'session_type_ambiguous',
+  )
 }
 
 export function applicationReleaseOpenBlockReason(row) {

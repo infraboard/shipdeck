@@ -77,21 +77,42 @@ func PublishedRouteURI(exp ExposureSpec, accessURL string) string {
 	return path
 }
 
+// GatewayVersionPath 平台约定的经网关连通探测路径：/<service>/version。
+// service 取自路由前缀（去掉末尾 *）；根路由 /* 则为 /version。
+// 精确路径（如 /routes）也会拼出 /routes/version，但若路由盖不住则由 SelectGatewayCheck 回落。
+func GatewayVersionPath(routeURI string) string {
+	routeURI = normalizeRouteURI(routeURI)
+	switch routeURI {
+	case "", "/*", "*", "/":
+		return "/version"
+	}
+	base := strings.TrimRight(strings.TrimSuffix(routeURI, "*"), "/")
+	if base == "" {
+		return "/version"
+	}
+	return base + "/version"
+}
+
 // SelectGatewayCheck 选出一次「经网关、且只会命中本服务路由」的 URL。
-// 探测路径只有在被该路由覆盖时才用，否则用业务访问地址。
+// 优先平台约定 /<service>/version；其次是被路由覆盖的节点探测路径；否则用业务访问地址。
 func SelectGatewayCheck(accessURL, routeURI, probePath string) (target string, viaProbe bool) {
 	accessURL = strings.TrimSpace(accessURL)
 	if accessURL == "" {
 		return "", false
 	}
+	origin := requestOrigin(accessURL)
+	if origin == "" {
+		return accessURL, false
+	}
+	if vp := GatewayVersionPath(routeURI); vp != "" && routeCovers(routeURI, vp) {
+		return origin + vp, true
+	}
 	probe := normalizeRouteURI(probePath)
 	if probe != "" && routeCovers(routeURI, probe) {
-		if origin := requestOrigin(accessURL); origin != "" {
-			if probe == "/" {
-				return origin + "/", true
-			}
-			return origin + probe, true
+		if probe == "/" {
+			return origin + "/", true
 		}
+		return origin + probe, true
 	}
 	return accessURL, false
 }

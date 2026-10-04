@@ -310,13 +310,14 @@
                 v-if="form.release_shape === 'multi_slot'"
                 label="放量方式"
                 field="intended_session_type"
-                tooltip="双槽须钉死金丝雀或灰度；去发布按此推断，不再手选。"
-                :rules="[{ required: true, message: '请选择金丝雀或灰度' }]"
+                tooltip="多槽正式方式固定为金丝雀。灰度是发版单会话阶段，由发版策略打开，不在单元上单选。"
               >
-                <a-radio-group v-model="form.intended_session_type">
+                <a-radio-group v-model="form.intended_session_type" disabled>
                   <a-radio value="canary">金丝雀</a-radio>
-                  <a-radio value="gray">灰度</a-radio>
                 </a-radio-group>
+                <template #extra>
+                  去发布按金丝雀开会话；若环境要求灰度阶段，在发版单里走预发→灰度→正式。
+                </template>
               </a-form-item>
 
               <a-form-item
@@ -1016,6 +1017,9 @@ const onCapacityClassChange = () => {
 const onReleaseShapeChange = () => {
   if (form.value.release_shape !== 'multi_slot') {
     form.value.intended_session_type = ''
+  } else {
+    // 灰度是发版单阶段；多槽正式方式固定金丝雀
+    form.value.intended_session_type = 'canary'
   }
   if (form.value.release_shape === 'single') {
     form.value.lane_id = ''
@@ -1521,8 +1525,10 @@ const applyLaneSiblingPrefill = async () => {
 
   form.value.capacity_class = capacity
   form.value.release_shape = shape
-  if (sessionType === 'canary' || sessionType === 'gray') {
-    form.value.intended_session_type = sessionType
+  if (shape === 'multi_slot' || sessionType === 'canary') {
+    form.value.intended_session_type = 'canary'
+  } else if (shape === 'gray' || sessionType === 'gray') {
+    form.value.intended_session_type = 'gray'
   }
   onReleaseShapeChange()
   if (slot) {
@@ -1840,9 +1846,7 @@ const buildPayload = () => {
     release_shape: form.value.release_shape || 'single',
     slot_role: form.value.slot_role || 'stable',
     intended_session_type:
-      form.value.release_shape === 'multi_slot'
-        ? String(form.value.intended_session_type || '').trim() || undefined
-        : undefined,
+      form.value.release_shape === 'multi_slot' ? 'canary' : undefined,
     lane_id: releaseNeedsLane.value ? String(form.value.lane_id || '').trim() : undefined,
     traffic_binding: (form.value.traffic_provider ||
       form.value.gateway_facility_ref ||

@@ -1044,6 +1044,7 @@ import {
   ensureServiceDeployCatalog,
   isTerminalDeployStatus,
   serviceDeployDetailRoute,
+  syncDeployToast,
 } from '@/utils/serviceDeploy'
 import {
   hasPreviousConfigRelease,
@@ -2230,8 +2231,10 @@ const loadDeploys = async () => {
 
 const syncOneDeploy = async (record) => {
   try {
-    await API.mdeploy.SyncServiceDeploy(record.id)
-    Message.success('已同步')
+    const next = await API.mdeploy.SyncServiceDeploy(record.id)
+    const toast = syncDeployToast(next || record)
+    if (toast.type === 'warning') Message.warning(toast.text)
+    else Message.success(toast.text)
     await loadDeploys()
   } catch (e) {
     Message.error(e?.message || '同步失败')
@@ -2246,8 +2249,19 @@ const syncAllRunningDeploys = async () => {
   }
   syncingDeploys.value = true
   try {
-    await Promise.all(targets.map((d) => API.mdeploy.SyncServiceDeploy(d.id)))
-    Message.success(`已同步 ${targets.length} 条`)
+    const results = await Promise.all(targets.map((d) => API.mdeploy.SyncServiceDeploy(d.id)))
+    const failed = results.find((r) => r?.status === 'rollback_failed' || r?.status === 'failed')
+    if (failed) {
+      const toast = syncDeployToast(failed)
+      Message.warning(toast.text)
+    } else {
+      const still = results.find((r) => r && !isTerminalDeployStatus(r.status))
+      if (still?.message) {
+        Message.success(`已同步 ${targets.length} 条（仍有进行中）：${still.message}`)
+      } else {
+        Message.success(`已同步 ${targets.length} 条`)
+      }
+    }
     await loadDeploys()
   } catch (e) {
     Message.error(e?.message || '同步失败')

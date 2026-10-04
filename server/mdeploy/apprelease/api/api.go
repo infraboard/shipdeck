@@ -37,6 +37,29 @@ func (h *ApplicationReleaseRestfulApiHandler) Init() error {
 	tags := []string{"应用发布"}
 	ws := gorestful.ObjectRouter(h)
 
+	ws.Route(ws.POST("/track-runs/report").To(h.AttachTrackReport).
+		Doc("套件插件把验证报告写回这一次运行").
+		Notes("按 pipeline_task_id 找到进行中的发版单运行。报告属于该阶段，不写入制品证据。套件任务使用与证据上报相同的 CI Token。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Reads(apprelease.AttachTrackReportRequest{}).
+		Writes(apprelease.ApplicationRelease{}).
+		Returns(200, "OK", apprelease.ApplicationRelease{}))
+
+	ws.Route(ws.GET("/{id}/track-runs/report-file").To(h.TrackReportFileURL).
+		Doc("打开这一次验证运行的报告文件").
+		Notes("按 pipeline_task_id 找到该发版单上的运行。osf:// 返回短时地址，http(s) 原样返回。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("id", "发版单 Id")).
+		Param(restful.QueryParameter("pipeline_task_id", "这一次运行的任务 Id").DataType("string").Required(true)).
+		Writes(apprelease.TrackReportFileURLResponse{}).
+		Returns(200, "OK", apprelease.TrackReportFileURLResponse{}))
+
 	ws.Route(ws.GET("/catalog").To(h.GetCatalog).
 		Doc("应用发布字典").
 		Metadata(restfulspec.KeyOpenAPITags, tags).

@@ -15,17 +15,14 @@ func (i *ReleaseSessionServiceImpl) SyncBlueGreenWeightsAfterDeploy(ctx context.
 	return i.syncBlueGreenWeights(ctx, namespace, releaseSessionID, operator, false)
 }
 
-// actionSyncUnitRuntime 从集群拉取两侧实例 Ready，回写单元副本摘要，再按 Ready 同步网关权重。
-func (i *ReleaseSessionServiceImpl) actionSyncUnitRuntime(ctx context.Context, sess *releasesession.ReleaseSession, operator string) error {
+// syncBlueGreenRuntimeOnce 同步两侧实例 Ready/Desired 与权重，返回部分失败明细（不写会话）。
+func (i *ReleaseSessionServiceImpl) syncBlueGreenRuntimeOnce(ctx context.Context, sess *releasesession.ReleaseSession, operator string) []string {
 	if sess == nil {
-		return exception.NewBadRequest("session is required")
-	}
-	if sess.SessionType != releasesession.SESSION_BLUE_GREEN {
-		return exception.NewBadRequest("sync_unit_runtime 仅用于蓝绿分批会话")
+		return nil
 	}
 	units, err := i.listLaneUnits(ctx, sess)
 	if err != nil {
-		return err
+		return []string{err.Error()}
 	}
 	var syncErrs []string
 	for _, u := range units {
@@ -45,13 +42,26 @@ func (i *ReleaseSessionServiceImpl) actionSyncUnitRuntime(ctx context.Context, s
 	if err := i.syncBlueGreenWeights(ctx, sess.Namespace, sess.Id, operator, true); err != nil {
 		syncErrs = append(syncErrs, "权重: "+err.Error())
 	}
+	return syncErrs
+}
+
+// actionSyncUnitRuntime 从集群拉取两侧实例 Ready，回写单元副本摘要，再按 Ready 同步网关权重。
+// 手动兜底入口：部分失败时返回 BadRequest。自动轮询走 sync_live（soft-fail）。
+func (i *ReleaseSessionServiceImpl) actionSyncUnitRuntime(ctx context.Context, sess *releasesession.ReleaseSession, operator string) error {
+	if sess == nil {
+		return exception.NewBadRequest("session is required")
+	}
+	if sess.SessionType != releasesession.SESSION_BLUE_GREEN {
+		return exception.NewBadRequest("sync_unit_runtime 仅用于蓝绿分批会话")
+	}
+	syncErrs := i.syncBlueGreenRuntimeOnce(ctx, sess, operator)
 	refreshed, _ := i.getByID(ctx, sess.Id, sess.Namespace)
 	if refreshed != nil {
 		refreshed.Progress.LastAction = string(releasesession.ACTION_SYNC_UNIT_RUNTIME)
 		if len(syncErrs) > 0 {
 			refreshed.Message = "同步运行态部分失败：" + strings.Join(syncErrs, "; ")
 		} else {
-			refreshed.Message = "已同步泳道单元运行态（Ready/Desired）并按 Ready 更新网关权重"
+			refreshed.Message = "已同步泳道单元运行态：按期望纠偏集群副本，回写 Ready/Desired，并按 Ready 更新网关权重"
 		}
 		_ = i.saveSession(ctx, refreshed)
 	}

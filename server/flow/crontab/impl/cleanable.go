@@ -14,6 +14,13 @@ type cronRecordCleanable struct{}
 
 func (cronRecordCleanable) ResourceKind() string { return "cron_record" }
 
+func (cronRecordCleanable) Stock(ctx context.Context, cutoffs storagegrade.StockCutoffs) ([]storagegrade.PriorityCount, error) {
+	return storagegrade.QueryPriorityStock(
+		ctx, &crontab.CronRecord{}, "triggered_at", " AND status <> ?",
+		[]any{crontab.RECORD_STATUS_RECEIVED}, cutoffs,
+	)
+}
+
 func (cronRecordCleanable) PurgeBatch(ctx context.Context, priority storagegrade.StoragePriority, olderThan time.Time, limit int) (int64, error) {
 	if storagegrade.Normalize(priority) == storagegrade.StoragePriorityPermanent {
 		return 0, nil

@@ -10,7 +10,8 @@ const (
 )
 
 // AccessView 单元访问入口（Describe / 列表水合，不落库）。
-// URL 是给人打开的业务入口。ProbePath 是打到节点上的探测路径，二者不是同一个地址。
+// URL 是给人打开的业务入口。ProbePath 是打到节点上的探测路径。
+// GatewayCheckURL 是经网关连通测试的默认入口（平台约定 /<service>/version）。
 type AccessView struct {
 	URL               string `json:"url,omitempty"`
 	Host              string `json:"host,omitempty"`
@@ -22,6 +23,8 @@ type AccessView struct {
 	// ProbeEnforced 为 true 时，网关主动检查与已开启的工作负载探针使用 ProbePath。
 	// 默认路径只展示，不把没有该接口的节点摘出流量。
 	ProbeEnforced bool `json:"probe_enforced,omitempty"`
+	// GatewayCheckURL 连通测试默认打这里：前缀路由用 /<service>/version，根路由用 /version。
+	GatewayCheckURL string `json:"gateway_check_url,omitempty"`
 }
 
 // ComposeAccess 拼访问地址。serving=false（无南北向）→ not_applicable。

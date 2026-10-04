@@ -241,45 +241,7 @@ func (i *ArtifactServiceImpl) EvaluateQuality(ctx context.Context, in *artifact.
 	if latest == nil {
 		latest = map[string]*artifact.EvidenceSummary{}
 	}
-	targetType, known := environmentType(ctx, envID)
-	switch {
-	case !known:
-		for _, rule := range profile.Rules {
-			if !artifact.IsDeployVerifyKind(string(rule.Kind)) || !rule.Require {
-				continue
-			}
-			latest[string(rule.Kind)] = &artifact.EvidenceSummary{
-				Kind:    rule.Kind,
-				Status:  artifact.EVIDENCE_STATUS_FAILED,
-				Summary: "没读到目标环境类型，不能确认是不是生产",
-			}
-		}
-	case !strings.EqualFold(targetType, "prod"):
-		profile = artifact.ProfileWithoutDeployVerify(profile)
-	default:
-		pick := i.acceptedDeployVerify(ctx, art.Digest)
-		for kind, ev := range pick.matched {
-			latest[kind] = ev
-		}
-		if profile != nil {
-			for _, rule := range profile.Rules {
-				kind := string(rule.Kind)
-				if !artifact.IsDeployVerifyKind(kind) || !rule.Require {
-					continue
-				}
-				if _, ok := latest[kind]; ok {
-					continue
-				}
-				if msg := pick.unresolved[kind]; msg != "" {
-					latest[kind] = &artifact.EvidenceSummary{
-						Kind:    rule.Kind,
-						Status:  artifact.EVIDENCE_STATUS_FAILED,
-						Summary: msg,
-					}
-				}
-			}
-		}
-	}
+	profile = artifact.ProfileWithoutDeployVerify(profile)
 
 	eval := &artifact.ArtifactQualityEval{
 		ArtifactId:    art.Id,

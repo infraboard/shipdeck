@@ -27,6 +27,18 @@ import (
 	"gorm.io/gorm"
 )
 
+func describeEnvType(ctx context.Context, environmentID string) string {
+	environmentID = strings.TrimSpace(environmentID)
+	if environmentID == "" {
+		return ""
+	}
+	env, err := environment.GetService().DescribeEnvironment(ctx, environment.NewDescribeEnvironmentRequest(environmentID))
+	if err != nil || env == nil {
+		return ""
+	}
+	return string(env.Type)
+}
+
 func (i *ApplicationReleaseServiceImpl) CreateApplicationRelease(ctx context.Context, in *apprelease.CreateApplicationReleaseRequest) (*apprelease.ApplicationRelease, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
@@ -699,9 +711,13 @@ func (i *ApplicationReleaseServiceImpl) OpenExecution(ctx context.Context, in *a
 
 	var abandonedSession, abandonedProgram string
 	if phase != nil {
-		abandonedSession, abandonedProgram, err = preparePhaseForOpen(phase, in.Force, targetService, fullLink)
+		abandonedSession, abandonedProgram, err = preparePhaseForOpen(
+			ctx, rel.Namespace, phase, in.Force, targetService, fullLink,
+		)
 	} else {
-		abandonedSession, abandonedProgram, err = prepareStageForOpen(stage, in.Force, targetService, fullLink)
+		abandonedSession, abandonedProgram, err = prepareStageForOpen(
+			ctx, rel.Namespace, stage, in.Force, targetService, fullLink,
+		)
 	}
 	if err != nil {
 		return nil, err
@@ -834,7 +850,7 @@ func (i *ApplicationReleaseServiceImpl) assignUnsetFormalMode(
 		arch.Kind = string(unit.Kind)
 		arch.IntendedSessionType = unit.IntendedSessionType
 	}
-	resolved, inferErr := apprelease.ResolveOpenSessionType(string(sessionType), arch)
+	resolved, inferErr := apprelease.ResolveOpenSessionType(string(sessionType), arch, describeEnvType(ctx, stage.EnvironmentId))
 	if inferErr != nil {
 		return nil, false, inferErr
 	}
@@ -891,11 +907,12 @@ func (i *ApplicationReleaseServiceImpl) openSingleExecution(
 		(phase == nil || phase.Phase != string(apprelease.RELEASE_PHASE_PRE)) {
 		binding.DeployUnitId = unit.Id
 	}
-	resolved, inferErr := apprelease.ResolveOpenSessionType(string(sessionType), arch)
+	resolved, inferErr := apprelease.ResolveOpenSessionType(string(sessionType), arch, describeEnvType(ctx, stage.EnvironmentId))
 	if inferErr != nil {
 		return nil, inferErr
 	}
-	sessionType = releasesession.SESSION_TYPE(resolved)
+	formalCandidate := strings.ToLower(strings.TrimSpace(resolved))
+	sessionType = releasesession.SESSION_TYPE(formalCandidate)
 
 	if phase != nil && phase.Phase == string(apprelease.RELEASE_PHASE_PRE) {
 		sessionType = releasesession.SESSION_DIRECT
@@ -905,29 +922,53 @@ func (i *ApplicationReleaseServiceImpl) openSingleExecution(
 		}
 		binding.DeployUnitId = unitID
 	}
-	if phase != nil && phase.Phase == string(apprelease.RELEASE_PHASE_GRAY) {
-		sessionType = releasesession.SESSION_GRAY
-	}
 	formalType := ""
 	releasePhase := phaseKey(phase)
 	if phase == nil && len(stage.RequiredPhases) > 0 {
 		releasePhase = strings.ToLower(strings.TrimSpace(stage.RequiredPhases[0]))
-		if releasePhase == string(apprelease.RELEASE_PHASE_FORMAL) {
+	}
+	switch releasePhase {
+	case string(apprelease.RELEASE_PHASE_PRE):
+		sessionType = releasesession.SESSION_DIRECT
+		if releasesession.FormalModeChosen(formalCandidate) {
+			formalType = formalCandidate
+		}
+	case string(apprelease.RELEASE_PHASE_GRAY):
+		// 灰度只作为阶段打开；正式方式来自档案（multi_slot → canary）
+		sessionType = releasesession.SESSION_GRAY
+		if releasesession.FormalModeChosen(formalCandidate) {
+			formalType = formalCandidate
+		}
+	case string(apprelease.RELEASE_PHASE_FORMAL), "":
+		if releasePhase == "" {
+			releasePhase = string(apprelease.RELEASE_PHASE_FORMAL)
+		}
+		sessionType = releasesession.PhaseSessionType(string(apprelease.RELEASE_PHASE_FORMAL), formalCandidate)
+		if releasesession.FormalModeChosen(string(sessionType)) {
 			formalType = string(sessionType)
 		}
-		sessionType = releasesession.PhaseSessionType(releasePhase, formalType)
-		if releasePhase == string(apprelease.RELEASE_PHASE_PRE) {
-			unitID, reason := preReleaseUnitID(ctx, rel.Namespace, serviceID, stage.EnvironmentId)
-			if reason != "" {
-				return nil, exception.NewBadRequest("%s", reason)
-			}
-			binding.DeployUnitId = unitID
+	default:
+		sessionType = releasesession.PhaseSessionType(releasePhase, formalCandidate)
+		if releasesession.FormalModeChosen(formalCandidate) {
+			formalType = formalCandidate
 		}
 	}
 	// 直发/逐台才带部署单元。金丝雀、蓝绿、灰度按泳道开，带上单元会被会话校验拒绝。
 	sessionUnitID := ""
 	if sessionType == releasesession.SESSION_DIRECT || sessionType == releasesession.SESSION_SEQUENTIAL {
 		sessionUnitID = strings.TrimSpace(binding.DeployUnitId)
+	}
+	laneID := strings.TrimSpace(in.LaneId)
+	if active, aerr := findActiveSessionOnLane(ctx, rel.Namespace, serviceID, stage.EnvironmentId, laneID); aerr != nil {
+		return nil, aerr
+	} else if active != nil {
+		adopt, rerr := resolveLaneOccupant(rel, active)
+		if rerr != nil {
+			return nil, rerr
+		}
+		if adopt {
+			return i.attachExistingSingleSession(ctx, rel, idx, stage, phase, in, binding, serviceID, active, abandonedSession, abandonedProgram, true)
+		}
 	}
 	sessReq := &releasesession.CreateReleaseSessionRequest{
 		CreateReleaseSessionSpec: releasesession.CreateReleaseSessionSpec{
@@ -937,7 +978,7 @@ func (i *ApplicationReleaseServiceImpl) openSingleExecution(
 			EnvironmentId:        stage.EnvironmentId,
 			SessionType:          sessionType,
 			ReleasePhase:         releasePhase,
-			LaneId:               strings.TrimSpace(in.LaneId),
+			LaneId:               laneID,
 			DeployUnitId:         sessionUnitID,
 			ArtifactId:           strings.TrimSpace(binding.ArtifactId),
 			ConfigReleaseNo:      binding.ConfigReleaseNo,
@@ -949,9 +990,36 @@ func (i *ApplicationReleaseServiceImpl) openSingleExecution(
 	}
 	sess, err := releasesession.GetService().CreateReleaseSession(ctx, sessReq)
 	if err != nil {
+		// 并发下仍可能撞锁：转成可读冲突（含会话短 Id）
+		if active, aerr := findActiveSessionOnLane(ctx, rel.Namespace, serviceID, stage.EnvironmentId, laneID); aerr == nil && active != nil {
+			if adopt, rerr := resolveLaneOccupant(rel, active); rerr != nil {
+				return nil, rerr
+			} else if adopt {
+				return i.attachExistingSingleSession(ctx, rel, idx, stage, phase, in, binding, serviceID, active, abandonedSession, abandonedProgram, true)
+			}
+		}
 		return nil, err
 	}
+	return i.attachExistingSingleSession(ctx, rel, idx, stage, phase, in, binding, serviceID, sess, abandonedSession, abandonedProgram, false)
+}
 
+// attachExistingSingleSession 把已有/新建会话挂到阶段绑定并落库（同单泳道占用时复用，避免「未开」却 409）。
+func (i *ApplicationReleaseServiceImpl) attachExistingSingleSession(
+	ctx context.Context,
+	rel *apprelease.ApplicationRelease,
+	idx int,
+	stage *apprelease.ReleaseStage,
+	phase *apprelease.ReleasePhase,
+	in *apprelease.OpenExecutionRequest,
+	binding *apprelease.ServiceBinding,
+	serviceID string,
+	sess *releasesession.ReleaseSession,
+	abandonedSession, abandonedProgram string,
+	reused bool,
+) (*apprelease.ApplicationReleaseDetail, error) {
+	if sess == nil {
+		return nil, exception.NewInternalServerError("release session missing")
+	}
 	ref := &apprelease.ExecutionRef{ReleaseSessionId: sess.Id}
 	if phase == nil {
 		updatedBindings := make([]apprelease.ServiceBinding, len(stage.Bindings))
@@ -990,9 +1058,14 @@ func (i *ApplicationReleaseServiceImpl) openSingleExecution(
 		"release_session_id": sess.Id,
 		"service_id":         serviceID,
 	}
+	if reused {
+		extras["reused_existing"] = "true"
+	}
 	attachForceOpenExtras(extras, in.Force, abandonedSession, abandonedProgram, in.CancelAbandoned)
 	msg := "open-execution single session"
-	if in.Force {
+	if reused {
+		msg = "open-execution single session (reused lane occupant)"
+	} else if in.Force {
 		msg = "open-execution single session (force re-open)"
 	}
 	apprelease.RecordReleaseEvent(ctx, rel, apprelease.EventTypeExecutionOpened, msg, in.Operator, extras)
@@ -1025,11 +1098,11 @@ func (i *ApplicationReleaseServiceImpl) openFullLinkExecution(
 			arch.IntendedSessionType = unit.IntendedSessionType
 		}
 	}
-	resolved, inferErr := apprelease.ResolveOpenSessionType(string(sessionType), arch)
+	resolved, inferErr := apprelease.ResolveOpenSessionType(string(sessionType), arch, describeEnvType(ctx, stage.EnvironmentId))
 	if inferErr != nil {
 		return nil, inferErr
 	}
-	sessionType = releasesession.SESSION_TYPE(resolved)
+	sessionType = releasesession.SESSION_TYPE(strings.ToLower(strings.TrimSpace(resolved)))
 	if phase != nil && phase.Phase == string(apprelease.RELEASE_PHASE_GRAY) {
 		sessionType = releasesession.SESSION_GRAY
 	}
@@ -1379,6 +1452,15 @@ func (i *ApplicationReleaseServiceImpl) RetreatStage(ctx context.Context, in *ap
 	if err := datasource.DBFromCtx(ctx).Where("id = ?", rel.Id).Save(rel).Error; err != nil {
 		return nil, err
 	}
+	// 打回后本阶段再访 = 正向空脸：终止被重置阶段上仍活跃的补救，避免 overlay 继续盖「已回滚」。
+	abortedKeys := map[string]struct{}{strings.TrimSpace(in.StageKey): {}}
+	for j := range rel.Stages {
+		if rel.Stages[j].Order > stage.Order {
+			abortedKeys[strings.TrimSpace(rel.Stages[j].StageKey)] = struct{}{}
+		}
+	}
+	_ = i.abortActiveRemediationsForStages(ctx, rel, abortedKeys, in.Operator)
+
 	apprelease.RecordReleaseEvent(ctx, rel, apprelease.EventTypeStageRetreated,
 		"stage retreated", in.Operator,
 		map[string]string{"stage_key": in.StageKey},
@@ -1552,6 +1634,12 @@ func (i *ApplicationReleaseServiceImpl) CreateRemediation(ctx context.Context, i
 	if err := i.assertNoConcurrentStageLock(ctx, rel, stage.EnvironmentId); err != nil {
 		return nil, err
 	}
+	if existing := i.activeRemediationForStage(ctx, rel.Id, rel.Namespace, stage.StageKey); existing != nil {
+		return nil, exception.NewBadRequest(
+			"本阶段已有进行中的补救单 %s，请在成员行重试/完成补救，不要再开新的「回上一版」",
+			existing.Id,
+		)
+	}
 	if in.Mode == apprelease.REMEDIATION_MODE_AUTO_BATCH {
 		if err := i.assertAutoBatchRemediationOK(ctx, rel); err != nil {
 			return nil, err
@@ -1642,6 +1730,18 @@ func (i *ApplicationReleaseServiceImpl) RollbackRemediationMember(ctx context.Co
 		return nil, exception.NewBadRequest("member %s has empty baseline_service_deploy_id; cannot rollback", member.ServiceId)
 	}
 
+	if handled, serr := i.tryRemediationViaSession(ctx, rem, member, strings.TrimSpace(in.Operator)); handled {
+		if saveErr := i.saveRemediation(ctx, rem); saveErr != nil {
+			return nil, saveErr
+		}
+		i.hydrateRemediationVersionDiff(ctx, rem)
+		if serr != nil {
+			return rem, serr
+		}
+		return rem, nil
+	}
+	// 无本场可转调会话 → 单元 Diff 分叉（路径 C 兜底）
+
 	sdSvc := servicedeploy.GetService()
 	baseline, err := sdSvc.DescribeServiceDeploy(ctx, &servicedeploy.DescribeServiceDeployRequest{
 		ServiceDeployId: member.BaselineServiceDeployId,
@@ -1720,7 +1820,11 @@ func (i *ApplicationReleaseServiceImpl) RollbackRemediationMember(ctx context.Co
 		return nil, err
 	}
 	member.ServiceDeployId = deploy.Id
-	member.Status = apprelease.MEMBER_REMEDIATION_ROLLING
+	if next, ok := memberStatusFromRollbackDeploy(deploy); ok {
+		member.Status = next
+	} else {
+		member.Status = apprelease.MEMBER_REMEDIATION_ROLLING
+	}
 	if err := i.saveRemediation(ctx, rem); err != nil {
 		return nil, err
 	}
@@ -1891,6 +1995,74 @@ func (i *ApplicationReleaseServiceImpl) getRemediationById(ctx context.Context, 
 	return &ins, nil
 }
 
+// abortActiveRemediationsForStages 阶段打回后终止相关活跃补救。
+// 补救是退焦点前的一致性闸门；单据已退回 ready 后不应再盖成员进度脸。
+func (i *ApplicationReleaseServiceImpl) abortActiveRemediationsForStages(
+	ctx context.Context,
+	rel *apprelease.ApplicationRelease,
+	stageKeys map[string]struct{},
+	operator string,
+) error {
+	if rel == nil || len(stageKeys) == 0 {
+		return nil
+	}
+	now := time.Now()
+	op := strings.TrimSpace(operator)
+	for _, rem := range i.listRemediationsForRelease(ctx, rel.Id, rel.Namespace) {
+		if rem == nil {
+			continue
+		}
+		sk := strings.TrimSpace(rem.StageKey)
+		if _, ok := stageKeys[sk]; !ok {
+			continue
+		}
+		if rem.Status != apprelease.REMEDIATION_STATUS_IN_PROGRESS &&
+			rem.Status != apprelease.REMEDIATION_STATUS_PENDING {
+			continue
+		}
+		rem.Status = apprelease.REMEDIATION_STATUS_ABORTED
+		rem.UpdateAt = &now
+		if err := i.saveRemediation(ctx, rem); err != nil {
+			return err
+		}
+		apprelease.RecordReleaseEvent(ctx, rel, apprelease.EventTypeStageRetreated,
+			fmt.Sprintf("abort remediation %s on retreat", rem.Id),
+			op,
+			map[string]string{
+				"stage_key":      sk,
+				"remediation_id": rem.Id,
+				"reason":         "retreat_abort_remediation",
+			},
+		)
+	}
+	return nil
+}
+
+// activeRemediationForStage 同发版单×阶段是否已有进行中/待办补救（禁止连点堆单）。
+func (i *ApplicationReleaseServiceImpl) activeRemediationForStage(
+	ctx context.Context,
+	releaseID, namespace, stageKey string,
+) *apprelease.ReleaseRemediation {
+	releaseID = strings.TrimSpace(releaseID)
+	stageKey = strings.TrimSpace(stageKey)
+	if releaseID == "" || stageKey == "" {
+		return nil
+	}
+	for _, rem := range i.listRemediationsForRelease(ctx, releaseID, namespace) {
+		if rem == nil {
+			continue
+		}
+		if strings.TrimSpace(rem.StageKey) != stageKey {
+			continue
+		}
+		switch rem.Status {
+		case apprelease.REMEDIATION_STATUS_IN_PROGRESS, apprelease.REMEDIATION_STATUS_PENDING:
+			return rem
+		}
+	}
+	return nil
+}
+
 func (i *ApplicationReleaseServiceImpl) hydrateRemediationVersionDiff(ctx context.Context, rem *apprelease.ReleaseRemediation) {
 	if rem == nil {
 		return
@@ -1916,6 +2088,9 @@ func (i *ApplicationReleaseServiceImpl) hydrateRemediationVersionDiff(ctx contex
 		lane, slot := i.baselineTrafficHint(ctx, rem, m.ServiceId)
 		aligned := remediationTrafficAligned(ctx, rem, baseline, lane, slot)
 		m.TrafficAligned = &aligned
+	}
+	if i.reconcileRemediationMembers(ctx, rem) {
+		_ = i.saveRemediation(ctx, rem)
 	}
 }
 
@@ -2133,7 +2308,7 @@ func nextStage(rel *apprelease.ApplicationRelease, currentIdx int) *apprelease.R
 	return nil
 }
 
-func assertStageNotBusyForOpen(stage *apprelease.ReleaseStage) error {
+func assertStageNotBusyForOpen(ctx context.Context, namespace string, stage *apprelease.ReleaseStage) error {
 	sid := ""
 	if stage != nil && stage.ExecutionRef != nil {
 		want := strings.TrimSpace(stage.ExecutionRef.ReleaseSessionId)
@@ -2144,14 +2319,22 @@ func assertStageNotBusyForOpen(stage *apprelease.ReleaseStage) error {
 			}
 		}
 	}
-	_, _, err := prepareStageForOpen(stage, false, sid, false)
+	_, _, err := prepareStageForOpen(ctx, namespace, stage, false, sid, false)
 	return err
 }
 
 // prepareStageForOpen 忙等按「成员」计，不是整阶段只能有一个执行面。
-// 同一服务已有 session：默认 409，force 只废弃该成员。
+// 同一服务已有活跃会话：默认 409，force 只废弃该成员。
+// 终态会话指针（办结/取消/回滚）不挡新一轮去发布。
 // 其它成员（或 full_link 且尚无 Program）可以接着开，保留已有 bindings.session_id。
-func prepareStageForOpen(stage *apprelease.ReleaseStage, force bool, targetServiceID string, fullLink bool) (abandonedSession, abandonedProgram string, err error) {
+func prepareStageForOpen(
+	ctx context.Context,
+	namespace string,
+	stage *apprelease.ReleaseStage,
+	force bool,
+	targetServiceID string,
+	fullLink bool,
+) (abandonedSession, abandonedProgram string, err error) {
 	if stage == nil {
 		return "", "", nil
 	}
@@ -2196,6 +2379,9 @@ func prepareStageForOpen(stage *apprelease.ReleaseStage, force bool, targetServi
 	}
 	if existing == "" {
 		return "", "", nil
+	}
+	if !force && !sessionPointerBlocksOpen(ctx, namespace, existing) {
+		force = true
 	}
 	if !force {
 		return "", "", exception.NewConflict(
@@ -2378,24 +2564,20 @@ func resetStageForRetreat(stage *apprelease.ReleaseStage) {
 	}
 	stage.Status = apprelease.STAGE_STATUS_READY
 	stage.VerifiedAt = nil
-	if stage.ExecutionRef != nil {
-		// 保留 remediation 引用，清阶段级执行面；成员会话 Id 保留（回看 + live 对齐办结）
-		rid := stage.ExecutionRef.RemediationId
-		if rid != "" {
-			stage.ExecutionRef = &apprelease.ExecutionRef{RemediationId: rid}
-		} else {
-			stage.ExecutionRef = nil
-		}
-	}
+	// 新一轮正向访问：清执行面（含补救引用与阶段级会话）；回看走 remediations / 事件。
+	stage.ExecutionRef = nil
 	stage.Tracks = apprelease.ResetStageTracksOnRetreat(stage.Tracks)
+	for i := range stage.Bindings {
+		stage.Bindings[i].SessionId = ""
+	}
 	for i := range stage.Phases {
 		stage.Phases[i].Status = apprelease.STAGE_STATUS_PENDING
 		stage.Phases[i].Rollout = ""
 		stage.Phases[i].ExecutionRef = nil
 		stage.Phases[i].Tracks = apprelease.ResetStageTracksOnRetreat(stage.Phases[i].Tracks)
-		// 保留 Members[].SessionId；清 Status 后由 live 对齐或再办结会话重新认定
 		for j := range stage.Phases[i].Members {
 			stage.Phases[i].Members[j].Status = ""
+			stage.Phases[i].Members[j].SessionId = ""
 		}
 	}
 }
@@ -2465,6 +2647,12 @@ func (i *ApplicationReleaseServiceImpl) restoreStageBaselineInline(
 	if rel == nil || stage == nil || stage.Baseline == nil || len(stage.Baseline.Members) == 0 {
 		return nil
 	}
+	if existing := i.activeRemediationForStage(ctx, rel.Id, rel.Namespace, stage.StageKey); existing != nil {
+		return exception.NewBadRequest(
+			"本阶段已有进行中的补救单 %s，请先完成补救再阶段回退",
+			existing.Id,
+		)
+	}
 	members := make([]apprelease.RemediationMember, 0, len(stage.Baseline.Members))
 	for _, m := range stage.Baseline.Members {
 		members = append(members, apprelease.RemediationMember{
@@ -2518,11 +2706,8 @@ func (i *ApplicationReleaseServiceImpl) restoreStageBaselineInline(
 			stage.StageKey, rem.Id,
 		)
 	}
-	// 回退后马上会 resetStageForRetreat；此处恢复阶段引用，避免残留 rolling_back。
+	// 回退后马上会 resetStageForRetreat 清执行面；此处只恢复阶段状态，避免残留 rolling_back。
 	stage.Status = prevStatus
-	if stage.ExecutionRef != nil && stage.ExecutionRef.RemediationId == rem.Id {
-		stage.ExecutionRef.RemediationId = rem.Id // keep audit link until reset clears execution face
-	}
 	rel.Stages[stageIdx] = *stage
 	apprelease.RecordReleaseEvent(ctx, rel, apprelease.EventTypeStageRetreated,
 		fmt.Sprintf("retreat restore baseline on %s", stage.StageKey),
@@ -2898,29 +3083,41 @@ func (i *ApplicationReleaseServiceImpl) formalRollbackDeploy(
 	if baseline == nil {
 		return nil, exception.NewBadRequest("回上一版缺少基线部署")
 	}
-	unit, err := deployunit.GetService().DescribeDeployUnit(ctx, &deployunit.DescribeDeployUnitRequest{
-		DeployUnitId: baseline.DeployUnitId,
-		Namespace:    namespace,
-	})
-	if err != nil || unit == nil || !deployunit.IsRollbackSideUnit(unit) {
-		if err != nil {
-			return nil, err
-		}
-		return baseline, nil
-	}
 	_, units, err := findDeployUnitsForMember(ctx, deployunit.GetService(), namespace, serviceID, environmentID)
 	if err != nil {
 		return nil, err
 	}
-	main := pickPreferredDeployUnit(formalMainUnits(units))
+	traffic := deployunit.PickTrafficUnit(units)
+	// 基线落在旁路槽 / 回滚侧槽时，回滚目标改到当前接流槽上同制品的可回退部署。
+	needRemap := false
+	if traffic != nil && strings.TrimSpace(traffic.Id) != "" && traffic.Id != baseline.DeployUnitId {
+		needRemap = true
+	} else {
+		unit, uerr := deployunit.GetService().DescribeDeployUnit(ctx, &deployunit.DescribeDeployUnitRequest{
+			DeployUnitId: baseline.DeployUnitId,
+			Namespace:    namespace,
+		})
+		if uerr != nil {
+			return nil, uerr
+		}
+		if unit != nil && deployunit.IsRollbackSideUnit(unit) {
+			needRemap = true
+		}
+	}
+	if !needRemap {
+		return baseline, nil
+	}
+	main := traffic
+	if main == nil || deployunit.IsRollbackSideUnit(main) {
+		main = pickPreferredDeployUnit(formalMainUnits(units))
+	}
 	if main == nil {
 		return nil, exception.NewBadRequest("回上一版只打正式主流量。当前没有可回退的主流量槽")
 	}
 	q := servicedeploy.NewQueryServiceDeployRequest()
 	q.Namespace = namespace
 	q.DeployUnitId = main.Id
-	q.Status = servicedeploy.DEPLOY_STATUS_SUCCESS
-	q.PageSize = 20
+	q.PageSize = 30
 	set, err := servicedeploy.GetService().QueryServiceDeploy(ctx, q)
 	if err != nil {
 		return nil, err
@@ -2928,15 +3125,18 @@ func (i *ApplicationReleaseServiceImpl) formalRollbackDeploy(
 	want := strings.TrimSpace(baseline.ArtifactId)
 	if set != nil {
 		for _, item := range set.Items {
-			if item == nil || want == "" {
+			if item == nil || want == "" || !item.Status.IsSelectableTarget() || item.IsScaleOnlyDeploy() {
 				continue
 			}
 			if strings.TrimSpace(item.ArtifactId) == want {
 				return item, nil
 			}
 		}
+		// 接流槽上没有同制品成功部署时：保留基线记录，由后续 Rollback/RestoreServing
+		// 切回基线槽（蓝绿对侧 / 灰度旁路槽）完成收口，而不是直接 400。
+		return baseline, nil
 	}
-	return nil, exception.NewBadRequest("回上一版只打正式主流量。主流量槽上没有与基线相同的上一版")
+	return baseline, nil
 }
 
 func findDeployUnitsForMember(ctx context.Context, duSvc deployunit.Service, namespace, serviceID, environmentID string) (*deployunit.DeployUnit, []*deployunit.DeployUnit, error) {

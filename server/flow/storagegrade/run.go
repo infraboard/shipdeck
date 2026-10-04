@@ -22,6 +22,12 @@ type PurgeResult struct {
 	FinishedAt   time.Time     `json:"finished_at" description:"finished 时间"`
 }
 
+// PurgeAccepted 手动清理已接单。积压多时在后台按批删到没有过期数据，结果写入清理记录。
+type PurgeAccepted struct {
+	Accepted bool   `json:"accepted" description:"是否已开始"`
+	Message  string `json:"message" description:"提示"`
+}
+
 // ExecutePurge 按当前保留配置执行一轮清理（不加锁；由调用方持锁）。
 func ExecutePurge(ctx context.Context) *PurgeResult {
 	cfg := ResolveConfig(ctx)

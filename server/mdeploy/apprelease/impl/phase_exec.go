@@ -122,7 +122,14 @@ func storeTrack(stage *apprelease.ReleaseStage, phase *apprelease.ReleasePhase, 
 	stage.Tracks[idx] = track
 }
 
-func preparePhaseForOpen(phase *apprelease.ReleasePhase, force bool, targetServiceID string, fullLink bool) (abandonedSession, abandonedProgram string, err error) {
+func preparePhaseForOpen(
+	ctx context.Context,
+	namespace string,
+	phase *apprelease.ReleasePhase,
+	force bool,
+	targetServiceID string,
+	fullLink bool,
+) (abandonedSession, abandonedProgram string, err error) {
 	if phase == nil {
 		return "", "", nil
 	}
@@ -151,6 +158,10 @@ func preparePhaseForOpen(phase *apprelease.ReleasePhase, force bool, targetServi
 	if existing == "" {
 		return "", "", nil
 	}
+	// 终态会话只是上一轮指针：新一轮去发布应自动让路，不必用户再点「强制重开」。
+	if !force && !sessionPointerBlocksOpen(ctx, namespace, existing) {
+		force = true
+	}
 	if !force {
 		return "", "", exception.NewConflict("这个服务在%s已经开过发布。办结会话，或强制重开", apprelease.PhaseLabel(phase.Phase))
 	}
@@ -161,6 +172,38 @@ func preparePhaseForOpen(phase *apprelease.ReleasePhase, force bool, targetServi
 		}
 	}
 	return existing, "", nil
+}
+
+// sessionPointerBlocksOpen 仅活跃会话挡住新开；终态会话指针可被新一轮盖掉。
+// 查不到会话服务时保守挡住（避免误开双会话）；会话 Id 已不存在则不挡。
+func sessionPointerBlocksOpen(ctx context.Context, namespace, sessionID string) bool {
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		return false
+	}
+	svc, ok := safeReleaseSessionService()
+	if !ok || svc == nil {
+		return true
+	}
+	sess, err := svc.DescribeReleaseSession(ctx, &releasesession.DescribeReleaseSessionRequest{
+		ReleaseSessionId: sessionID,
+		Namespace:        namespace,
+	})
+	if err != nil || sess == nil {
+		return false
+	}
+	return sess.Status.IsActive()
+}
+
+func safeReleaseSessionService() (svc releasesession.Service, ok bool) {
+	defer func() {
+		if recover() != nil {
+			svc, ok = nil, false
+		}
+	}()
+	svc = releasesession.GetService()
+	ok = svc != nil
+	return svc, ok
 }
 
 func phaseKey(phase *apprelease.ReleasePhase) string {

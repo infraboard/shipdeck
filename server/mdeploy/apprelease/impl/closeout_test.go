@@ -1,6 +1,7 @@
 package impl
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -10,12 +11,13 @@ import (
 
 func TestAssertStageNotBusyForOpen(t *testing.T) {
 	t.Parallel()
+	ctx := context.Background()
 
 	idle := &apprelease.ReleaseStage{
 		StageKey: "env1",
 		Status:   apprelease.STAGE_STATUS_READY,
 	}
-	if err := assertStageNotBusyForOpen(idle); err != nil {
+	if err := assertStageNotBusyForOpen(ctx, "", idle); err != nil {
 		t.Fatalf("ready stage should allow open: %v", err)
 	}
 
@@ -27,7 +29,7 @@ func TestAssertStageNotBusyForOpen(t *testing.T) {
 		},
 		Bindings: []apprelease.ServiceBinding{{ServiceId: "svc-1", SessionId: "sess-1"}},
 	}
-	if err := assertStageNotBusyForOpen(busy); err == nil {
+	if err := assertStageNotBusyForOpen(ctx, "", busy); err == nil {
 		t.Fatal("releasing with session should block re-open of the same service")
 	}
 
@@ -42,14 +44,14 @@ func TestAssertStageNotBusyForOpen(t *testing.T) {
 			{ServiceId: "svc-2"},
 		},
 	}
-	if _, _, err := prepareStageForOpen(other, false, "svc-2", false); err != nil {
+	if _, _, err := prepareStageForOpen(ctx, "", other, false, "svc-2", false); err != nil {
 		t.Fatalf("opening another member should be allowed: %v", err)
 	}
 	if other.Bindings[0].SessionId != "sess-1" {
 		t.Fatal("opening another member must keep existing session_id")
 	}
 
-	sess, prog, err := prepareStageForOpen(busy, true, "svc-1", false)
+	sess, prog, err := prepareStageForOpen(ctx, "", busy, true, "svc-1", false)
 	if err != nil {
 		t.Fatalf("force should allow busy open: %v", err)
 	}
@@ -73,7 +75,7 @@ func TestAssertStageNotBusyForOpen(t *testing.T) {
 			ReleaseProgramId: "prog-1",
 		},
 	}
-	_, prog, err2 := prepareStageForOpen(progBusy, true, "", true)
+	_, prog, err2 := prepareStageForOpen(ctx, "", progBusy, true, "", true)
 	if err2 != nil {
 		t.Fatal(err2)
 	}
@@ -88,7 +90,7 @@ func TestAssertStageNotBusyForOpen(t *testing.T) {
 		StageKey: "env1",
 		Status:   apprelease.STAGE_STATUS_RELEASING,
 	}
-	if err := assertStageNotBusyForOpen(releasingNoRef); err != nil {
+	if err := assertStageNotBusyForOpen(ctx, "", releasingNoRef); err != nil {
 		t.Fatalf("releasing without execution_ref should allow: %v", err)
 	}
 }

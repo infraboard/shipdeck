@@ -64,6 +64,11 @@ func TestCreateLinkTemplateRequestValidate(t *testing.T) {
 	if err := req.Validate(); err == nil {
 		t.Fatal("expected error for invalid entry_phase")
 	}
+	req.EntryPhase = "core"
+	req.DefaultSessionType = string(releasesession.SESSION_GRAY)
+	if err := req.Validate(); err == nil {
+		t.Fatal("expected error: gray is phase, not link-template formal type")
+	}
 }
 
 func TestDefaultReleaseProgramCatalog(t *testing.T) {

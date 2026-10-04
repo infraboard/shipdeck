@@ -79,6 +79,9 @@ func (i *ReleaseSessionServiceImpl) CreateReleaseSession(ctx context.Context, in
 		}
 		releasesession.EnsureBaselinePrimary(ins, units)
 	}
+	if id := i.resolveBaselineServiceDeployID(ctx, ins); id != "" {
+		ins.Progress.BaselineServiceDeployId = id
+	}
 	ins.Message = "等待人工推进下一步"
 	if err := datasource.DBFromCtx(ctx).Create(ins).Error; err != nil {
 		return nil, err
@@ -130,10 +133,7 @@ func (i *ReleaseSessionServiceImpl) QueryReleaseSession(ctx context.Context, in 
 		query = query.Where("session_type = ?", v)
 	}
 	if in.ActiveOnly {
-		query = query.Where("status IN ?", []string{
-			string(releasesession.SESSION_STATUS_OPEN),
-			string(releasesession.SESSION_STATUS_AWAITING_USER),
-		})
+		query = query.Where("status IN ?", releasesession.ActiveStatusStrings())
 	} else if v := strings.TrimSpace(string(in.Status)); v != "" {
 		query = query.Where("status = ?", v)
 	}
@@ -262,6 +262,16 @@ func (i *ReleaseSessionServiceImpl) ExecuteSessionAction(ctx context.Context, in
 
 	case releasesession.ACTION_SYNC_UNIT_RUNTIME:
 		if err := i.actionSyncUnitRuntime(ctx, sess, in.Operator); err != nil {
+			return nil, err
+		}
+		refreshed, err := i.getByID(ctx, sess.Id, sess.Namespace)
+		if err != nil {
+			return nil, err
+		}
+		out.Session = i.enrichSessionDetail(ctx, refreshed)
+
+	case releasesession.ACTION_SYNC_LIVE:
+		if err := i.actionSyncLive(ctx, sess, in.Operator); err != nil {
 			return nil, err
 		}
 		refreshed, err := i.getByID(ctx, sess.Id, sess.Namespace)
@@ -406,6 +416,9 @@ func (i *ReleaseSessionServiceImpl) CancelReleaseSession(ctx context.Context, in
 	if !sess.Status.IsActive() {
 		return nil, exception.NewBadRequest("release session %s is not active", sess.Id)
 	}
+	if err := i.restoreServingOnAbort(ctx, sess, in.Operator, "cancel"); err != nil {
+		return nil, err
+	}
 	if _, err := i.markDeleteGrayAdmit(ctx, sess); err != nil {
 		return nil, err
 	}
@@ -447,6 +460,9 @@ func (i *ReleaseSessionServiceImpl) FailReleaseSession(ctx context.Context, in *
 	}
 	if !sess.Status.IsActive() {
 		return nil, exception.NewBadRequest("release session %s is not active", sess.Id)
+	}
+	if err := i.restoreServingOnAbort(ctx, sess, in.Operator, "fail"); err != nil {
+		return nil, err
 	}
 	if _, err := i.markDeleteGrayAdmit(ctx, sess); err != nil {
 		return nil, err
@@ -934,10 +950,7 @@ func (i *ReleaseSessionServiceImpl) assertNoActiveSessionOnUnit(ctx context.Cont
 		return nil
 	}
 	var count int64
-	active := []string{
-		string(releasesession.SESSION_STATUS_OPEN),
-		string(releasesession.SESSION_STATUS_AWAITING_USER),
-	}
+	active := releasesession.ActiveStatusStrings()
 	q := datasource.DBFromCtx(ctx).Model(&releasesession.ReleaseSession{}).
 		Where("deploy_unit_id = ? AND status IN ?", unitID, active)
 	if ns := strings.TrimSpace(namespace); ns != "" {
@@ -961,10 +974,7 @@ func (i *ReleaseSessionServiceImpl) assertNoActiveSessionOnLane(ctx context.Cont
 		return nil
 	}
 	var count int64
-	active := []string{
-		string(releasesession.SESSION_STATUS_OPEN),
-		string(releasesession.SESSION_STATUS_AWAITING_USER),
-	}
+	active := releasesession.ActiveStatusStrings()
 	q := datasource.DBFromCtx(ctx).Model(&releasesession.ReleaseSession{}).
 		Where("lane_id = ? AND status IN ?", laneID, active)
 	if ns := strings.TrimSpace(namespace); ns != "" {
@@ -1088,6 +1098,8 @@ func (i *ReleaseSessionServiceImpl) enrichSessionDetail(ctx context.Context, ses
 	i.maybeBackfillBlueGreenBaseline(ctx, out)
 	i.attachGrayAdmit(ctx, out)
 	i.ensureGrayProcessEvents(ctx, out)
+	i.pinBaselineServiceDeploy(ctx, out)
+	i.applyRollbackGate(ctx, out)
 	return out
 }
 

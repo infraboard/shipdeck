@@ -82,10 +82,16 @@ func AssessCDReadiness(serviceID, envID string, snap CDReadinessSnapshot) CDRead
 	case "blue_green":
 		row.AllowedSessionTypes = []string{"blue_green"}
 	case "gray":
-		row.AllowedSessionTypes = []string{"gray"}
+		// 灰度档案正式可选直发；不伪装成金丝雀。歧义时前端弹窗选。
+		row.AllowedSessionTypes = []string{"direct"}
+		row.Blockers = append(row.Blockers, CDCode{Code: BlockerSessionTypeAmbiguous})
 	case "multi_slot":
-		if intended == "canary" || intended == "gray" {
-			row.AllowedSessionTypes = []string{intended}
+		if intended == "canary" {
+			row.AllowedSessionTypes = []string{"canary"}
+		} else {
+			// intended=gray 或空：不静默金丝雀，交给用户选
+			row.AllowedSessionTypes = []string{"direct", "canary"}
+			row.Blockers = append(row.Blockers, CDCode{Code: BlockerSessionTypeAmbiguous})
 		}
 	default:
 		row.AllowedSessionTypes = []string{"direct"}
@@ -96,9 +102,6 @@ func AssessCDReadiness(serviceID, envID string, snap CDReadinessSnapshot) CDRead
 	}
 	if snap.NeedsTraffic && !snap.TrafficBound {
 		row.Blockers = append(row.Blockers, CDCode{Code: BlockerTrafficUnbound})
-	}
-	if shape == "multi_slot" && intended != "canary" && intended != "gray" {
-		row.Blockers = append(row.Blockers, CDCode{Code: BlockerSessionTypeAmbiguous})
 	}
 	if !snap.HasArtifact {
 		row.Blockers = append(row.Blockers, CDCode{Code: BlockerNoArtifact})

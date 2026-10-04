@@ -20,7 +20,12 @@ docker compose -p shipdeck-deps -f docs/docker-compose.yml ps
 
 `dev-up.sh` 会把本机数据卷名记在 `docs/.deps-volumes.env`（已 gitignore），避免容器被删后下次 up 建出空库。
 
-Vault **dev** 是内存 KV（token `devops-root`）。**不要轻易重建**：设施 Secret（如 MinIO `e2e_minio`、kubeconfig）存在 Vault 时，KV 一空，取密会 **404**（制品报告 / 集群部署都会断），但 MinIO 里的对象还在。`make deps-up` 若发现 Vault 已健康会跳过重建。首次起来或确需重建后，到「密钥」里把 vault 引擎密钥**重新保存一次**（不要把脱敏 `******` 写回去）。
+Vault **dev** 是内存 KV（token `devops-root`）。**不要轻易重建**：设施 Secret（如 MinIO `e2e_minio`、kubeconfig）存在 Vault 时，KV 一空，取密会 **404**（制品报告 / 集群部署都会断），但 MinIO 里的对象还在。`make deps-up` 若发现 Vault 已健康会跳过重建。首次起来或确需重建后：
+
+```bash
+./server/scripts/vault-reseed-demo.sh   # kubeconfig + APISIX admin + MinIO
+# 或到「密钥」里把 vault 引擎密钥重新保存一次（不要把脱敏 ****** 写回去）
+```
 
 L2+ Secret 必须有访问白名单。新建环境的 Kubernetes 设施 / 部署单元要写进 kubeconfig Secret 的 allowlist，否则探测是 403、部署会取不到凭证。
 

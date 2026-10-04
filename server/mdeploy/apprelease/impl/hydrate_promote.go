@@ -42,6 +42,7 @@ func (i *ApplicationReleaseServiceImpl) hydrateDetail(ctx context.Context, rel *
 	if rel == nil {
 		return out
 	}
+	syncBindingSessionFromPhases(rel)
 	i.annotatePhaseUnits(ctx, rel)
 	i.fillBindingGit(ctx, rel)
 	i.fillBindingLive(ctx, rel)
@@ -169,8 +170,46 @@ func (i *ApplicationReleaseServiceImpl) hydrateDetail(ctx context.Context, rel *
 	out.Remediations = rems
 	out.MemberExecutions = apprelease.OverlayMemberRemediations(
 		apprelease.BuildMemberExecutions(rel, sessionSnaps, programSnaps),
-		rems,
+		apprelease.RemediationsEligibleForMemberOverlay(rel, rems),
 	)
+	// 绑定未挂会话时，把本单（或无主）进行中的会话补到成员行，避免「未开」却撞泳道锁
+	activeByStage := map[string][]*releasesession.ReleaseSession{}
+	for _, st := range rel.Stages {
+		items, err := listActiveSessionsForEnv(ctx, rel.Namespace, st.EnvironmentId)
+		if err != nil || len(items) == 0 {
+			continue
+		}
+		activeByStage[st.StageKey] = items
+		for _, sess := range items {
+			if sess == nil {
+				continue
+			}
+			owner := strings.TrimSpace(sess.ApplicationReleaseId)
+			if owner != "" && owner != rel.Id {
+				continue
+			}
+			if _, seen := sessionSnaps[sess.Id]; seen {
+				continue
+			}
+			sessionSnaps[sess.Id] = apprelease.SessionExecSnap{
+				Type:             string(sess.SessionType),
+				Status:           string(sess.Status),
+				Verified:         sess.Progress.Verified,
+				PhaseHint:        sess.Progress.PhaseHint,
+				FinishedPhases:   append([]string(nil), sess.Progress.FinishedPhases...),
+				WhitelistApplied: sess.Progress.WhitelistApplied,
+				DeployCount:      len(sess.Progress.DeployIds),
+				CanaryWeight:     sess.Progress.CanaryWeight,
+				ActiveSlotRole:   sess.Progress.ActiveSlotRole,
+				ProgramId:        strings.TrimSpace(sess.Progress.ReleaseProgramId),
+				CurrentPhase:     strings.TrimSpace(sess.ReleasePhase),
+			}
+		}
+	}
+	if len(activeByStage) > 0 {
+		out.MemberExecutions = overlayActiveMemberSessions(rel, out.MemberExecutions, activeByStage, sessionSnaps)
+	}
+	i.fillMemberServingUnits(ctx, rel, out.MemberExecutions)
 	for i := range out.Executions {
 		exec := &out.Executions[i]
 		if exec.ReleaseProgramId == "" {
@@ -391,15 +430,75 @@ func liveArtifactID(ctx context.Context, duSvc deployunit.Service, sdSvc service
 	q := servicedeploy.NewQueryServiceDeployRequest()
 	q.Namespace = namespace
 	q.DeployUnitId = unit.Id
-	q.Status = servicedeploy.DEPLOY_STATUS_SUCCESS
-	q.PageSize = 20
+	q.PageSize = 30
 	set, err := sdSvc.QueryServiceDeploy(ctx, q)
 	if err == nil && set != nil {
-		if id := servicedeploy.LatestImageArtifactID(set.Items); id != "" {
-			return id
+		for _, item := range set.Items {
+			if item == nil || !item.Status.IsSelectableTarget() || item.IsScaleOnlyDeploy() {
+				continue
+			}
+			if id := strings.TrimSpace(item.ArtifactId); id != "" {
+				return id
+			}
 		}
 	}
 	return strings.TrimSpace(unit.WorkloadSpec.ArtifactId)
+}
+
+// fillMemberServingUnits 给成员行挂上正式槽部署单元与接流态，方便对账。
+func (i *ApplicationReleaseServiceImpl) fillMemberServingUnits(
+	ctx context.Context,
+	rel *apprelease.ApplicationRelease,
+	views []apprelease.MemberExecutionView,
+) {
+	if rel == nil || len(views) == 0 {
+		return
+	}
+	duSvc := deployunit.GetService()
+	envByStage := map[string]string{}
+	for _, st := range rel.Stages {
+		envByStage[st.StageKey] = strings.TrimSpace(st.EnvironmentId)
+	}
+	cache := map[string][]apprelease.ServingUnitView{}
+	for vi := range views {
+		v := &views[vi]
+		envID := envByStage[v.StageKey]
+		sid := strings.TrimSpace(v.ServiceId)
+		if envID == "" || sid == "" {
+			continue
+		}
+		key := sid + "\n" + envID
+		if cached, ok := cache[key]; ok {
+			v.ServingUnits = cached
+			continue
+		}
+		_, units, err := findDeployUnitsForMember(ctx, duSvc, rel.Namespace, sid, envID)
+		if err != nil || len(units) == 0 {
+			cache[key] = nil
+			continue
+		}
+		out := make([]apprelease.ServingUnitView, 0, len(units))
+		for _, u := range units {
+			if u == nil || deployunit.IsRollbackSideUnit(u) {
+				continue
+			}
+			row := apprelease.ServingUnitView{
+				DeployUnitId:  u.Id,
+				Name:          u.Name,
+				SlotRole:      string(u.SlotRole),
+				ReadyReplicas: u.ReadyReplicas,
+			}
+			if u.TrafficBinding != nil {
+				row.IsActive = u.TrafficBinding.IsActive
+				if u.TrafficBinding.Policy != nil {
+					row.WeightPercent = u.TrafficBinding.Policy.WeightPercent
+				}
+			}
+			out = append(out, row)
+		}
+		cache[key] = out
+		v.ServingUnits = out
+	}
 }
 
 func (i *ApplicationReleaseServiceImpl) assertBoundArtifactsLive(ctx context.Context, rel *apprelease.ApplicationRelease, stage *apprelease.ReleaseStage) error {

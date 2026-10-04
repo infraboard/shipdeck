@@ -14,6 +14,28 @@ require_cmd() {
 	fi
 }
 
+git_ref_is_sha() {
+	[[ "${1}" =~ ^[0-9a-fA-F]{7,40}$ ]]
+}
+
+# 制品提交不是分支名。git clone -b 对完整 SHA 会失败，改成只取这一次提交。
+git_checkout_sha() {
+	local url="$1"
+	local target="$2"
+	local sha="$3"
+	mkdir -p "$(dirname "$target")"
+	if [ ! -d "${target}/.git" ]; then
+		git init "$target"
+		git -C "$target" remote add origin "$url"
+	fi
+	log_info "fetch commit ${sha} into ${target}"
+	if ! git -C "$target" fetch --depth 1 origin "$sha"; then
+		log_error "git fetch commit failed: ${sha}"
+		return 1
+	fi
+	git -C "$target" checkout --detach FETCH_HEAD
+}
+
 git_clone_into_shared() {
 	# 无仓库地址则不 clone、不依赖 git
 	if [ -z "${DOCKER_RUNNER_GIT_URL:-}" ]; then
@@ -26,6 +48,11 @@ git_clone_into_shared() {
 	local repo="${DOCKER_RUNNER_GIT_REPO_NAME:?}"
 	local target="${shared_root}/${repo}"
 	mkdir -p "$(dirname "$target")"
+
+	if git_ref_is_sha "$branch"; then
+		git_checkout_sha "$url" "$target" "$branch"
+		return $?
+	fi
 
 	log_info "git clone into ${target} (branch=${branch}, repo=${repo})"
 	if [ -d "${target}/.git" ]; then

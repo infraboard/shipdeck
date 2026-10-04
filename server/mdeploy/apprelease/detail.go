@@ -64,6 +64,18 @@ type MemberExecutionView struct {
 	ProgramSessionType string   `json:"program_session_type,omitempty"`
 	RemediationStatus  string   `json:"remediation_status,omitempty"`
 	RollbackDeployId   string   `json:"rollback_deploy_id,omitempty"`
+	// ServingUnits 本环境正式槽部署单元与是否接流（读时水合，对账用）
+	ServingUnits []ServingUnitView `json:"serving_units,omitempty"`
+}
+
+// ServingUnitView 成员行「部署单元 / 接流」摘要。
+type ServingUnitView struct {
+	DeployUnitId  string `json:"deploy_unit_id"`
+	Name          string `json:"name,omitempty"`
+	SlotRole      string `json:"slot_role,omitempty"`
+	IsActive      bool   `json:"is_active"`
+	ReadyReplicas int    `json:"ready_replicas,omitempty"`
+	WeightPercent int    `json:"weight_percent,omitempty"`
 }
 
 // SessionExecSnap Describe 会话后抽出的成员行字段。
@@ -180,26 +192,19 @@ func fillMemberExecution(view *MemberExecutionView, sessions map[string]SessionE
 	}
 }
 
-// OverlayMemberRemediations 用各阶段最新补救单覆盖成员行（已回滚 ≠ 正向已办结）。
+// OverlayMemberRemediations 用各阶段最新**活跃**补救单覆盖成员行（已回滚 ≠ 正向已办结）。
+// 仅 rem.status ∈ {pending, in_progress} 时盖脸；办结/中止/失败终态只留审计，不算当前发布脸。
+// 补救是阶段级动作，预发/灰度/正式行都要盖，不能只盖 formal。
 func OverlayMemberRemediations(views []MemberExecutionView, rems []*ReleaseRemediation) []MemberExecutionView {
 	if len(views) == 0 || len(rems) == 0 {
 		return views
 	}
-	latest := map[string]*ReleaseRemediation{}
-	for _, rem := range rems {
-		if rem == nil {
-			continue
-		}
-		key := strings.TrimSpace(rem.StageKey)
-		if key == "" {
-			continue
-		}
-		if _, ok := latest[key]; !ok {
-			latest[key] = rem
-		}
-	}
+	latest := PickLatestRemediationPerStage(rems)
 	bySvc := map[string]map[string]RemediationMember{}
 	for stageKey, rem := range latest {
+		if rem == nil || !remediationOverlaysMemberFace(rem.Status) {
+			continue
+		}
 		m := map[string]RemediationMember{}
 		for _, mem := range rem.Members {
 			svc := strings.TrimSpace(mem.ServiceId)
@@ -211,9 +216,6 @@ func OverlayMemberRemediations(views []MemberExecutionView, rems []*ReleaseRemed
 		bySvc[stageKey] = m
 	}
 	for i := range views {
-		if views[i].ReleasePhase != "" && views[i].ReleasePhase != string(RELEASE_PHASE_FORMAL) {
-			continue
-		}
 		stageMap, ok := bySvc[views[i].StageKey]
 		if !ok {
 			continue
@@ -223,7 +225,12 @@ func OverlayMemberRemediations(views []MemberExecutionView, rems []*ReleaseRemed
 			continue
 		}
 		views[i].RemediationStatus = string(mem.Status)
-		views[i].RollbackDeployId = strings.TrimSpace(mem.ServiceDeployId)
+		views[i].RollbackDeployId = MergeRollbackDeployID(
+			rems, views[i].StageKey, views[i].ServiceId, mem.ServiceDeployId,
+		)
+		if sid := strings.TrimSpace(mem.SessionId); sid != "" {
+			views[i].SessionId = sid
+		}
 		switch mem.Status {
 		case MEMBER_REMEDIATION_DONE, MEMBER_REMEDIATION_VERIFIED:
 			views[i].PhaseHint = "已按基线回滚"
@@ -231,7 +238,43 @@ func OverlayMemberRemediations(views []MemberExecutionView, rems []*ReleaseRemed
 			views[i].PhaseHint = "正在按基线回滚"
 		case MEMBER_REMEDIATION_FAILED:
 			views[i].PhaseHint = "基线回滚失败"
+		case MEMBER_REMEDIATION_PENDING:
+			views[i].PhaseHint = "待按基线回滚"
+		case MEMBER_REMEDIATION_SKIPPED:
+			views[i].PhaseHint = "已与基线一致，已跳过"
 		}
 	}
 	return views
+}
+
+func remediationOverlaysMemberFace(st REMEDIATION_STATUS) bool {
+	return st == REMEDIATION_STATUS_PENDING || st == REMEDIATION_STATUS_IN_PROGRESS
+}
+
+// RemediationsEligibleForMemberOverlay 仅阶段仍处于 rolling_back 且补救活跃时盖成员脸。
+// 打回后阶段已 ready 但补救单未终止时，不得继续粘「已回滚」。
+func RemediationsEligibleForMemberOverlay(rel *ApplicationRelease, rems []*ReleaseRemediation) []*ReleaseRemediation {
+	if rel == nil || len(rems) == 0 {
+		return nil
+	}
+	rolling := map[string]struct{}{}
+	for _, st := range rel.Stages {
+		if st.Status == STAGE_STATUS_ROLLING_BACK {
+			rolling[strings.TrimSpace(st.StageKey)] = struct{}{}
+		}
+	}
+	if len(rolling) == 0 {
+		return nil
+	}
+	out := make([]*ReleaseRemediation, 0, len(rems))
+	for _, rem := range rems {
+		if rem == nil || !remediationOverlaysMemberFace(rem.Status) {
+			continue
+		}
+		if _, ok := rolling[strings.TrimSpace(rem.StageKey)]; !ok {
+			continue
+		}
+		out = append(out, rem)
+	}
+	return out
 }

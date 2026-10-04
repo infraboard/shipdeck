@@ -11,6 +11,39 @@ import (
 	"github.com/infraboard/mcube/v2/http/restful/response"
 )
 
+func (h *ApplicationReleaseRestfulApiHandler) AttachTrackReport(r *restful.Request, w *restful.Response) {
+	req := &apprelease.AttachTrackReportRequest{}
+	if err := r.ReadEntity(req); err != nil {
+		response.Failed(w, err)
+		return
+	}
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil && req.Namespace == "" {
+		req.Namespace = tk.CurrentNamespace()
+	}
+	out, err := h.svc.AttachTrackReport(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
+}
+
+func (h *ApplicationReleaseRestfulApiHandler) TrackReportFileURL(r *restful.Request, w *restful.Response) {
+	req := &apprelease.TrackReportFileURLRequest{
+		ApplicationReleaseId: r.PathParameter("id"),
+		PipelineTaskId:       r.QueryParameter("pipeline_task_id"),
+	}
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		req.Namespace = tk.CurrentNamespace()
+	}
+	out, err := h.svc.TrackReportFileURL(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
+}
+
 func (h *ApplicationReleaseRestfulApiHandler) GetCatalog(r *restful.Request, w *restful.Response) {
 	out, err := h.svc.Catalog(r.Request.Context())
 	if err != nil {

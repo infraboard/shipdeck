@@ -164,6 +164,8 @@ Pipeline 步骤: release_session.open
 
 蓝绿分批（**副本驱动自动权重**，详见 [release_session/BLUE_GREEN_CAPACITY_TRAFFIC.md](./release_session/BLUE_GREEN_CAPACITY_TRAFFIC.md)）：
 
+会话详情页现场态统一走 `sync_live`（自动轮询 +「立即同步」兜底）；分层见 [release_session/README.md](./release_session/README.md)「现场同步模型」。
+
 ```text
 每批循环（人定 N，如 N=2）：
   ① expand_new     对侧集群 +N（新版本）           ← deploy.roll + target_replicas
@@ -666,19 +668,25 @@ awaiting_user → completed  → 回调 Pipeline 继续
 
 ### 4.7 回滚
 
+**发布回滚（产品主叙事）**：完成的会话允许回滚；中途取消须收口接流；多服务由发版单编排。权威：[RELEASE_ROLLBACK.md](../../docs/RELEASE_ROLLBACK.md)。
+
 **维护期（单元已在跑）**：统一命令是 **部署单元版本回滚**（独立 `POST /deploy_unit/{id}/rollback`，权限 `mdeploy.deploy:rollback`，须执行审批）。目标 = 本单元 `success` 或 `rollback_success` 快照。`deploy_intent=rollback`，状态走回滚族，不得记进正向部署次数。Evaluate `source=rollback`：过窗口，不过 `direct_deploy`/published。选版对照独立页。权威：[DEPLOY_UNIT_ROLLBACK.md](../../docs/DEPLOY_UNIT_ROLLBACK.md)。观察面：[DEPLOY_STATS.md](../../docs/DEPLOY_STATS.md)。
 
-**发布过程中（会话未办结）**：不是单元回滚命令；发版单补救成员回滚同样拒绝。
+**发布过程中（会话未办结）**：不是单元回滚命令；发版单补救成员回滚同样拒绝。取消/失败 → 先 `RestoreBaselineServing` 再关会话。
+
+**办结后**：`completed` 可 `POST .../rollback`；`completed` **不**阻止同单元下一场正向会话。若后续成功发布已覆盖本场，旧会话 `rollback_available=false`。
 
 | 类型 | 做法 |
 |------|------|
-| 账本回滚（流量在错槽、版本已对） | 会话内 `switch_traffic` / `promote_weight` |
-| 制品/配置回滚 | 会话内 `deploy.roll` / `deploy.config_only` 钉旧版本 |
-| 取消发布会话 | `cancel`；Pipeline 按失败/取消策略处理 |
+| 账本回滚（流量在错槽、版本已对） | 会话内 `switch_traffic` / `promote_weight`；办结后走会话「回滚」或补救只切流 |
+| 制品/配置回滚（有会话） | 办结后会话「回滚」内调 `RollbackDeployUnit`；进行中可 `deploy.roll` 钉旧版 |
+| 取消发布会话 | `cancel`：先收回基线接流，再清灰度规则并关会话；Pipeline 按失败/取消策略处理 |
+| 办结后本服务回开场基线 | `POST /release_session/{id}/rollback` → `rolled_back` |
+| 发版单多服务 | 补救编排：优先转调各会话 rollback；否则按 Diff 调单元命令（apprelease §4.8） |
 
 - **仅配置发布（正向）**：P0，`deploy.config_only`。回滚到纯配置快照仍走单元回滚命令。  
 - **紧急热修**：`breakglass` + 可 `direct` 会话或直发。回滚 **不** 用破窗豁免封网。  
-- **发版单多服务**：补救编排器按 Diff 分叉（apprelease §4.8）：有 Diff 调同一条单元命令；无 Diff 只恢复切流。
+- **发版单多服务**：见上表与 [RELEASE_ROLLBACK.md](../../docs/RELEASE_ROLLBACK.md)。
 
 ### 4.8 API 汇总
 
@@ -887,7 +895,7 @@ Pipeline / 人工
 | single | `direct` | deploy.roll（可单批直发）→ complete |
 | blue_green | `blue_green` | 对侧 +N → 验活 → 主版本 -N（或异常对侧 -N）循环 → complete |
 | multi_slot | `canary` | 金丝雀槽 deploy → promote ×N → 标准槽升版 → 缩金丝雀槽 → complete |
-| multi_slot（A/B） | 灰度阶段（内部 `gray`） | 自动验证槽 → 白名单已生效且槽可达 → 完成灰度并等到规则已删除。不切主流量。正式方式另选 |
+| multi_slot（A/B） | 灰度阶段（内部 `gray`） | 自动验证槽 → 白名单已生效且槽可达 → 完成灰度并等到规则已删除。不切主流量。正式方式另选（档案 `intended` 仅 `canary`；`shape=gray` 是灰度档案，**禁止**静默改成金丝雀；非生产未选时默认直发） |
 | pre_release | `direct` | deploy.roll |
 | single（VM） | `sequential` | deploy.roll → continue_batch ×N → complete |
 
@@ -972,3 +980,4 @@ Pipeline / 人工
 | 2026-09-14 | **AI CD V 闭环后**：权威文指针与 [AI_CD_FIRST_CLASS.md](../../docs/AI_CD_FIRST_CLASS.md) 对齐；补救办结 / Program 办结门禁见 apprelease / release_program |
 | 2026-09-14 | **C14**：原生 k8s ExtraEnv 合并生效配置；`deploy.config_only` 沿用 live 镜像；auto_latest bind 保留成员 `config_release_no` |
 | 2026-09-15 | **切片 9**：单元版本回滚；独立 `deploy:rollback` + 审批；`deploy_intent` 预留成功率/回滚率。权威 [DEPLOY_UNIT_ROLLBACK.md](../../docs/DEPLOY_UNIT_ROLLBACK.md) / [DEPLOY_STATS.md](../../docs/DEPLOY_STATS.md) |
+| 2026-10-01 | **发布回滚**：§4.7 对齐 [RELEASE_ROLLBACK.md](../../docs/RELEASE_ROLLBACK.md)。办结会话可回开场基线；`completed` 不挡下一场；被后续发布覆盖则关闭路径 B |

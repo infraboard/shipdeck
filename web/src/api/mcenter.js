@@ -251,11 +251,15 @@ var MCENTER_API = {
   GetStorageRetention: () => {
     return client.get('/api/devops-server/v1/sysconfig/storage_retention')
   },
+  GetStorageStock: () => {
+    return client.get('/api/devops-server/v1/sysconfig/storage_retention/stock', { timeout: 30000 })
+  },
   UpdateStorageRetention: (data) => {
     return client.put('/api/devops-server/v1/sysconfig/storage_retention', data)
   },
   RunStoragePurge: () => {
-    return client.post('/api/devops-server/v1/sysconfig/storage_retention/purge')
+    // 空 POST 不带 Content-Type，go-restful 会回 415。
+    return client.post('/api/devops-server/v1/sysconfig/storage_retention/purge', {}, { timeout: 120000 })
   },
   FavoriteList: (params, opts = {}) => {
     return client.get('/api/devops-server/v1/favorites', {

@@ -82,16 +82,20 @@ func (i *ApplicationReleaseServiceImpl) RunStageTrack(ctx context.Context, in *a
 			return nil, err
 		}
 	}
-	if track.Status == apprelease.TRACK_STATUS_PASSED && !in.Rerun {
+	wantSubject := strings.TrimSpace(in.Subject)
+	if wantSubject == "" && track.Status == apprelease.TRACK_STATUS_PASSED && !in.Rerun {
 		return rel, nil
 	}
-	if in.Rerun && track.Status == apprelease.TRACK_STATUS_PASSED {
+	if wantSubject == "" && in.Rerun && track.Status == apprelease.TRACK_STATUS_PASSED {
 		track.Status = apprelease.TRACK_STATUS_PENDING
 		track.DecidedBy = ""
 		track.DecidedAt = nil
 		track.Note = ""
 	}
-	if track.Status != apprelease.TRACK_STATUS_PENDING && track.Status != apprelease.TRACK_STATUS_FAILED {
+	if wantSubject != "" && subjectBusy(track.Runs, wantSubject) {
+		return nil, exception.NewBadRequest("这一条还在跑，先取消再重跑")
+	}
+	if wantSubject == "" && track.Status != apprelease.TRACK_STATUS_PENDING && track.Status != apprelease.TRACK_STATUS_FAILED {
 		return nil, exception.NewBadRequest("这条验证已经有结论")
 	}
 
@@ -114,18 +118,35 @@ func (i *ApplicationReleaseServiceImpl) RunStageTrack(ctx context.Context, in *a
 	allMatched := len(subjects) > 0
 	var pending []suiteSubject
 	for _, subject := range subjects {
-		if !in.Rerun {
-			ids, note, ok := subjectEvidence(ctx, rel.Namespace, subject, track.TrackKey, stage.EnvironmentId, evidencePhase)
-			if ok {
-				track.Runs = appendPassedRun(track.Runs, subject, mode, ids, note)
-				continue
-			}
+		if wantSubject != "" && subject.Key != wantSubject {
+			continue
+		}
+		if wantSubject == "" && !in.Rerun && subjectRunPassed(track.Runs, subject.Key) {
+			continue
 		}
 		allMatched = false
-		if subjectBusy(track.Runs, subject.Key) {
+		if wantSubject == "" && subjectBusy(track.Runs, subject.Key) {
 			continue
 		}
 		pending = append(pending, subject)
+	}
+	if wantSubject != "" && len(pending) == 0 {
+		return nil, exception.NewBadRequest("没有这一条验证")
+	}
+	if wantSubject == "" && in.Rerun {
+		keep := map[string]struct{}{}
+		for _, subject := range subjects {
+			keep[subject.Key] = struct{}{}
+		}
+		for i := range track.Runs {
+			if track.Runs[i].Status == "noted" {
+				continue
+			}
+			if _, ok := keep[track.Runs[i].Subject]; ok {
+				continue
+			}
+			track.Runs[i].Superseded = true
+		}
 	}
 	if allMatched && !blocks {
 		track.Status = apprelease.TRACK_STATUS_PASSED
@@ -143,19 +164,29 @@ func (i *ApplicationReleaseServiceImpl) RunStageTrack(ctx context.Context, in *a
 	}
 
 	endpoints := phaseServiceEndpoints(ctx, rel, stage, phase, evidencePhase)
-	if note := missingApplicationEntryNote(ctx, rel, stage.EnvironmentId, track.TrackKey, endpoints); note != "" {
-		for _, subject := range pending {
+	missing := missingEntryByService(ctx, rel, stage.EnvironmentId, endpoints)
+	var runnable []suiteSubject
+	for _, subject := range pending {
+		if note := subjectEntryNote(track.TrackKey, subject, endpoints, missing); note != "" {
 			track.Runs = append(track.Runs, apprelease.TrackRun{
 				Subject:    subject.Key,
 				Status:     "failed",
 				Note:       note,
 				TargetMode: mode,
 			})
+			continue
 		}
+		runnable = append(runnable, subject)
+	}
+	pending = runnable
+	if len(pending) == 0 {
 		track.Status = apprelease.TRACK_STATUS_FAILED
 		track.DecidedBy = apprelease.SuiteVerifyJobName
 		track.DecidedAt = &now
-		track.Note = note
+		track.Note = latestFailedNote(subjects, track.Runs)
+		if strings.TrimSpace(track.Note) == "" {
+			track.Note = "最近一次验证没有通过"
+		}
 		storeTrack(stage, phase, trackIdx, track)
 		rel.Stages[idx] = *stage
 		return saveRelease(ctx, rel)
@@ -183,7 +214,7 @@ func (i *ApplicationReleaseServiceImpl) RunStageTrack(ctx context.Context, in *a
 		}
 		track.Runs = append(track.Runs, run)
 	}
-	if track.Status == apprelease.TRACK_STATUS_FAILED {
+	if track.Status == apprelease.TRACK_STATUS_FAILED || track.Status == apprelease.TRACK_STATUS_PASSED {
 		track.Status = apprelease.TRACK_STATUS_PENDING
 		track.DecidedBy = ""
 		track.DecidedAt = nil
@@ -217,38 +248,23 @@ func planSuiteSubjects(ctx context.Context, namespace string, members []apprelea
 		return nil, err
 	}
 	owner := apprelease.TrackSuiteOwner(trackKey)
-	if owner == "service" {
-		var out []suiteSubject
-		for _, member := range members {
-			svc := services[strings.TrimSpace(member.ServiceId)]
-			if svc == nil {
-				continue
-			}
-			loc, ok := findSuite(svc.SuiteLocations, trackKey)
-			if !ok {
-				continue
-			}
-			art, err := requireArtifact(svc, bound, arts)
-			if err != nil {
-				return nil, err
-			}
-			app := apps[strings.TrimSpace(svc.ApplicationId)]
-			out = append(out, suiteSubject{Key: svc.Id, Location: loc, App: app, Arts: []suiteArtifact{art}})
-		}
-		return out, nil
-	}
-	byApp := map[string]*suiteSubject{}
-	var order []string
+	var out []suiteSubject
+	grouped := map[string]*suiteSubject{}
+	var groupOrder []string
+	usedKeys := map[string]string{}
 	for _, member := range members {
 		svc := services[strings.TrimSpace(member.ServiceId)]
 		if svc == nil {
 			continue
 		}
 		app := apps[strings.TrimSpace(svc.ApplicationId)]
-		if app == nil {
-			continue
+		var loc application.SuiteLocation
+		var ok bool
+		if owner == "service" {
+			loc, ok = findSuite(svc.SuiteLocations, trackKey)
+		} else if app != nil {
+			loc, ok = findSuite(app.SuiteLocations, trackKey)
 		}
-		loc, ok := findSuite(app.SuiteLocations, trackKey)
 		if !ok {
 			continue
 		}
@@ -256,22 +272,44 @@ func planSuiteSubjects(ctx context.Context, namespace string, members []apprelea
 		if err != nil {
 			return nil, err
 		}
-		item := byApp[app.Id]
-		if item == nil {
-			item = &suiteSubject{Key: app.Id, Location: loc, App: app}
-			byApp[app.Id] = item
-			order = append(order, app.Id)
+		ownRepo := ""
+		if app != nil {
+			ownRepo = app.RepoURL
 		}
-		if len(item.Arts) > 0 && art.GitSha != "" && item.Arts[0].GitSha != "" && art.GitSha != item.Arts[0].GitSha {
-			return nil, exception.NewBadRequest("同一应用的成员不是同一次提交，无法只克隆一次")
+		if apprelease.SuiteRepoExternal(loc.RepoURL, ownRepo) {
+			group := apprelease.ExternalSuiteGroupKey(loc.RepoURL, loc.Path, loc.GitRef)
+			item := grouped[group]
+			if item == nil {
+				item = &suiteSubject{
+					Key:      externalSubjectKey(group, loc, usedKeys),
+					Location: loc,
+					App:      app,
+				}
+				grouped[group] = item
+				groupOrder = append(groupOrder, group)
+			}
+			item.Arts = append(item.Arts, art)
+			continue
 		}
-		item.Arts = append(item.Arts, art)
+		out = append(out, suiteSubject{Key: svc.Id, Location: loc, App: app, Arts: []suiteArtifact{art}})
 	}
-	out := make([]suiteSubject, 0, len(order))
-	for _, id := range order {
-		out = append(out, *byApp[id])
+	for _, group := range groupOrder {
+		out = append(out, *grouped[group])
 	}
 	return out, nil
+}
+
+func externalSubjectKey(group string, loc application.SuiteLocation, used map[string]string) string {
+	key := apprelease.ExternalSuiteSubjectKey(loc.RepoURL, loc.Path, loc.GitRef)
+	if prev, ok := used[key]; ok && prev != group {
+		sum := group
+		if len(sum) > 8 {
+			sum = sum[:8]
+		}
+		key = key + ":" + sum
+	}
+	used[key] = group
+	return key
 }
 
 func findSuite(locs []application.SuiteLocation, kind string) (application.SuiteLocation, bool) {
@@ -379,52 +417,14 @@ func loadArtifacts(ctx context.Context, bound map[string]string) (map[string]*ar
 	return out, nil
 }
 
-func subjectEvidence(ctx context.Context, namespace string, subject suiteSubject, trackKey, environmentID, phase string) ([]string, string, bool) {
-	var ids []string
-	note := ""
-	for _, art := range subject.Arts {
-		bundle, err := artifact.GetService().ListArtifactEvidence(ctx, &artifact.ListArtifactEvidenceRequest{
-			ArtifactId: art.ID,
-			Namespace:  namespace,
-			History:    true,
-		})
-		if err != nil || bundle == nil {
-			return nil, "", false
-		}
-		var hit string
-		var hitPayload map[string]any
-		for _, item := range bundle.Items {
-			if item == nil || item.Kind != artifact.EVIDENCE_MISC || item.Status != artifact.EVIDENCE_STATUS_SUCCEEDED {
-				continue
-			}
-			miscKind, _ := item.Metrics["misc_kind"].(string)
-			payload, _ := item.Metrics["payload"].(map[string]any)
-			if !apprelease.EvidenceMatchesTrack(miscKind, "", "", payload, trackKey, environmentID, phase, apprelease.TrackNeedsDeployedURL(trackKey)) {
-				continue
-			}
-			hit = item.Id
-			hitPayload = payload
-			break
-		}
-		if hit == "" {
-			return nil, "", false
-		}
-		ids = append(ids, hit)
-		one := apprelease.AcceptedEvidenceNote(hitPayload)
-		if note == "" {
-			note = one
-		} else if note != one {
-			note = apprelease.NotePhaseEvidence
-		}
-	}
-	return ids, note, len(ids) == len(subject.Arts) && len(ids) > 0
-}
-
 func (i *ApplicationReleaseServiceImpl) settleVerifyRuns(ctx context.Context, rel *apprelease.ApplicationRelease) bool {
 	if rel == nil {
 		return false
 	}
-	changed := false
+	changed := fillTrackReports(ctx, rel)
+	if absorbTrackReports(ctx, rel) {
+		changed = true
+	}
 	for si := range rel.Stages {
 		stage := &rel.Stages[si]
 		if i.settleTracks(ctx, rel, stage, nil, &stage.Tracks) {
@@ -437,6 +437,49 @@ func (i *ApplicationReleaseServiceImpl) settleVerifyRuns(ctx context.Context, re
 			}
 		}
 	}
+	if absorbTrackReports(ctx, rel) {
+		changed = true
+	}
+	if repairReportedRuns(rel) {
+		changed = true
+		if i.finishReportedTracks(ctx, rel) {
+			changed = true
+		}
+	}
+	return changed
+}
+
+func (i *ApplicationReleaseServiceImpl) finishReportedTracks(ctx context.Context, rel *apprelease.ApplicationRelease) bool {
+	if rel == nil {
+		return false
+	}
+	changed := false
+	finish := func(stage *apprelease.ReleaseStage, tracks *[]apprelease.ReleaseStageTrack) {
+		if stage == nil || tracks == nil {
+			return
+		}
+		for ti := range *tracks {
+			track := &(*tracks)[ti]
+			if track.Status != apprelease.TRACK_STATUS_PENDING && track.Status != apprelease.TRACK_STATUS_FAILED {
+				continue
+			}
+			subjects, err := planSuiteSubjects(ctx, rel.Namespace, rel.Members, stage.Bindings, track.TrackKey)
+			if err != nil {
+				continue
+			}
+			_, blocks, gapErr := serviceLocationView(ctx, rel.Namespace, rel.Members, track.TrackKey)
+			if gapErr == nil && concludeTrack(track, subjects, !blocks) {
+				changed = true
+			}
+		}
+	}
+	for si := range rel.Stages {
+		stage := &rel.Stages[si]
+		finish(stage, &stage.Tracks)
+		for pi := range stage.Phases {
+			finish(stage, &stage.Phases[pi].Tracks)
+		}
+	}
 	return changed
 }
 
@@ -446,7 +489,24 @@ func (i *ApplicationReleaseServiceImpl) settleTracks(ctx context.Context, rel *a
 	}
 	changed := false
 	for ti := range *tracks {
-		if i.annotateTrack(ctx, rel, stage, phase, &(*tracks)[ti]) {
+		track := &(*tracks)[ti]
+		if i.annotateTrack(ctx, rel, stage, phase, track) {
+			changed = true
+		}
+		if track.Status == apprelease.TRACK_STATUS_SKIPPED {
+			continue
+		}
+		subjects, err := planSuiteSubjects(ctx, rel.Namespace, rel.Members, stage.Bindings, track.TrackKey)
+		if err != nil {
+			continue
+		}
+		_, blocks, gapErr := serviceLocationView(ctx, rel.Namespace, rel.Members, track.TrackKey)
+		if gapErr == nil && (track.Status == apprelease.TRACK_STATUS_PENDING || track.Status == apprelease.TRACK_STATUS_FAILED) {
+			if concludeTrack(track, subjects, !blocks) {
+				changed = true
+			}
+		}
+		if reopenTrack(track, subjects) {
 			changed = true
 		}
 	}
@@ -459,11 +519,6 @@ func (i *ApplicationReleaseServiceImpl) settleTracks(ctx context.Context, rel *a
 		if err != nil {
 			subjects = nil
 		}
-		byKey := map[string]suiteSubject{}
-		for _, subject := range subjects {
-			byKey[subject.Key] = subject
-		}
-		phaseName := evidencePhaseOf(phase, *track)
 		for ri := range track.Runs {
 			run := track.Runs[ri]
 			if run.Status != "running" || strings.TrimSpace(run.PipelineTaskId) == "" {
@@ -474,21 +529,25 @@ func (i *ApplicationReleaseServiceImpl) settleTracks(ctx context.Context, rel *a
 				continue
 			}
 			evidenceNote, failNote := "", ""
-			var evidenceIDs []string
-			if subject, ok := byKey[run.Subject]; ok {
-				if ids, note, matched := subjectEvidence(ctx, rel.Namespace, subject, track.TrackKey, stage.EnvironmentId, phaseName); matched {
+			taskComplete := tk.Status.IsComplete()
+			taskOK := tk.Status == task.STATUS_SUCCESS || tk.Status == task.STATUS_SKIP
+			if tk.Status == task.STATUS_CANCELED {
+				failNote = "已取消"
+			}
+			if apprelease.ReportReady(run.Report) && taskComplete {
+				note := strings.TrimSpace(run.Report.Summary)
+				if note == "" {
+					note = "已有报告"
+				}
+				if taskOK {
 					evidenceNote = note
-					evidenceIDs = ids
 				} else {
-					failNote = failedEvidenceNote(ctx, rel.Namespace, subject, track.TrackKey, stage.EnvironmentId, phaseName)
+					failNote = note
 				}
 			}
-			next, did := apprelease.SettleRunningRun(run, tk.Status.IsComplete(), tk.Status == task.STATUS_SUCCESS || tk.Status == task.STATUS_SKIP, evidenceNote, failNote)
+			next, did := apprelease.SettleRunningRun(run, taskComplete, taskOK, evidenceNote, failNote)
 			if !did {
 				continue
-			}
-			if len(evidenceIDs) > 0 {
-				next.EvidenceIds = evidenceIDs
 			}
 			track.Runs[ri] = next
 			changed = true
@@ -615,6 +674,43 @@ func concludeTrack(track *apprelease.ReleaseStageTrack, subjects []suiteSubject,
 	return true
 }
 
+// reopenTrack 已经判过的轨，若最新一轮并没有全部带着报告通过，就把结论收回来。
+func reopenTrack(track *apprelease.ReleaseStageTrack, subjects []suiteSubject) bool {
+	if track == nil || track.Status != apprelease.TRACK_STATUS_PASSED || len(subjects) == 0 {
+		return false
+	}
+	if subjectsSettledPassed(subjects, track.Runs) {
+		return false
+	}
+	now := time.Now()
+	track.DecidedAt = &now
+	track.DecidedBy = apprelease.SuiteVerifyJobName
+	for _, subject := range subjects {
+		if latestRunStatus(track.Runs, subject.Key) == "running" {
+			track.Status = apprelease.TRACK_STATUS_PENDING
+			track.Note = "还有验证在跑"
+			return true
+		}
+	}
+	track.Status = apprelease.TRACK_STATUS_FAILED
+	track.Note = latestFailedNote(subjects, track.Runs)
+	if strings.TrimSpace(track.Note) == "" {
+		track.Note = "最近一次验证没有通过"
+	}
+	return true
+}
+
+func subjectRunPassed(runs []apprelease.TrackRun, subject string) bool {
+	var last *apprelease.TrackRun
+	for i := range runs {
+		if runs[i].Superseded || runs[i].Subject != subject {
+			continue
+		}
+		last = &runs[i]
+	}
+	return last != nil && last.Status == "passed" && apprelease.ReportReady(last.Report)
+}
+
 func subjectsSettledFailed(subjects []suiteSubject, runs []apprelease.TrackRun) bool {
 	if len(subjects) == 0 {
 		return false
@@ -661,84 +757,11 @@ func subjectsSettledPassed(subjects []suiteSubject, runs []apprelease.TrackRun) 
 		return false
 	}
 	for _, subject := range subjects {
-		if latestRunStatus(runs, subject.Key) != "passed" {
+		if !subjectRunPassed(runs, subject.Key) {
 			return false
 		}
 	}
 	return true
-}
-
-func failedEvidenceNote(ctx context.Context, namespace string, subject suiteSubject, trackKey, environmentID, phase string) string {
-	var newest time.Time
-	note := ""
-	mismatched := false
-	for _, art := range subject.Arts {
-		bundle, err := artifact.GetService().ListArtifactEvidence(ctx, &artifact.ListArtifactEvidenceRequest{
-			ArtifactId: art.ID,
-			Namespace:  namespace,
-			History:    true,
-		})
-		if err != nil || bundle == nil {
-			continue
-		}
-		for _, item := range bundle.Items {
-			if item == nil || item.Kind != artifact.EVIDENCE_MISC {
-				continue
-			}
-			miscKind, _ := item.Metrics["misc_kind"].(string)
-			if !strings.EqualFold(miscKind, apprelease.MiscKindForTrack(trackKey)) {
-				continue
-			}
-			payload, _ := item.Metrics["payload"].(map[string]any)
-			matched := apprelease.EvidenceMatchesTrack(miscKind, "", "", payload, trackKey, environmentID, phase, apprelease.TrackNeedsDeployedURL(trackKey))
-			if item.Status == artifact.EVIDENCE_STATUS_SUCCEEDED {
-				if !matched {
-					mismatched = true
-				}
-				continue
-			}
-			if item.Status != artifact.EVIDENCE_STATUS_FAILED {
-				continue
-			}
-			if !newest.IsZero() && !item.RecordedAt.After(newest) {
-				continue
-			}
-			newest = item.RecordedAt
-			note = item.Summary
-		}
-	}
-	if strings.TrimSpace(note) != "" {
-		return note
-	}
-	if mismatched {
-		return apprelease.NoteEvidenceWrongPhase
-	}
-	return ""
-}
-
-func appendPassedRun(runs []apprelease.TrackRun, subject suiteSubject, mode string, evidenceIDs []string, note string) []apprelease.TrackRun {
-	if strings.TrimSpace(note) == "" {
-		note = apprelease.NotePhaseEvidence
-	}
-	for i := range runs {
-		if runs[i].Subject == subject.Key && runs[i].Status == "passed" {
-			if runs[i].Note == "" {
-				runs[i].Note = note
-			}
-			return runs
-		}
-	}
-	checkout := checkoutOf(subject)
-	return append(runs, apprelease.TrackRun{
-		Subject:     subject.Key,
-		Status:      "passed",
-		EvidenceIds: evidenceIDs,
-		Note:        note,
-		TargetMode:  mode,
-		RepoURL:     checkout.RepoURL,
-		GitRef:      checkout.GitRef,
-		Path:        checkout.Path,
-	})
 }
 
 func appendLocationNotes(runs []apprelease.TrackRun, gaps []apprelease.TrackRun) []apprelease.TrackRun {
@@ -826,16 +849,6 @@ func (i *ApplicationReleaseServiceImpl) annotateTrack(ctx context.Context, rel *
 		track.Note = apprelease.NoteSuiteLocationMissing
 		return true
 	}
-	phaseName := evidencePhaseOf(phase, *track)
-	for _, subject := range subjects {
-		if _, _, ok := subjectEvidence(ctx, rel.Namespace, subject, track.TrackKey, stage.EnvironmentId, phaseName); ok {
-			continue
-		}
-		if failedEvidenceNote(ctx, rel.Namespace, subject, track.TrackKey, stage.EnvironmentId, phaseName) == apprelease.NoteEvidenceWrongPhase {
-			track.Note = apprelease.NoteEvidenceWrongPhase
-			return true
-		}
-	}
 	return changed
 }
 
@@ -871,6 +884,9 @@ func serviceLocationView(ctx context.Context, namespace string, members []apprel
 
 func subjectBusy(runs []apprelease.TrackRun, subject string) bool {
 	for _, run := range runs {
+		if run.Superseded {
+			continue
+		}
 		if run.Subject == subject && run.Status == "running" {
 			return true
 		}
@@ -955,15 +971,15 @@ type phaseEndpoints struct {
 	ByID   map[string]string
 }
 
-func missingApplicationEntryNote(ctx context.Context, rel *apprelease.ApplicationRelease, environmentID, trackKey string, endpoints phaseEndpoints) string {
-	if rel == nil || apprelease.TrackSuiteOwner(trackKey) != "application" || !apprelease.TrackNeedsDeployedURL(trackKey) {
-		return ""
+func missingEntryByService(ctx context.Context, rel *apprelease.ApplicationRelease, environmentID string, endpoints phaseEndpoints) map[string]string {
+	out := map[string]string{}
+	if rel == nil {
+		return out
 	}
 	services, _, err := loadMemberSuites(ctx, rel.Namespace, rel.Members)
 	if err != nil {
-		return ""
+		return out
 	}
-	members := make([]apprelease.PhaseEntryMember, 0, len(rel.Members))
 	for _, member := range rel.Members {
 		id := strings.TrimSpace(member.ServiceId)
 		if id == "" {
@@ -983,15 +999,32 @@ func missingApplicationEntryNote(ctx context.Context, rel *apprelease.Applicatio
 			serving = deployunit.LooksLikeServing(unit.Exposure, unit.TrafficBinding)
 		}
 		if !apprelease.PublicEntryRequired(item.Port, serving) {
-			item.Port = nil
+			continue
 		}
-		members = append(members, item)
+		if strings.TrimSpace(item.URL) == "" {
+			out[id] = item.Name
+		}
 	}
-	missing := apprelease.MissingPhaseEntries(members)
-	if len(missing) == 0 {
+	return out
+}
+
+func subjectEntryNote(trackKey string, subject suiteSubject, endpoints phaseEndpoints, missing map[string]string) string {
+	if !apprelease.TrackNeedsDeployedURL(trackKey) {
 		return ""
 	}
-	return "缺" + strings.Join(missing, "、") + "的入口"
+	if firstEndpoint(endpoints, subject) != "" {
+		return ""
+	}
+	var names []string
+	for _, art := range subject.Arts {
+		if name := missing[art.ServiceID]; name != "" {
+			names = append(names, name)
+		}
+	}
+	if len(names) > 0 {
+		return "缺" + strings.Join(names, "、") + "的入口"
+	}
+	return "还没有这一阶段的入口地址"
 }
 
 func phaseServiceEndpoints(ctx context.Context, rel *apprelease.ApplicationRelease, stage *apprelease.ReleaseStage, phase *apprelease.ReleasePhase, evidencePhase string) phaseEndpoints {
@@ -1141,10 +1174,12 @@ func startSuiteJob(ctx context.Context, namespace, environmentID, environmentTyp
 	if ran != nil {
 		taskID = ran.Id
 	}
+	now := time.Now()
 	return apprelease.TrackRun{
 		Subject:        subject.Key,
 		Status:         "running",
 		PipelineTaskId: taskID,
+		StartedAt:      &now,
 		TargetMode:     mode,
 		RepoURL:        checkout.RepoURL,
 		GitRef:         checkout.GitRef,

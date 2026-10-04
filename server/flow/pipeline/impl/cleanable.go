@@ -14,6 +14,18 @@ type pipelineCleanable struct{}
 
 func (pipelineCleanable) ResourceKind() string { return "pipeline_task" }
 
+func (pipelineCleanable) Stock(ctx context.Context, cutoffs storagegrade.StockCutoffs) ([]storagegrade.PriorityCount, error) {
+	return storagegrade.QueryPriorityStock(ctx, &pipeline.PipelineTask{}, "start_at", " AND status IN ?", []any{pipelineTerminalStatuses()}, cutoffs)
+}
+
+func pipelineTerminalStatuses() []string {
+	return []string{
+		string(pipeline.STATUS_SUCCESS),
+		string(pipeline.STATUS_FAILED),
+		string(pipeline.STATUS_CANCELED),
+	}
+}
+
 func (pipelineCleanable) PurgeBatch(ctx context.Context, priority storagegrade.StoragePriority, olderThan time.Time, limit int) (int64, error) {
 	if storagegrade.Normalize(priority) == storagegrade.StoragePriorityPermanent {
 		return 0, nil
@@ -21,11 +33,7 @@ func (pipelineCleanable) PurgeBatch(ctx context.Context, priority storagegrade.S
 	if limit <= 0 {
 		limit = 5000
 	}
-	terminal := []string{
-		string(pipeline.STATUS_SUCCESS),
-		string(pipeline.STATUS_FAILED),
-		string(pipeline.STATUS_CANCELED),
-	}
+	terminal := pipelineTerminalStatuses()
 	var ids []string
 	err := datasource.DBFromCtx(ctx).Model(&pipeline.PipelineTask{}).
 		Select("id").

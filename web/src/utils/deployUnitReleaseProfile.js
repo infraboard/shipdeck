@@ -74,7 +74,7 @@ const PROFILE_META = {
     supportedPlatforms: ['k8s', 'vm'],
   },
   gray: {
-    unitCount: 2,
+    unitCount: 1,
     platformDefault: 'k8s',
     kindDefault: 'deployment',
     supportedPlatforms: ['k8s', 'vm'],
@@ -192,26 +192,15 @@ export function buildReleaseProfileUnitSpecs(opts) {
       break
     case 'gray':
       units.push({
-        key: 'slot_a',
-        name: `${prefix}-slot-a`,
-        slot_role: 'slot_a',
-        release_shape: 'multi_slot',
-        capacity_class: 'standard',
+        key: 'gray',
+        name: `${prefix}-gray`,
+        slot_role: 'gray',
+        release_shape: 'gray',
+        capacity_class: 'validation',
         intended_session_type: 'gray',
-        lane_id: servingLane,
+        lane_id: validateLane || servingLane,
         traffic_binding: tb(false),
-        roleLabel: 'slot_a（标准槽 A）',
-      })
-      units.push({
-        key: 'slot_b',
-        name: `${prefix}-slot-b`,
-        slot_role: 'slot_b',
-        release_shape: 'multi_slot',
-        capacity_class: 'standard',
-        intended_session_type: 'gray',
-        lane_id: servingLane,
-        traffic_binding: tb(false),
-        roleLabel: 'slot_b（标准槽 B）',
+        roleLabel: '灰度验证槽',
       })
       break
     case 'sequential':

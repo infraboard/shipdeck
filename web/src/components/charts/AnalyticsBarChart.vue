@@ -28,6 +28,9 @@ const props = defineProps({
   valueFormatter: { type: Function, default: (v) => (v == null ? '-' : String(v)) },
   axisFormatter: { type: Function, default: undefined },
   clickable: { type: Boolean, default: false },
+  showLabel: { type: Boolean, default: false },
+  /** 柱旁数字；缺省时与 tooltip 共用 valueFormatter */
+  labelFormatter: { type: Function, default: undefined },
 })
 
 const emit = defineEmits(['select'])
@@ -72,13 +75,14 @@ const option = computed(() => {
     animationDuration: 240,
     grid: {
       left: props.horizontal ? 8 : 40,
-      right: 12,
+      right: props.showLabel && props.horizontal ? 72 : 12,
       top: props.series.length > 1 ? 28 : 12,
       bottom: props.horizontal ? 16 : 8,
       containLabel: true,
     },
     tooltip: {
       trigger: 'axis',
+      confine: true,
       axisPointer: { type: 'shadow' },
       valueFormatter: (v) => props.valueFormatter(v),
     },
@@ -98,6 +102,15 @@ const option = computed(() => {
       type: 'bar',
       barMaxWidth: 22,
       itemStyle: { borderRadius: 0 },
+      label: props.showLabel
+        ? {
+            show: true,
+            position: props.horizontal ? 'right' : 'top',
+            color: '#4e5969',
+            fontSize: 11,
+            formatter: (params) => (props.labelFormatter || props.valueFormatter)(params?.value),
+          }
+        : { show: false },
       data: (s.data || []).map((v, i) => {
         const color = s.itemColors?.[i] || s.color
         return color ? { value: v, itemStyle: { color, borderRadius: 0 } } : v

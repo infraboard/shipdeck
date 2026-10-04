@@ -69,7 +69,7 @@ type UpdateDeployUnitRequest struct {
 	// SpecProfile / DeploySpecId 资源画像与选用规格（部署单元固定属性）
 	SpecProfile         string `json:"spec_profile,omitempty" description:"SpecProfile / DeploySpecId 资源画像与选用规格（部署单元固定属性）"`
 	DeploySpecId        string `json:"deploy_spec_id,omitempty" description:"deploy spec id（Id）"`
-	IntendedSessionType string `json:"intended_session_type,omitempty" description:"multi_slot 放量方式 canary|gray"`
+	IntendedSessionType string `json:"intended_session_type,omitempty" description:"multi_slot：仅 canary；灰度档案用 release_shape=gray"`
 }
 
 func (r *UpdateDeployUnitRequest) Validate() error {

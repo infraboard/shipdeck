@@ -16,10 +16,30 @@ const promoteLaneCount = 8
 func promoteImageRef(repository, tag, uri string) string {
 	repository = strings.TrimSpace(repository)
 	tag = strings.TrimSpace(tag)
+	uri = strings.TrimSpace(uri)
+	// 短 repository（无 registry 主机）优先用完整 URI，避免晋升/下发丢 127.0.0.1:5001。
+	if uri != "" && (repository == "" || !imageRefHasRegistryHost(repository)) {
+		return uri
+	}
 	if repository != "" && tag != "" {
 		return repository + ":" + tag
 	}
-	return strings.TrimSpace(uri)
+	if repository != "" {
+		return repository
+	}
+	return uri
+}
+
+func imageRefHasRegistryHost(ref string) bool {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return false
+	}
+	first := ref
+	if i := strings.Index(ref, "/"); i >= 0 {
+		first = ref[:i]
+	}
+	return strings.Contains(first, ".") || strings.Contains(first, ":") || first == "localhost"
 }
 
 func promoteLaneParams(bindings []apprelease.ServiceBinding, imageByArtifact map[string]string) ([]*pipeline.PipelineRunParam, error) {

@@ -13,7 +13,7 @@ export const RELEASE_SESSION_ACTION_OPTIONS = reactive([])
 export const RELEASE_SESSION_TYPE_GUIDES = reactive([])
 
 export let RELEASE_SESSION_TOOLTIP =
-  '一次发布完成服务升级；直发/蓝绿分批/金丝雀/灰度/逐台，发布成功时新版本稳态接流。'
+  '一次发布完成服务升级；正式方式为直发、蓝绿分批、金丝雀或逐台。灰度是会话阶段，不在这里单选。'
 
 export let RELEASE_SESSION_SCOPE =
   '作用域：服务 + 环境 + 泳道（直发可绑单单元）。'
@@ -60,6 +60,8 @@ const SESSION_MESSAGE_LABEL = {
   completed: '发布成功',
   '已办结': '发布成功',
   cancelled: '已取消',
+  '办结后回滚中': '办结后回滚中',
+  '已回滚到开场基线': '已回滚到开场基线',
   'ephemeral gray validation unit provisioned': '已自动创建灰度验证单元',
 }
 
@@ -103,6 +105,9 @@ export function releaseSessionProgressLabel(record) {
   }
   if (record.status === 'awaiting_user') return '等待你推进下一步'
   if (record.status === 'open') return '发布进行中'
+  if (record.status === 'rolling_back') return '办结后回滚中'
+  if (record.status === 'rolled_back') return '已回滚到开场基线'
+  if (record.status === 'rollback_failed') return '办结后回滚失败'
   return '-'
 }
 
@@ -250,6 +255,15 @@ export function isSessionTypeRecommended(sessionType, units = []) {
 
 export function isReleaseSessionActive(status) {
   return status === 'open' || status === 'awaiting_user'
+}
+
+/** 办结后回滚进行中（计入活跃锁，但主按钮不是取消/办结） */
+export function isReleaseSessionRollingBack(status) {
+  return status === 'rolling_back'
+}
+
+export function canPostCompleteRollback(status) {
+  return status === 'completed' || status === 'rollback_failed'
 }
 
 /** 查找服务+环境下进行中的工作台直发会话（无 lane / deploy_unit 钉死） */
