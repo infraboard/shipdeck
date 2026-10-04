@@ -56,6 +56,19 @@ func (h *DeployUnitRestfulApiHandler) GatewayCheck(r *restful.Request, w *restfu
 	response.Success(w, out)
 }
 
+func (h *DeployUnitRestfulApiHandler) SlotProbe(r *restful.Request, w *restful.Response) {
+	req := &deployunit.SlotProbeRequest{DeployUnitId: r.PathParameter("id")}
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		req.Namespace = tk.CurrentNamespace()
+	}
+	out, err := h.svc.SlotProbe(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
+}
+
 func (h *DeployUnitRestfulApiHandler) ObserveWorkload(r *restful.Request, w *restful.Response) {
 	req := &deployunit.ObserveWorkloadRequest{DeployUnitId: r.PathParameter("id")}
 	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {

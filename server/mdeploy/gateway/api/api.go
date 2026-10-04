@@ -158,6 +158,19 @@ func (h *GatewayRestfulApiHandler) Init() error {
 		Writes(gateway.AdmitSyncResult{}).
 		Returns(200, "OK", gateway.AdmitSyncResult{}))
 
+	ws.Route(ws.POST("/{id}/admit/rules/{rule_id}/sync").To(h.SyncAdmitRule).
+		Doc("同步这一条白名单规则").
+		Notes("确认规则还在后，对本网关再下发一轮快照。每个网关同时只跑一次。需鉴权。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployGatewayManage)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
+		Param(restful.PathParameter("id", "网关 Id")).
+		Param(restful.PathParameter("rule_id", "规则 Id")).
+		Writes(gateway.AdmitSyncResult{}).
+		Returns(200, "OK", gateway.AdmitSyncResult{}))
+
 	ws.Route(ws.GET("/{id}/admit/rules/{rule_id}").To(h.DescribeAdmitRule).
 		Doc("一条白名单规则详情").
 		Notes("只读。改值仍在发布会话或全链路。状态由清单和插件确认算出。需鉴权。").

@@ -28,6 +28,8 @@ type Service interface {
 	SaveAdmitMode(context.Context, *SaveAdmitModeRequest) (*AdmitConfig, error)
 	UpsertAdmitRule(context.Context, *UpsertAdmitRuleRequest) (*AdmitRuleSaveResult, error)
 	SyncAdmit(context.Context, string, string) (*AdmitSyncResult, error)
+	SyncAdmitRule(context.Context, string, string, string) (*AdmitSyncResult, error)
+	RetryStaleAdmitSyncs(context.Context) (int, error)
 	PullAdmitSnapshot(context.Context, string, string) (*AdmitSnapshot, error)
 	AckAdmit(context.Context, *AdmitAckRequest) (*AdmitSyncResult, error)
 	MarkDeleteAdmitRule(context.Context, *MarkDeleteAdmitRuleRequest) (*AdmitRuleSaveResult, error)

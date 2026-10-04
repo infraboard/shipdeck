@@ -94,6 +94,19 @@ func (f *fakeAdmin) PatchRoute(_ context.Context, id string, patch map[string]an
 	return &cp, nil
 }
 
+func (f *fakeAdmin) ListRoutes(_ context.Context) ([]apisix.Route, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]apisix.Route, 0, len(f.routes))
+	for _, r := range f.routes {
+		cp := *r
+		cp.Labels = cloneLabels(r.Labels)
+		cp.Hosts = append([]string{}, r.Hosts...)
+		out = append(out, cp)
+	}
+	return out, nil
+}
+
 func (f *fakeAdmin) DeleteRoute(_ context.Context, id string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -512,6 +525,136 @@ func TestBuildRouteContext_HostPortIsNotGatewayRef(t *testing.T) {
 	}
 	if route.WebhookURL != "" && route.WebhookURL == "10.0.1.11:8080" {
 		t.Fatal("backend_ref should not be webhook")
+	}
+}
+
+func TestEnsurePreReleasePublishesLaneHostRoute(t *testing.T) {
+	fake := newFakeAdmin()
+	ad := traffic.APISIXAdapter{Client: fake}
+	pre := deployunit.NewDeployUnit(*deployunit.NewCreateDeployUnitSpec())
+	pre.LaneId = "shop-web-prod-validate"
+	pre.ServiceId = "svc-1"
+	pre.ReleaseShape = deployunit.SHAPE_PRE_RELEASE
+	pre.SlotRole = deployunit.SLOT_PRE_RELEASE
+	pre.Exposure = deployunit.ExposureSpec{Enabled: true, PathPrefix: "/payments*", Hosts: []string{"pre.shop.xxx.com"}}
+	pre.TrafficBinding = &deployunit.TrafficBinding{
+		Provider:   deployunit.TRAFFIC_PROVIDER_APISIX,
+		BackendRef: "10.0.0.9:8080",
+		IsActive:   true,
+	}
+	route := traffic.BuildRouteContext("ns", "svc-1", "env", "shop-web-prod-validate", []*deployunit.DeployUnit{pre})
+	if err := ad.EnsurePreRelease(context.Background(), route); err != nil {
+		t.Fatal(err)
+	}
+	rt, err := fake.GetRoute(context.Background(), "shop-web-prod-validate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rt.URI != "/payments*" || len(rt.Hosts) != 1 || rt.Hosts[0] != "pre.shop.xxx.com" {
+		t.Fatalf("route uri=%s hosts=%v", rt.URI, rt.Hosts)
+	}
+	if rt.Priority != 10 {
+		t.Fatalf("priority=%d", rt.Priority)
+	}
+	up, err := fake.GetUpstream(context.Background(), "shop-web-prod-validate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if up.Nodes["10.0.0.9:8080"] <= 0 {
+		t.Fatalf("nodes=%v", up.Nodes)
+	}
+}
+
+func TestEnsurePreReleaseRootPrefixIsCatchAll(t *testing.T) {
+	fake := newFakeAdmin()
+	ad := traffic.APISIXAdapter{Client: fake}
+	pre := deployunit.NewDeployUnit(*deployunit.NewCreateDeployUnitSpec())
+	pre.LaneId = "shop-web-prod-pre-lane"
+	pre.ServiceId = "svc-1"
+	pre.ReleaseShape = deployunit.SHAPE_PRE_RELEASE
+	pre.SlotRole = deployunit.SLOT_PRE_RELEASE
+	pre.Exposure = deployunit.ExposureSpec{Enabled: true, PathPrefix: "/", Hosts: []string{"pre.shop.xxx.com"}}
+	pre.TrafficBinding = &deployunit.TrafficBinding{
+		Provider:   deployunit.TRAFFIC_PROVIDER_APISIX,
+		BackendRef: "host.docker.internal:30699",
+		IsActive:   true,
+	}
+	route := traffic.BuildRouteContext("ns", "svc-1", "env", "shop-web-prod-pre-lane", []*deployunit.DeployUnit{pre})
+	if err := ad.EnsurePreRelease(context.Background(), route); err != nil {
+		t.Fatal(err)
+	}
+	rt, err := fake.GetRoute(context.Background(), "shop-web-prod-pre-lane")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rt.URI != "/*" {
+		t.Fatalf("root path_prefix must publish as /*, got %q", rt.URI)
+	}
+}
+
+func TestEnsurePreReleaseCoversReleaseTag(t *testing.T) {
+	fake := newFakeAdmin()
+	ad := traffic.APISIXAdapter{Client: fake}
+	pre := deployunit.NewDeployUnit(*deployunit.NewCreateDeployUnitSpec())
+	pre.LaneId = "shop-web-prod-validate"
+	pre.ServiceId = "svc-1"
+	pre.ReleaseShape = deployunit.SHAPE_PRE_RELEASE
+	pre.SlotRole = deployunit.SLOT_PRE_RELEASE
+	pre.Exposure = deployunit.ExposureSpec{Enabled: true, PathPrefix: "/*", Hosts: []string{"pre.shop.xxx.com"}}
+	pre.TrafficBinding = &deployunit.TrafficBinding{
+		Provider:   deployunit.TRAFFIC_PROVIDER_APISIX,
+		BackendRef: "10.0.0.9:8080",
+		IsActive:   true,
+	}
+	route := traffic.BuildRouteContext("ns", "svc-1", "env", "shop-web-prod-validate", []*deployunit.DeployUnit{pre})
+	route.ReleaseTag = "pre-aaaaaaaa-bbbbbbbb"
+	if err := ad.EnsurePreRelease(context.Background(), route); err != nil {
+		t.Fatal(err)
+	}
+	rt, err := fake.GetRoute(context.Background(), "shop-web-prod-validate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr, _ := rt.Plugins["proxy-rewrite"].(map[string]any)
+	headers, _ := pr["headers"].(map[string]any)
+	set, _ := headers["set"].(map[string]any)
+	if set["x-release-tag"] != "pre-aaaaaaaa-bbbbbbbb" {
+		t.Fatalf("plugins=%v", rt.Plugins)
+	}
+	route.ReleaseTag = "pre-cccccccc-dddddddd"
+	if err := ad.EnsurePreRelease(context.Background(), route); err != nil {
+		t.Fatal(err)
+	}
+	rt, err = fake.GetRoute(context.Background(), "shop-web-prod-validate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr, _ = rt.Plugins["proxy-rewrite"].(map[string]any)
+	headers, _ = pr["headers"].(map[string]any)
+	set, _ = headers["set"].(map[string]any)
+	if set["x-release-tag"] != "pre-cccccccc-dddddddd" {
+		t.Fatalf("updated plugins=%v", rt.Plugins)
+	}
+}
+
+func TestEnsurePreReleaseRejectsHostURICollision(t *testing.T) {
+	fake := newFakeAdmin()
+	_, err := fake.PutRoute(context.Background(), "other", &apisix.Route{
+		ID: "other", URI: "/*", Hosts: []string{"pre.shop.xxx.com"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ad := traffic.APISIXAdapter{Client: fake}
+	pre := deployunit.NewDeployUnit(*deployunit.NewCreateDeployUnitSpec())
+	pre.LaneId = "shop-pre"
+	pre.ReleaseShape = deployunit.SHAPE_PRE_RELEASE
+	pre.SlotRole = deployunit.SLOT_PRE_RELEASE
+	pre.Exposure = deployunit.ExposureSpec{Enabled: true, PathPrefix: "/*", Hosts: []string{"pre.shop.xxx.com"}}
+	pre.TrafficBinding = &deployunit.TrafficBinding{Provider: deployunit.TRAFFIC_PROVIDER_APISIX, BackendRef: "10.0.0.9:8080"}
+	route := traffic.BuildRouteContext("ns", "svc", "env", "shop-pre", []*deployunit.DeployUnit{pre})
+	if err := ad.EnsurePreRelease(context.Background(), route); err == nil {
+		t.Fatal("expected collision")
 	}
 }
 

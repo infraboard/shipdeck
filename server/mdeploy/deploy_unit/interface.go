@@ -19,6 +19,10 @@ func GetService() Service {
 
 type Service interface {
 	CreateDeployUnit(context.Context, *CreateDeployUnitRequest) (*DeployUnit, error)
+	// EnsurePreReleaseUnit 按正式槽克隆独立预发槽；已有则原样返回。
+	EnsurePreReleaseUnit(context.Context, *EnsurePreReleaseUnitRequest) (*EnsurePreReleaseUnitResult, error)
+	// EnsureGrayUnit 按正式槽克隆持久灰度槽；已有则原样返回。不建会话级临时槽。
+	EnsureGrayUnit(context.Context, *EnsurePreReleaseUnitRequest) (*EnsurePreReleaseUnitResult, error)
 	UpdateDeployUnit(context.Context, *UpdateDeployUnitRequest) (*DeployUnit, error)
 	QueryDeployUnit(context.Context, *QueryDeployUnitRequest) (*types.Set[*DeployUnit], error)
 	DescribeDeployUnit(context.Context, *DescribeDeployUnitRequest) (*DeployUnit, error)
@@ -31,6 +35,10 @@ type Service interface {
 	ObserveWorkload(context.Context, *ObserveWorkloadRequest) (*WorkloadObserveResponse, error)
 	// GatewayCheck 经本单元已发布的网关路由做一次连通测试，不直连节点。
 	GatewayCheck(context.Context, *GatewayCheckRequest) (*GatewayCheckResult, error)
+	// SlotProbe 预发槽探活：控制面经集群打工作负载探测路径，不经正式网关。
+	SlotProbe(context.Context, *SlotProbeRequest) (*GatewayCheckResult, error)
+	// SyncPreReleaseBackend 预发槽部署后同步 Service 与 backend_ref。
+	SyncPreReleaseBackend(context.Context, *DescribeDeployUnitRequest) (*DeployUnit, error)
 	DescribeWorkloadConfig(context.Context, *DescribeWorkloadConfigRequest) (*WorkloadConfigResponse, error)
 	ValidateWorkloadConfig(context.Context, *ValidateWorkloadConfigRequest) (*ValidateWorkloadConfigResponse, error)
 	SaveWorkloadConfig(context.Context, *SaveWorkloadConfigRequest) (*WorkloadConfigResponse, error)
@@ -219,4 +227,26 @@ func (r *SetDesiredReplicasRequest) Normalize() {
 	r.DeployUnitId = strings.TrimSpace(r.DeployUnitId)
 	r.Namespace = strings.TrimSpace(r.Namespace)
 	r.UpdateBy = strings.TrimSpace(r.UpdateBy)
+}
+
+type EnsurePreReleaseUnitRequest struct {
+	Namespace     string `json:"namespace"`
+	ServiceId     string `json:"service_id"`
+	EnvironmentId string `json:"environment_id"`
+	CreateBy      string `json:"create_by,omitempty"`
+}
+
+func (r *EnsurePreReleaseUnitRequest) Normalize() {
+	if r == nil {
+		return
+	}
+	r.Namespace = strings.TrimSpace(r.Namespace)
+	r.ServiceId = strings.TrimSpace(r.ServiceId)
+	r.EnvironmentId = strings.TrimSpace(r.EnvironmentId)
+	r.CreateBy = strings.TrimSpace(r.CreateBy)
+}
+
+type EnsurePreReleaseUnitResult struct {
+	Unit    *DeployUnit `json:"unit"`
+	Created bool        `json:"created"`
 }

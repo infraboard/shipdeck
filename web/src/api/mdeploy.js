@@ -11,6 +11,11 @@ const MDEPLOY_API = {
       skipErrorMessage: true,
       timeout: 20000,
     }),
+  DeployUnitSlotProbe: (id) =>
+    client.post(`/api/devops-server/v1/deploy_unit/${id}/slot_probe`, {}, {
+      skipErrorMessage: true,
+      timeout: 20000,
+    }),
   DeployUnitCatalog: () => client.get('/api/devops-server/v1/deploy_unit/catalog'),
   CreateDeployUnit: (data) => client.post('/api/devops-server/v1/deploy_unit', data),
   UpdateDeployUnit: (id, data) => client.put(`/api/devops-server/v1/deploy_unit/${id}`, data),
@@ -142,6 +147,8 @@ const MDEPLOY_API = {
   GatewayMetrics: (id) => client.get(`/api/devops-server/v1/gateway/${id}/metrics`),
   GatewayAdmit: (id) => client.get(`/api/devops-server/v1/gateway/${id}/admit`),
   GatewayAdmitRule: (id, ruleId) => client.get(`/api/devops-server/v1/gateway/${id}/admit/rules/${ruleId}`),
+  SyncGatewayAdmitRule: (id, ruleId) =>
+    client.post(`/api/devops-server/v1/gateway/${id}/admit/rules/${ruleId}/sync`, {}),
   SaveGatewayAdmit: (id, data) => client.put(`/api/devops-server/v1/gateway/${id}/admit`, data),
   SyncGatewayAdmit: (id) => client.post(`/api/devops-server/v1/gateway/${id}/admit/sync`, {}),
   ReleaseSessionAdmit: (id) => client.get(`/api/devops-server/v1/release_session/${id}/admit`),
@@ -250,6 +257,12 @@ const MDEPLOY_API = {
     client.put(`/api/devops-server/v1/application_release/${id}`, data),
   ApplicationReleaseStart: (id) =>
     client.post(`/api/devops-server/v1/application_release/${id}/start`, {}),
+  ApplicationReleaseInitPreRelease: (id, stageKey, data, config) =>
+    client.post(
+      `/api/devops-server/v1/application_release/${id}/stages/${encodeURIComponent(stageKey)}/init-pre-release`,
+      data || {},
+      config || {},
+    ),
   ApplicationReleaseBindArtifacts: (id, stageKey, data, config) =>
     client.post(
       `/api/devops-server/v1/application_release/${id}/stages/${encodeURIComponent(stageKey)}/bind-artifacts`,

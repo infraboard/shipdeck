@@ -49,8 +49,9 @@ func NewCreateReleaseSessionRequest() *CreateReleaseSessionRequest {
 
 type CreateReleaseSessionRequest struct {
 	CreateReleaseSessionSpec
-	// SharedReleaseTag 染色组创建时传入，多 lane 共享同一 tag。
-	SharedReleaseTag string `json:"shared_release_tag,omitempty" gorm:"-" description:"SharedReleaseTag 染色组创建时传入，多 lane 共享同一 tag"`
+	// SharedReleaseTag 多会话共用染色主键。全链路 Program 传入；预发开执行传入 stage.chain_tag_pre。
+	// 非空时原样写入 Progress.ReleaseTag，不按 session id 再生成。
+	SharedReleaseTag string `json:"shared_release_tag,omitempty" gorm:"-" description:"SharedReleaseTag 多会话共用染色主键"`
 	ReleaseProgramId string `json:"release_program_id,omitempty" gorm:"-" description:"release program id（Id）"`
 	// RequiredPhases 发版单环境抄下的会话阶段，写入 Progress，不单独落列。
 	RequiredPhases []string `json:"required_phases,omitempty" gorm:"-"`

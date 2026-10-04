@@ -71,6 +71,32 @@ func TestRepairReportedRun(t *testing.T) {
 	}
 }
 
+func TestPutTrackReportRepairsMissingEvidence(t *testing.T) {
+	rel := &apprelease.ApplicationRelease{
+		Stages: []apprelease.ReleaseStage{{
+			Phases: []apprelease.ReleasePhase{{
+				Tracks: []apprelease.ReleaseStageTrack{{
+					Runs: []apprelease.TrackRun{{
+						PipelineTaskId: "task-1",
+						Status:         "failed",
+						Note:           "跑完了，但没有本阶段的成功证据",
+					}},
+				}},
+			}},
+		}},
+	}
+	if !putTrackReport(rel, "task-1", &apprelease.TrackReport{
+		RawRef:  "osf://env/fac/bucket/report.html",
+		Summary: "通过 1，失败 0",
+	}) {
+		t.Fatal("expected put")
+	}
+	run := rel.Stages[0].Phases[0].Tracks[0].Runs[0]
+	if run.Status != "passed" || run.Note != "通过 1，失败 0" || !apprelease.ReportReady(run.Report) {
+		t.Fatalf("%+v", run)
+	}
+}
+
 func TestReopenTrackWhileRunning(t *testing.T) {
 	track := &apprelease.ReleaseStageTrack{
 		Status: apprelease.TRACK_STATUS_PASSED,

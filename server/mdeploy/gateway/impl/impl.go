@@ -39,6 +39,11 @@ func (i *GatewayServiceImpl) Init() error {
 				i.log.Error().Msgf("purge admit rules: %s", err)
 			}
 		})
+		_, _ = mcron.Get().AddFunc("0 */2 * * * *", func() {
+			if _, err := i.RetryStaleAdmitSyncs(context.Background()); err != nil {
+				i.log.Error().Msgf("retry admit sync: %s", err)
+			}
+		})
 	}
 	return nil
 }

@@ -288,7 +288,7 @@
             <div class="detail-fields">
               <div v-if="unit.access" class="detail-field is-full">
                 <div class="detail-field-label">访问</div>
-                <DeployUnitGatewayAccess :unit="unit" />
+                <DeployUnitGatewayAccess :unit="unit" :env-type="unitEnvType" />
               </div>
               <div class="detail-field">
                 <div class="detail-field-label">对接方式</div>
@@ -1137,6 +1137,7 @@ const activeReleaseSessions = ref([])
 const activeSessionsLoading = ref(false)
 
 const envIsProduction = ref(false)
+const unitEnvType = ref('')
 const directDeployDenied = ref(false)
 const preferPavedRelease = computed(
   () => envIsProduction.value || directDeployDenied.value,
@@ -1869,6 +1870,7 @@ const loadUnit = async () => {
     trafficObserve.value = null
     activeReleaseSessions.value = []
     envIsProduction.value = false
+    unitEnvType.value = ''
     directDeployDenied.value = false
   } finally {
     loading.value = false
@@ -2002,6 +2004,7 @@ const loadEnvAndPolicy = async () => {
   const envId = unit.value?.environment_id
   if (!envId) {
     envIsProduction.value = false
+    unitEnvType.value = ''
     directDeployDenied.value = false
     return
   }
@@ -2015,6 +2018,7 @@ const loadEnvAndPolicy = async () => {
       .catch(() => null),
   ])
   envIsProduction.value = Boolean(env?.is_production)
+  unitEnvType.value = String(env?.env_type || env?.type || '').toLowerCase()
   directDeployDenied.value = String(policy?.direct_deploy || '').toLowerCase() === 'deny'
 }
 

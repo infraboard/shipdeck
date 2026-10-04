@@ -50,7 +50,10 @@ func main() {
 	if item.NeedsURL {
 		cmdEnv = append(cmdEnv, "TARGET_URL="+p.TargetURL, "TARGET_MODE="+p.TargetMode)
 	}
-	cmdEnv = append(cmdEnv, "DIGEST="+p.Digest, "GIT_SHA="+p.GitSHA)
+	cmdEnv = append(cmdEnv, "KIND="+p.Kind, "DIGEST="+p.Digest, "GIT_SHA="+p.GitSHA)
+	if strings.TrimSpace(p.EnvironmentType) != "" {
+		cmdEnv = append(cmdEnv, "ENVIRONMENT_TYPE="+p.EnvironmentType)
+	}
 	if p.Peers != "" {
 		cmdEnv = append(cmdEnv, "SERVICE_ENDPOINTS="+p.Peers)
 	}

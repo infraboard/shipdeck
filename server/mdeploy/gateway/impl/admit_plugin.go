@@ -13,7 +13,7 @@ import (
 )
 
 // mountAdmitPlugins 把 shipdeck-admit 挂到每条仍要生效的规则所在入口路由上。
-// 没有要生效的规则时返回空。挂不上时返回给操作者看的原因，同步锁仍然占着。
+// 没有要生效的规则时返回空。挂不上时返回给操作者看的原因，并放开同步锁。
 func (i *GatewayServiceImpl) mountAdmitPlugins(ctx context.Context, gatewayID, namespace string) string {
 	var rules []gateway.AdmitRule
 	if err := datasource.DBFromCtx(ctx).Where("gateway_id = ?", gatewayID).Find(&rules).Error; err != nil {

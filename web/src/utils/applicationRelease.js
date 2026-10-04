@@ -290,3 +290,10 @@ export function applicationReleaseRemediationRoute(id) {
     query: { focus: 'remediation' },
   }
 }
+
+export {
+  phaseDeployTagColor,
+  phaseDeployTagHint,
+  resolvePhaseDeploys,
+  sessionPhasesForDisplay,
+} from './applicationReleasePhaseDeploys'

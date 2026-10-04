@@ -11,15 +11,17 @@ import (
 
 // 事件类型（P2 收口最小集）
 const (
-	EventTypeCreated          = "application_release.created"
-	EventTypeStarted          = "application_release.started"
-	EventTypeExecutionOpened  = "application_release.execution_opened"
-	EventTypeAdmissionPassed  = "application_release.admission_passed"
-	EventTypeAdmissionFailed  = "application_release.admission_failed"
-	EventTypeStageAdvanced    = "application_release.stage_advanced"
-	EventTypeStageRetreated   = "application_release.stage_retreated"
-	EventTypeClosed           = "application_release.closed"
-	EventTypePromoteRequested = "application_release.promote_requested"
+	EventTypeCreated            = "application_release.created"
+	EventTypeStarted            = "application_release.started"
+	EventTypeExecutionOpened    = "application_release.execution_opened"
+	EventTypeAdmissionPassed    = "application_release.admission_passed"
+	EventTypeAdmissionFailed    = "application_release.admission_failed"
+	EventTypeStageAdvanced      = "application_release.stage_advanced"
+	EventTypeStageRetreated     = "application_release.stage_retreated"
+	EventTypeClosed             = "application_release.closed"
+	EventTypePromoteRequested   = "application_release.promote_requested"
+	EventTypePreReleaseInited   = "application_release.pre_release_inited"
+	EventTypeReleaseSlotsInited = "application_release.release_slots_inited"
 )
 
 const ResourceKindApplicationRelease = event.ResourceKindApplicationRelease

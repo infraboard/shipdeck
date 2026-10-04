@@ -186,7 +186,42 @@ export function filterDirectAssociatedUnits(units = []) {
     })
 }
 
-/** 泳道是否含标准 A/B 双槽。灰度阶段的临时验证槽由会话自动创建。 */
+/** 一条生产会话要带上预发槽、灰度槽和正式槽（A/B、蓝绿、单槽）。 */
+export function sessionHasWavePhases(session) {
+  return (session?.progress?.required_phases || []).some((item) => {
+    const key = String(item || '').toLowerCase()
+    return key === 'pre' || key === 'gray'
+  })
+}
+
+export function isWaveAssociatedUnit(unit) {
+  const shape = String(unit?.release_shape || unit?.shape || '').toLowerCase()
+  const slot = String(unit?.slot_role || unit?.slot || '').toLowerCase()
+  if (shape === 'pre_release' || slot === 'pre_release') return true
+  if (shape === 'gray' || slot === 'gray') return true
+  if (shape === 'single' || shape === 'blue_green' || shape === 'multi_slot') return true
+  return ['stable', 'blue', 'green', 'slot_a', 'slot_b', 'slot_c'].includes(slot)
+}
+
+export function waveUnitRank(unit) {
+  const shape = String(unit?.release_shape || unit?.shape || '').toLowerCase()
+  const slot = String(unit?.slot_role || unit?.slot || '').toLowerCase()
+  if (shape === 'pre_release' || slot === 'pre_release') return 0
+  if (shape === 'gray' || slot === 'gray') return 1
+  return 2
+}
+
+export function filterWaveAssociatedUnits(units = []) {
+  return (units || [])
+    .filter(isWaveAssociatedUnit)
+    .sort((a, b) => {
+      const d = waveUnitRank(a) - waveUnitRank(b)
+      if (d !== 0) return d
+      return String(a?.name || '').localeCompare(String(b?.name || ''))
+    })
+}
+
+/** 泳道是否含标准 A/B 双槽。灰度槽在初始化时按正式槽克隆，不跟 A/B 混在同一套正式槽位。 */
 export function laneHasSlotABPair(units = []) {
   let hasA = false
   let hasB = false

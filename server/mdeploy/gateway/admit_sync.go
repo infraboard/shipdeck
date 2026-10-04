@@ -13,6 +13,7 @@ const (
 
 	AdmitSyncLease     = 30 * time.Second
 	AdmitInstanceFresh = 2 * time.Minute
+	AdmitRetryInterval = 2 * time.Minute
 	AdmitDeleteKeep    = 7 * 24 * time.Hour
 )
 
@@ -78,6 +79,36 @@ func AdmitSyncBusy(syncing bool, started time.Time, now time.Time) bool {
 		return false
 	}
 	return now.Sub(started) < AdmitSyncLease
+}
+
+// AdmitMountFailed 下发网关这一步已经失败，不是还在等确认。
+func AdmitMountFailed(lastError string) bool {
+	text := strings.TrimSpace(lastError)
+	return text != "" && !strings.Contains(text, "全部实例确认")
+}
+
+// ShouldRetryAdmitSync 后台定时是否再开一轮：锁空闲，且上次失败或还有未生效规则。
+func ShouldRetryAdmitSync(syncing bool, started time.Time, lastError string, unsynced int, now time.Time) bool {
+	if AdmitSyncBusy(syncing, started, now) {
+		return false
+	}
+	if strings.TrimSpace(lastError) != "" {
+		return true
+	}
+	return unsynced > 0
+}
+
+// AdmitUnsyncedCount 未生效、更新未生效、删除未生效的条数。
+func AdmitUnsyncedCount(rules []AdmitRule) int {
+	n := 0
+	for _, rule := range rules {
+		switch rule.Status {
+		case AdmitStatusEffective, AdmitStatusDeleted:
+		default:
+			n++
+		}
+	}
+	return n
 }
 
 // BuildAdmitSnapshot 已删除的规则不进快照。要生效的是正文，删除未生效的是墓碑。

@@ -12,7 +12,10 @@
             <a-tag v-if="createPlatformLabel" color="cyan" size="medium">{{ createPlatformLabel }}</a-tag>
           </div>
           <p class="detail-hero-desc">
-            <template v-if="siblingCompleteMode">
+            <template v-if="preReleaseSlotMode">
+              只补这个服务的<strong>预发槽</strong>。预发不会打到正式槽上；建完请回到发版单刷新后再「去发布」。
+            </template>
+            <template v-else-if="siblingCompleteMode">
               补齐泳道对端：只创建缺少的
               <strong>{{ siblingSlotRole }}</strong>
               槽位（泳道
@@ -48,7 +51,15 @@
         <div class="wizard-layout">
           <div class="form-card page-panel wizard-form">
             <a-alert
-              v-if="siblingCompleteMode"
+              v-if="preReleaseSlotMode"
+              type="warning"
+              class="wizard-tip"
+              show-icon
+            >
+              只创建预发槽。不会改已有的正式槽。勾选已预填，确认投放目标后创建即可。
+            </a-alert>
+            <a-alert
+              v-else-if="siblingCompleteMode"
               type="warning"
               class="wizard-tip"
               show-icon
@@ -350,7 +361,7 @@ const createPlatformLabel = computed(() => RELEASE_PROFILE_PLATFORM_LABELS[creat
 const platformLocked = computed(() => Boolean(createPlatform.value))
 
 const pageTitle = computed(() => {
-  if (siblingCompleteMode.value) return '补齐泳道对端单元'
+  if (siblingCompleteMode.value) return preReleaseSlotMode.value ? '补齐预发槽' : '补齐泳道对端单元'
   if (createPlatform.value === 'k8s') return '新建 K8s 部署单元'
   if (createPlatform.value === 'vm') return '新建虚拟机部署单元'
   return '创建部署单元'
@@ -358,9 +369,12 @@ const pageTitle = computed(() => {
 
 const siblingLaneId = computed(() => String(route.query.lane_id || '').trim())
 const siblingSlotRole = computed(() => String(route.query.slot_role || '').trim())
+const preReleaseSlotMode = computed(
+  () => siblingSlotRole.value === 'pre_release' || String(route.query.release_shape || '') === 'pre_release',
+)
 /** 详情/列表「补齐对端」：只创建缺少的一个槽位 */
 const siblingCompleteMode = computed(
-  () => Boolean(siblingLaneId.value && siblingSlotRole.value),
+  () => Boolean((siblingLaneId.value && siblingSlotRole.value) || preReleaseSlotMode.value),
 )
 
 const createBlockReason = computed(() => {
@@ -624,7 +638,7 @@ const previewUnits = computed(() => {
     namePrefix: prefix,
     servingLane: form.serving_lane_id.trim(),
     validateLane: form.validate_lane_id.trim(),
-    includePreRelease: form.include_pre_release,
+    includePreRelease: form.include_pre_release || preReleaseSlotMode.value,
     trafficProvider: form.traffic_provider,
     gatewayFacilityRef: form.gateway_facility_ref,
   })
@@ -920,11 +934,16 @@ onMounted(async () => {
     form.kind = defaultKindForPlatform(createPlatform.value, 'direct')
   }
   const preset = String(route.query.session_type || '').trim()
+  if (preReleaseSlotMode.value) {
+    form.include_pre_release = true
+  }
   // 补齐对端：即使该平台选项列表里尚未含该类型，也强制选中（与已有单元一致）
   if (preset) {
     if (profileOptions.value.some((o) => o.sessionType === preset) || siblingCompleteMode.value) {
       selectSessionType(preset)
     }
+  } else if (preReleaseSlotMode.value) {
+    selectSessionType('direct')
   }
   appsLoading.value = true
   try {
@@ -980,6 +999,9 @@ const applySiblingCompletePrefill = async () => {
   const serviceId = String(q.service_id || '').trim()
   const envId = String(q.environment_id || '').trim()
 
+  if (preReleaseSlotMode.value) {
+    form.include_pre_release = true
+  }
   form.serving_lane_id = siblingLaneId.value
   laneTouched.value = true
 
@@ -1015,6 +1037,7 @@ const applySiblingCompletePrefill = async () => {
   }
 
   // 从同泳道已有单元抄流量绑定与 VM 架构，减少手填
+  if (siblingLaneId.value) {
   try {
     const peers = await API.mdeploy.DeployUnitList({
       lane_id: siblingLaneId.value,
@@ -1044,6 +1067,7 @@ const applySiblingCompletePrefill = async () => {
   } catch {
     /* ignore */
   }
+  }
 
   if (selectedService.value) {
     if (!prefixTouched.value) {
@@ -1057,8 +1081,13 @@ const applySiblingCompletePrefill = async () => {
     prefixTouched.value = true
   }
 
+  if (preReleaseSlotMode.value) {
+    form.include_pre_release = true
+    applyValidateLane()
+  }
+
   form.serving_lane_id = siblingLaneId.value
-  laneTouched.value = true
+  laneTouched.value = Boolean(siblingLaneId.value)
   syncUnitForms()
 }
 </script>

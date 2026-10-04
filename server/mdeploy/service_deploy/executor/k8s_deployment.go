@@ -133,6 +133,11 @@ func (K8sDeploymentExecutor) Execute(ctx context.Context, ec *ExecContext) (*Res
 		}
 		created = true
 	}
+	if yamlText := deployunit.WorkloadServiceYAML(ec.Unit); yamlText != "" {
+		if _, serr := cli.ApplyServiceYAML(ctx, ns, yamlText); serr != nil {
+			return nil, fmt.Errorf("apply service for %s/%s: %w", ns, name, serr)
+		}
+	}
 
 	msg := fmt.Sprintf("k8s deployment %s/%s updated (native executor)", ns, name)
 	if created {

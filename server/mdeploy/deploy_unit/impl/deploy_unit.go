@@ -2,6 +2,7 @@ package impl
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -9,11 +10,12 @@ import (
 	"github.com/infraboard/shipdeck/server/cmdb/facility"
 	"github.com/infraboard/shipdeck/server/flow/application"
 	"github.com/infraboard/shipdeck/server/flow/event"
-	"github.com/infraboard/shipdeck/server/mdeploy/deploy_config"
+	deployconfig "github.com/infraboard/shipdeck/server/mdeploy/deploy_config"
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 	"github.com/infraboard/shipdeck/server/mdeploy/gateway"
 	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"
 	servicedeploy "github.com/infraboard/shipdeck/server/mdeploy/service_deploy"
+	"github.com/infraboard/shipdeck/server/mdeploy/traffic"
 
 	"github.com/infraboard/mcube/v2/exception"
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
@@ -75,6 +77,88 @@ func (i *DeployUnitServiceImpl) CreateDeployUnit(ctx context.Context, in *deploy
 		SetLabel(event.LabelApplicationID, ins.AppId))
 
 	return ins, nil
+}
+
+func (i *DeployUnitServiceImpl) EnsurePreReleaseUnit(ctx context.Context, in *deployunit.EnsurePreReleaseUnitRequest) (*deployunit.EnsurePreReleaseUnitResult, error) {
+	return i.ensureFromServing(ctx, in, deployunit.FindPreReleaseUnit, deployunit.BuildPreReleaseSpec,
+		"没有正式槽可克隆。请先为这个服务建正式部署单元，再初始化预发",
+		"预发槽名称冲突，请到部署单元向导手工补建")
+}
+
+func (i *DeployUnitServiceImpl) EnsureGrayUnit(ctx context.Context, in *deployunit.EnsurePreReleaseUnitRequest) (*deployunit.EnsurePreReleaseUnitResult, error) {
+	return i.ensureFromServing(ctx, in, deployunit.FindGrayUnit, deployunit.BuildGraySpec,
+		"没有正式槽可克隆。请先为这个服务建正式部署单元，再初始化灰度",
+		"灰度槽名称冲突，请到部署单元向导手工补建")
+}
+
+func (i *DeployUnitServiceImpl) ensureFromServing(
+	ctx context.Context,
+	in *deployunit.EnsurePreReleaseUnitRequest,
+	find func([]*deployunit.DeployUnit) *deployunit.DeployUnit,
+	build func(*deployunit.DeployUnit) deployunit.CreateDeployUnitSpec,
+	missingServing, nameConflict string,
+) (*deployunit.EnsurePreReleaseUnitResult, error) {
+	if in == nil {
+		return nil, exception.NewBadRequest("request is required")
+	}
+	in.Normalize()
+	if in.Namespace == "" || in.ServiceId == "" || in.EnvironmentId == "" {
+		return nil, exception.NewBadRequest("namespace、service_id、environment_id 都要有")
+	}
+	q := deployunit.NewQueryDeployUnitRequest()
+	q.Namespace = in.Namespace
+	q.ServiceId = in.ServiceId
+	q.EnvironmentId = in.EnvironmentId
+	q.PageSize = 50
+	set, err := i.QueryDeployUnit(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	var units []*deployunit.DeployUnit
+	if set != nil {
+		units = set.Items
+	}
+	if existing := find(units); existing != nil {
+		if deployunit.IsPreReleaseUnit(existing) && deployunit.PreReleaseExposureNeedsHeal(existing) {
+			if serving := deployunit.PickServingUnit(units); serving != nil {
+				deployunit.ApplyPreReleaseExposureToUnit(existing, serving)
+				now := time.Now()
+				existing.UpdateAt = &now
+				if err := datasource.DBFromCtx(ctx).Where("id = ?", existing.Id).Save(existing).Error; err != nil {
+					return nil, err
+				}
+			}
+		}
+		return &deployunit.EnsurePreReleaseUnitResult{Unit: existing, Created: false}, nil
+	}
+	serving := deployunit.PickServingUnit(units)
+	if serving == nil {
+		return nil, exception.NewBadRequest("%s", missingServing)
+	}
+	spec := build(serving)
+	if in.CreateBy != "" {
+		spec.CreateBy = in.CreateBy
+	}
+	baseName := spec.Name
+	for n := 0; n < 8; n++ {
+		if n > 0 {
+			spec.Name = fmt.Sprintf("%s-%d", baseName, n+1)
+			if spec.WorkloadSpec.KindSpec == nil {
+				spec.WorkloadSpec.KindSpec = map[string]any{}
+			}
+			spec.WorkloadSpec.KindSpec["deployment_name"] = spec.Name
+		}
+		created, cerr := i.CreateDeployUnit(ctx, &deployunit.CreateDeployUnitRequest{CreateDeployUnitSpec: spec})
+		if cerr == nil {
+			return &deployunit.EnsurePreReleaseUnitResult{Unit: created, Created: true}, nil
+		}
+		msg := strings.ToLower(cerr.Error())
+		if strings.Contains(msg, "already exists") || strings.Contains(msg, "conflict") {
+			continue
+		}
+		return nil, cerr
+	}
+	return nil, exception.NewConflict("%s", nameConflict)
 }
 
 func (i *DeployUnitServiceImpl) UpdateDeployUnit(ctx context.Context, in *deployunit.UpdateDeployUnitRequest) (*deployunit.DeployUnit, error) {
@@ -438,6 +522,10 @@ func (i *DeployUnitServiceImpl) DeleteDeployUnit(ctx context.Context, in *deploy
 	}); err != nil {
 		return nil, err
 	}
+	if deployunit.IsPreReleaseUnit(ins) {
+		route := traffic.BuildRouteContext(ins.Namespace, ins.ServiceId, ins.EnvironmentId, ins.LaneId, []*deployunit.DeployUnit{ins})
+		_ = traffic.ExecuteReleasePreRelease(ctx, route)
+	}
 	now := time.Now()
 	ins.Status = deployunit.UNIT_STATUS_DELETING
 	ins.UpdateAt = &now
@@ -637,6 +725,7 @@ func (i *DeployUnitServiceImpl) enrichLastReleaseAndAccess(ctx context.Context, 
 	if ins == nil {
 		return
 	}
+	i.ensurePreReleaseBackendOnRead(ctx, ins)
 	ins.Access = accessForUnit(ctx, ins, nil)
 
 	sessCand := lastReleaseFromSessions(ctx, ins)
@@ -882,6 +971,7 @@ func (i *DeployUnitServiceImpl) enrichAccessBatch(ctx context.Context, items []*
 		if ins == nil {
 			continue
 		}
+		i.ensurePreReleaseBackendOnRead(ctx, ins)
 		ins.Access = accessForUnit(ctx, ins, &accessLookup{
 			healthBySvc: healthBySvc,
 			gwByKey:     gwByKey,
@@ -892,6 +982,24 @@ func (i *DeployUnitServiceImpl) enrichAccessBatch(ctx context.Context, items []*
 type accessLookup struct {
 	healthBySvc map[string]string
 	gwByKey     map[string][2]string
+}
+
+func (i *DeployUnitServiceImpl) ensurePreReleaseBackendOnRead(ctx context.Context, ins *deployunit.DeployUnit) {
+	if ins == nil || !deployunit.IsPreReleaseUnit(ins) {
+		return
+	}
+	if ins.TrafficBinding != nil && strings.TrimSpace(ins.TrafficBinding.BackendRef) != "" {
+		return
+	}
+	synced, err := i.SyncPreReleaseBackend(ctx, &deployunit.DescribeDeployUnitRequest{
+		DeployUnitId: ins.Id,
+		Namespace:    ins.Namespace,
+	})
+	if err != nil || synced == nil {
+		return
+	}
+	ins.TrafficBinding = synced.TrafficBinding
+	ins.Exposure = synced.Exposure
 }
 
 func accessForUnit(ctx context.Context, ins *deployunit.DeployUnit, cache *accessLookup) *deployunit.AccessView {
@@ -907,6 +1015,14 @@ func accessForUnit(ctx context.Context, ins *deployunit.DeployUnit, cache *acces
 	route := deployunit.PublishedRouteURI(ins.Exposure, acc.URL)
 	if target, _ := deployunit.SelectGatewayCheck(acc.URL, route, acc.ProbePath); target != "" {
 		acc.GatewayCheckURL = deployunit.CallableGatewayURL(target)
+	}
+	if host := strings.TrimSpace(acc.Host); host != "" && strings.TrimSpace(acc.URL) != "" {
+		acc.URL = deployunit.RewriteAccessURLHost(acc.URL, host)
+	}
+	if deployunit.IsPreReleaseUnit(ins) {
+		if ins.TrafficBinding == nil || strings.TrimSpace(ins.TrafficBinding.BackendRef) == "" {
+			acc.CheckBlocked = "预发还没有上游节点，需要把预发 Service 暴露给集群外网关（通常是 NodePort）"
+		}
 	}
 	return &acc
 }

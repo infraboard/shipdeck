@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/infraboard/mcube/v2/exception"
+	"github.com/infraboard/mcube/v2/ioc/config/datasource"
 	"github.com/infraboard/shipdeck/server/mdeploy/apprelease"
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"
@@ -213,6 +214,45 @@ func phaseKey(phase *apprelease.ReleasePhase) string {
 	return phase.Phase
 }
 
+func siblingActiveReleasePhase(ctx context.Context, namespace, releaseID, envID string) string {
+	releaseID = strings.TrimSpace(releaseID)
+	envID = strings.TrimSpace(envID)
+	if releaseID == "" || envID == "" {
+		return ""
+	}
+	q := datasource.DBFromCtx(ctx).Where("application_release_id = ? AND environment_id = ?", releaseID, envID)
+	if ns := strings.TrimSpace(namespace); ns != "" {
+		q = q.Where("namespace = ?", ns)
+	}
+	var rows []releasesession.ReleaseSession
+	if err := q.Find(&rows).Error; err != nil {
+		return ""
+	}
+	picked := ""
+	min := 99
+	for i := range rows {
+		sess := rows[i]
+		if !sess.Status.IsActive() {
+			continue
+		}
+		phase := strings.ToLower(strings.TrimSpace(sess.ReleasePhase))
+		rank := -1
+		switch phase {
+		case string(apprelease.RELEASE_PHASE_PRE):
+			rank = 0
+		case string(apprelease.RELEASE_PHASE_GRAY):
+			rank = 1
+		case string(apprelease.RELEASE_PHASE_FORMAL):
+			rank = 2
+		}
+		if rank >= 0 && rank < min {
+			min = rank
+			picked = phase
+		}
+	}
+	return picked
+}
+
 func preReleaseUnitID(ctx context.Context, namespace, serviceID, environmentID string) (string, string) {
 	_, units, err := findDeployUnitsForMember(ctx, deployunit.GetService(), namespace, serviceID, environmentID)
 	if err != nil {
@@ -226,7 +266,18 @@ func preReleaseUnitID(ctx context.Context, namespace, serviceID, environmentID s
 			return unit.Id, ""
 		}
 	}
-	return "", "没有预发单元。请先为这个服务建 pre_release 槽，再来发布"
+	return "", "没有预发槽。预发不会打到旁边这些正式槽上，请先在发版单点「初始化发布槽」"
+}
+
+func grayUnitID(ctx context.Context, namespace, serviceID, environmentID string) (string, string) {
+	_, units, err := findDeployUnitsForMember(ctx, deployunit.GetService(), namespace, serviceID, environmentID)
+	if err != nil {
+		return "", "还查不到这个服务的部署单元"
+	}
+	if unit := deployunit.FindGrayUnit(units); unit != nil {
+		return unit.Id, ""
+	}
+	return "", "没有灰度槽。请先在发版单点「初始化发布槽」"
 }
 
 func executionRefMatches(ref *apprelease.ExecutionRef, sessionID, programID string) bool {

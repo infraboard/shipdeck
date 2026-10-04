@@ -47,4 +47,11 @@ for path, value in puts.items():
         d = json.load(r)
     print(f"OK {path} v{d.get('data', {}).get('version')}")
 print("done — 可再试部署/回滚；勿把脱敏 ****** 写回密钥表单")
+print("NOTE: 生产环境 docker-desktop 设施用的是库内加密 Secret 4faec33e，不在上面这条 Vault 路径。")
 PY
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+if command -v go >/dev/null 2>&1; then
+  echo "rewriting application-encrypted prod kubeconfig (4faec33e)…"
+  (cd "$ROOT" && go run ./server/scripts/reseedkube)
+fi

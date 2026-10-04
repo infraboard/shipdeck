@@ -7,6 +7,7 @@ import (
 
 	"github.com/infraboard/shipdeck/server/mdeploy/apprelease"
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
+	"github.com/infraboard/shipdeck/server/mdeploy/discovery"
 	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"
 	servicedeploy "github.com/infraboard/shipdeck/server/mdeploy/service_deploy"
 	mtraffic "github.com/infraboard/shipdeck/server/mdeploy/traffic"
@@ -126,6 +127,7 @@ func (i *ReleaseSessionServiceImpl) advanceReleaseWave(ctx context.Context, curr
 }
 
 func applyNextPhase(sess *releasesession.ReleaseSession, next string) {
+	leaving := strings.ToLower(strings.TrimSpace(sess.ReleasePhase))
 	sess.ReleasePhase = next
 	sess.Progress.Verified = false
 	if next == "formal" && !releasesession.FormalModeChosen(sess.Progress.FormalSessionType) {
@@ -133,6 +135,7 @@ func applyNextPhase(sess *releasesession.ReleaseSession, next string) {
 		sess.DeployUnitId = ""
 		sess.Message = "已进入正式。正式方式还未选择"
 		sess.Progress.PhaseHint = sess.Message
+		rotateReleaseTagAfterPhase(sess, leaving, next)
 		return
 	}
 	sess.SessionType = releasesession.PhaseSessionType(next, sess.Progress.FormalSessionType)
@@ -141,6 +144,19 @@ func applyNextPhase(sess *releasesession.ReleaseSession, next string) {
 	}
 	sess.Message = "已进入" + phaseLabel(next)
 	sess.Progress.PhaseHint = sess.Message
+	rotateReleaseTagAfterPhase(sess, leaving, next)
+}
+
+func rotateReleaseTagAfterPhase(sess *releasesession.ReleaseSession, from, to string) {
+	if sess == nil || !strings.EqualFold(strings.TrimSpace(from), string(apprelease.RELEASE_PHASE_PRE)) {
+		return
+	}
+	_ = to
+	if discovery.SessionTypesWithReleaseTag(sess.SessionType) {
+		sess.Progress.ReleaseTag = discovery.GenerateReleaseTag(sess.Id)
+		return
+	}
+	sess.Progress.ReleaseTag = ""
 }
 
 func (i *ReleaseSessionServiceImpl) sessionsForReleaseEnv(ctx context.Context, sess *releasesession.ReleaseSession) ([]releasesession.ReleaseSession, error) {

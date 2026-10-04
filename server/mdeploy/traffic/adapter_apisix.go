@@ -3,6 +3,7 @@ package traffic
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
@@ -509,13 +510,156 @@ func sameUpstreamNodes(a, b apisix.Nodes) bool {
 	return true
 }
 
+func (a APISIXAdapter) EnsurePreRelease(ctx context.Context, route *RouteContext) error {
+	cli, err := a.client(ctx, route)
+	if err != nil {
+		return err
+	}
+	pre := findPreUnit(route.Units)
+	if pre == nil || pre.TrafficBinding == nil {
+		return exception.NewBadRequest("预发槽还没就绪")
+	}
+	nodes, err := ParseBackendNodes(pre.TrafficBinding.BackendRef)
+	if err != nil {
+		return exception.NewBadRequest("预发还没有上游：%s", err.Error())
+	}
+	routeID, err := RouteID(route)
+	if err != nil {
+		return err
+	}
+	total := GetConfig().Apisix.NodeWeightTotal
+	if err := a.ensureUpstream(ctx, cli, routeID, route, apisix.Nodes(distributeNodeWeights(nodes, total)), true); err != nil {
+		return err
+	}
+	uri, hosts := preMatch(route.Units)
+	if len(hosts) == 0 {
+		return exception.NewBadRequest("预发 Route 必须有独立 Host")
+	}
+	if err := assertHostsURIFree(ctx, cli, routeID, hosts, uri); err != nil {
+		return err
+	}
+	return a.ensurePreRoute(ctx, cli, routeID, route, uri, hosts)
+}
+
+func (a APISIXAdapter) ReleasePreRelease(ctx context.Context, route *RouteContext) error {
+	cli, err := a.client(ctx, route)
+	if err != nil {
+		return err
+	}
+	routeID, err := RouteID(route)
+	if err != nil {
+		return err
+	}
+	return deleteGrayResources(ctx, cli, routeID)
+}
+
+func (a APISIXAdapter) ensurePreRoute(ctx context.Context, cli AdminClient, id string, route *RouteContext, uri string, hosts []string) error {
+	existing, err := cli.GetRoute(ctx, id)
+	if err != nil && !apisix.IsNotFound(err) {
+		return err
+	}
+	priority := GetConfig().Apisix.GrayRoutePriority
+	tag := ""
+	if route != nil {
+		tag = strings.TrimSpace(route.ReleaseTag)
+	}
+	pluginsPatch := patchRouteReleaseTag(existing, tag)
+	if existing != nil {
+		if !IsManagedLabels(existing.Labels) {
+			return exception.NewBadRequest("route %s 已存在且不是 mdeploy 管理对象，拒绝覆盖", id)
+		}
+		patch := map[string]any{
+			"uri":         uri,
+			"hosts":       hosts,
+			"priority":    priority,
+			"upstream_id": id,
+		}
+		for k, v := range pluginsPatch {
+			patch[k] = v
+		}
+		_, err = cli.PatchRoute(ctx, id, patch)
+		return err
+	}
+	in := &apisix.Route{
+		ID:         id,
+		Name:       id,
+		URI:        uri,
+		Hosts:      hosts,
+		UpstreamID: id,
+		Status:     1,
+		Priority:   priority,
+		Labels:     ManagedLabels(route.LaneId, route.ServiceId),
+		Plugins:    mergeReleaseTagHeaderPlugins(nil, tag),
+	}
+	_, err = cli.PutRoute(ctx, id, in)
+	return err
+}
+
+func assertHostsURIFree(ctx context.Context, cli AdminClient, selfID string, hosts []string, uri string) error {
+	list, err := cli.ListRoutes(ctx)
+	if err != nil {
+		return err
+	}
+	want := hostsURIKey(hosts, uri)
+	selfID = strings.TrimSpace(selfID)
+	for i := range list {
+		r := list[i]
+		if strings.TrimSpace(r.ID) == selfID {
+			continue
+		}
+		if hostsURIKey(r.Hosts, r.URI) == want {
+			return exception.NewBadRequest("预发路由与已有 Route %s 的 (hosts, uri) 相同", r.ID)
+		}
+	}
+	return nil
+}
+
+func hostsURIKey(hosts []string, uri string) string {
+	cp := make([]string, 0, len(hosts))
+	for _, h := range hosts {
+		h = strings.ToLower(strings.TrimSpace(h))
+		if h != "" {
+			cp = append(cp, h)
+		}
+	}
+	sort.Strings(cp)
+	return strings.Join(cp, ",") + "|" + strings.TrimSpace(uri)
+}
+
+func preMatch(units []*deployunit.DeployUnit) (uri string, hosts []string) {
+	uri = "/*"
+	pre := findPreUnit(units)
+	if pre == nil {
+		return uri, nil
+	}
+	if p := deployunit.PublishedRouteURI(pre.Exposure, ""); p != "" {
+		uri = p
+	}
+	for _, h := range pre.Exposure.Hosts {
+		h = strings.TrimSpace(h)
+		if h != "" {
+			hosts = append(hosts, h)
+		}
+	}
+	return uri, hosts
+}
+
+func findPreUnit(units []*deployunit.DeployUnit) *deployunit.DeployUnit {
+	for _, u := range units {
+		if u != nil && deployunit.IsPreReleaseUnit(u) {
+			return u
+		}
+	}
+	return nil
+}
+
 func servingMatch(units []*deployunit.DeployUnit) (uri string, hosts []string) {
 	uri = "/*"
 	for _, u := range units {
-		if u == nil || !u.Exposure.Enabled {
+		if u == nil || !isServingSlot(u) || !u.Exposure.Enabled {
 			continue
 		}
-		if p := strings.TrimSpace(u.Exposure.PathPrefix); p != "" {
+		if p := deployunit.PublishedRouteURI(u.Exposure, ""); p != "" && strings.TrimSpace(u.Exposure.PathPrefix) != "" {
 			uri = p
 			if len(u.Exposure.Hosts) > 0 {
 				return uri, append([]string{}, u.Exposure.Hosts...)
@@ -528,7 +672,7 @@ func servingMatch(units []*deployunit.DeployUnit) (uri string, hosts []string) {
 		return uri, hosts
 	}
 	for _, u := range units {
-		if u == nil || !u.Exposure.Enabled {
+		if u == nil || !isServingSlot(u) || !u.Exposure.Enabled {
 			continue
 		}
 		if len(u.Exposure.Hosts) > 0 {

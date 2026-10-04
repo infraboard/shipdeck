@@ -216,6 +216,23 @@ func (h *ApplicationReleaseRestfulApiHandler) CaptureBaseline(r *restful.Request
 	response.Success(w, out)
 }
 
+func (h *ApplicationReleaseRestfulApiHandler) InitStagePreRelease(r *restful.Request, w *restful.Response) {
+	req := &apprelease.InitStagePreReleaseRequest{}
+	_ = r.ReadEntity(req)
+	req.ApplicationReleaseId = r.PathParameter("id")
+	req.StageKey = r.PathParameter("stage_key")
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		req.Namespace = tk.CurrentNamespace()
+		req.Operator = tk.UserName
+	}
+	out, err := h.svc.InitStagePreRelease(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
+}
+
 func (h *ApplicationReleaseRestfulApiHandler) OpenExecution(r *restful.Request, w *restful.Response) {
 	req := &apprelease.OpenExecutionRequest{}
 	if err := r.ReadEntity(req); err != nil {

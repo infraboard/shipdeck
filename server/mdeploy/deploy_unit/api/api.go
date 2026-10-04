@@ -74,6 +74,17 @@ func (h *DeployUnitRestfulApiHandler) Init() error {
 		Writes(deployunit.GatewayCheckResult{}).
 		Returns(200, "OK", deployunit.GatewayCheckResult{}))
 
+	ws.Route(ws.POST("/{id}/slot_probe").To(h.SlotProbe).
+		Doc("预发槽探活").
+		Notes("控制面经集群访问预发工作负载的探测路径，不经过正式网关。需 deploy:read。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployDeployRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("id", "部署单元 Id")).
+		Writes(deployunit.GatewayCheckResult{}).
+		Returns(200, "OK", deployunit.GatewayCheckResult{}))
+
 	ws.Route(ws.GET("/{id}/workload-observe").To(h.ObserveWorkload).
 		Doc("观测工作负载状态（K8s Deployment 等）").
 		Notes("观测工作负载状态（K8s Deployment 等）。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").

@@ -840,9 +840,12 @@ func (i *ApplicationReleaseServiceImpl) assignUnsetFormalMode(
 	}
 	sessionType := releasesession.SESSION_TYPE(strings.TrimSpace(in.SessionType))
 	arch := apprelease.OpenSessionArchive{}
-	unit, uerr := findDeployUnitForMember(ctx, deployunit.GetService(), rel.Namespace, serviceID, stage.EnvironmentId)
+	unit, allUnits, uerr := findDeployUnitsForMember(ctx, deployunit.GetService(), rel.Namespace, serviceID, stage.EnvironmentId)
 	if uerr != nil {
 		return nil, false, uerr
+	}
+	if serving := deployunit.PickServingUnit(allUnits); serving != nil {
+		unit = serving
 	}
 	if unit != nil {
 		arch.ReleaseShape = string(unit.ReleaseShape)
@@ -888,9 +891,12 @@ func (i *ApplicationReleaseServiceImpl) openSingleExecution(
 
 	sessionType := releasesession.SESSION_TYPE(strings.TrimSpace(in.SessionType))
 	arch := apprelease.OpenSessionArchive{}
-	unit, uerr := findDeployUnitForMember(ctx, deployunit.GetService(), rel.Namespace, serviceID, stage.EnvironmentId)
+	unit, allUnits, uerr := findDeployUnitsForMember(ctx, deployunit.GetService(), rel.Namespace, serviceID, stage.EnvironmentId)
 	if uerr != nil {
 		return nil, uerr
+	}
+	if serving := deployunit.PickServingUnit(allUnits); serving != nil {
+		unit = serving
 	}
 	if unit != nil {
 		arch.ReleaseShape = string(unit.ReleaseShape)
@@ -907,37 +913,40 @@ func (i *ApplicationReleaseServiceImpl) openSingleExecution(
 		(phase == nil || phase.Phase != string(apprelease.RELEASE_PHASE_PRE)) {
 		binding.DeployUnitId = unit.Id
 	}
-	resolved, inferErr := apprelease.ResolveOpenSessionType(string(sessionType), arch, describeEnvType(ctx, stage.EnvironmentId))
-	if inferErr != nil {
-		return nil, inferErr
-	}
-	formalCandidate := strings.ToLower(strings.TrimSpace(resolved))
-	sessionType = releasesession.SESSION_TYPE(formalCandidate)
 
-	if phase != nil && phase.Phase == string(apprelease.RELEASE_PHASE_PRE) {
+	formalType := ""
+	requested := ""
+	if in != nil {
+		requested = in.ReleasePhase
+	}
+	releasePhase := apprelease.ResolveOpenReleasePhase(
+		phaseKey(phase),
+		requested,
+		siblingActiveReleasePhase(ctx, rel.Namespace, rel.Id, stage.EnvironmentId),
+		stage.RequiredPhases,
+	)
+	formalCandidate := ""
+	if releasePhase == string(apprelease.RELEASE_PHASE_FORMAL) || releasePhase == "" {
+		resolved, inferErr := apprelease.ResolveOpenSessionType(string(sessionType), arch, describeEnvType(ctx, stage.EnvironmentId))
+		if inferErr != nil {
+			return nil, inferErr
+		}
+		formalCandidate = strings.ToLower(strings.TrimSpace(resolved))
+		sessionType = releasesession.SESSION_TYPE(formalCandidate)
+	}
+
+	switch releasePhase {
+	case string(apprelease.RELEASE_PHASE_PRE):
 		sessionType = releasesession.SESSION_DIRECT
 		unitID, reason := preReleaseUnitID(ctx, rel.Namespace, serviceID, stage.EnvironmentId)
 		if reason != "" {
 			return nil, exception.NewBadRequest("%s", reason)
 		}
 		binding.DeployUnitId = unitID
-	}
-	formalType := ""
-	releasePhase := phaseKey(phase)
-	if phase == nil && len(stage.RequiredPhases) > 0 {
-		releasePhase = strings.ToLower(strings.TrimSpace(stage.RequiredPhases[0]))
-	}
-	switch releasePhase {
-	case string(apprelease.RELEASE_PHASE_PRE):
-		sessionType = releasesession.SESSION_DIRECT
-		if releasesession.FormalModeChosen(formalCandidate) {
-			formalType = formalCandidate
-		}
 	case string(apprelease.RELEASE_PHASE_GRAY):
-		// 灰度只作为阶段打开；正式方式来自档案（multi_slot → canary）
 		sessionType = releasesession.SESSION_GRAY
-		if releasesession.FormalModeChosen(formalCandidate) {
-			formalType = formalCandidate
+		if _, reason := grayUnitID(ctx, rel.Namespace, serviceID, stage.EnvironmentId); reason != "" {
+			return nil, exception.NewBadRequest("%s", reason)
 		}
 	case string(apprelease.RELEASE_PHASE_FORMAL), "":
 		if releasePhase == "" {
@@ -953,12 +962,16 @@ func (i *ApplicationReleaseServiceImpl) openSingleExecution(
 			formalType = formalCandidate
 		}
 	}
-	// 直发/逐台才带部署单元。金丝雀、蓝绿、灰度按泳道开，带上单元会被会话校验拒绝。
-	sessionUnitID := ""
-	if sessionType == releasesession.SESSION_DIRECT || sessionType == releasesession.SESSION_SEQUENTIAL {
-		sessionUnitID = strings.TrimSpace(binding.DeployUnitId)
+	// 直发/逐台才带部署单元。金丝雀、蓝绿、灰度按泳道开。
+	// 预发虽是 direct，正式槽仍可能是 A/B：serving 的 lane_id 不能和预发单元 id 一起写入。
+	sessionUnitID, laneID := releasesession.SessionScopeIDs(
+		sessionType,
+		binding.DeployUnitId,
+		in.LaneId,
+	)
+	if formalType == "" && releasesession.FormalModeChosen(formalCandidate) {
+		formalType = formalCandidate
 	}
-	laneID := strings.TrimSpace(in.LaneId)
 	if active, aerr := findActiveSessionOnLane(ctx, rel.Namespace, serviceID, stage.EnvironmentId, laneID); aerr != nil {
 		return nil, aerr
 	} else if active != nil {
@@ -987,6 +1000,9 @@ func (i *ApplicationReleaseServiceImpl) openSingleExecution(
 		},
 		RequiredPhases:    append([]string(nil), stage.RequiredPhases...),
 		FormalSessionType: formalType,
+	}
+	if releasePhase == string(apprelease.RELEASE_PHASE_PRE) {
+		sessReq.SharedReleaseTag = stage.EnsureChainTagPre(rel.Id)
 	}
 	sess, err := releasesession.GetService().CreateReleaseSession(ctx, sessReq)
 	if err != nil {
@@ -1019,6 +1035,9 @@ func (i *ApplicationReleaseServiceImpl) attachExistingSingleSession(
 ) (*apprelease.ApplicationReleaseDetail, error) {
 	if sess == nil {
 		return nil, exception.NewInternalServerError("release session missing")
+	}
+	if err := persistChainTagPreOnSession(ctx, rel, stage, sess); err != nil {
+		return nil, err
 	}
 	ref := &apprelease.ExecutionRef{ReleaseSessionId: sess.Id}
 	if phase == nil {
@@ -1972,7 +1991,51 @@ func (i *ApplicationReleaseServiceImpl) getById(ctx context.Context, id, ns stri
 		}
 		return nil, err
 	}
+	if apprelease.FlattenLegacyRelease(&ins) {
+		touch(&ins)
+		if err := datasource.DBFromCtx(ctx).Where("id = ?", ins.Id).Save(&ins).Error; err != nil {
+			return nil, err
+		}
+		i.backfillSessionRequiredPhases(ctx, &ins)
+	}
+	i.backfillChainTagPre(ctx, &ins)
 	return &ins, nil
+}
+
+func (i *ApplicationReleaseServiceImpl) backfillSessionRequiredPhases(ctx context.Context, rel *apprelease.ApplicationRelease) {
+	if rel == nil || strings.TrimSpace(rel.Id) == "" {
+		return
+	}
+	byEnv := map[string][]string{}
+	for _, st := range rel.Stages {
+		if len(st.RequiredPhases) == 0 {
+			continue
+		}
+		byEnv[strings.TrimSpace(st.EnvironmentId)] = append([]string(nil), st.RequiredPhases...)
+	}
+	if len(byEnv) == 0 {
+		return
+	}
+	var rows []releasesession.ReleaseSession
+	if err := datasource.DBFromCtx(ctx).
+		Where("application_release_id = ?", rel.Id).
+		Find(&rows).Error; err != nil {
+		return
+	}
+	for i := range rows {
+		sess := &rows[i]
+		keys := byEnv[strings.TrimSpace(sess.EnvironmentId)]
+		if len(keys) == 0 {
+			continue
+		}
+		if len(sess.Progress.RequiredPhases) > 0 {
+			continue
+		}
+		sess.Progress.RequiredPhases = append([]string(nil), keys...)
+		now := time.Now()
+		sess.UpdateAt = &now
+		_ = datasource.DBFromCtx(ctx).Where("id = ?", sess.Id).Save(sess).Error
+	}
 }
 
 func (i *ApplicationReleaseServiceImpl) getRemediationById(ctx context.Context, id, ns string) (*apprelease.ReleaseRemediation, error) {
@@ -3166,6 +3229,9 @@ func applyServingSlot(snap *apprelease.BaselineMemberSnap, units []*deployunit.D
 	}
 	for _, u := range units {
 		if u == nil || u.TrafficBinding == nil || !u.TrafficBinding.IsActive {
+			continue
+		}
+		if deployunit.IsPreReleaseUnit(u) || deployunit.IsGrayUnit(u) {
 			continue
 		}
 		if id := strings.TrimSpace(u.LaneId); id != "" {

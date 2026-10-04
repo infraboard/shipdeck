@@ -117,3 +117,40 @@ func (c *Client) ExecPod(ctx context.Context, opts ExecOptions) error {
 		TerminalSizeQueue: opts.SizeQueue,
 	})
 }
+
+// ProxyPodHTTP 经 kube-apiserver 访问 Pod HTTP。port 空则用 Pod 声明的第一个容器端口。
+func (c *Client) ProxyPodHTTP(ctx context.Context, namespace, podName, port, path string) (int, []byte, error) {
+	if c == nil || c.client == nil {
+		return 0, nil, fmt.Errorf("kubernetes client is nil")
+	}
+	ns := strings.TrimSpace(namespace)
+	if ns == "" {
+		ns = "default"
+	}
+	podName = strings.TrimSpace(podName)
+	if podName == "" {
+		return 0, nil, fmt.Errorf("pod name is required")
+	}
+	resource := podName
+	if p := strings.TrimSpace(port); p != "" {
+		resource = podName + ":" + p
+	}
+	path = strings.TrimPrefix(strings.TrimSpace(path), "/")
+	if path == "" {
+		path = "healthz"
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	result := c.client.CoreV1().RESTClient().Get().
+		Namespace(ns).
+		Resource("pods").
+		Name(resource).
+		SubResource("proxy").
+		Suffix(path).
+		Do(ctx)
+	status := 0
+	result.StatusCode(&status)
+	raw, err := result.Raw()
+	return status, raw, err
+}

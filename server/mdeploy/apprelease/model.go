@@ -156,7 +156,8 @@ type ReleaseStage struct {
 	ExecutionRef      *ExecutionRef       `json:"execution_ref,omitempty" description:"执行面引用。正式方式开执行后写在这里"`
 	Tracks            []ReleaseStageTrack `json:"tracks,omitempty" description:"验证轨，挂在环境上。step/purpose 只表示入口"`
 	RequiredPhases    []string            `json:"required_phases,omitempty" description:"开单抄下的会话阶段 pre|gray|formal。正式必在最后"`
-	Phases            []ReleasePhase      `json:"phases,omitempty" description:"已废弃。仅旧单可读；新建单为空，提示重建"`
+	ChainTagPre       string              `json:"chain_tag_pre,omitempty" description:"本环境预发阶段共用染色主键；第一次开预发执行时生成"`
+	Phases            []ReleasePhase      `json:"phases,omitempty" description:"已废弃。读单时摊平进 required_phases / bindings / tracks 后清空"`
 }
 
 // ReleasePhase 环境里的一步。成员进度和验证轨挂在这里。

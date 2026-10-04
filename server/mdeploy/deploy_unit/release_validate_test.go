@@ -165,3 +165,17 @@ func TestValidationGrayWrongClass(t *testing.T) {
 		t.Fatal("gray shape not allowed on standard class")
 	}
 }
+
+func TestValidateReleaseProfileRejectsReservedPrePathOnServing(t *testing.T) {
+	spec := deployunit.NewCreateDeployUnitSpec()
+	spec.AppId = "app"
+	spec.ServiceId = "svc"
+	spec.EnvironmentId = "env"
+	spec.Name = "order-api"
+	spec.Platform = deployunit.PLATFORM_K8S
+	spec.Kind = deployunit.KIND_DEPLOYMENT
+	spec.Exposure.PathPrefix = "/_pre/order-api*"
+	if err := deployunit.ValidateReleaseProfile(spec); err == nil {
+		t.Fatal("serving must reject /_pre/")
+	}
+}

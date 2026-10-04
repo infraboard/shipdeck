@@ -45,6 +45,30 @@ func TestPickTrafficUnitSkipsPreAndGray(t *testing.T) {
 	}
 }
 
+func TestAdmitRouteIDUsesServingGatewayRef(t *testing.T) {
+	serving := NewDeployUnit(*NewCreateDeployUnitSpec())
+	serving.Status = UNIT_STATUS_ACTIVE
+	serving.ReleaseShape = SHAPE_SINGLE
+	serving.SlotRole = SLOT_STABLE
+	serving.TrafficBinding = &TrafficBinding{
+		GatewayRef:         "demo-shop-web-prod",
+		GatewayFacilityRef: "gw-1",
+		IsActive:           true,
+	}
+	pre := NewDeployUnit(*NewCreateDeployUnitSpec())
+	pre.Status = UNIT_STATUS_ACTIVE
+	pre.ReleaseShape = SHAPE_PRE_RELEASE
+	pre.SlotRole = SLOT_PRE_RELEASE
+	pre.LaneId = "demo-shop-web-prod-pre-lane"
+	pre.TrafficBinding = &TrafficBinding{GatewayFacilityRef: "gw-1", IsActive: true}
+	if got := AdmitRouteID(PickServingUnit([]*DeployUnit{pre, serving})); got != "demo-shop-web-prod" {
+		t.Fatalf("route %q", got)
+	}
+	if got := AdmitGatewayFacilityRef([]*DeployUnit{pre, serving}); got != "gw-1" {
+		t.Fatalf("facility %q", got)
+	}
+}
+
 func TestPickTrafficUnitPrefersReadyOverStaleActive(t *testing.T) {
 	drained := blueGreenUnit("green", SLOT_GREEN, 0, true)
 	serving := blueGreenUnit("blue", SLOT_BLUE, 2, false)

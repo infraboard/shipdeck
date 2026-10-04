@@ -1,5 +1,11 @@
 import { isReleaseSessionActive, releaseSessionLedgerSummary } from '@/utils/releaseSession'
 import {
+  ENTRY_TEST_GRAY,
+  ENTRY_TEST_PRE,
+  ENTRY_TEST_SERVING,
+  entryTestLabel,
+} from '@/utils/entryTest'
+import {
   canRetryDeploy,
   deployAttentionMessage,
   diagnoseDeployIssue,
@@ -228,7 +234,7 @@ export function resolveReleaseSessionNextStep({ session, deployRows, operational
       type: 'info',
       title: '正式方式未开',
       description:
-        '回到发版单，在这一服务行点「选择正式方式」。方式按部署单元档案写入，选定后不再改。多个服务可以改走全链路。',
+        '回到发版单，在这一服务行点「选择正式方式」。方式按部署单元档案写入，选定后不再改。多个服务可以在正式阶段走全链路。',
     }
   }
 
@@ -826,7 +832,7 @@ function resolveBlueGreenNextStep(ctx) {
           type: settled ? 'info' : 'warning',
           title: settled ? '蓝绿：观察中（自动权重）' : '蓝绿：等待副本稳定',
           description: settled
-            ? `「${oppositeName}」Ready ${oppReady}，主侧「${primaryName}」仍有容量 ${priCapacity}。可测网关入口；通过后缩主侧 -N。`
+            ? `「${oppositeName}」Ready ${oppReady}，主侧「${primaryName}」仍有容量 ${priCapacity}。可「${entryTestLabel(ENTRY_TEST_SERVING, extras.envType)}」；通过后缩主侧 -N。`
             : `副本未稳定：对侧 ${oppReady}/${oppDesired}，主侧 ${priReady}/${priDesired}。页面会自动同步；也可点「立即同步」。`,
           primaryLabel: settled && canCapacity
             ? '缩主侧 -N'
@@ -1029,7 +1035,7 @@ function resolveGrayNextStep(ctx) {
         {
           type: 'info',
           title: '灰度第 2 步：配置白名单',
-          description: `候选「${grayName}」就绪后，按网关已启用的模式选择 key 并填写这次的放行值。保存并已生效后，到这个临时槽点「测网关入口」，带上同一个头。不带头留在当前线上。`,
+          description: `候选「${grayName}」就绪后，按网关已启用的模式选择 key 并填写这次的放行值。保存并已生效后，到这个临时槽点「${entryTestLabel(ENTRY_TEST_GRAY)}」，带上同一个头。不带头留在当前线上。`,
           primaryLabel: '配置白名单',
           primaryAction: 'apply_whitelist',
           secondaryLabel: '查看部署单元',
@@ -1048,7 +1054,7 @@ function resolveGrayNextStep(ctx) {
           type: 'info',
           title: '灰度第 3 步：确认验证',
           description:
-            '白名单已生效。临时槽「测网关入口」带同一个头能进候选后，点「确认验证」。确认之后完成灰度，同一场会话进入正式去部署主版本。这一步不切主流量，也不关闭会话。',
+            `白名单已生效。临时槽「${entryTestLabel(ENTRY_TEST_GRAY)}」带同一个头能进候选后，点「确认验证」。确认之后完成灰度，同一场会话进入正式去部署主版本。这一步不切主流量，也不关闭会话。`,
           primaryLabel: '确认验证',
           primaryAction: 'ack_verify',
           secondaryLabel: '查看部署记录',
@@ -1211,6 +1217,7 @@ function resolveSequentialNextStep(ctx) {
   )
 }
 
+const PRE_STEPS = ['部署预发槽', entryTestLabel(ENTRY_TEST_PRE), '确认验证', '完成预发']
 const DIRECT_STEPS = ['部署目标版本', '确认验证', '发布成功']
 
 function resolveDirectNextStep(ctx) {
@@ -1225,6 +1232,7 @@ function resolveDirectNextStep(ctx) {
   } = ctx
   const verified = Boolean(session.progress?.verified)
   const isPre = String(session.release_phase || '').toLowerCase() === 'pre'
+  const faceSteps = isPre ? PRE_STEPS : DIRECT_STEPS
 
   const needsDeploy =
     actions.includes('deploy.roll') &&
@@ -1238,7 +1246,7 @@ function resolveDirectNextStep(ctx) {
           type: 'info',
           title: isPre ? '预发第 1 步：部署预发槽' : '直发第 1 步：部署目标版本',
           description: isPre
-            ? '把本场目标版本部署到预发槽。这一步不切公网。部署成功后再确认验证。'
+            ? `把本场目标版本部署到预发槽。这一步不接主流量。部署成功后到预发卡点「${entryTestLabel(ENTRY_TEST_PRE)}」。`
             : '把本场目标版本滚动部署到绑定单元。部署成功并确认副本健康后，再点「确认验证」。',
           primaryLabel: primaryUnitId ? '快速部署' : '查看部署单元',
           primaryAction: primaryUnitId ? 'redeploy_unit' : 'tab_units',
@@ -1246,7 +1254,7 @@ function resolveDirectNextStep(ctx) {
           secondaryLabel: '查看部署单元',
           secondaryAction: 'tab_units',
         },
-        DIRECT_STEPS,
+        faceSteps,
         0,
       ),
       { includeCancel: true },
@@ -1259,17 +1267,17 @@ function resolveDirectNextStep(ctx) {
         withSteps(
           {
             type: 'success',
-            title: isPre ? '预发第 2 步：预发槽已是目标版本' : '直发第 2 步：线上已是目标版本',
+            title: isPre ? `预发第 2 步：${entryTestLabel(ENTRY_TEST_PRE)}` : '直发第 2 步：线上已是目标版本',
             description: isPre
-              ? '预发槽当前运行的就是本场制品，可直接确认验证。这一步不切公网。'
+              ? `预发槽已是本场制品。在预发卡点「${entryTestLabel(ENTRY_TEST_PRE)}」打开独立 Host。网关未通时可「打 Pod」。通过后点「确认验证」。发版单若有预发验证轨，到环境卡底部跑。`
               : '主承接单元当前运行的就是本场制品，可直接确认验证；若还需再发一遍，可在部署单元重新部署。',
-            primaryLabel: '确认验证',
-            primaryAction: 'ack_verify',
-            secondaryLabel: primaryUnitId ? '重新部署' : '查看部署单元',
-            secondaryAction: primaryUnitId ? 'redeploy_unit' : 'tab_units',
+            primaryLabel: isPre ? entryTestLabel(ENTRY_TEST_PRE) : '确认验证',
+            primaryAction: isPre ? 'tab_units' : 'ack_verify',
+            secondaryLabel: isPre ? '确认验证' : (primaryUnitId ? '重新部署' : '查看部署单元'),
+            secondaryAction: isPre ? 'ack_verify' : (primaryUnitId ? 'redeploy_unit' : 'tab_units'),
             unitId: primaryUnitId,
           },
-          DIRECT_STEPS,
+          faceSteps,
           1,
         ),
       )
@@ -1279,16 +1287,16 @@ function resolveDirectNextStep(ctx) {
         withSteps(
           {
             type: 'info',
-            title: isPre ? '预发第 2 步：确认验证' : '直发第 2 步：确认验证',
+            title: isPre ? `预发第 2 步：${entryTestLabel(ENTRY_TEST_PRE)}` : '直发第 2 步：确认验证',
             description: isPre
-              ? '预发槽已部署。确认运行正常后点「确认验证」，再完成预发。不切公网。'
+              ? `预发槽已部署。在预发卡点「${entryTestLabel(ENTRY_TEST_PRE)}」确认独立 Host 可达，再点「确认验证」，然后完成预发。不接主流量。`
               : '部署已完成。请确认运行正常后点「确认验证」，再标发布成功结束本场。',
-            primaryLabel: '确认验证',
-            primaryAction: 'ack_verify',
-            secondaryLabel: '查看部署记录',
-            secondaryAction: 'tab_deploys',
+            primaryLabel: isPre ? entryTestLabel(ENTRY_TEST_PRE) : '确认验证',
+            primaryAction: isPre ? 'tab_units' : 'ack_verify',
+            secondaryLabel: isPre ? '确认验证' : '查看部署记录',
+            secondaryAction: isPre ? 'ack_verify' : 'tab_deploys',
           },
-          DIRECT_STEPS,
+          faceSteps,
           1,
         ),
       )
@@ -1305,7 +1313,7 @@ function resolveDirectNextStep(ctx) {
           secondaryLabel: '查看部署单元',
           secondaryAction: 'tab_units',
         },
-        DIRECT_STEPS,
+        faceSteps,
         0,
       ),
       { includeCancel: true },
@@ -1316,9 +1324,9 @@ function resolveDirectNextStep(ctx) {
     verified && activeDeploys.length === 0 && (artifactOnLive || hasSessionSuccess)
   if (releaseGoalMet) {
     return completeGuide(session, {
-      steps: DIRECT_STEPS,
-      currentStep: 2,
-      title: '直发第 3 步：发布成功',
+      steps: faceSteps,
+      currentStep: isPre ? 3 : 2,
+      title: isPre ? '预发第 4 步：完成预发' : '直发第 3 步：发布成功',
     })
   }
 
@@ -1335,7 +1343,7 @@ function resolveDirectNextStep(ctx) {
         secondaryLabel: '查看部署记录',
         secondaryAction: 'tab_deploys',
       },
-      DIRECT_STEPS,
+      faceSteps,
       verified ? 2 : 1,
     )
   }
@@ -1352,7 +1360,7 @@ function resolveDirectNextStep(ctx) {
           secondaryLabel: '查看部署记录',
           secondaryAction: 'tab_deploys',
         },
-        DIRECT_STEPS,
+        faceSteps,
         verified ? 2 : 1,
       ),
     )
@@ -1367,7 +1375,7 @@ function resolveDirectNextStep(ctx) {
         primaryLabel: '查看部署记录',
         primaryAction: 'tab_deploys',
       },
-      DIRECT_STEPS,
+      faceSteps,
       hasSessionSuccess ? 1 : 0,
     ),
   )

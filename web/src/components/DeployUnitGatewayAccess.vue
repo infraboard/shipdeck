@@ -2,7 +2,7 @@
   <div v-if="show" class="du-access">
     <div class="du-access-line">
       <a
-        v-if="accessUrl"
+        v-if="accessUrl && !slotProbe"
         class="du-access-url"
         :href="accessUrl"
         target="_blank"
@@ -11,7 +11,7 @@
       >
         {{ accessUrl }}
       </a>
-      <span v-else-if="accessNotApplicable" class="is-muted">无公网入口</span>
+      <span v-else-if="accessNotApplicable || slotProbe" class="is-muted">{{ slotProbe ? '还没有独立入口' : '无公网入口' }}</span>
       <a
         v-else-if="accessNeedsGateway"
         class="du-access-url"
@@ -38,6 +38,23 @@
           </a-button>
         </template>
       </PermAction>
+      <PermAction
+        v-if="allowSlotProbe && !slotProbe"
+        code="mdeploy.deploy:read"
+      >
+        <template #default="{ disabled }">
+          <a-button
+            size="small"
+            type="text"
+            :disabled="disabled"
+            :loading="gatewayChecking"
+            title="网关未通时的兜底：控制面直打预发 Pod"
+            @click="runSlotProbe"
+          >
+            打 Pod
+          </a-button>
+        </template>
+      </PermAction>
     </div>
     <p v-if="trafficScopeHint" class="du-access-note" role="note">
       {{ trafficScopeHint }}
@@ -55,7 +72,7 @@
     <p v-if="probeHint" class="du-access-note">
       {{ probeHint }}
       <a
-        v-if="probeURL"
+        v-if="probeURL && !slotProbe"
         class="du-access-url"
         :href="probeURL"
         target="_blank"
@@ -66,17 +83,17 @@
     </p>
     <a-modal
       :visible="checkVisible"
-      title="连通测试 · 网关入口"
+      :title="modalTitle"
       :footer="false"
       unmount-on-close
       width="720px"
       @cancel="checkVisible = false"
       @update:visible="(v) => { checkVisible = v }"
     >
-      <a-form layout="vertical" class="du-gray-form">
+      <a-form v-if="!slotProbe" layout="vertical" class="du-gray-form">
         <a-form-item label="入口">
           <a-input v-model="checkURL" placeholder="http://127.0.0.1:9080/payments/version" />
-          <template #extra>默认走平台约定的 GET /&lt;service&gt;/version。地址里的 * 是匹配符，请求不会带上它。</template>
+          <template #extra>{{ urlExtra }}</template>
         </a-form-item>
         <a-form-item label="方法">
           <a-radio-group v-model="grayMethod" type="button">
@@ -98,7 +115,7 @@
         :class="gatewayChecking ? '' : gatewayCheckResult?.ok ? 'is-ok' : gatewayCheckResult ? 'is-bad' : ''"
         role="status"
       >
-        <template v-if="gatewayChecking">正在从网关入口请求…</template>
+        <template v-if="gatewayChecking">{{ checkingText }}</template>
         <template v-else-if="gatewayCheckResult">
           {{ resultSummary }}
           <span v-if="gatewayCheckResult.status_code"> · HTTP {{ gatewayCheckResult.status_code }}</span>
@@ -163,9 +180,9 @@
           v-else
           type="primary"
           :loading="gatewayChecking"
-          @click="runGatewayCheck"
-        >
-          {{ isGrayHeaderCheck ? '带头发测试' : '再测一次' }}
+            @click="slotProbe ? runSlotProbe() : runGatewayCheck()"
+          >
+            {{ isGrayHeaderCheck ? '带头发测试' : '再测一次' }}
         </a-button>
         <a-button :disabled="gatewayChecking" @click="checkVisible = false">关闭</a-button>
       </div>
@@ -179,6 +196,15 @@ import { Message } from '@arco-design/web-vue'
 import { useRouter } from 'vue-router'
 import API from '@/api'
 import PermAction from '@/components/PermAction.vue'
+import {
+  ENTRY_TEST_GRAY,
+  ENTRY_TEST_PRE,
+  entryTestKindFromUnit,
+  entryTestLabel,
+  entryTestModalTitle,
+  entryTestUrlExtra,
+  envTypeOf,
+} from '@/utils/entryTest'
 
 const props = defineProps({
   unit: { type: Object, default: null },
@@ -196,11 +222,35 @@ const props = defineProps({
    * { key, values, status }
    */
   grayAdmit: { type: Object, default: null },
+  /** 覆盖默认分流说明（预发/灰度槽）。 */
+  scopeHint: { type: String, default: '' },
+  /** 预发槽：控制面打 Pod 探测路径，不经正式网关。 */
+  slotProbe: { type: Boolean, default: false },
+  allowSlotProbe: { type: Boolean, default: false },
+  /** 正式槽测试名跟环境类型走（开发/测试/生产）。 */
+  envType: { type: String, default: '' },
 })
 
 const router = useRouter()
 const access = computed(() => props.unit?.access || null)
-const show = computed(() => Boolean(props.unit && access.value))
+const resolvedEnvType = computed(() => envTypeOf(props.unit, props.envType))
+const testKind = computed(() =>
+  props.grayAdmit != null && entryTestKindFromUnit(props.unit) !== ENTRY_TEST_PRE
+    ? ENTRY_TEST_GRAY
+    : entryTestKindFromUnit(props.unit),
+)
+const checkButtonLabel = computed(() => entryTestLabel(testKind.value, resolvedEnvType.value))
+const modalTitle = computed(() =>
+  entryTestModalTitle(testKind.value, { slotProbe: props.slotProbe, envType: resolvedEnvType.value }),
+)
+const urlExtra = computed(() => entryTestUrlExtra(testKind.value))
+const checkingText = computed(() => {
+  if (props.slotProbe) return '正在打预发 Pod…'
+  if (testKind.value === ENTRY_TEST_PRE) return '正在打预发入口…'
+  if (testKind.value === ENTRY_TEST_GRAY) return '正在带头发灰度入口…'
+  return '正在打正式入口…'
+})
+const show = computed(() => Boolean(props.unit && (access.value || props.slotProbe)))
 const accessUrl = computed(() => access.value?.url || '')
 const accessNotApplicable = computed(() => access.value?.blocker === 'not_applicable')
 const accessNeedsGateway = computed(
@@ -230,16 +280,18 @@ const responsePacketText = computed(() => {
 })
 
 const trafficBlockReason = computed(() => {
-  if (isGrayHeaderCheck.value) return ''
+  if (props.slotProbe || isGrayHeaderCheck.value) return ''
   if (!props.sharedEntry || trafficPct.value == null) return ''
   if (trafficPct.value <= 0) {
-    return '本单元当前未接流（0%），网关不会把入口请求分到本单元，连通测试无法验证本单元'
+    return `本单元当前未接流（0%），网关不会把入口请求分到本单元，${entryTestLabel('serving', resolvedEnvType.value)}无法验证本单元`
   }
   return ''
 })
 
 const gatewayCheckBlock = computed(() => {
-  if (!access.value) return '还没有访问信息'
+  if (!access.value && !props.slotProbe) return '还没有访问信息'
+  if (props.slotProbe) return ''
+  if (access.value?.check_blocked) return String(access.value.check_blocked)
   if (accessNotApplicable.value) return '该服务没有经网关的入口'
   if (!accessUrl.value) {
     if (access.value?.blocker === 'gateway_missing') return '环境还没有网关数据面，请先添加网关'
@@ -248,10 +300,6 @@ const gatewayCheckBlock = computed(() => {
   if (trafficBlockReason.value) return trafficBlockReason.value
   return ''
 })
-
-const checkButtonLabel = computed(() =>
-  props.sharedEntry ? '测网关入口' : '测试连通',
-)
 
 const grayHeaderExtra = computed(() => {
   if (!grayHeaderName.value) return '网关还没有登记识别字段。先到网关的灰度名单里设置。'
@@ -283,6 +331,7 @@ function callableURL(raw) {
 
 const retryBlockReason = computed(() => {
   if (gatewayCheckBlock.value) return gatewayCheckBlock.value
+  if (props.slotProbe) return ''
   if (!String(checkURL.value || '').trim()) return '请填写入口地址'
   if (!isGrayHeaderCheck.value) return ''
   if (!grayHeaderName.value) return '网关还没有登记白名单 key'
@@ -291,8 +340,12 @@ const retryBlockReason = computed(() => {
 })
 
 const trafficScopeHint = computed(() => {
+  if (props.scopeHint) return props.scopeHint
+  if (props.slotProbe) {
+    return '预发还不经网关。点「预发测试」由控制面打预发 Pod。部署出独立入口后，同一按钮改为经预发 Host 打网关。'
+  }
   if (isGrayHeaderCheck.value && accessUrl.value) {
-    return '本槽不接主流量。先在会话里保存白名单，再点「测网关入口」带上同一个头。不带头会落到当前线上。'
+    return '本槽不接主流量。先在会话里保存白名单，再点「灰度测试」带上同一个头。不带头会落到当前线上。'
   }
   if (!props.sharedEntry || !accessUrl.value) return ''
   const w = trafficPct.value
@@ -317,6 +370,9 @@ const urlOpenHint = computed(() => {
 })
 
 const modalScopeNote = computed(() => {
+  if (props.slotProbe) {
+    return '这次打的是预发 Pod 自己的探测路径。通过只说明预发进程在应答，不代表公网已经切到预发。'
+  }
   if (isGrayHeaderCheck.value) return ''
   if (props.sharedEntry) {
     const w = trafficPct.value
@@ -349,9 +405,14 @@ const resultSummary = computed(() => {
 const probeURL = computed(() => String(access.value?.probe_url || '').trim())
 const probeHint = computed(() => {
   const path = String(access.value?.probe_path || '').trim()
-  if (!path || accessNotApplicable.value) return ''
+  if (!path) return props.slotProbe ? '探测 /healthz（默认）。控制面打预发 Pod。' : ''
+  if (accessNotApplicable.value && !props.slotProbe) return ''
   const source = access.value?.probe_source
   const where = source === 'service' ? '来自服务' : source === 'unit' ? '来自本单元' : '默认'
+  if (props.slotProbe) {
+    const src = source === 'service' ? '来自服务' : source === 'unit' ? '来自本单元' : '默认'
+    return `探测 ${path}（${src}）。控制面打预发 Pod，不经正式网关。`
+  }
   const gate = access.value?.probe_enforced
     ? '网关会向节点请求这条路径'
     : '尚未下发到网关，避免没有该接口的节点被摘掉'
@@ -387,6 +448,10 @@ const prepareGrayFields = () => {
 
 const openGatewayCheck = () => {
   if (gatewayCheckBlock.value) return
+  if (props.slotProbe) {
+    runSlotProbe()
+    return
+  }
   if (!String(checkURL.value || '').trim()) {
     checkURL.value = callableURL(
       props.unit?.access?.gateway_check_url || accessUrl.value,
@@ -427,6 +492,21 @@ const resultFromCheckError = (err) => {
     ok: false,
     message: timedOut ? '等待返回超时' : '没有连上平台',
     response_text: timedOut ? '请求已发出，等待返回超时，没有收到报文。' : '没有收到返回报文。',
+  }
+}
+
+const runSlotProbe = async () => {
+  const id = String(props.unit?.id || '').trim()
+  if (!id || gatewayChecking.value) return
+  gatewayChecking.value = true
+  gatewayCheckResult.value = null
+  checkVisible.value = true
+  try {
+    gatewayCheckResult.value = await API.mdeploy.DeployUnitSlotProbe(id)
+  } catch (err) {
+    gatewayCheckResult.value = resultFromCheckError(err)
+  } finally {
+    gatewayChecking.value = false
   }
 }
 

@@ -7,24 +7,16 @@ import (
 	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"
 )
 
-func TestValidateSessionLaneGrayRequiresAB(t *testing.T) {
-	onlyA := []*deployunit.DeployUnit{
-		{CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{
-			SlotRole: deployunit.SLOT_A, ReleaseShape: deployunit.SHAPE_MULTI_SLOT, CapacityClass: deployunit.CAPACITY_STANDARD,
+func TestValidateSessionLaneGrayNeedsServing(t *testing.T) {
+	if err := releasesession.ValidateSessionLane(releasesession.SESSION_GRAY, nil); err == nil {
+		t.Fatal("expected gray session to require a serving unit")
+	}
+	single := []*deployunit.DeployUnit{
+		{Status: deployunit.UNIT_STATUS_ACTIVE, CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{
+			SlotRole: deployunit.SLOT_STABLE, ReleaseShape: deployunit.SHAPE_SINGLE, CapacityClass: deployunit.CAPACITY_STANDARD,
 		}},
 	}
-	if err := releasesession.ValidateSessionLane(releasesession.SESSION_GRAY, onlyA); err == nil {
-		t.Fatal("expected gray session to require slot_b")
-	}
-	pair := []*deployunit.DeployUnit{
-		{CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{
-			SlotRole: deployunit.SLOT_A, ReleaseShape: deployunit.SHAPE_MULTI_SLOT, CapacityClass: deployunit.CAPACITY_STANDARD,
-		}},
-		{CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{
-			SlotRole: deployunit.SLOT_B, ReleaseShape: deployunit.SHAPE_MULTI_SLOT, CapacityClass: deployunit.CAPACITY_STANDARD,
-		}},
-	}
-	if err := releasesession.ValidateSessionLane(releasesession.SESSION_GRAY, pair); err != nil {
+	if err := releasesession.ValidateSessionLane(releasesession.SESSION_GRAY, single); err != nil {
 		t.Fatal(err)
 	}
 }

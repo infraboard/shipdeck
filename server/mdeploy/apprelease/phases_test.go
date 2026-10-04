@@ -21,6 +21,48 @@ func TestClosedReleaseRemediationError(t *testing.T) {
 	}
 }
 
+func TestSessionPhasesForDisplay(t *testing.T) {
+	t.Parallel()
+	got := SessionPhasesForDisplay(nil)
+	if len(got) != 1 || got[0] != "formal" {
+		t.Fatalf("empty -> %v", got)
+	}
+	got = SessionPhasesForDisplay([]string{"pre", "gray"})
+	if len(got) != 3 || got[0] != "pre" || got[1] != "gray" || got[2] != "formal" {
+		t.Fatalf("prod-like -> %v", got)
+	}
+}
+
+func TestPhaseDeployStates(t *testing.T) {
+	t.Parallel()
+	rows := PhaseDeployStates(
+		[]string{"pre", "gray", "formal"},
+		"art-1",
+		map[string]string{"pre": "art-1", "gray": "old", "formal": ""},
+		map[string]bool{"pre": true, "gray": true, "formal": true},
+	)
+	if len(rows) != 3 {
+		t.Fatalf("len %d", len(rows))
+	}
+	if !rows[0].Aligned || rows[0].Phase != "pre" {
+		t.Fatalf("pre %+v", rows[0])
+	}
+	if rows[1].Aligned || rows[1].Unknown || rows[1].LiveArtifactId != "old" {
+		t.Fatalf("gray %+v", rows[1])
+	}
+	if !rows[2].Unknown || rows[2].Aligned {
+		t.Fatalf("formal %+v", rows[2])
+	}
+	dev := PhaseDeployStates(nil, "art-1", map[string]string{"formal": "art-1"}, map[string]bool{"formal": true})
+	if len(dev) != 1 || !dev[0].Aligned || dev[0].Phase != "formal" {
+		t.Fatalf("dev %+v", dev)
+	}
+	missing := PhaseDeployStates([]string{"pre", "formal"}, "art-1", nil, map[string]bool{"formal": true})
+	if !missing[0].MissingSlot || missing[1].MissingSlot {
+		t.Fatalf("missing slot %+v", missing)
+	}
+}
+
 func TestEffectiveReleasePhases(t *testing.T) {
 	t.Parallel()
 	prod, err := EffectiveReleasePhases(PATH_PROFILE_STANDARD, "prod", nil)
@@ -182,5 +224,63 @@ func TestCurrentReleasePhase(t *testing.T) {
 	cur := CurrentReleasePhase(stage)
 	if cur == nil || cur.Phase != "gray" {
 		t.Fatalf("%v", cur)
+	}
+}
+
+func TestFlattenLegacyPhases(t *testing.T) {
+	t.Parallel()
+	stage := &ReleaseStage{
+		Bindings: []ServiceBinding{{ServiceId: "svc-1", ArtifactId: "art-1"}},
+		Phases: []ReleasePhase{
+			{
+				Phase:        "pre",
+				Status:       STAGE_STATUS_RELEASING,
+				ExecutionRef: &ExecutionRef{ReleaseSessionId: "sess-1"},
+				Members:      []PhaseMember{{ServiceId: "svc-1", SessionId: "sess-1", DeployUnitId: "pre-1"}},
+				Tracks:       []ReleaseStageTrack{{TrackKey: "e2e", Status: TRACK_STATUS_PENDING}},
+			},
+			{Phase: "gray", Status: STAGE_STATUS_PENDING},
+			{Phase: "formal", Status: STAGE_STATUS_PENDING},
+		},
+	}
+	if !FlattenLegacyPhases(stage) {
+		t.Fatal("expected flatten")
+	}
+	if len(stage.Phases) != 0 {
+		t.Fatalf("phases left: %d", len(stage.Phases))
+	}
+	if len(stage.RequiredPhases) != 3 || stage.RequiredPhases[0] != "pre" {
+		t.Fatalf("required %v", stage.RequiredPhases)
+	}
+	if stage.Bindings[0].SessionId != "sess-1" || stage.Bindings[0].DeployUnitId != "pre-1" {
+		t.Fatalf("binding %#v", stage.Bindings[0])
+	}
+	if stage.ExecutionRef == nil || stage.ExecutionRef.ReleaseSessionId != "sess-1" {
+		t.Fatalf("exec %#v", stage.ExecutionRef)
+	}
+	if len(stage.Tracks) != 1 || stage.Tracks[0].Step != "pre" {
+		t.Fatalf("tracks %#v", stage.Tracks)
+	}
+	if FlattenLegacyPhases(stage) {
+		t.Fatal("second flatten should be no-op")
+	}
+}
+
+func TestResolveOpenReleasePhase(t *testing.T) {
+	t.Parallel()
+	if got := ResolveOpenReleasePhase("pre", "formal", "gray", []string{"pre", "gray", "formal"}); got != "pre" {
+		t.Fatalf("legacy %s", got)
+	}
+	if got := ResolveOpenReleasePhase("", "pre", "gray", []string{"pre", "gray", "formal"}); got != "gray" {
+		t.Fatalf("wave beats request %s", got)
+	}
+	if got := ResolveOpenReleasePhase("", "gray", "", []string{"pre", "gray", "formal"}); got != "gray" {
+		t.Fatalf("request %s", got)
+	}
+	if got := ResolveOpenReleasePhase("", "", "", []string{"pre", "gray", "formal"}); got != "pre" {
+		t.Fatalf("first required %s", got)
+	}
+	if got := ResolveOpenReleasePhase("", "", "", nil); got != "formal" {
+		t.Fatalf("default %s", got)
 	}
 }

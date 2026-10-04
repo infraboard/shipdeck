@@ -15,32 +15,31 @@ import (
 )
 
 func (i *GatewayServiceImpl) ResolveAdmitTarget(ctx context.Context, namespace, environmentID, serviceID, laneID string) (string, string, error) {
-	laneID = strings.TrimSpace(laneID)
 	environmentID = strings.TrimSpace(environmentID)
-	if laneID == "" || environmentID == "" {
-		return "", "", exception.NewBadRequest("环境和泳道都不能空，无法确定白名单写到哪套网关")
+	if environmentID == "" {
+		return "", "", exception.NewBadRequest("环境不能空，无法确定白名单写到哪套网关")
 	}
+	laneID = strings.TrimSpace(laneID)
 	req := deployunit.NewQueryDeployUnitRequest()
 	req.Namespace = namespace
-	req.ServiceId = serviceID
+	req.ServiceId = strings.TrimSpace(serviceID)
 	req.EnvironmentId = environmentID
-	req.LaneId = laneID
 	req.PageSize = 100
 	set, err := deployunit.GetService().QueryDeployUnit(ctx, req)
 	if err != nil {
 		return "", "", err
 	}
-	prefer := ""
+	var units []*deployunit.DeployUnit
 	if set != nil {
-		for _, unit := range set.Items {
-			if unit == nil || unit.TrafficBinding == nil {
-				continue
-			}
-			if ref := strings.TrimSpace(unit.TrafficBinding.GatewayFacilityRef); ref != "" {
-				prefer = ref
-				break
-			}
-		}
+		units = set.Items
+	}
+	prefer := deployunit.AdmitGatewayFacilityRef(units)
+	routeID := deployunit.AdmitRouteID(deployunit.PickServingUnit(units))
+	if routeID == "" {
+		routeID = laneID
+	}
+	if routeID == "" {
+		return "", "", exception.NewBadRequest("找不到正式入口路由，无法写入白名单")
 	}
 	fac, err := facility.PickGateway(ctx, environmentID, prefer)
 	if err != nil {
@@ -49,7 +48,7 @@ func (i *GatewayServiceImpl) ResolveAdmitTarget(ctx context.Context, namespace, 
 	if fac == nil || strings.TrimSpace(fac.Id) == "" {
 		return "", "", exception.NewBadRequest("没有可用的网关，无法写入白名单")
 	}
-	return fac.Id, laneID, nil
+	return fac.Id, routeID, nil
 }
 
 func (i *GatewayServiceImpl) DescribeAdmit(ctx context.Context, gatewayID, namespace string) (*gateway.AdmitView, error) {

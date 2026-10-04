@@ -61,12 +61,10 @@ func (i *ReleaseSessionServiceImpl) CreateReleaseSession(ctx context.Context, in
 		ins.Progress.RequiredPhases = append([]string(nil), in.RequiredPhases...)
 		ins.Progress.FormalSessionType = strings.TrimSpace(in.FormalSessionType)
 	}
-	if discovery.SessionTypesWithReleaseTag(ins.SessionType) {
-		if tag := strings.TrimSpace(in.SharedReleaseTag); tag != "" {
-			ins.Progress.ReleaseTag = tag
-		} else {
-			ins.Progress.ReleaseTag = discovery.GenerateReleaseTag(ins.Id)
-		}
+	if tag := strings.TrimSpace(in.SharedReleaseTag); tag != "" {
+		ins.Progress.ReleaseTag = tag
+	} else if discovery.SessionTypesWithReleaseTag(ins.SessionType) {
+		ins.Progress.ReleaseTag = discovery.GenerateReleaseTag(ins.Id)
 	}
 	rp := strings.TrimSpace(in.ReleaseProgramId)
 	if rp != "" {
@@ -167,6 +165,7 @@ func (i *ReleaseSessionServiceImpl) DescribeReleaseSession(ctx context.Context, 
 	if err != nil {
 		return nil, err
 	}
+	ins = apprelease.RefreshPreSessionReleaseTag(ctx, ins)
 	return i.enrichSessionDetail(ctx, ins), nil
 }
 

@@ -173,6 +173,43 @@ func TestBuildAdmitSyncReadout(t *testing.T) {
 	}
 }
 
+func TestAdmitUnsyncedCount(t *testing.T) {
+	n := AdmitUnsyncedCount([]AdmitRule{
+		{Status: AdmitStatusEffective},
+		{Status: AdmitStatusDeleted},
+		{Status: AdmitStatusPending},
+		{Status: AdmitStatusDeletePending},
+	})
+	if n != 2 {
+		t.Fatalf("unsynced=%d", n)
+	}
+}
+
+func TestShouldRetryAdmitSync(t *testing.T) {
+	now := time.Now()
+	if ShouldRetryAdmitSync(true, now, "err", 1, now) {
+		t.Fatal("busy lock should wait")
+	}
+	if ShouldRetryAdmitSync(false, time.Time{}, "", 0, now) {
+		t.Fatal("idle and clean should skip")
+	}
+	if !ShouldRetryAdmitSync(false, time.Time{}, "网关还连不上平台", 0, now) {
+		t.Fatal("last error should retry")
+	}
+	if !ShouldRetryAdmitSync(false, time.Time{}, "", 2, now) {
+		t.Fatal("unsynced should retry")
+	}
+	if !ShouldRetryAdmitSync(true, now.Add(-AdmitSyncLease-time.Second), "err", 0, now) {
+		t.Fatal("expired lock should retry")
+	}
+	if AdmitMountFailed("") || !AdmitMountFailed("还没有配置数据面回调地址") {
+		t.Fatal("callback missing is mount failed")
+	}
+	if AdmitMountFailed("上一轮同步未在租约内收到全部实例确认") {
+		t.Fatal("ack timeout is not mount failed")
+	}
+}
+
 func TestSummarizeAdmitNodesDropsStale(t *testing.T) {
 	now := time.Now()
 	nodes := SummarizeAdmitNodes(2, []AdmitInstanceView{

@@ -55,10 +55,57 @@ func (i *GatewayServiceImpl) SyncAdmit(ctx context.Context, gatewayID, namespace
 		if note := i.mountAdmitPlugins(ctx, gatewayID, namespace); note != "" {
 			result.Message = note
 			result.LastError = note
-			_ = datasource.DBFromCtx(ctx).Model(&gateway.AdmitConfig{}).Where("gateway_id = ?", gatewayID).Update("last_sync_error", note).Error
+			result.Syncing = false
+			_ = datasource.DBFromCtx(ctx).Model(&gateway.AdmitConfig{}).Where("gateway_id = ?", gatewayID).
+				Updates(map[string]any{"last_sync_error": note, "syncing": false}).Error
 		}
 	}
 	return result, nil
+}
+
+func (i *GatewayServiceImpl) SyncAdmitRule(ctx context.Context, gatewayID, ruleID, namespace string) (*gateway.AdmitSyncResult, error) {
+	if _, err := i.DescribeAdmitRule(ctx, gatewayID, ruleID, namespace); err != nil {
+		return nil, err
+	}
+	return i.SyncAdmit(ctx, gatewayID, namespace)
+}
+
+func (i *GatewayServiceImpl) RetryStaleAdmitSyncs(ctx context.Context) (int, error) {
+	var cfgs []gateway.AdmitConfig
+	if err := datasource.DBFromCtx(ctx).Find(&cfgs).Error; err != nil {
+		return 0, err
+	}
+	now := time.Now()
+	n := 0
+	for _, cfg := range cfgs {
+		started := time.Time{}
+		if cfg.SyncStartedAt != nil {
+			started = *cfg.SyncStartedAt
+		}
+		unsynced := 0
+		if strings.TrimSpace(cfg.LastSyncError) == "" {
+			rules, err := i.listAdmitRules(ctx, cfg.GatewayId)
+			if err != nil {
+				if i.log != nil {
+					i.log.Warn().Err(err).Str("gateway_id", cfg.GatewayId).Msg("列出白名单失败，跳过这次兜底")
+				}
+				continue
+			}
+			folded, _, _ := i.foldAdmit(ctx, cfg.GatewayId, cfg.Generation, rules)
+			unsynced = gateway.AdmitUnsyncedCount(folded)
+		}
+		if !gateway.ShouldRetryAdmitSync(cfg.Syncing, started, cfg.LastSyncError, unsynced, now) {
+			continue
+		}
+		if _, err := i.SyncAdmit(ctx, cfg.GatewayId, ""); err != nil {
+			if i.log != nil {
+				i.log.Warn().Err(err).Str("gateway_id", cfg.GatewayId).Msg("白名单定时同步失败")
+			}
+			continue
+		}
+		n++
+	}
+	return n, nil
 }
 
 func (i *GatewayServiceImpl) PullAdmitSnapshot(ctx context.Context, gatewayID, namespace string) (*gateway.AdmitSnapshot, error) {
@@ -231,6 +278,12 @@ func (i *GatewayServiceImpl) foldAdmit(ctx context.Context, gatewayID string, ge
 
 func (i *GatewayServiceImpl) releaseExpiredAdmitSync(ctx context.Context, cfg *gateway.AdmitConfig) {
 	if cfg == nil || !cfg.Syncing {
+		return
+	}
+	if gateway.AdmitMountFailed(cfg.LastSyncError) {
+		cfg.Syncing = false
+		_ = datasource.DBFromCtx(ctx).Model(&gateway.AdmitConfig{}).Where("gateway_id = ?", cfg.GatewayId).
+			Update("syncing", false).Error
 		return
 	}
 	started := time.Time{}

@@ -17,6 +17,7 @@ type AdminClient interface {
 	PutRoute(ctx context.Context, id string, in *apisix.Route) (*apisix.Route, error)
 	PatchRoute(ctx context.Context, id string, patch map[string]any) (*apisix.Route, error)
 	DeleteRoute(ctx context.Context, id string) error
+	ListRoutes(ctx context.Context) ([]apisix.Route, error)
 	GetUpstream(ctx context.Context, id string) (*apisix.Upstream, error)
 	PutUpstream(ctx context.Context, id string, in *apisix.Upstream) (*apisix.Upstream, error)
 	SetUpstreamNodes(ctx context.Context, id string, nodes apisix.Nodes) (*apisix.Upstream, error)

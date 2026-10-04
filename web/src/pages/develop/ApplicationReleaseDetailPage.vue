@@ -82,78 +82,68 @@
           </div>
         </section>
 
-        <a-alert
+        <NextStepPanel
           v-if="nextStepGuide"
-          :type="nextStepGuide.alertType || 'info'"
-          class="release-next-banner"
-          show-icon
+          :type="nextStepGuide.type"
+          :title="nextStepGuide.title"
+          :description="nextStepGuide.description"
+          :hint="nextStepGuide.hint"
+          :steps="nextStepGuide.steps"
+          :current-step="nextStepGuide.currentStep"
+          steps-aria-label="本环境发版路径"
         >
-          <div class="release-next-banner-body">
-            <div class="release-next-banner-kicker">下一步该做什么</div>
-            <div class="release-next-banner-title">{{ nextStepGuide.title }}</div>
-            <p class="release-next-banner-desc">{{ nextStepGuide.desc }}</p>
-            <ol
-              v-if="nextStepGuide.steps?.length"
-              class="release-next-banner-steps"
+          <template #actions>
+            <PermAction
+              v-if="nextStepGuide.cta?.needsWrite"
+              code="mdeploy.release:write"
+              :block-reason="nextStepGuide.cta.blockReason || ''"
             >
-              <li v-for="(s, i) in nextStepGuide.steps" :key="i">{{ s }}</li>
-            </ol>
-            <p v-if="nextStepGuide.hint" class="release-next-banner-hint">
-              {{ nextStepGuide.hint }}
-            </p>
-            <div
-              v-if="nextStepGuide.cta || nextStepGuide.secondaryCta"
-              class="release-next-banner-actions"
+              <template #default="{ disabled }">
+                <a-button
+                  type="primary"
+                  size="small"
+                  :disabled="disabled"
+                  :loading="acting"
+                  @click="runNextStepCta"
+                >
+                  {{ nextStepGuide.cta.label }}
+                </a-button>
+              </template>
+            </PermAction>
+            <a-tooltip
+              v-else-if="nextStepGuide.cta?.blockReason"
+              :content="nextStepGuide.cta.blockReason"
             >
-              <PermAction
-                v-if="nextStepGuide.cta?.needsWrite"
-                code="mdeploy.release:write"
-                :block-reason="nextStepGuide.cta.blockReason || ''"
-              >
-                <template #default="{ disabled }">
-                  <a-button
-                    type="primary"
-                    :disabled="disabled"
-                    :loading="acting"
-                    @click="runNextStepCta"
-                  >
-                    {{ nextStepGuide.cta.label }}
-                  </a-button>
-                </template>
-              </PermAction>
-              <a-tooltip
-                v-else-if="nextStepGuide.cta?.blockReason"
-                :content="nextStepGuide.cta.blockReason"
-              >
-                <span class="disabled-btn-wrap">
-                  <a-button type="primary" disabled>
-                    {{ nextStepGuide.cta.label }}
-                  </a-button>
-                </span>
-              </a-tooltip>
-              <a-button
-                v-else-if="nextStepGuide.cta"
-                type="primary"
-                @click="runNextStepCta"
-              >
-                {{ nextStepGuide.cta.label }}
-              </a-button>
-              <a-button
-                v-if="nextStepGuide.secondaryCta"
-                type="outline"
-                @click="runNextStepSecondary"
-              >
-                {{ nextStepGuide.secondaryCta.label }}
-              </a-button>
-              <span
-                v-if="nextStepGuide.cta?.blockReason"
-                class="release-next-banner-block"
-              >
-                {{ nextStepGuide.cta.blockReason }}
+              <span class="disabled-btn-wrap">
+                <a-button type="primary" size="small" disabled>
+                  {{ nextStepGuide.cta.label }}
+                </a-button>
               </span>
-            </div>
-          </div>
-        </a-alert>
+            </a-tooltip>
+            <a-button
+              v-else-if="nextStepGuide.cta"
+              type="primary"
+              size="small"
+              @click="runNextStepCta"
+            >
+              {{ nextStepGuide.cta.label }}
+            </a-button>
+            <a-button
+              v-if="nextStepGuide.secondaryCta"
+              type="outline"
+              size="small"
+              @click="runNextStepSecondary"
+            >
+              {{ nextStepGuide.secondaryCta.label }}
+            </a-button>
+            <span
+              v-if="nextStepGuide.cta?.blockReason"
+              class="next-step-inline-block"
+            >
+              {{ nextStepGuide.cta.blockReason }}
+            </span>
+          </template>
+        </NextStepPanel>
 
         <div class="detail-body">
           <div class="detail-blocks">
@@ -276,12 +266,14 @@
                           <div class="release-guide-pop-divider" />
                           <div class="release-guide-now-label">你现在可以做</div>
                           <div class="release-guide-now-title">{{ nextStepGuide.title }}</div>
-                          <p class="release-guide-pop-desc">{{ nextStepGuide.desc }}</p>
+                          <p class="release-guide-pop-desc">{{ nextStepGuide.description }}</p>
                           <ol
                             v-if="nextStepGuide.steps?.length"
                             class="release-guide-pop-steps"
                           >
-                            <li v-for="(s, i) in nextStepGuide.steps" :key="i">{{ s }}</li>
+                            <li v-for="(s, i) in nextStepGuide.steps" :key="i">
+                              {{ s }}{{ i === nextStepGuide.currentStep ? '（当前）' : '' }}
+                            </li>
                           </ol>
                           <p v-if="nextStepGuide.hint" class="release-guide-pop-hint">
                             {{ nextStepGuide.hint }}
@@ -291,10 +283,7 @@
                     </template>
                   </a-popover>
                 </div>
-                <p class="detail-block-sub">
-                  按环境顺序发布：上方点选环境（「焦点」= 当前正在发），下方服务行完成
-                  绑定制品 → 去发布 → 验证；有下一环境时先晋升再「通过并推进」。
-                </p>
+                <p class="detail-block-sub">{{ selectedStagePathHint }}</p>
               </div>
 
               <div v-if="stages.length" class="stage-path" role="tablist" aria-label="环境阶段">
@@ -632,64 +621,15 @@
                   </div>
 
                   <p
-                    v-if="!(record.phases || []).length && (record.required_phases || []).length > 1"
+                    v-if="(record.required_phases || []).length > 1"
                     class="phase-flow-hint muted"
                   >
                     {{ stageWaveText(record) }}
                   </p>
-                  <div v-if="(record.phases || []).length > 1" class="phase-flow">
-                    <div class="phase-flow-head">
-                      <span class="phase-flow-title">旧发布阶段</span>
-                      <span class="phase-flow-hint muted">这张单仍按环境内阶段拆开。请新建发版单后，阶段改在发布会话里走。</span>
-                    </div>
-                    <div class="phase-flow-path" role="tablist" aria-label="发布阶段">
-                      <template v-for="(ph, idx) in record.phases" :key="ph.phase">
-                        <button
-                          type="button"
-                          role="tab"
-                          class="phase-flow-node"
-                          :class="{
-                            'is-on': activePhaseOf(record)?.phase === ph.phase,
-                            'is-done': ph.status === 'passed' || ph.status === 'verified' || ph.status === 'skipped',
-                          }"
-                          :aria-selected="activePhaseOf(record)?.phase === ph.phase"
-                          @click="selectPhase(record, ph.phase)"
-                        >
-                          <span class="phase-flow-order">{{ idx + 1 }}</span>
-                          <span class="phase-flow-name">{{ applicationReleasePhaseLabel(ph.phase) }}</span>
-                          <a-tag
-                            size="small"
-                            :color="applicationReleaseStageStatusColor(ph.status)"
-                          >
-                            {{ applicationReleaseStageStatusLabel(ph.status) }}
-                          </a-tag>
-                          <a-tag
-                            v-if="workPhaseOf(record)?.phase === ph.phase"
-                            size="small"
-                            color="arcoblue"
-                          >
-                            当前
-                          </a-tag>
-                          <span
-                            v-if="phaseProgressText(ph)"
-                            class="phase-flow-count"
-                            :title="`已办结 ${phaseProgressText(ph)}`"
-                          >
-                            {{ phaseProgressText(ph) }}
-                          </span>
-                        </button>
-                        <span
-                          v-if="idx < record.phases.length - 1"
-                          class="phase-flow-arrow"
-                          aria-hidden="true"
-                        >→</span>
-                      </template>
-                    </div>
-                  </div>
 
-                  <div class="stage-rollout" :class="{ 'is-phase-step': (record.phases || []).length > 1 }">
+                  <div class="stage-rollout" :class="{ 'is-phase-step': (record.required_phases || []).length > 1 }">
                     <div class="stage-rollout-label">
-                      {{ (record.phases || []).length > 1 ? `这一步 · ${applicationReleasePhaseLabel(activePhaseOf(record)?.phase)}` : '发布方式' }}
+                      {{ (record.required_phases || []).length > 1 ? `这一步 · ${applicationReleasePhaseLabel(currentReleasePhase(record))}` : '发布方式' }}
                       <HelpTip :text="FIELD_TIPS.rollout" />
                     </div>
                     <div class="stage-rollout-value">
@@ -714,7 +654,7 @@
                           另有 {{ rolloutOf(record).outside }} 个服务各自发布，类型见下表。
                         </span>
                         <router-link
-                          v-if="activePhaseOf(record)?.execution_ref?.release_program_id || executionOf(record)?.release_program_id"
+                          v-if="(currentReleasePhase(record) !== 'pre' && currentReleasePhase(record) !== 'gray') && (activePhaseOf(record)?.execution_ref?.release_program_id || executionOf(record)?.release_program_id)"
                           class="primary-link"
                           :to="{
                             name: 'ReleaseProgramDetail',
@@ -863,14 +803,9 @@
                               <div class="svc-next muted">{{ row.next_hint }}</div>
                             </td>
                             <td class="col-release-type">
-                              <template v-if="row.release_phase && row.release_phase !== 'formal'">
-                                <a-tag size="small" color="purple">
-                                  {{ applicationReleasePhaseLabel(row.release_phase) }}
-                                </a-tag>
-                              </template>
-                              <template v-else-if="row.session_type">
+                              <template v-if="row.formal_session_type">
                                 <a-tag size="small" color="arcoblue">
-                                  {{ releaseSessionTypeLabel(row.session_type) }}
+                                  {{ releaseSessionTypeLabel(row.formal_session_type) }}
                                 </a-tag>
                                 <div v-if="row.program_id" class="svc-sub">
                                   <a-tag size="small">全链路</a-tag>
@@ -982,11 +917,25 @@
                                     <span v-else>未记录分支和提交</span>
                                   </div>
                                 </a-tooltip>
-                                <div v-if="row.lineage_label || row.deploy_label" class="svc-sub svc-status-tags">
+                                <div
+                                  v-if="row.lineage_label || row.phase_deploys?.length || row.deploy_label"
+                                  class="svc-sub svc-status-tags"
+                                >
                                   <a-tag v-if="row.lineage_label" size="small" :color="row.lineage_color">
                                     {{ row.lineage_label }}
                                   </a-tag>
-                                  <a-tag v-if="row.deploy_label" size="small" :color="row.deploy_color">
+                                  <template v-if="!row.rem_observe && row.phase_deploys?.length">
+                                    <a-tooltip
+                                      v-for="p in row.phase_deploys"
+                                      :key="p.phase"
+                                      :content="phaseDeployTagHint(p.state)"
+                                    >
+                                      <a-tag size="small" :color="phaseDeployTagColor(p.state)">
+                                        {{ applicationReleasePhaseLabel(p.phase) }}部署
+                                      </a-tag>
+                                    </a-tooltip>
+                                  </template>
+                                  <a-tag v-else-if="row.deploy_label" size="small" :color="row.deploy_color">
                                     {{ row.deploy_label }}
                                   </a-tag>
                                 </div>
@@ -1149,7 +1098,7 @@
                     <div class="stage-tracks-head">
                       <div class="stage-tracks-titles">
                       <div class="stage-tracks-title-row">
-                        <span class="stage-tracks-title">验证轨</span>
+                        <span class="stage-tracks-title">{{ stageTracksTitle(record) }}</span>
                         <a-popover
                           trigger="click"
                           position="bl"
@@ -1165,44 +1114,44 @@
                           </span>
                           <template #content>
                             <div class="release-guide-pop">
-                              <div class="release-guide-pop-kicker">多一项质量确认</div>
+                              <div class="release-guide-pop-kicker">跟会话阶段绑定</div>
                               <div class="release-guide-pop-title">验证轨是什么？</div>
                               <p class="release-guide-pop-desc">
-                                发版时，上方「环境阶段」管的是：版本按顺序走到哪些环境（开发 → 测试 → 生产）。
-                                验证轨是挂在<strong>某一个环境</strong>上的额外检查清单，用来记录这次发版还要确认的质量点，例如功能回归、联调、压测、安全。
+                                上面的环境管版本往哪走（开发 → 测试 → 生产）。
+                                进了某个环境后，发布会话还可能走 <strong>预发 → 灰度 → 正式</strong>。
+                                验证轨跟<strong>当前这一步</strong>绑定：上面是预发，下面就是该环境的预发验证轨；灰度、正式同理。过关不算到下一步。
                               </p>
 
                               <div class="release-guide-pop-divider" />
-                              <div class="release-guide-now-label">和版本发布的关系</div>
+                              <div class="release-guide-now-label">和发布的关系</div>
                               <p class="release-guide-pop-desc">
-                                它<strong>不是</strong>多开一条环境路径，也不会替代「选版本 → 去发布」。
-                                发布仍在本环境完成；验证轨只回答：「这个环境里，约定的检查做完了吗？」
-                                标成<strong>必选</strong>的轨没通过（或跳过）前，不能点「通过」进入下一环境。
+                                它<strong>不是</strong>多开一条环境，也不会替代「去发布」。
+                                预发、灰度的必选没过，会话不能进入下一步；正式的必选没过，不能进入下一环境。
                               </p>
 
                               <div class="release-guide-concepts" style="margin-top: 12px">
                                 <div class="release-guide-concept">
-                                  <span class="release-guide-concept-key">解决啥</span>
+                                  <span class="release-guide-concept-key">看哪一步</span>
                                   <span class="release-guide-concept-val">
-                                    避免把压测、安全等硬塞进下一站环境，导致路径又长又乱；检查可并行、可跳过
+                                    成员表走到哪一步，下面只列出那一步的检查
                                   </span>
                                 </div>
                                 <div class="release-guide-concept">
                                   <span class="release-guide-concept-key">何时用</span>
                                   <span class="release-guide-concept-val">
-                                    上生产前要留证据：E2E 过了、压测达标、安全扫过、联调签收等
+                                    这一步需要留下证据：端到端、接口、联调、压测、安全等
                                   </span>
                                 </div>
                                 <div class="release-guide-concept">
                                   <span class="release-guide-concept-key">何时不用</span>
                                   <span class="release-guide-concept-val">
-                                    日常开发环境自测、没有额外门槛时，可以不配；空着不影响发版
+                                    预发默认不预填，结束靠预发槽就绪；开发正式通常也不配
                                   </span>
                                 </div>
                                 <div class="release-guide-concept">
                                   <span class="release-guide-concept-key">怎么用</span>
                                   <span class="release-guide-concept-val">
-                                    一行看结果、最近一次、报告和执行日志。多个服务的报告在「各次运行」里。人工改结论在「更多」里选通过、跳过或失败
+                                    一行看结果、报告和运行日志。需要人工改结论时，在「更多」里选通过、跳过或失败
                                   </span>
                                 </div>
                               </div>
@@ -1210,8 +1159,7 @@
                           </template>
                         </a-popover>
                       </div>
-                      <span v-if="stageHasEarlyPhases(record)" class="stage-tracks-hint muted">正式的必选没通过，不能进入下一环境。预发、灰度的必选挡住进入下一会话阶段。</span>
-                      <span v-else class="stage-tracks-hint muted">这个环境约定的质量检查。必选没通过，不能进入下一环境。</span>
+                      <span class="stage-tracks-hint muted">{{ stageTracksHint(record) }}</span>
                       </div>
                       <PermAction
                         v-if="canConfigureTracks(record)"
@@ -1219,36 +1167,60 @@
                       >
                         <template #default="{ disabled }">
                           <a-button
-                            type="text"
+                            type="outline"
                             :disabled="disabled"
                             @click="openTracksModal(record)"
                           >
-                            {{ tracksOf(record).length ? '配置验证轨' : '添加验证轨' }}
+                            {{ displayTracksOf(record).length ? '配置验证轨' : '添加验证轨' }}
                           </a-button>
                         </template>
                       </PermAction>
                     </div>
-                    <div v-if="!tracksOf(record).length" class="stage-tracks-empty is-muted">
-                      未配置。开发环境默认没有。测试环境按套件位置和关键级预填：没配位置的普通应用不长出必选轨；核心没配位置时，端到端、接口、集成、压测和安全会停在待完成。必选轨会挡住进入下一环境。
+                    <div v-if="displayTracksOf(record).length" class="stage-tracks-metrics" aria-label="验证轨概览">
+                      <div class="stage-tracks-metric is-highlight">
+                        <div class="stage-tracks-metric-value">{{ trackOverview(record).total }}</div>
+                        <div class="stage-tracks-metric-label">共几项</div>
+                      </div>
+                      <div class="stage-tracks-metric">
+                        <div class="stage-tracks-metric-value">{{ trackOverview(record).passed }}</div>
+                        <div class="stage-tracks-metric-label">已通过</div>
+                      </div>
+                      <div class="stage-tracks-metric">
+                        <div class="stage-tracks-metric-value">{{ trackOverview(record).blocking }}</div>
+                        <div class="stage-tracks-metric-label">必选还差</div>
+                      </div>
+                      <div class="stage-tracks-metric stage-tracks-metric-status">
+                        <div class="stage-tracks-metric-label">报告齐备</div>
+                        <div class="stage-tracks-metric-status-body">
+                          <a-tag size="small" :color="trackOverview(record).reportColor">
+                            {{ trackOverview(record).reportText }}
+                          </a-tag>
+                          <span v-if="trackOverview(record).running" class="is-muted">{{ trackOverview(record).running }} 项进行中</span>
+                        </div>
+                      </div>
                     </div>
-                    <div v-else class="stage-track-table-wrap">
+                    <div v-if="!displayTracksOf(record).length" class="stage-tracks-empty is-muted">
+                      {{ stageTracksEmpty(record) }}
+                    </div>
+                    <div v-else class="stage-track-table-wrap detail-block">
                       <table class="stage-track-table">
                         <thead>
                           <tr>
-                            <th class="col-name">检查</th>
+                            <th class="col-name">检查项</th>
                             <th class="col-req">要求</th>
                             <th class="col-status">结果</th>
                             <th class="col-when">最近一次</th>
-                            <th class="col-report">报告</th>
-                            <th class="col-process">过程</th>
+                            <th class="col-report">检查报告</th>
+                            <th class="col-process">运行日志</th>
                             <th class="col-ops">操作</th>
                           </tr>
                         </thead>
                         <tbody>
-                          <tr v-for="t in tracksOf(record)" :key="`${trackPurpose(t)}-${t.track_key}`">
+                          <tr v-for="t in displayTracksOf(record)" :key="`${trackPurpose(t)}-${t.track_key}`">
                             <td class="col-name">
-                              <a-tag v-if="stageHasEarlyPhases(record)" size="small">{{ applicationReleasePhaseLabel(trackPurpose(t)) }}</a-tag>
-                              {{ t.label || applicationReleaseTrackKeyLabel(t.track_key) }}
+                              <div class="track-name-cell">
+                                <span>{{ t.label || applicationReleaseTrackKeyLabel(t.track_key) }}</span>
+                              </div>
                             </td>
                             <td class="col-req">
                               <a-tag v-if="t.required" size="small" color="orangered">必选</a-tag>
@@ -1263,8 +1235,8 @@
                               </a-tag>
                             </td>
                             <td class="col-when">
-                              <div v-if="trackWhenText(t)">{{ trackWhenText(t) }}</div>
-                              <div v-if="trackFactText(t)" class="is-muted svc-sub">
+                              <div v-if="trackWhenText(t)" class="track-when-main">{{ trackWhenText(t) }}</div>
+                              <div v-if="trackFactText(t)" class="is-muted svc-sub track-fact">
                                 <button
                                   v-if="runningTrackRuns(t).length > 1"
                                   type="button"
@@ -1283,7 +1255,7 @@
                                 type="text"
                                 @click="openTrackReport(record, t)"
                               >
-                                各次运行
+                                {{ trackReportLinkLabel(t) }}
                               </a-button>
                               <a-button
                                 v-else-if="soleTrackRun(t)?.rawRef"
@@ -1291,10 +1263,15 @@
                                 :loading="acting"
                                 @click="openTrackReportFile(soleTrackRun(t))"
                               >
-                                打开报告
+                                查看报告
                               </a-button>
-                              <span v-else-if="soleTrackRun(t)?.status === 'running'" class="is-muted">跑完才有</span>
-                              <span v-else-if="soleTrackRun(t) && soleTrackRun(t).status !== 'noted'" class="is-muted">这次没有报告</span>
+                              <span v-else-if="soleTrackRun(t)?.status === 'running'" class="is-muted">完成后可见</span>
+                              <a-tooltip
+                                v-else-if="soleTrackRun(t) && soleTrackRun(t).status !== 'noted'"
+                                :content="trackNoReportReason(soleTrackRun(t))"
+                              >
+                                <span class="is-muted track-no-report">{{ trackNoReportShort(soleTrackRun(t)) }}</span>
+                              </a-tooltip>
                               <span v-else class="is-muted">—</span>
                             </td>
                             <td class="col-process">
@@ -1303,11 +1280,18 @@
                                 class="track-log-link"
                                 :to="trackProcess(t).to"
                               >
-                                执行日志
+                                运行日志
                               </router-link>
+                              <a-button
+                                v-else-if="trackIsMultiRun(t)"
+                                type="text"
+                                @click="openTrackReport(record, t)"
+                              >
+                                各服务日志
+                              </a-button>
                               <a-tooltip v-else-if="trackProcess(t).reason" :content="trackProcess(t).reason">
                                 <span class="disabled-btn-wrap">
-                                  <a-button type="text" disabled>执行日志</a-button>
+                                  <a-button type="text" disabled>运行日志</a-button>
                                 </span>
                               </a-tooltip>
                               <span v-else class="is-muted">—</span>
@@ -1502,7 +1486,7 @@
 
     <a-modal
       v-model:visible="tracksModal.visible"
-      title="配置验证轨"
+      :title="tracksModalTitle"
       :footer="false"
       unmount-on-close
       :width="520"
@@ -1510,10 +1494,10 @@
     >
       <p class="tracks-modal-hint">
         <template v-if="tracksModal.multi">
-          同一检查可以在预发、灰度、正式各有一行。正式的必选没通过，不能进入下一环境。预发、灰度的必选挡住下一会话阶段。
+          预发、灰度、正式各自一份检查，互不算过关。成员表走到哪一步，环境卡只展示那一步。正式必选挡住进入下一环境；预发、灰度必选挡住进入下一会话阶段。
         </template>
         <template v-else>
-          为本环境勾选额外的质量检查（功能、压测、安全等）。标成「必选」的项通过或跳过后，才能点「通过并推进」进入下一环境。
+          为当前这一步勾选质量检查。标成「必选」的项通过或跳过后，才能点「通过并推进」进入下一环境。
         </template>
       </p>
       <template v-if="tracksModal.multi">
@@ -1843,21 +1827,28 @@
     >
       <template v-if="trackReport">
         <div class="track-report-toolbar">
-          <p class="track-report-note">每一次是套件自己的报告文件。执行过程打开这次 Job 的运行日志。</p>
+          <div class="track-report-toolbar-main">
+            <p class="track-report-note">每个服务一行检查结果。点「查看报告」看明细；点「运行日志」看执行过程。</p>
+            <div v-if="trackReportItems.length" class="track-report-summary">
+              <a-tag size="small" color="green">通过 {{ trackReportStats.passed }}</a-tag>
+              <a-tag size="small" color="red">未通过 {{ trackReportStats.failed }}</a-tag>
+              <a-tag size="small" :color="trackReportStats.reportColor">有报告 {{ trackReportStats.withReport }}/{{ trackReportStats.runnable }}</a-tag>
+            </div>
+          </div>
           <a-button @click="askTrackReport">
             <template #icon><icon-bulb /></template>
             让助手分析
           </a-button>
         </div>
-        <p v-if="!trackReportItems.length" class="track-report-note">还没有运行</p>
-        <div v-else class="stage-track-table-wrap">
+        <p v-if="!trackReportItems.length" class="track-report-note">还没有检查记录，点表格里的「开始检查」即可。</p>
+        <div v-else class="stage-track-table-wrap detail-block">
           <table class="stage-track-table">
             <thead>
               <tr>
                 <th class="col-name">服务</th>
                 <th class="col-status">结果</th>
                 <th class="col-when">时间</th>
-                <th class="col-report">报告</th>
+                <th class="col-report">检查报告</th>
                 <th class="col-ops">操作</th>
               </tr>
             </thead>
@@ -1877,10 +1868,15 @@
                     :loading="acting"
                     @click="openTrackReportFile(item)"
                   >
-                    打开报告
+                    查看报告
                   </a-button>
-                  <span v-else-if="item.status === 'running'" class="is-muted">跑完才有</span>
-                  <span v-else-if="item.status !== 'noted'" class="is-muted">这次没有报告</span>
+                  <span v-else-if="item.status === 'running'" class="is-muted">完成后可见</span>
+                  <a-tooltip
+                    v-else-if="item.status !== 'noted'"
+                    :content="trackNoReportReason(item)"
+                  >
+                    <span class="is-muted track-no-report">{{ trackNoReportShort(item) }}</span>
+                  </a-tooltip>
                   <span v-else class="is-muted">—</span>
                 </td>
                 <td class="col-ops">
@@ -1890,7 +1886,7 @@
                       class="track-log-link"
                       :to="trackLogTo(item.pipelineTaskId)"
                     >
-                      执行日志
+                      运行日志
                     </router-link>
                     <PermAction v-if="item.status === 'running' && item.pipelineTaskId" code="mdeploy.release:write">
                       <template #default="{ disabled, reason }">
@@ -1922,7 +1918,7 @@
                       <template #default="{ disabled, reason }">
                         <a-tooltip v-if="disabled" :content="reason || '没有发版写权限'">
                           <span class="disabled-btn-wrap">
-                            <a-button type="text" disabled>重新跑</a-button>
+                            <a-button type="text" disabled>再检查一次</a-button>
                           </span>
                         </a-tooltip>
                         <a-button
@@ -1931,7 +1927,7 @@
                           :loading="acting"
                           @click="rerunTrackSubject(item)"
                         >
-                          重新跑
+                          再检查一次
                         </a-button>
                       </template>
                     </PermAction>
@@ -1957,6 +1953,7 @@ import { permDenyReason } from '@/utils/perm'
 import ModalSubmitFooter from '@/components/ModalSubmitFooter.vue'
 import HelpTip from '@/components/HelpTip.vue'
 import PermAction from '@/components/PermAction.vue'
+import NextStepPanel from '@/components/shared/NextStepPanel.vue'
 import { useFootprintBack } from '@/composables/useFootprintBack'
 import { useAssistant } from '@/composables/useAssistant'
 import token from '@/stores/token'
@@ -1987,6 +1984,9 @@ import {
   applicationReleaseOpenBlockReason,
   ensureApplicationReleaseCatalog,
   getApiExceptionPayload,
+  phaseDeployTagColor,
+  phaseDeployTagHint,
+  resolvePhaseDeploys,
 } from '@/utils/applicationRelease'
 import { ensureReleaseProgramCatalog } from '@/utils/releaseProgram'
 import {
@@ -1999,6 +1999,7 @@ import {
 import { releaseSessionDetailRoute } from '@/utils/releaseSessionRoutes'
 import { serviceDeployDetailRoute } from '@/utils/serviceDeploy'
 import { artifactSelectLabel, shortDigestHex } from '@/utils/artifact'
+import { decorateApplicationReleaseNextStep, resolveReleaseEnvJourney } from '@/utils/applicationReleaseJourney'
 
 const route = useRoute()
 const router = useRouter()
@@ -2018,13 +2019,13 @@ const FIELD_TIPS = {
   remark: '可选说明；热修未填事故单号时，备注也可作为原因审计依据。',
   admission:
     '部分环境要求审批通过后才能「去发布」。待审时可在本页点「准入通过」，或去右上角「准入待办」。',
-  artifact: '制品 = 这次要发的构建版本。只在路径第一个环境、且该环境是待开始或就绪时选定，打回就绪后可以再选。用表头「用最新制品」或服务行「换制品」，只改绑定不发布。正在发布时不能中途换。后面的环境只能晋升同源 digest。「已到本环境」= 绑定与上一阶段同源。「已部署接流」= 接流槽线上已是本发版制品；「未到集群」= 还没落到接流槽。回上一版观察期才显示「已回基线 / 仍为本发版」。基线只用于回上一版。',
+  artifact: '制品 = 这次要发的构建版本。只在路径第一个环境、且该环境是待开始或就绪时选定，打回就绪后可以再选。用表头「用最新制品」或服务行「换制品」，只改绑定不发布。正在发布时不能中途换。后面的环境只能晋升同源 digest。「已到本环境」= 绑定与上一阶段同源。「预发部署 / 灰度部署 / 正式部署」= 本环境 required_phases 对应槽是否已是本单制品；开发、测试默认只有正式。回上一版观察期才显示「已回基线 / 仍为本发版」。基线只用于回上一版。',
   servingUnit: '本环境正式槽部署单元。接流 = 当前承接主流量；旁路 = 同泳道另一侧。用来对账回滚后流量是否回到基线槽。',
   baseline: '基线 = 发版前线上版本快照。列上展示记下的制品 Id（可点进详情）、tag 与 digest。点「记回滚点」记下现状，出问题可按基线回退。',
   execution: '发布状态：会话办结，或绑定制品已在集群接流（已对齐/免发），都算本环境发完。已对齐时不必再发；配置变了可在更多里「强制再发」。回上一版观察期显示「已回滚」；办结后回到正向态，可再去发布。',
   rollout:
     '正式方式。预发、灰度还没走完时不在这里选全链路。进入正式后，多个服务可以走全链路；各自发布仍在服务行。调权重和切流在发布会话。',
-  memberSessionType: '预发、灰度显示当前会话阶段。正式方式选定后显示直发、金丝雀、蓝绿或逐台；还没选时写未开。全链路成员旁边再标「全链路」。',
+  memberSessionType: '发布类型只表示正式方式：直发、金丝雀、蓝绿或逐台。还没选时写未开。预发和灰度是会话里的阶段，不写在这一列。全链路成员旁边再标「全链路」。',
   gate: '质量门禁是制品能不能进环境，不是发布有没有办结。',
   execMode:
     '单服务：只发某一个服务。全链路：多个服务在正式阶段共用泳道一起发（金丝雀或蓝绿）。',
@@ -2035,7 +2036,7 @@ const FIELD_TIPS = {
     '把当前环境同源制品登记到下一环境。共享仓库用「逻辑登记」即可；隔离仓库再跑推送流水线。不等于「通过并推进」。',
   remediation: '按本单发版前记下的版本，先收回流量再换制品。发版单关了也可以。',
   verify: '标记本环境部署结果已人工确认。验证后通常还需观察，再点「通过并推进」。',
-  pass: '本环境验收通过，焦点进入下一环境（若有）。下一环境须已有同源制品；必选验证轨与观察窗未完成时会禁用。',
+  pass: '本环境验收通过。若有下一环境，焦点进入下一站（须已有同源制品；必选验证轨与观察窗未完成时会禁用）。路径末站通过后关单。',
   retreat: '退回更早环境的焦点与验证。确认后会先把下游相对冻结基线有 Diff 的环境还原到基线，再改单据；还原失败则整次回退失败。同阶段只收回流量仍用「回上一版」。',
 }
 
@@ -2048,7 +2049,7 @@ const STAGE_ACTION_TIPS = {
   open: '按部署单元档案去发布，不选手填会话类型。',
   open_full_link: '与同泳道服务一起发（仅形态一致时出现）。',
   verify: '确认本环境部署与检查已完成，进入验证态。',
-  pass: '本环境通过；下一环境须已有同源制品后才会推进焦点。',
+  pass: '本环境通过。有下一环境时先确保同源制品已晋升再推进焦点；路径末站通过后关单。',
   remediation: '按发版前基线收回流量再换制品。',
   retreat_pick: '退焦点与验证；确认后会先还原下游相对基线的 Diff，再改单据。',
 }
@@ -2415,12 +2416,8 @@ const stageWaveText = (stage) => {
   if (!opened.length) {
     return `会话阶段 ${labels}。去发布后在同一条会话里走完；全体结束当前阶段才进入下一步。`
   }
-  let min = phases.length - 1
-  for (const row of opened) {
-    const idx = phases.indexOf(String(row.release_phase).toLowerCase())
-    if (idx >= 0 && idx < min) min = idx
-  }
-  const current = phases[min]
+  const current = currentReleasePhase(stage)
+  const min = phases.indexOf(current)
   const passed = rows.filter((row) => {
     if (rowExempt(row)) return true
     const idx = phases.indexOf(String(row.release_phase || '').toLowerCase())
@@ -2487,14 +2484,302 @@ const phaseProgressText = (ph) => {
   return `${done}/${members.length}`
 }
 
-const tracksOf = (stage) => activePhaseOf(stage)?.tracks || stage?.tracks || []
+const tracksOf = (stage) => stage?.tracks || []
+
+const currentReleasePhase = (stage) => {
+  const order = ['pre', 'gray', 'formal']
+  const phases = (stage?.required_phases || []).map((item) => String(item).toLowerCase())
+  const listed = order.filter((item) => phases.includes(item))
+  if (listed.length <= 1) return listed[0] || 'formal'
+  const rows = stageServiceRows(stage)
+  const opened = rows.filter((row) => row.release_phase)
+  if (!opened.length) return listed[0]
+  let min = listed.length - 1
+  for (const row of opened) {
+    const idx = listed.indexOf(String(row.release_phase).toLowerCase())
+    if (idx >= 0 && idx < min) min = idx
+  }
+  return listed[min]
+}
+
+const displayTracksOf = (stage) => {
+  const tracks = tracksOf(stage)
+  if (!stageHasEarlyPhases(stage)) return tracks
+  const phase = currentReleasePhase(stage)
+  return tracks.filter((track) => trackPurpose(track) === phase)
+}
+
+const stageTracksTitle = (stage) => {
+  const env = envLabel(stage?.environment_id || stage?.stage_key)
+  const phaseLabel = applicationReleasePhaseLabel(currentReleasePhase(stage))
+  return `${env}${phaseLabel}验证轨`
+}
+
+const stageTracksHint = (stage) => {
+  const env = envLabel(stage?.environment_id || stage?.stage_key)
+  const phase = currentReleasePhase(stage)
+  if (phase === 'pre') {
+    return `只看「${env}」预发这一步。预发默认不预填检查；结束靠预发槽就绪。若加了必选，没通过就不能进入灰度。`
+  }
+  if (phase === 'gray') {
+    return `只看「${env}」灰度这一步。灰度必选没通过，不能进入正式。`
+  }
+  if (stageHasEarlyPhases(stage)) {
+    return `只看「${env}」正式这一步。正式必选没通过，不能进入下一环境。`
+  }
+  return `「${env}」这一步要完成的质量确认。标了「必选」的没通过，就不能进入下一环境。`
+}
+
+const stageTracksEmpty = (stage) => {
+  const phase = currentReleasePhase(stage)
+  const kind = envTypeOf(stage)
+  if (phase === 'pre') {
+    return '预发默认不配检查项。这一步过关看预发槽是否就绪。需要留下证据，再点「添加验证轨」。'
+  }
+  if (phase === 'gray') {
+    return '灰度通常会预填端到端。还没有时可以添加。必选没通过，不能进入正式。'
+  }
+  if (kind === 'test' || kind === 'integration') {
+    return '还没有配置。测试/联调可按服务配置自动带出端到端、接口、集成、压测、安全等项。必选没通过，就不能进入下一环境。'
+  }
+  if (kind === 'prod') {
+    return '生产正式默认不预填，靠探活和连通。需要回归证据时再添加。'
+  }
+  return '开发环境通常不需要额外检查。空着不影响进入下一环境。'
+}
+
+const isPreReleaseShape = (unit) => {
+  const shape = String(unit?.shape || unit?.release_shape || '').toLowerCase()
+  const slot = String(unit?.slot || unit?.slot_role || '').toLowerCase()
+  return shape === 'pre_release' || slot === 'pre_release'
+}
+
+const isGrayShape = (unit) => {
+  const shape = String(unit?.shape || unit?.release_shape || '').toLowerCase()
+  const slot = String(unit?.slot || unit?.slot_role || '').toLowerCase()
+  return shape === 'gray' || slot === 'gray'
+}
+
+const requiredSlotKinds = (stage) => {
+  const phases = (stage?.required_phases || []).map((item) => String(item).toLowerCase())
+  const kinds = []
+  if (phases.includes('pre')) kinds.push('pre')
+  if (phases.includes('gray')) kinds.push('gray')
+  return kinds
+}
+
+const initSlotsActionLabel = (stage) => {
+  const kinds = requiredSlotKinds(stage)
+  if (kinds.includes('pre') && kinds.includes('gray')) return '初始化发布槽'
+  if (kinds.includes('gray')) return '初始化灰度槽'
+  return '初始化预发'
+}
+
+const humanizeMemberBlock = (reason) => {
+  const text = String(reason || '')
+  if (/pre_release|预发单元|预发槽/.test(text)) {
+    return '这个服务还没有独立预发槽。点「初始化发布槽」，按当前接流的正式槽克隆。A/B、蓝绿是正式槽。'
+  }
+  if (/灰度槽|gray/.test(text)) {
+    return '这个服务还没有灰度槽。点「初始化发布槽」，按当前接流的正式槽克隆 1 个。'
+  }
+  return text
+}
+
+const rowHasPreReleaseSlot = (stage, serviceId) => {
+  const ready = readinessFor(serviceId, stage?.environment_id)
+  if ((ready?.units || []).some(isPreReleaseShape)) return true
+  const pm = (activePhaseOf(stage)?.members || []).find((item) => item.service_id === serviceId)
+  if (pm?.block_reason && /预发|pre_release/.test(pm.block_reason)) return false
+  if (pm?.deploy_unit_id && !pm?.block_reason) return true
+  if (!ready) return true
+  return false
+}
+
+const rowHasGraySlot = (stage, serviceId) => {
+  const ready = readinessFor(serviceId, stage?.environment_id)
+  if ((ready?.units || []).some(isGrayShape)) return true
+  if (!ready) return true
+  return false
+}
+
+const rowMissingRequiredSlots = (stage, serviceId) => {
+  const kinds = requiredSlotKinds(stage)
+  const missing = []
+  if (kinds.includes('pre') && !rowHasPreReleaseSlot(stage, serviceId)) missing.push('pre')
+  if (kinds.includes('gray') && !rowHasGraySlot(stage, serviceId)) missing.push('gray')
+  return missing
+}
+
+const missingReleaseSlotMembers = (stage) => {
+  if (!stageHasEarlyPhases(stage)) return []
+  if (currentReleasePhase(stage) !== 'pre' && currentReleasePhase(stage) !== 'gray') return []
+  return (detail.value?.members || []).filter((member) => {
+    const row = stageServiceRows(stage).find((item) => item.service_id === member.service_id)
+    if (rowExempt(row)) return false
+    if (row?.session_id) return false
+    return rowMissingRequiredSlots(stage, member.service_id).length > 0
+  })
+}
+
+const pendingWaveRequiredTracks = (stage) =>
+  displayTracksOf(stage).filter(
+    (track) => track.required && track.status !== 'passed' && track.status !== 'skipped',
+  )
+
+const pathLastStage = (stage) => {
+  const list = stages.value || detail.value?.stages || []
+  const idx = list.findIndex((item) => item.stage_key === stage?.stage_key)
+  if (idx < 0) return true
+  return !list.slice(idx + 1).some((item) => item.status !== 'skipped')
+}
+
+const stageJourneyHint = (stage) => {
+  if (!stageHasEarlyPhases(stage)) return ''
+  const env = envLabel(stage.environment_id || stage.stage_key)
+  return pathLastStage(stage)
+    ? `${env}这一站：预发 → 灰度 → 正式 → 验证 → 关单`
+    : `${env}这一站：预发 → 灰度 → 正式 → 验证 → 通过并推进`
+}
+
+const passActionLabel = (stage) => (pathLastStage(stage) ? '通过' : '通过并推进')
+
+const preReleaseCreateQuery = (stage, member) => {
+  const ready = readinessFor(member.service_id, stage.environment_id)
+  const serving = (ready?.units || []).find((unit) => unit?.id && !isPreReleaseShape(unit))
+  const sessionType =
+    (ready?.allowed_session_types || []).find((item) => item && item !== 'gray') || 'canary'
+  const query = {
+    service_id: member.service_id,
+    environment_id: stage.environment_id,
+    app_id: member.application_id || primaryApplicationId.value,
+    slot_role: 'pre_release',
+    release_shape: 'pre_release',
+    capacity_class: 'validation',
+    session_type: sessionType,
+  }
+  if (serving?.lane) query.lane_id = serving.lane
+  return query
+}
+
+const missingReleaseSlotGuide = (stage, env) => {
+  const missing = missingReleaseSlotMembers(stage)
+  if (!missing.length) return null
+  const kinds = requiredSlotKinds(stage)
+  const path = []
+  if (kinds.includes('pre')) path.push('预发')
+  if (kinds.includes('gray')) path.push('灰度')
+  path.push('正式')
+  const label = initSlotsActionLabel(stage)
+  return {
+    alertType: 'warning',
+    title: `先给「${env}」补齐会话要用的槽`,
+    desc: `本环境要走 ${path.join(' → ')}。点一次按正式槽克隆缺的预发和灰度；正式槽已经有就沿用。还差 ${missing.length} 个服务。`,
+    hint: '槽齐了的服务可以先「去发布」。打开页面不会自动建槽。',
+    cta: {
+      kind: 'init_pre_release',
+      label: missing.length === 1 ? label : `${label}（${missing.length}）`,
+      needsWrite: true,
+    },
+    secondaryCta: { kind: 'focus_services', label: '看缺槽的服务' },
+  }
+}
+
+const productionWaveGuide = (stage, env) => {
+  if (!stageHasEarlyPhases(stage)) return null
+  const missing = missingReleaseSlotGuide(stage, env)
+  if (missing) return missing
+  const phase = currentReleasePhase(stage)
+  const journey = stageJourneyHint(stage)
+  const rows = stageServiceRows(stage)
+  const openSessions = rows.filter(
+    (row) =>
+      row.session_id &&
+      row.session_status &&
+      row.session_status !== 'completed' &&
+      !isSessionPostRollbackFace(row.session_status),
+  )
+  const blocking = pendingWaveRequiredTracks(stage)
+  const last = pathLastStage(stage)
+  if (phase === 'pre') {
+    if (openSessions.length) {
+      return {
+        title: `把「${env}」预发做完`,
+        desc: '开了会话不等于预发结束。进会话把预发跑完；全员结束且预发必选轨过了，才会进入灰度。',
+        steps: [
+          journey,
+          '未办结的服务点「看会话」',
+          blocking.length ? `回来跑「${stageTracksTitle(stage)}」` : '预发结束靠预发槽就绪，不必为凑数加检查',
+          '下一步是灰度：白名单验证，不切主流量',
+        ],
+        hint: '',
+        cta: { kind: 'focus_services', label: '去未办结的会话' },
+      }
+    }
+    if (blocking.length) {
+      return {
+        title: `先完成「${stageTracksTitle(stage)}」`,
+        desc: '预发必选检查没过，不能进入灰度。',
+        steps: [journey, '在下方验证轨点「开始检查」或「再检查一次」'],
+        hint: '',
+        cta: { kind: 'focus_tracks', label: '去验证轨' },
+      }
+    }
+    return {
+      title: `开始「${env}」预发`,
+      desc: '版本已就绪。在服务行点「去发布」，同一条会话先直发到预发槽，不接主流量。',
+      steps: [journey, '在服务行点「去发布」', '进会话把预发跑完', '全员预发结束后进入灰度（白名单，不切主流量）'],
+      hint: '正式方式和全链路要等进入正式之后。',
+      cta: { kind: 'focus_services', label: '去发布' },
+    }
+  }
+  if (phase === 'gray') {
+    return {
+      title: `做「${env}」灰度`,
+      desc: '在会话里写白名单，打已经初始化好的灰度槽。这一步不切主流量。',
+      steps: [
+        journey,
+        openSessions.length ? '未办结的服务点「看会话」继续灰度' : '在服务行点「去发布」或「看会话」进入灰度',
+        blocking.length ? `灰度必选轨在「${stageTracksTitle(stage)}」` : '灰度结束后进入正式，再选发布方式',
+      ],
+      hint: '',
+      cta: { kind: 'focus_services', label: openSessions.length ? '去未办结的会话' : '去成员进度' },
+    }
+  }
+  const needFormalType = rows.some(
+    (row) => row.release_phase === 'formal' && row.session_id && !row.session_type,
+  )
+  if (needFormalType) {
+    return {
+      title: `为「${env}」选择正式方式`,
+      desc: '预发和灰度已经走过。正式阶段要选直发、金丝雀、蓝绿或逐台；多个服务也可走全链路。',
+      steps: [journey, '在服务行点「选择正式方式」', '切主流量直到会话办结', last ? '回到本页点「验证」，再「通过」后关单' : '回到本页点「验证」→「通过并推进」'],
+      hint: '',
+      cta: { kind: 'focus_services', label: '去选正式方式' },
+    }
+  }
+  if (openSessions.length) {
+    return {
+      title: `把「${env}」正式切流做完`,
+      desc: '正式才切主流量。开了会话不等于办结，进会话放到结束线。',
+      steps: [
+        journey,
+        '未办结的服务点「看会话」继续切流',
+        last ? '全部办结后回到本页点「验证」，再「通过」后关单' : '全部办结后点「验证」→「通过并推进」',
+      ],
+      hint: '',
+      cta: { kind: 'focus_services', label: '去未办结的会话' },
+    }
+  }
+  return null
+}
 
 const stageHasEarlyPhases = (stage) => {
   const phases = (stage?.required_phases || []).map((item) => String(item).toLowerCase())
   return phases.includes('pre') || phases.includes('gray')
 }
 
-const trackRunPhase = (stage, track) => activePhaseOf(stage)?.phase || trackPurpose(track)
+const trackRunPhase = (stage, track) => currentReleasePhase(stage) || trackPurpose(track)
 
 const trackPurpose = (track) => {
   const step = String(track?.step || '').toLowerCase()
@@ -2512,21 +2797,18 @@ const purposeNotReady = (row, purpose) => {
   const label = applicationReleasePhaseLabel(purpose)
   if (current !== purpose) return `还有服务没到${label}，验证先不跑`
   if (purpose === 'pre' && !(Number(row.phase_deploy_count) > 0)) return '预发槽还没就绪，验证先不跑'
-  if (purpose === 'gray' && !row.whitelist_applied) return '规则还没生效，或临时槽入口不可达。灰度验证先不跑'
+  if (purpose === 'gray' && !row.whitelist_applied) return '规则还没生效，或灰度槽入口不可达。灰度验证先不跑'
+  if (purpose === 'formal' && !row.live_aligned && row.session_status !== 'completed') {
+    return '主流量还不是本场版本，正式验证先不跑'
+  }
   return ''
 }
 
 const trackRunBlock = (stage, track) => {
   if (stage?.status === 'passed') return '这个环境已经通过，不能再跑验证'
-  const ph = activePhaseOf(stage)
-  if (ph) {
-    return ph.status === 'verified'
-      ? ''
-      : `等${applicationReleasePhaseLabel(ph.phase)}发布完成后再跑`
-  }
   const phases = (stage?.required_phases || []).map((item) => String(item).toLowerCase())
   const purpose = trackPurpose(track)
-  if (!phases.length || purpose === 'formal') {
+  if (!phases.length) {
     return stage?.status === 'verified' ? '' : '等本环境发布完成后再跑'
   }
   return stageServiceRows(stage).map((row) => purposeNotReady(row, purpose)).find(Boolean) || ''
@@ -2637,6 +2919,16 @@ const stageServiceRows = (stage) => {
         ? exec.program_session_type
         : (exec?.session_type || ''))
       : ''
+    const phaseNow = String(exec?.release_phase || '').toLowerCase()
+    const formalFace =
+      phaseNow === 'formal' ||
+      (exec?.finished_phases || []).some((item) => String(item).toLowerCase() === 'formal')
+    const formalSessionType =
+      currentRound && formalFace
+        ? ((exec?.program_id && exec?.program_session_type)
+          ? exec.program_session_type
+          : (exec?.formal_session_type || ''))
+        : ''
     const sessionStatus = currentRound ? rawSessionStatus : ''
     const displaySessionId = currentRound ? sessionId : ''
     const programId = currentRound ? (exec?.program_id || '') : ''
@@ -2688,7 +2980,7 @@ const stageServiceRows = (stage) => {
       nextHint = '正在按基线回滚，点「看会话」观察'
     } else if (remObserve && remStatus === 'pending') {
       nextHint = '待按基线回滚，点行操作「回滚」'
-    } else if (phaseMember?.block_reason) nextHint = phaseMember.block_reason
+    } else if (phaseMember?.block_reason) nextHint = humanizeMemberBlock(phaseMember.block_reason)
     else if (!bound) nextHint = '本行可点「绑定制品」'
     else if (!displaySessionId && (activePhaseOf(stage)?.execution_ref?.release_program_id || (!(stage?.phases || []).length && stage?.execution_ref?.release_program_id))) nextHint = '这一阶段已走全链路，不要再单独去发布'
     else if (!displaySessionId && artifactOnLive) nextHint = '线上已是这一版，不必再发'
@@ -2712,7 +3004,7 @@ const stageServiceRows = (stage) => {
       if (next && nextStageLineageMissingCount(stage, next) > 0) {
         nextHint = '下一环境尚未登记本单同源制品，先点「晋升制品」'
       } else {
-        nextHint = '已验证，可用阶段「通过并推进」'
+        nextHint = pathLastStage(stage) ? '已验证，点「通过」后再关单' : '已验证，可用阶段「通过并推进」'
       }
     }
     else if (stage?.status === 'passed') nextHint = '本环境已通过'
@@ -2729,10 +3021,19 @@ const stageServiceRows = (stage) => {
       deploy_color: deployColor,
       live_aligned: artifactOnLive,
       serving_units: exec?.serving_units || [],
+      phase_deploys: resolvePhaseDeploys({
+        requiredPhases: stage?.required_phases,
+        phaseDeploys: exec?.phase_deploys,
+        liveAligned: artifactOnLive,
+        finishedPhases: exec?.finished_phases,
+        phaseDeployCount: exec?.phase_deploy_count,
+        releasePhase: exec?.release_phase,
+      }),
       lineage_label: lineageLabel,
       lineage_color: lineageColor,
       session_id: displaySessionId,
       session_type: sessionType,
+      formal_session_type: formalSessionType,
       session_status: sessionStatus,
       release_phase: exec?.release_phase || '',
       finished_phases: exec?.finished_phases || [],
@@ -2758,7 +3059,7 @@ const stageServiceRows = (stage) => {
       gate_label: gateLabel,
       gate_color: gateColor,
       gate_blocked: gateBlocked,
-      block_reason: phaseMember?.block_reason || '',
+      block_reason: humanizeMemberBlock(phaseMember?.block_reason || ''),
       next_hint: nextHint,
     }
   })
@@ -2819,6 +3120,18 @@ const serviceRowActionPlan = (stage, row) => {
     })
   }
   if (!remStageActive && canOpenServiceExecution(stage, row)) {
+    const missingSlots =
+      stageHasEarlyPhases(stage) && rowMissingRequiredSlots(stage, row.service_id).length > 0
+    if (missingSlots) {
+      all.push({
+        key: 'init_pre',
+        label: initSlotsActionLabel(stage),
+        perm: 'mdeploy.release:write',
+        loadingKey: `init_pre:${row.service_id}`,
+        blockReason: '',
+        run: () => doInitPreRelease(stage, row.service_id),
+      })
+    } else {
     const formalModeUnset = row.release_phase === 'formal' && row.session_id && !row.session_type
     const reopenBusy = !!row.session_id && !formalModeUnset && (stage.status === 'releasing' || stage.status === 'rolling_back')
     const postRb =
@@ -2840,6 +3153,7 @@ const serviceRowActionPlan = (stage, row) => {
         stageOpBlockReason(stage, 'open'),
       run: () => openExecModal(stage, row.service_id, reopenBusy || postRb ? { force: true } : {}),
     })
+    }
   }
   if (row.session_id && !(!row.rem_observe && isSessionPostRollbackFace(row.session_status))) {
     all.push({
@@ -2975,6 +3289,12 @@ const baselineArtifactTitle = (row) => {
   return parts.join(' · ')
 }
 const envLabel = (id) => envNameMap.value.get(id) || shortId(id)
+
+const tracksModalTitle = computed(() => {
+  const stage = (detail.value?.stages || []).find((s) => s.stage_key === tracksModal.stage_key)
+  if (!stage) return '配置验证轨'
+  return `配置「${envLabel(stage.environment_id || stage.stage_key)}」验证轨`
+})
 const serviceLabel = (id) => serviceNameMap.value.get(id) || shortId(id)
 
 const admissionColor = (v) => {
@@ -3017,9 +3337,9 @@ const executionOf = (stage) =>
 const envTypeOf = (stage) => envTypeMap.value.get(stage?.environment_id) || ''
 
 const unsetRolloutText = (stage) => {
-  const ph = activePhaseOf(stage)
-  if (ph?.phase === 'pre') return '未开。预发只走直发，请在下方服务行点「去发布」。'
-  if (ph?.phase === 'gray') return '未开。灰度打候选，不切主流量。请在下方服务行各自发布。'
+  const ph = currentReleasePhase(stage)
+  if (ph === 'pre') return '未开。预发只走直发，请在下方服务行点「去发布」。'
+  if (ph === 'gray') return '未开。灰度打候选，不切主流量。请在下方服务行各自发布。'
   if (fullLinkBeforeFormal(stage)) {
     return '未开。先在服务行去发布。预发和灰度在同一条会话里走完，正式阶段再选方式；全链路也留到正式。'
   }
@@ -3041,10 +3361,10 @@ const fullLinkButtonType = (stage) => (envTypeOf(stage) === 'prod' ? 'primary' :
 const showFullLinkChoice = (stage) => {
   if (rolloutOf(stage).kind !== 'unset') return false
   if ((detail.value?.members || []).length < 2) return false
-  const ph = activePhaseOf(stage)
-  if (ph?.phase === 'pre') return false
-  if (ph) return !stageInactiveReason(stage)
-  if (stage?.status !== 'ready') return false
+  const ph = currentReleasePhase(stage)
+  if (ph === 'pre' || ph === 'gray') return false
+  if (fullLinkBeforeFormal(stage)) return false
+  if (stage?.status !== 'ready' && stage?.status !== 'releasing' && stage?.status !== 'verified') return false
   if (stageInactiveReason(stage)) return false
   return true
 }
@@ -3333,13 +3653,14 @@ const openTracksModal = (stage) => {
   tracksModal.stage_key = stage.stage_key
   tracksModal.purposes = trackPurposeList(stage)
   tracksModal.multi = stageHasEarlyPhases(stage)
-  tracksModal.rows = tracksOf(stage).map((track) => ({
+  const previous = tracksOf(stage)
+  tracksModal.rows = previous.map((track) => ({
     step: trackPurpose(track),
     track_key: track.track_key,
     required: !!track.required,
   }))
-  tracksModal.selectedKeys = tracksOf(stage).map((t) => t.track_key)
-  tracksModal.requiredKeys = tracksOf(stage)
+  tracksModal.selectedKeys = previous.map((t) => t.track_key)
+  tracksModal.requiredKeys = previous
     .filter((t) => t.required)
     .map((t) => t.track_key)
   tracksModal.visible = true
@@ -3388,7 +3709,7 @@ const saveTracksModal = () =>
     await API.mdeploy.ApplicationReleaseSetTracks(
       detail.value.id,
       tracksModal.stage_key,
-      { tracks, phase: activePhaseOf(stage)?.phase },
+      { tracks },
     )
     tracksModal.visible = false
     await loadDetail()
@@ -3427,6 +3748,59 @@ const trackIsMultiRun = (track) => trackRunEntries(track).length > 1
 const soleTrackRun = (track) => {
   const runs = trackRunEntries(track)
   return runs.length === 1 ? runs[0] : null
+}
+
+const trackReportCoverage = (track) => {
+  const items = trackRunEntries(track)
+  const runnable = items.filter((item) => item.status !== 'noted')
+  const withReport = runnable.filter((item) => item.rawRef).length
+  return { withReport, runnable: runnable.length, total: items.length }
+}
+
+const trackReportLinkLabel = (track) => {
+  const { withReport, runnable } = trackReportCoverage(track)
+  if (!runnable) return '查看结果'
+  if (withReport === runnable) return `查看结果 · 报告齐备`
+  return `查看结果 · ${withReport}/${runnable} 有报告`
+}
+
+const trackNoReportShort = (item) => {
+  if (item?.note === '验证没有跑完') return '未完成'
+  if (item?.note === '跑完了，但没有本阶段的成功证据') return '报告同步中'
+  return '暂无报告'
+}
+
+const trackNoReportReason = (item) => {
+  if (item?.note === '验证没有跑完') return '这次检查没有跑完（排队超时或中途失败），所以还没有报告。可点「再检查一次」。'
+  if (item?.note === '跑完了，但没有本阶段的成功证据') return '检查已结束，报告可能还在同步；刷新后仍没有，再点「再检查一次」。'
+  if (item?.note) return item.note
+  return '这次检查没有留下报告。打开「运行日志」确认检查命令是否写出了报告文件。'
+}
+
+const trackOverview = (stage) => {
+  const tracks = displayTracksOf(stage)
+  let passed = 0
+  let blocking = 0
+  let running = 0
+  let withReport = 0
+  let runnable = 0
+  for (const track of tracks) {
+    if (track.status === 'passed' || track.status === 'skipped') passed += 1
+    if (track.required && track.status !== 'passed' && track.status !== 'skipped') blocking += 1
+    running += runningTrackRuns(track).length
+    const cov = trackReportCoverage(track)
+    withReport += cov.withReport
+    runnable += cov.runnable
+  }
+  const reportOk = runnable > 0 && withReport === runnable
+  return {
+    total: tracks.length,
+    passed,
+    blocking,
+    running,
+    reportText: runnable ? `${withReport}/${runnable}` : '—',
+    reportColor: !runnable ? 'gray' : reportOk ? 'green' : withReport ? 'orangered' : 'red',
+  }
 }
 
 const trackCanRerun = (stage, track) =>
@@ -3487,7 +3861,7 @@ const trackFactText = (track) => {
   push(track?.note || '')
   for (const item of trackRunEntries(track)) {
     if (item.status === 'running') continue
-    if (item.status === 'noted') push(item.note || '无入口')
+    if (item.status === 'noted') push(item.note || '暂无入口')
     else if (item.note === '已取消' || item.status === 'failed') push(item.note)
   }
   return parts.join(' · ')
@@ -3527,7 +3901,7 @@ const trackActionPlan = (stage, track) => {
   if (trackCanRerun(stage, track)) {
     primary.push({
       key: 'rerun',
-      label: '重新运行',
+      label: '再检查一次',
       disabled: !!block,
       reason: block,
       run: () => runTrack(stage, track, true),
@@ -3535,7 +3909,7 @@ const trackActionPlan = (stage, track) => {
   } else if (canDecideTracks(stage) && (track.status === 'pending' || track.status === 'failed')) {
     const runAct = {
       key: 'run',
-      label: '运行',
+      label: '开始检查',
       disabled: !!block,
       reason: block,
       run: () => runTrack(stage, track),
@@ -3560,10 +3934,10 @@ const runningTrackRuns = (track) => trackRunEntries(track).filter((item) => item
 
 const trackRunStatusLabel = (status, note) => {
   if (note === '已取消') return '已取消'
-  if (status === 'running') return '正在跑'
-  if (status === 'noted') return '无入口'
+  if (status === 'running') return '检查中'
+  if (status === 'noted') return '暂无入口'
   if (status === 'passed') return '已通过'
-  if (status === 'failed') return '失败'
+  if (status === 'failed') return '未通过'
   return applicationReleaseTrackStatusLabel(status)
 }
 
@@ -3575,13 +3949,35 @@ const trackRunStatusColor = (status, note) => {
 
 const trackReportItems = computed(() => trackRunEntries(trackReport.value?.track))
 
+const trackReportStats = computed(() => {
+  const items = trackReportItems.value
+  let passed = 0
+  let failed = 0
+  let withReport = 0
+  let runnable = 0
+  for (const item of items) {
+    if (item.status === 'noted') continue
+    runnable += 1
+    if (item.rawRef) withReport += 1
+    if (item.status === 'passed') passed += 1
+    else if (item.status === 'failed') failed += 1
+  }
+  return {
+    passed,
+    failed,
+    withReport,
+    runnable,
+    reportColor: !runnable ? 'gray' : withReport === runnable ? 'green' : withReport ? 'orangered' : 'red',
+  }
+})
+
 const trackReportVisible = ref(false)
 const trackReport = ref(null)
 
 const trackReportTitle = computed(() => {
   const track = trackReport.value?.track
   const label = track?.label || applicationReleaseTrackKeyLabel(track?.track_key)
-  return label ? `${label}的各次运行` : '各次运行'
+  return label ? `${label} · 各服务结果` : '各服务检查结果'
 })
 
 const openTrackReport = (stage, track) => {
@@ -3601,10 +3997,10 @@ const cancelTrackRun = (item) => {
   if (!item?.pipelineTaskId) return
   const name = item.service_label || '这一条'
   Modal.confirm({
-    title: `取消「${name}」这次验证？`,
-    content: '取消后可以再跑这一条。其他服务不受影响。',
+    title: `取消「${name}」这次检查？`,
+    content: '取消后可以再检查这一条。其他服务不受影响。',
     onOk: () => withAct(async () => {
-      await API.flow.CancelTask(item.pipelineTaskId, { reason: '取消这次验证' })
+      await API.flow.CancelTask(item.pipelineTaskId, { reason: '取消这次检查' })
       await loadDetail({ quiet: true })
       Message.success(`已取消 ${name}`)
     }),
@@ -3616,8 +4012,8 @@ const rerunTrackSubject = (item) => {
   if (!current?.stage || !current?.track || !item?.subject) return
   const name = item.service_label || '这一条'
   Modal.confirm({
-    title: `重新跑「${name}」？`,
-    content: '只新开这一条的插件任务。其他服务这次的结果还在。',
+    title: `再检查一次「${name}」？`,
+    content: '只重新检查这一个服务。其他服务本次结果保留不变。',
     onOk: () => withAct(async () => {
       await API.mdeploy.ApplicationReleaseRunTrack(
         detail.value.id,
@@ -3648,16 +4044,16 @@ const askTrackReport = () => {
       stage_key: current.stage?.stage_key || '',
       pipeline_task_ids: taskIds.join(','),
     },
-    preset_prompt: '看这次验证的 Job 执行日志：哪一步没过，日志里的原因是什么，要改哪里再跑',
+    preset_prompt: '看这次质量检查的运行日志：哪一步没过，日志里的原因是什么，要改哪里再检查',
   })
 }
 
 const runningSummary = (track) => {
   const running = runningTrackRuns(track)
   const names = running.map((item) => item.service_label).filter(Boolean)
-  if (!names.length) return `${running.length} 个正在跑`
-  if (names.length <= 3) return `${names.join('、')}正在跑`
-  return `${names.slice(0, 2).join('、')}等 ${names.length} 个正在跑`
+  if (!names.length) return `${running.length} 个检查中`
+  if (names.length <= 3) return `${names.join('、')}检查中`
+  return `${names.slice(0, 2).join('、')}等 ${names.length} 个检查中`
 }
 
 const openTrackReportFile = async (item) => {
@@ -3669,14 +4065,14 @@ const openTrackReportFile = async (item) => {
   }
   const releaseId = detail.value?.id
   if (!releaseId || !item.pipelineTaskId) {
-    Message.warning('这次运行没有可打开的报告文件')
+    Message.warning('这次检查还没有可打开的报告')
     return
   }
   await withAct(async () => {
     const out = await API.mdeploy.ApplicationReleaseTrackReportFile(releaseId, item.pipelineTaskId)
     const url = out?.url || out?.data?.url
     if (!url) {
-      Message.warning('这次运行没有可打开的报告文件')
+      Message.warning('这次检查还没有可打开的报告')
       return
     }
     window.open(url, '_blank', 'noopener')
@@ -3686,10 +4082,10 @@ const openTrackReportFile = async (item) => {
 const runTrack = (stage, track, rerun = false) => {
   const label = track.label || applicationReleaseTrackKeyLabel(track.track_key)
   Modal.confirm({
-    title: rerun ? `重新运行验证轨「${label}」？` : `运行验证轨「${label}」？`,
+    title: rerun ? `再检查一次「${label}」？` : `开始检查「${label}」？`,
     content: rerun
-      ? '再跑一次套件。命令和响应写在插件运行日志里，报告会换成这一次的结果。'
-      : '按套件位置克隆仓库，只执行仓库里的命令。报告写在这一阶段上。没配位置的成员记为无入口。',
+      ? '会对相关服务再跑一轮检查。过程写在运行日志里，报告会更新为这一次的结果。'
+      : '按各服务配置的检查命令执行。完成后可在「查看结果」里打开报告；没有检查入口的服务会标为「暂无入口」。',
     onOk: () =>
       withAct(async () => {
         await API.mdeploy.ApplicationReleaseRunTrack(
@@ -3717,11 +4113,11 @@ const decideTrack = (stage, track, status) => {
   const statusText =
     status === 'passed' ? '通过' : status === 'skipped' ? '跳过' : '失败'
   Modal.confirm({
-    title: `标记验证轨「${label}」为${statusText}？`,
+    title: `把「${label}」记为${statusText}？`,
     content:
       status === 'failed'
-        ? '失败不会自动打回阶段；请按需打回或重新决裁。'
-        : '决裁后可影响「通过并推进」门禁。',
+        ? '记为失败不会自动打回环境；需要的话再手动打回或改结论。'
+        : '人工改结论后，会按新结果判断能不能进入下一环境。',
     onOk: () =>
       withAct(async () => {
         await API.mdeploy.ApplicationReleaseDecideTrack(
@@ -3829,7 +4225,9 @@ const stageInactiveReason = (stage) => {
   return ''
 }
 
-/** 阶段级去发布：每个成员都被 CD 硬拦时，用同一句原因停住，避免开出没有单元的会话。 */
+/** 阶段级去发布：每个成员都被 CD 硬拦时，用同一句原因停住，避免开出没有单元的会话。
+ * 缺预发/灰度槽按行处理（初始化发布槽 / 去发布），不要用「还差 N 个」锁住已经齐槽的服务。
+ * A/B、蓝绿是正式槽，不能当成缺了多个预发槽。 */
 const stageCdOpenBlock = (stage) => {
   const members = detail.value?.members || []
   if (!stage || !members.length) return ''
@@ -3876,8 +4274,10 @@ const stageOpBlockReason = (stage, op) => {
     case 'open':
     case 'open_full_link': {
       if (phaseOpenBlock(stage)) return phaseOpenBlock(stage)
-      if (op === 'open_full_link' && activePhaseOf(stage)?.phase === 'pre') {
-        return '预发只走直发，不走开全链路'
+      if (op === 'open_full_link' && (currentReleasePhase(stage) === 'pre' || currentReleasePhase(stage) === 'gray')) {
+        return currentReleasePhase(stage) === 'pre'
+          ? '预发只走直发，不走开全链路'
+          : '灰度不走开全链路。全链路只在正式阶段'
       }
       if (op === 'open_full_link' && fullLinkBeforeFormal(stage)) {
         return '全链路只在正式阶段。请先在各自会话里走完预发和灰度'
@@ -4009,10 +4409,10 @@ const stageActionPlan = (stage) => {
       const needPromote = next && nextStageLineageMissingCount(stage, next) > 0
       if (needPromote) {
         push({ op: 'promote', label: '晋升制品', type: 'primary' })
-        push({ op: 'pass', label: '通过并推进' })
+        push({ op: 'pass', label: passActionLabel(stage) })
       } else {
-        push({ op: 'pass', label: '通过并推进', type: 'primary' })
-        push({ op: 'promote', label: '晋升制品' })
+        push({ op: 'pass', label: passActionLabel(stage), type: 'primary' })
+        if (next) push({ op: 'promote', label: '晋升制品' })
       }
       if (stage.baseline?.captured_at) {
         push({ op: 'remediation', label: '回上一版', status: 'warning' })
@@ -4102,7 +4502,7 @@ const startBlockReason = computed(() => {
   return ''
 })
 
-const nextStepGuide = computed(() => {
+const nextStepGuideRaw = computed(() => {
   const d = detail.value
   if (!d) return null
   if (d.status === 'draft') {
@@ -4181,6 +4581,8 @@ const nextStepGuide = computed(() => {
       }
     }
     if (stage.status === 'ready' || stage.status === 'pending') {
+      const wave = productionWaveGuide(stage, env)
+      if (wave) return wave
       const cdBlock = stageCdOpenBlock(stage)
       if (cdBlock) {
         return {
@@ -4206,9 +4608,13 @@ const nextStepGuide = computed(() => {
           desc: '本单绑定版本与线上一致，不必为凑数再开会话。确认运行正常后直接验证；配置有变可在行「更多」里强制再发。',
           steps: [
             '本页点「验证」',
-            '若还有下一环境：先「晋升制品」再「通过并推进」',
+            pathLastStage(stage)
+              ? '这是路径最后一站，验证后点「通过」，再关单'
+              : '若还有下一环境：先「晋升制品」再「通过并推进」',
           ],
-          hint: '发布计数认「已对齐」；验证轨仍按规则完成。',
+          hint: pathLastStage(stage)
+            ? '发布计数认「已对齐」；验证轨仍按规则完成。'
+            : '发布计数认「已对齐」；验证轨仍按规则完成。',
           cta: {
             kind: 'stage_op',
             op: 'verify',
@@ -4219,22 +4625,58 @@ const nextStepGuide = computed(() => {
         }
       }
       const beforeFormal = fullLinkBeforeFormal(stage)
+      const kind = envTypeOf(stage)
+      if (kind === 'test' || kind === 'integration') {
+        return {
+          title: `开始把服务发到「${env}」`,
+          desc: pathLastStage(stage)
+            ? '测试环境走正式发布，不必预发和灰度。发完后跑本环境验证轨，再通过并关单。'
+            : '测试环境走正式发布，不必预发和灰度。发完后跑验证轨，再把同源制品晋升到下一环境。',
+          hint: '必选验证轨过了才能推进。',
+          cta: {
+            kind: 'stage_op',
+            op: 'open',
+            label: '去发布',
+            needsWrite: true,
+            blockReason: stageOpBlockReason(stage, 'open'),
+          },
+        }
+      }
+      if (kind === 'prod') {
+        return {
+          title: `开始「${env}」预发`,
+          desc: '生产要先走预发和灰度，再正式切流。点「初始化发布槽」一次把会话要用的预发、灰度补齐；正式槽沿用现有。',
+          hint: '缺槽的服务点「初始化发布槽」。齐了的可以先去发布。',
+          cta: {
+            kind: 'stage_op',
+            op: 'open',
+            label: '去发布',
+            needsWrite: true,
+            blockReason: stageOpBlockReason(stage, 'open'),
+          },
+        }
+      }
+      if (kind === 'dev' || kind === 'disaster' || !kind) {
+        return {
+          title: `开始把服务发到「${env}」`,
+          desc: pathLastStage(stage)
+            ? '开发联调通常各自直发，不必预发和灰度。发完确认即可通过并关单。'
+            : '开发联调通常各自直发。发完确认后通过并推进到下一环境。',
+          hint: '开发环境预填轨通常为空，不必为凑数跑生产级验证。',
+          cta: {
+            kind: 'stage_op',
+            op: 'open',
+            label: '去发布',
+            needsWrite: true,
+            blockReason: stageOpBlockReason(stage, 'open'),
+          },
+        }
+      }
       return {
         title: `开始把服务发到「${env}」`,
         desc: beforeFormal
           ? '版本已就绪。在服务行点「去发布」。预发和灰度走完后，正式阶段再选方式；多个服务一起走全链路也留到正式。'
           : '版本已就绪。各自发布在服务行点「去发布」；多个服务一起走时，在「发布方式」点「走全链路」。',
-        steps: beforeFormal
-          ? [
-              '在服务行点「去发布」，同一条会话先走预发和灰度',
-              '全体进入正式后，再选正式方式或走全链路',
-              '确认没问题后回到本页，点「验证」→「通过并推进」',
-            ]
-          : [
-              '在服务行点「去发布」确认档案后进入会话',
-              '在发布页完成部署与检查',
-              '确认没问题后回到本页，点「验证」→「通过并推进」',
-            ],
         hint: '',
         cta: {
           kind: 'stage_op',
@@ -4280,6 +4722,8 @@ const nextStepGuide = computed(() => {
       }
     }
     if (stage.status === 'releasing') {
+      const wave = productionWaveGuide(stage, env)
+      if (wave) return wave
       const p = stageProgress(stage)
       const leftover = p.total - p.completed
       if (leftover > 0) {
@@ -4296,13 +4740,13 @@ const nextStepGuide = computed(() => {
       }
       return {
         title: `确认「${env}」发布结果`,
-        desc: '本环境成员都已办结。确认运行正常后，在本页标记验证。',
-        steps: [
-          '回看各服务会话如需核对',
-          '本页点「验证」',
-          '若还有下一环境：先「晋升制品」再「通过并推进」',
-        ],
-        hint: '通过并推进不拷镜像；下一环境缺同源制品时会拦住。',
+        desc:
+          envTypeOf(stage) === 'test' || envTypeOf(stage) === 'integration'
+            ? '本环境成员都已办结。测试环境接着跑验证轨，再决定是否晋升。'
+            : '本环境成员都已办结。确认运行正常后，在本页标记验证。',
+        hint: pathLastStage(stage)
+          ? '没有下一环境，不要找晋升。'
+          : '通过并推进不拷镜像；下一环境缺同源制品时会拦住。',
         cta: {
           kind: 'stage_op',
           op: 'verify',
@@ -4313,6 +4757,23 @@ const nextStepGuide = computed(() => {
       }
     }
     if (stage.status === 'verified') {
+      const pendingRequired = pendingRequiredTracks(stage)
+      if (pendingRequired.length) {
+        const names = pendingRequired
+          .map((t) => t.label || applicationReleaseTrackKeyLabel(t.track_key))
+          .join('、')
+        const kind = envTypeOf(stage)
+        const trackTitle = stageTracksTitle(stage)
+        return {
+          title: `先完成「${trackTitle}」`,
+          desc:
+            kind === 'test' || kind === 'integration'
+              ? `测试环境靠验证轨拦住有问题的版本。还差：${names}。`
+              : `正式结束线到了，还要把必选检查跑完才能推进。还差：${names}。`,
+          hint: '必选轨通过或有权跳过之后，才能点通过。',
+          cta: { kind: 'focus_tracks', label: '去验证轨' },
+        }
+      }
       const unopened = membersNotDone(stage).length
       if (unopened) {
         return {
@@ -4349,19 +4810,37 @@ const nextStepGuide = computed(() => {
           secondaryCta: {
             kind: 'stage_op',
             op: 'pass',
-            label: '通过并推进',
+            label: passActionLabel(stage),
             needsWrite: true,
             blockReason: passBlockReason(stage),
           },
         }
       }
       const soak = passBlockReason(stage)
+      if (pathLastStage(stage)) {
+        return {
+          title: `通过「${env}」，然后关单`,
+          desc: soak || '这是路径最后一站，没有下一环境。点「通过」完成本环境，再点右上角「关单」。',
+          steps: soak
+            ? [soak, '条件满足后点「通过」', '再点「关单」']
+            : ['点「通过」', '点「关单」选择结果（成功 / 失败 / 终止 / 已回滚）'],
+          hint: '不要找「晋升到下一环境」。',
+          cta: {
+            kind: 'stage_op',
+            op: 'pass',
+            label: '通过',
+            needsWrite: true,
+            blockReason: soak || '',
+          },
+          secondaryCta: { kind: 'close', label: '关单', needsWrite: true },
+        }
+      }
       return {
         title: `通过「${env}」，继续往后发`,
-        desc: soak || '本环境已验证通过。点「通过并推进」后，会自动进入下一个环境（如果有）。',
+        desc: soak || '本环境已验证通过。点「通过并推进」后，会自动进入下一个环境。',
         steps: soak
           ? [soak, '条件满足后点「通过并推进」']
-          : ['点「通过并推进」，推进到下一环境或准备结束发版'],
+          : ['点「通过并推进」，推进到下一环境'],
         hint: '',
         cta: {
           kind: 'stage_op',
@@ -4437,7 +4916,22 @@ const stageCardScopeText = computed(() => {
   if (st === 'completed' || st === 'aborted' || st === 'failed') {
     return '本单已结束，可回看本环境记录。'
   }
-  return '在下方服务行：绑定制品 → 去发布；验证后有下一环境则先晋升再「通过并推进」'
+  const stage = selectedStage.value
+  if (!stage) {
+    return '在下方服务行完成当前环境的发布动作。'
+  }
+  const next = nextStageAfter(stage)
+  const journey = resolveReleaseEnvJourney({
+    ticketStatus: st || 'in_progress',
+    envKind: envTypeOf(stage),
+    hasEarlyPhases: stageHasEarlyPhases(stage),
+    isLast: pathLastStage(stage),
+    stageStatus: stage.status,
+    hasBindings: !!(stage.bindings || []).length,
+    pendingTracks: pendingRequiredTracks(stage).length,
+    needsPromote: !!(next && nextStageLineageMissingCount(stage, next) > 0),
+  })
+  return `本环境路径：${journey.steps.join(' → ')}。`
 })
 
 const pickHandoverDeployUnitId = () => {
@@ -4555,6 +5049,49 @@ const closedTicketGuide = (d) => {
   }
 }
 
+const doInitPreRelease = async (stage, serviceId) => {
+  const d = detail.value
+  if (!d || !stage?.stage_key) return
+  acting.value = true
+  if (serviceId) actingRowKey.value = `init_pre:${serviceId}`
+  try {
+    const resp = await API.mdeploy.ApplicationReleaseInitPreRelease(
+      d.id,
+      stage.stage_key,
+      serviceId ? { service_id: serviceId } : {},
+      { timeout: 30000 },
+    )
+    const body = Array.isArray(resp?.items) ? resp : (resp?.data || resp || {})
+    const items = body?.items || []
+    const created = Number(body?.created || 0)
+    const failed = Number(body?.failed || 0)
+    const existed = Number(body?.existed || 0)
+    const firstErr = items.find((x) => x.error)
+    const errHint = firstErr?.error
+      ? `${serviceLabel(firstErr.service_id)}：${firstErr.error}`
+      : ''
+    if (failed && !created) {
+      Message.error(errHint || '初始化发布槽失败')
+      return
+    }
+    if (failed) {
+      Message.warning(
+        `已建 ${created} 个槽，还有 ${failed} 项没建成。${errHint || '建成的可以去发布。'}`,
+      )
+    } else if (created) {
+      Message.success(`已初始化 ${created} 个槽。服务行可以「去发布」了。`)
+    } else {
+      Message.success(existed ? '会话要用的槽已经齐了' : '没有需要新建的槽')
+    }
+    await loadDetail()
+  } catch (e) {
+    Message.error(getApiExceptionPayload(e)?.message || e?.message || '初始化发布槽失败')
+  } finally {
+    acting.value = false
+    actingRowKey.value = ''
+  }
+}
+
 const runCta = (cta) => {
   if (!cta) return undefined
   switch (cta.kind) {
@@ -4566,6 +5103,23 @@ const runCta = (cta) => {
       const el = document.querySelector('.stage-services')
       el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
       return undefined
+    }
+    case 'focus_tracks': {
+      const el = document.querySelector('.stage-tracks')
+      el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      return undefined
+    }
+    case 'init_pre_release': {
+      const d = detail.value
+      const stage = (d?.stages || []).find((s) => s.stage_key === d.current_stage_key)
+      return doInitPreRelease(stage, cta.serviceId || '')
+    }
+    case 'create_pre_release': {
+      const query = cta.query || {}
+      return router.push({
+        name: 'DeployUnitCreateK8s',
+        query,
+      })
     }
     case 'focus_remediation': {
       const el = document.querySelector('.stage-services')
@@ -4631,38 +5185,11 @@ const unopenedBindings = (stage) =>
 // 有发布阶段时，办结记在阶段成员上，不在环境级 bindings.session_id。
 // 与后端 assertMembersReadyForPass 对齐：live 已是本单制品 / 会话已办结 / 阶段成员 done|有会话 → 不算「未去发布」。
 const membersNotDone = (stage) => {
-  const phases = Array.isArray(stage?.phases) ? stage.phases : []
-  if (!phases.length) return unopenedBindings(stage)
-  const members = detail.value?.members || []
-  const bindings = stage?.bindings || []
-  return members.filter((m) => {
-    const b = bindings.find((x) => x.service_id === m.service_id)
-    const want = String(b?.artifact_id || '').trim()
-    const live = String(b?.live_artifact_id || '').trim()
-    if (want && live && want === live) return false
-    const exec = memberExecOf(stage, m.service_id)
-    if (
-      exec?.session_status === 'completed' ||
-      exec?.session_verified ||
-      (exec?.session_id && !isSessionPostRollbackFace(exec?.session_status))
-    ) {
-      return false
-    }
-    return phases.some((ph) => {
-      const row = (ph.members || []).find((x) => x.service_id === m.service_id)
-      if (!row) return true
-      if (row.status === 'done') return false
-      if (String(row.session_id || '').trim()) return false
-      return true
-    })
-  })
+  return unopenedBindings(stage)
 }
 
 const pendingRequiredTracks = (stage) => {
-  const phases = Array.isArray(stage?.phases) ? stage.phases : []
-  const tracks = phases.length
-    ? phases.flatMap((p) => p.tracks || [])
-    : stage?.tracks || []
+  const tracks = (stage?.tracks || []).filter((track) => trackPurpose(track) === 'formal')
   return tracks.filter(
     (t) => t.required && t.status !== 'passed' && t.status !== 'skipped',
   )
@@ -4738,6 +5265,60 @@ const nextStageLineageMissingCount = (current, next) => {
   }
   return n
 }
+
+const nextStepGuide = computed(() => {
+  const raw = nextStepGuideRaw.value
+  if (!raw) return null
+  const d = detail.value
+  const stage =
+    d?.status === 'in_progress'
+      ? (d.stages || []).find((s) => s.stage_key === d.current_stage_key) || null
+      : null
+  const next = stage ? nextStageAfter(stage) : null
+  const rows = stage ? stageServiceRows(stage) : []
+  return decorateApplicationReleaseNextStep(raw, {
+    ticketStatus: d?.status || '',
+    envKind: stage ? envTypeOf(stage) : '',
+    hasEarlyPhases: stage ? stageHasEarlyPhases(stage) : false,
+    isLast: stage ? pathLastStage(stage) : true,
+    stageStatus: stage?.status || '',
+    hasBindings: !!(stage?.bindings || []).length,
+    admissionPending: stage?.admission === 'pending',
+    missingPreCount: stage ? missingReleaseSlotMembers(stage).length : 0,
+    wavePhase: stage ? currentReleasePhase(stage) : '',
+    hasOpenSessions: rows.some(
+      (row) =>
+        row.session_id &&
+        row.session_status &&
+        row.session_status !== 'completed' &&
+        !isSessionPostRollbackFace(row.session_status),
+    ),
+    pendingTracks: stage ? pendingRequiredTracks(stage).length : 0,
+    needsPromote: !!(next && nextStageLineageMissingCount(stage, next) > 0),
+  })
+})
+
+const selectedStagePathHint = computed(() => {
+  const stage = selectedStage.value
+  if (!stage) {
+    return '按环境顺序发布：上方点选环境（「焦点」= 当前正在发）。'
+  }
+  const next = nextStageAfter(stage)
+  const journey = resolveReleaseEnvJourney({
+    ticketStatus: detail.value?.status || 'in_progress',
+    envKind: envTypeOf(stage),
+    hasEarlyPhases: stageHasEarlyPhases(stage),
+    isLast: pathLastStage(stage),
+    stageStatus: stage.status,
+    hasBindings: !!(stage.bindings || []).length,
+    admissionPending: stage.admission === 'pending',
+    missingPreCount: missingReleaseSlotMembers(stage).length,
+    wavePhase: currentReleasePhase(stage),
+    pendingTracks: pendingRequiredTracks(stage).length,
+    needsPromote: !!(next && nextStageLineageMissingCount(stage, next) > 0),
+  })
+  return `按环境顺序发布：上方点选环境（「焦点」= 当前正在发）。本环境路径：${journey.steps.join(' → ')}。`
+})
 
 const loadNameMaps = async (rel) => {
   try {
@@ -5266,14 +5847,14 @@ const openExecModal = (stage, serviceId, opts = {}) => {
   const tableRow = stageServiceRows(stage).find((r) => r.service_id === prefer)
   const allowed = row?.allowed_session_types || []
   const ambiguous = (row?.blockers || []).some((b) => b?.code === 'session_type_ambiguous')
-  const activePh = activePhaseOf(stage)?.phase
+  const activePh = currentReleasePhase(stage)
   execModal.release_phase = activePh || ''
   execModal.need_session_pick = false
   execModal.session_type = ''
   if (activePh === 'gray') {
     execModal.rollout_label = '灰度阶段'
   } else if (activePh === 'pre') {
-    execModal.rollout_label = '直发'
+    execModal.rollout_label = '直发到预发槽'
     execModal.session_type = 'direct'
   } else if (ambiguous || allowed.length !== 1) {
     execModal.need_session_pick = true
@@ -5281,7 +5862,7 @@ const openExecModal = (stage, serviceId, opts = {}) => {
       execModal.session_type = 'direct'
       execModal.rollout_label = releaseSessionTypeLabel('direct')
     } else {
-      execModal.rollout_label = '请选择'
+      execModal.rollout_label = '请选择正式方式'
     }
   } else {
     execModal.session_type = allowed[0]
@@ -5406,8 +5987,10 @@ const doAdvance = (stage) => {
     return
   }
   Modal.confirm({
-    title: '标记阶段通过？',
-    content: `将 ${envLabel(stage.environment_id)} 标记为已通过并推进到下一环境。`,
+    title: pathLastStage(stage) ? '标记本环境通过？' : '标记阶段通过？',
+    content: pathLastStage(stage)
+      ? `将 ${envLabel(stage.environment_id)} 标记为已通过。这是路径最后一站，通过后请关单。`
+      : `将 ${envLabel(stage.environment_id)} 标记为已通过并推进到下一环境。`,
     // onBeforeOk：等请求完成再关弹窗。不要在弹窗关闭前改 detail，否则父级重绘会把 confirm 卡在进出场动画。
     onBeforeOk: async () => {
       acting.value = true
@@ -5727,56 +6310,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 2px;
 }
-.release-next-banner {
-  margin: 0 0 16px;
-  border-radius: 0;
-}
-.release-next-banner :deep(.arco-alert-body) {
-  flex: 1;
-  min-width: 0;
-}
-.release-next-banner-body {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.release-next-banner-kicker {
-  font-size: 12px;
-  color: var(--color-text-3);
-  letter-spacing: 0.02em;
-}
-.release-next-banner-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--color-text-1);
-  line-height: 1.4;
-}
-.release-next-banner-desc {
-  margin: 0;
-  font-size: 13px;
-  color: var(--color-text-2);
-  line-height: 1.55;
-}
-.release-next-banner-steps {
-  margin: 2px 0 0;
-  padding-left: 18px;
-  font-size: 13px;
-  color: var(--color-text-2);
-  line-height: 1.55;
-}
-.release-next-banner-hint {
-  margin: 0;
-  font-size: 12px;
-  color: var(--color-text-3);
-}
-.release-next-banner-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin-top: 6px;
-}
-.release-next-banner-block {
+.next-step-inline-block {
   font-size: 12px;
   color: rgb(var(--warning-6));
 }
@@ -6045,7 +6579,7 @@ onUnmounted(() => {
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 .stage-tracks-titles {
   display: flex;
@@ -6059,12 +6593,51 @@ onUnmounted(() => {
   gap: 4px;
 }
 .stage-tracks-title {
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 15px;
+  font-weight: 600;
   color: var(--color-text-1);
 }
 .stage-tracks-hint {
   font-size: 12px;
+  line-height: 1.5;
+}
+.stage-tracks-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.stage-tracks-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px 14px;
+  background: var(--color-bg-1);
+  border: 1px solid var(--color-border-2);
+}
+.stage-tracks-metric.is-highlight {
+  border-color: var(--color-border-2);
+}
+.stage-tracks-metric-value {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--color-text-1);
+  font-variant-numeric: tabular-nums;
+}
+.stage-tracks-metric-label {
+  font-size: 12px;
+  color: var(--color-text-3);
+}
+.stage-tracks-metric-status {
+  justify-content: center;
+}
+.stage-tracks-metric-status-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 .stage-tracks-empty {
   font-size: 12px;
@@ -6073,6 +6646,31 @@ onUnmounted(() => {
 .stage-track-table-wrap {
   overflow-x: auto;
   border: 1px solid var(--color-border-2);
+}
+.track-name-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.track-when-main {
+  font-variant-numeric: tabular-nums;
+}
+.track-fact {
+  margin-top: 2px;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.track-no-report {
+  cursor: help;
+  border-bottom: 1px dashed var(--color-border-3);
+}
+@media (max-width: 960px) {
+  .stage-tracks-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .stage-track-table {
   width: 100%;
@@ -6208,14 +6806,23 @@ onUnmounted(() => {
 }
 .track-report-toolbar {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 12px;
 }
+.track-report-toolbar-main {
+  flex: 1;
+  min-width: 0;
+}
 .track-report-toolbar .track-report-note {
   margin: 0;
-  flex: 1;
+}
+.track-report-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
 }
 .track-report-file {
   margin: 8px 0 0;
@@ -6478,8 +7085,9 @@ onUnmounted(() => {
   min-width: 120px;
 }
 .stage-service-table .col-artifact {
-  min-width: 132px;
-  white-space: nowrap;
+  min-width: 168px;
+  max-width: 260px;
+  white-space: normal;
 }
 .stage-service-table .col-serving {
   min-width: 148px;

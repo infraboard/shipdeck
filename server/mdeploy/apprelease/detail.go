@@ -51,6 +51,7 @@ type MemberExecutionView struct {
 	ReleasePhase       string   `json:"release_phase,omitempty"`
 	SessionId          string   `json:"session_id,omitempty"`
 	SessionType        string   `json:"session_type,omitempty"`
+	FormalSessionType  string   `json:"formal_session_type,omitempty"`
 	SessionStatus      string   `json:"session_status,omitempty"`
 	SessionVerified    bool     `json:"session_verified,omitempty"`
 	PhaseHint          string   `json:"phase_hint,omitempty"`
@@ -66,6 +67,17 @@ type MemberExecutionView struct {
 	RollbackDeployId   string   `json:"rollback_deploy_id,omitempty"`
 	// ServingUnits 本环境正式槽部署单元与是否接流（读时水合，对账用）
 	ServingUnits []ServingUnitView `json:"serving_units,omitempty"`
+	// PhaseDeploys 绑定制品在本环境 required_phases 各槽是否已落地（读时水合）
+	PhaseDeploys []PhaseDeployView `json:"phase_deploys,omitempty"`
+}
+
+// PhaseDeployView 某一会话阶段槽上，本单制品有没有部署。
+type PhaseDeployView struct {
+	Phase          string `json:"phase"`
+	Aligned        bool   `json:"aligned"`
+	Unknown        bool   `json:"unknown,omitempty"`
+	MissingSlot    bool   `json:"missing_slot,omitempty"`
+	LiveArtifactId string `json:"live_artifact_id,omitempty"`
 }
 
 // ServingUnitView 成员行「部署单元 / 接流」摘要。
@@ -81,6 +93,7 @@ type ServingUnitView struct {
 // SessionExecSnap Describe 会话后抽出的成员行字段。
 type SessionExecSnap struct {
 	Type             string
+	FormalType       string
 	Status           string
 	Verified         bool
 	PhaseHint        string
@@ -168,6 +181,7 @@ func fillMemberExecution(view *MemberExecutionView, sessions map[string]SessionE
 	if view.SessionId != "" {
 		if snap, ok := sessions[view.SessionId]; ok {
 			view.SessionType = snap.Type
+			view.FormalSessionType = snap.FormalType
 			view.SessionStatus = snap.Status
 			view.SessionVerified = snap.Verified
 			view.PhaseHint = snap.PhaseHint

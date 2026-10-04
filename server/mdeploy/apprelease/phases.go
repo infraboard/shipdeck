@@ -126,6 +126,102 @@ func FindReleasePhase(stage *ReleaseStage, phase string) *ReleasePhase {
 	return nil
 }
 
+// FlattenLegacyPhases 把环境卡上的旧 phases[] 摊进 required_phases、bindings、tracks，然后删掉分块。
+// 预发/灰度/正式只作为会话阶段，不再是发版单上的第二轴。
+func FlattenLegacyPhases(stage *ReleaseStage) bool {
+	if stage == nil || len(stage.Phases) == 0 {
+		return false
+	}
+	keys := make([]string, 0, len(stage.Phases))
+	for _, ph := range stage.Phases {
+		keys = append(keys, ph.Phase)
+	}
+	if len(stage.RequiredPhases) == 0 {
+		if norm, err := NormalizeReleasePhases(keys, false); err == nil {
+			stage.RequiredPhases = norm
+		}
+	}
+	seenTrack := map[string]struct{}{}
+	for _, t := range stage.Tracks {
+		seenTrack[trackIdentity(t)] = struct{}{}
+	}
+	for _, ph := range stage.Phases {
+		for _, t := range ph.Tracks {
+			if strings.TrimSpace(string(t.Step)) == "" {
+				t.Step = TRACK_STEP(strings.ToLower(strings.TrimSpace(ph.Phase)))
+			}
+			id := trackIdentity(t)
+			if _, ok := seenTrack[id]; ok {
+				continue
+			}
+			seenTrack[id] = struct{}{}
+			stage.Tracks = append(stage.Tracks, t)
+		}
+	}
+	if stage.ExecutionRef == nil {
+		if cur := CurrentReleasePhase(stage); cur != nil && cur.ExecutionRef != nil {
+			stage.ExecutionRef = cur.ExecutionRef
+		} else {
+			for i := range stage.Phases {
+				if stage.Phases[i].ExecutionRef != nil {
+					stage.ExecutionRef = stage.Phases[i].ExecutionRef
+					break
+				}
+			}
+		}
+	}
+	bySvc := map[string]int{}
+	for i := range stage.Bindings {
+		svc := strings.TrimSpace(stage.Bindings[i].ServiceId)
+		if svc != "" {
+			bySvc[svc] = i
+		}
+	}
+	for _, ph := range stage.Phases {
+		for _, m := range ph.Members {
+			svc := strings.TrimSpace(m.ServiceId)
+			if svc == "" {
+				continue
+			}
+			idx, ok := bySvc[svc]
+			if !ok {
+				stage.Bindings = append(stage.Bindings, ServiceBinding{
+					ServiceId:    svc,
+					DeployUnitId: strings.TrimSpace(m.DeployUnitId),
+					SessionId:    strings.TrimSpace(m.SessionId),
+				})
+				bySvc[svc] = len(stage.Bindings) - 1
+				continue
+			}
+			if strings.TrimSpace(stage.Bindings[idx].SessionId) == "" && strings.TrimSpace(m.SessionId) != "" {
+				stage.Bindings[idx].SessionId = m.SessionId
+			}
+			if strings.TrimSpace(stage.Bindings[idx].DeployUnitId) == "" && strings.TrimSpace(m.DeployUnitId) != "" {
+				stage.Bindings[idx].DeployUnitId = m.DeployUnitId
+			}
+		}
+	}
+	stage.Phases = nil
+	return true
+}
+
+func FlattenLegacyRelease(rel *ApplicationRelease) bool {
+	if rel == nil {
+		return false
+	}
+	changed := false
+	for i := range rel.Stages {
+		if FlattenLegacyPhases(&rel.Stages[i]) {
+			changed = true
+		}
+	}
+	return changed
+}
+
+func trackIdentity(t ReleaseStageTrack) string {
+	return strings.ToLower(strings.TrimSpace(t.TrackKey)) + "|" + strings.ToLower(strings.TrimSpace(string(t.Step)))
+}
+
 // ClosedReleaseRemediationError 已结束的发版单不再新开「回上一版」。
 // 进行中可以开。草稿还没发布。已经开始的补救不走这里，成员回滚和完成补救仍可收尾。
 func ClosedReleaseRemediationError(status RELEASE_STATUS) error {
@@ -162,8 +258,27 @@ func FormalPublishReady(sessionType string, weight int, activeSlot string) error
 	return nil
 }
 
+// ResolveOpenReleasePhase 新模型开会话时的当前阶段：同环境已有会话的波次优先，再看请求，再看 required_phases 第一步，默认正式。
+func ResolveOpenReleasePhase(legacyPhaseKey, requested, siblingWave string, required []string) string {
+	if key := strings.ToLower(strings.TrimSpace(legacyPhaseKey)); key != "" {
+		return key
+	}
+	if wave := strings.ToLower(strings.TrimSpace(siblingWave)); wave != "" {
+		return wave
+	}
+	if req := strings.ToLower(strings.TrimSpace(requested)); req != "" {
+		return req
+	}
+	for _, item := range required {
+		if key := strings.ToLower(strings.TrimSpace(item)); key != "" {
+			return key
+		}
+	}
+	return string(RELEASE_PHASE_FORMAL)
+}
+
 // SessionPurposeReady 这一阶段的部署结束线是否已经达到，验证可以打这一用途的入口。
-// 已经离开该阶段，或结束线已记下，视为达到。还停在这一阶段时：预发要有部署，灰度要规则已生效且临时槽入口可达。
+// 已经离开该阶段，或结束线已记下，视为达到。还停在这一阶段时：预发要有部署，灰度要规则已生效且灰度槽入口可达。
 func SessionPurposeReady(purpose, releasePhase string, finished []string, whitelistApplied bool, deployCount int) error {
 	purpose = strings.ToLower(strings.TrimSpace(purpose))
 	releasePhase = strings.ToLower(strings.TrimSpace(releasePhase))
@@ -256,6 +371,54 @@ func EarlierPhasesReady(stage *ReleaseStage, phase string) error {
 		}
 	}
 	return nil
+}
+
+// SessionPhasesForDisplay 成员表制品列按这些会话阶段展示「是否已部署」。
+// 开单抄下的 required_phases；空则只有正式（开发 / 测试默认）。正式一定出现。
+func SessionPhasesForDisplay(required []string) []string {
+	seen := map[string]struct{}{}
+	for _, item := range required {
+		key := strings.ToLower(strings.TrimSpace(item))
+		switch RELEASE_PHASE(key) {
+		case RELEASE_PHASE_PRE, RELEASE_PHASE_GRAY, RELEASE_PHASE_FORMAL:
+			seen[key] = struct{}{}
+		}
+	}
+	out := make([]string, 0, 3)
+	for _, key := range []string{string(RELEASE_PHASE_PRE), string(RELEASE_PHASE_GRAY), string(RELEASE_PHASE_FORMAL)} {
+		if _, ok := seen[key]; ok || key == string(RELEASE_PHASE_FORMAL) {
+			out = append(out, key)
+		}
+	}
+	return out
+}
+
+// PhaseDeployStates 绑定制品在本环境各会话阶段槽上的落地。槽用环境内预发 / 灰度 / 正式单元，不另造状态。
+func PhaseDeployStates(required []string, want string, liveByPhase map[string]string, slotPresent map[string]bool) []PhaseDeployView {
+	want = strings.TrimSpace(want)
+	phases := SessionPhasesForDisplay(required)
+	out := make([]PhaseDeployView, 0, len(phases))
+	for _, phase := range phases {
+		row := PhaseDeployView{Phase: phase}
+		present := slotPresent != nil && slotPresent[phase]
+		live := ""
+		if liveByPhase != nil {
+			live = strings.TrimSpace(liveByPhase[phase])
+		}
+		row.LiveArtifactId = live
+		if !present {
+			row.MissingSlot = true
+			out = append(out, row)
+			continue
+		}
+		if want != "" && live == want {
+			row.Aligned = true
+		} else if live == "" {
+			row.Unknown = true
+		}
+		out = append(out, row)
+	}
+	return out
 }
 
 // PhaseLabel 界面用词。

@@ -8,6 +8,15 @@ import (
 	"github.com/infraboard/mcube/v2/http/restful/response"
 )
 
+func (h *GatewayRestfulApiHandler) SyncAdmitRule(r *restful.Request, w *restful.Response) {
+	out, err := h.svc.SyncAdmitRule(r.Request.Context(), r.PathParameter("id"), r.PathParameter("rule_id"), viewerNS(r))
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
+}
+
 func (h *GatewayRestfulApiHandler) DescribeAdmitRule(r *restful.Request, w *restful.Response) {
 	view, err := h.svc.DescribeAdmitRule(r.Request.Context(), r.PathParameter("id"), r.PathParameter("rule_id"), viewerNS(r))
 	if err != nil {

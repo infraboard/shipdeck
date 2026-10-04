@@ -69,6 +69,13 @@ func TestPublishedRouteURI(t *testing.T) {
 	if got := PublishedRouteURI(ExposureSpec{}, "http://gw/"); got != "/*" {
 		t.Fatalf("root %s", got)
 	}
+	if got := PublishedRouteURI(ExposureSpec{PathPrefix: "/"}, "http://gw/"); got != "/*" {
+		t.Fatalf("slash prefix should be catch-all, got %s", got)
+	}
+	got, via := SelectGatewayCheck("http://127.0.0.1:9080/", PublishedRouteURI(ExposureSpec{PathPrefix: "/"}, "http://127.0.0.1:9080/"), "/healthz")
+	if got != "http://127.0.0.1:9080/version" || !via {
+		t.Fatalf("slash prefix check url=%s via=%v", got, via)
+	}
 }
 
 func TestExecuteGatewayCheckOK(t *testing.T) {
@@ -169,5 +176,28 @@ func TestGatewayCheckBlockReason(t *testing.T) {
 	}
 	if GatewayCheckBlockReason(&AccessView{URL: "http://gw/routes"}) != "" {
 		t.Fatal("url should be testable")
+	}
+	if GatewayCheckBlockReason(&AccessView{URL: "http://gw/", CheckBlocked: "预发还没有上游"}) == "" {
+		t.Fatal("check_blocked should disable button")
+	}
+}
+
+func TestApplyGatewayCheckURLAllowHost(t *testing.T) {
+	got, err := ApplyGatewayCheckURLAllowHost("http://127.0.0.1:19080/version", "/*", "http://pre.shop.xxx.com:19080/version", "pre.shop.xxx.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "http://127.0.0.1:19080/version" {
+		t.Fatalf("%s", got)
+	}
+}
+
+func TestAnnotateGatewayCheckPre(t *testing.T) {
+	pre := NewDeployUnit(*NewCreateDeployUnitSpec())
+	pre.ReleaseShape = SHAPE_PRE_RELEASE
+	out := GatewayCheckResult{StatusCode: 502, Message: "网关没有从该服务节点拿到正常响应"}
+	AnnotateGatewayCheck(pre, &out)
+	if !strings.Contains(out.Message, "预发独立入口") {
+		t.Fatalf("message=%s", out.Message)
 	}
 }

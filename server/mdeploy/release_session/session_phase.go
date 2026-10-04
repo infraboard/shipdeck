@@ -53,6 +53,19 @@ func PreSlotReady(sawSessionSuccess bool, unitArtifactID, wantArtifactID string)
 	return want != "" && want == strings.TrimSpace(unitArtifactID)
 }
 
+// SessionScopeIDs 创建会话时的范围：直发/逐台钉部署单元、不带泳道；金丝雀/蓝绿/灰度钉泳道、不带单元。
+// 预发阶段 SessionType=direct，但正式槽可能是 A/B（有 serving lane_id）。两者同时写入会被校验拒绝。
+func SessionScopeIDs(sessionType SESSION_TYPE, deployUnitID, laneID string) (unitID, outLane string) {
+	unitID = strings.TrimSpace(deployUnitID)
+	outLane = strings.TrimSpace(laneID)
+	switch sessionType {
+	case SESSION_DIRECT, SESSION_SEQUENTIAL:
+		return unitID, ""
+	default:
+		return "", outLane
+	}
+}
+
 // FormalModeChosen 正式方式是否已经选定。空和灰度都不算正式方式。
 func FormalModeChosen(formalType string) bool {
 	switch SESSION_TYPE(strings.TrimSpace(formalType)) {

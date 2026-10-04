@@ -208,7 +208,7 @@
               </div>
               <div class="version-hub-sep" aria-hidden="true">→</div>
               <div class="version-hub-col">
-                <div class="version-hub-label">线上运行</div>
+                <div class="version-hub-label">{{ liveVersionLabel }}</div>
                 <div class="version-hub-value">
                   <router-link
                     v-if="primaryLiveArtifactId"
@@ -370,7 +370,7 @@
                 v-if="session.session_type === 'gray' && session.progress?.ephemeral_gray_unit_id"
                 class="detail-field is-full"
               >
-                <div class="detail-field-label">临时灰度槽</div>
+                <div class="detail-field-label">灰度槽</div>
                 <div class="detail-field-value">
                   <router-link
                     class="primary-link"
@@ -381,7 +381,7 @@
                   >
                     {{ ephemeralUnitName || shortId(session.progress.ephemeral_gray_unit_id) }}
                   </router-link>
-                  <a-tag size="small" color="purple" style="margin-left: 8px">会话自动创建</a-tag>
+                  <a-tag size="small" color="purple" style="margin-left: 8px">已初始化</a-tag>
                 </div>
               </div>
               <div v-if="session.application_release_id" class="detail-field">
@@ -524,75 +524,28 @@
             />
           </section>
 
-          <section v-if="nextStepGuide" class="next-step-panel page-panel">
-            <a-alert :type="nextStepGuide.type" :show-icon="true">
-              <template #title>{{ nextStepGuide.title }}</template>
-              <div class="next-step-content">
-                <p class="next-step-desc">{{ nextStepGuide.description }}</p>
-                <p v-if="needsLiveSync" class="next-step-autosync muted">
-                  {{ liveSyncing ? '正在自动同步现场…' : '将自动同步现场（约每 5 秒）；「立即同步」为手动兜底' }}
-                </p>
-                <ol
-                  v-if="nextStepGuide.steps?.length"
-                  class="next-step-steps"
-                  aria-label="本场发布步骤"
-                >
-                  <li
-                    v-for="(step, idx) in nextStepGuide.steps"
-                    :key="`${idx}-${step}`"
-                    class="next-step-step"
-                    :class="{
-                      'is-current': idx === nextStepGuide.currentStep,
-                      'is-done': idx < nextStepGuide.currentStep,
-                    }"
-                  >
-                    <span class="next-step-step-idx">{{ idx + 1 }}</span>
-                    <span class="next-step-step-label">{{ step }}</span>
-                  </li>
-                </ol>
-                <div
-                  v-if="
-                    nextStepGuide.primaryLabel ||
-                    nextStepGuide.secondaryLabel ||
-                    nextStepGuide.tertiaryLabel ||
-                    nextStepGuide.quaternaryLabel
-                  "
-                  class="next-step-actions"
-                >
-                  <a-button type="primary" size="small" :loading="acting" @click="handleNextStepPrimary">
-                    {{ nextStepGuide.primaryLabel }}
-                  </a-button>
-                  <a-button
-                    v-if="nextStepGuide.secondaryLabel"
-                    type="outline"
-                    size="small"
-                    @click="handleNextStepSecondary"
-                  >
-                    {{ nextStepGuide.secondaryLabel }}
-                  </a-button>
-                  <a-button
-                    v-if="nextStepGuide.tertiaryLabel"
-                    type="outline"
-                    size="small"
-                    status="danger"
-                    :loading="acting"
-                    @click="handleNextStepTertiary"
-                  >
-                    {{ nextStepGuide.tertiaryLabel }}
-                  </a-button>
-                  <a-button
-                    v-if="nextStepGuide.quaternaryLabel"
-                    type="text"
-                    size="small"
-                    :loading="acting"
-                    @click="handleNextStepQuaternary"
-                  >
-                    {{ nextStepGuide.quaternaryLabel }}
-                  </a-button>
-                </div>
-              </div>
-            </a-alert>
-          </section>
+          <NextStepPanel
+            v-if="nextStepGuide"
+            :type="nextStepGuide.type"
+            :title="nextStepGuide.title"
+            :description="nextStepGuide.description"
+            :steps="nextStepGuide.steps"
+            :current-step="nextStepGuide.currentStep"
+            :primary-label="nextStepGuide.primaryLabel"
+            :secondary-label="nextStepGuide.secondaryLabel"
+            :tertiary-label="nextStepGuide.tertiaryLabel"
+            :quaternary-label="nextStepGuide.quaternaryLabel"
+            :loading="acting"
+            steps-aria-label="本场发布步骤"
+            @primary="handleNextStepPrimary"
+            @secondary="handleNextStepSecondary"
+            @tertiary="handleNextStepTertiary"
+            @quaternary="handleNextStepQuaternary"
+          >
+            <p v-if="needsLiveSync" class="next-step-autosync muted">
+              {{ liveSyncing ? '正在自动同步现场…' : '将自动同步现场（约每 5 秒）；「立即同步」为手动兜底' }}
+            </p>
+          </NextStepPanel>
 
           <div class="detail-tabs-card page-panel">
             <a-tabs v-model:active-key="activeTab" type="line">
@@ -693,297 +646,125 @@
 
                   <a-spin :loading="laneUnitsLoading" class="units-spin">
                     <div v-if="displayUnits.length" class="unit-cards">
-                      <article
+                      <ReleaseSessionUnitCard
                         v-for="unit in displayUnits"
                         :key="unit.id"
-                        class="unit-card"
-                        :class="{
-                          'is-pre-release': isPreReleaseUnit(unit),
-                          'is-ephemeral-gray': isEphemeralGrayCard(unit),
-                          'is-active-slot': isActiveSlotUnit(unit),
-                          'is-snapshot': unit._snapshotOnly,
+                        :unit="unit"
+                        :session-type="session?.session_type"
+                        :active-slot="isActiveSlotUnit(unit)"
+                        :traffic-percent="resolvedUnitTrafficPercent(unit)"
+                        :traffic-metric-label="session?.session_type === 'blue_green' ? '入口权重' : '流量'"
+                        :capacity-role="blueGreenUnitRole(unit)"
+                        :target="{
+                          id: session.artifact_id,
+                          label: targetArtifactLabel || shortId(session.artifact_id),
+                          meta: unitTargetArtifactMeta || shortId(session.artifact_id),
                         }"
+                        :live="{
+                          id: unitLiveArtifactId(unit.id),
+                          label: unitLiveArtifactLabel(unit.id),
+                          meta: unitLiveArtifactMeta(unit.id),
+                          loading: versionContextLoading,
+                        }"
+                        :compare="unitArtifactCompare(unit.id)"
+                        :latest-deploy="unitLatestDeploy(unit.id)"
+                        :gray-admit="grayAdmitProbe(unit)"
+                        :gray-admit-link="isGrayUnitShape(unit) ? admitRuleLink : null"
+                        :gray-admit-chip-text="isGrayUnitShape(unit) ? grayAdmitChipText : ''"
+                        :gray-admit-chip-class="isGrayUnitShape(unit) ? grayAdmitChipClass : ''"
+                        :snapshot-at="formatTimelineTime(unit._capturedAt)"
+                        :footer-class="unitCardFooterClass(unit)"
+                        :env-type="sessionEnvType"
                       >
-                        <div class="unit-card-body">
-                          <div class="unit-card-top">
-                            <router-link
-                              v-if="!unit._snapshotOnly"
-                              class="primary-link unit-card-name"
-                              :to="{ name: 'DeployUnitDetail', params: { id: unit.id } }"
+                        <template
+                          v-if="active && !unit._snapshotOnly && (unitDeployNeedsAction(unit.id) || canUnitDeploy || canUnitConfig)"
+                          #footer
+                        >
+                          <template v-if="unitDeployNeedsAction(unit.id)">
+                            <a-button
+                              type="primary"
+                              :disabled="acting"
+                              @click="handleUnitDeployAction(unit.id)"
                             >
-                              {{ unit.name }}
-                            </router-link>
-                            <span v-else class="unit-card-name">{{ unit.name || shortId(unit.id) }}</span>
-                            <div class="unit-card-chips">
-                              <span v-if="unit._snapshotOnly" class="unit-chip is-muted">快照</span>
-                              <span
-                                v-if="unitReceivingTraffic(unit)"
-                                class="unit-chip is-live"
-                              >
-                                {{ unitTrafficChipLabel(unit) }}
-                              </span>
-                              <span v-if="unit._ephemeral" class="unit-chip is-purple">临时灰度</span>
-                              <span v-if="blueGreenUnitRole(unit) === 'primary'" class="unit-chip is-warn">主版本侧</span>
-                              <span v-else-if="blueGreenUnitRole(unit) === 'opposite'" class="unit-chip is-purple">对侧</span>
-                              <template v-if="isEphemeralGrayCard(unit)">
-                                <span class="unit-chip">不接主流量</span>
-                                <router-link
-                                  v-if="admitRuleLink"
-                                  class="unit-chip is-link"
-                                  :class="grayAdmitChipClass"
-                                  :to="admitRuleLink"
-                                  title="查看这条灰度名单"
-                                >
-                                  {{ grayAdmitChipText }}
-                                  <IconLink class="unit-chip-link-icon" :size="12" aria-hidden="true" />
-                                </router-link>
-                                <span v-else class="unit-chip" :class="grayAdmitChipClass">{{ grayAdmitChipText }}</span>
-                              </template>
-                              <template v-else>
-                                <span class="unit-chip">{{
-                                  deployUnitSlotRoleLabelForSession(unit.slot_role, session?.session_type)
-                                }}</span>
-                                <span class="unit-chip is-muted">
-                                  {{ deployUnitReleaseShapeLabel(unit.release_shape) }}
-                                </span>
-                              </template>
-                            </div>
-                            <div class="unit-card-meta">
-                              <span>{{ unit.platform }}/{{ unit.kind }}</span>
-                              <template v-if="unit.lane_id">
-                                <span class="unit-meta-dot">·</span>
-                                <span class="unit-meta-lane">{{ unit.lane_id }}</span>
-                              </template>
-                            </div>
-                          </div>
-
-                          <div
-                            class="unit-card-metrics"
-                            :class="{ 'has-traffic': showUnitTrafficWeight && !unit._snapshotOnly }"
-                          >
-                            <div class="unit-metric">
-                              <span class="unit-metric-num">{{ formatReadyReplicas(unit) }}</span>
-                              <span class="unit-metric-label">就绪</span>
-                            </div>
-                            <div class="unit-metric">
-                              <a-tag size="small" :color="deployUnitPhaseColor(unit.phase || 'pending')">
-                                {{ deployUnitPhaseLabel(unit.phase || 'pending') }}
-                              </a-tag>
-                              <span class="unit-metric-label">运行态</span>
-                            </div>
-                            <div class="unit-metric">
-                              <a-tag size="small" :color="deployUnitStatusColor(unit.status)">
-                                {{ deployUnitStatusLabel(unit.status) }}
-                              </a-tag>
-                              <span class="unit-metric-label">管理态</span>
-                            </div>
-                            <div
-                              v-if="showUnitTrafficWeight && !unit._snapshotOnly"
-                              class="unit-metric"
+                              {{ unitDeployActionLabel(unit.id) }}
+                            </a-button>
+                            <a-tooltip
+                              v-if="isGraySlotCard(unit) && grayWhitelistBlockReason"
+                              :content="grayWhitelistBlockReason"
                             >
-                              <span
-                                class="unit-metric-num tabular-nums"
-                                :class="{
-                                  'is-traffic-live': unitTrafficWeightPercent(unit) > 0,
-                                  'is-muted': unitTrafficWeightPercent(unit) === 0 || isEphemeralGrayCard(unit),
-                                }"
-                              >
-                                {{ unitTrafficWeightText(unit) }}
+                              <span class="unit-deploy-disabled-wrap">
+                                <a-button type="outline" disabled>配置白名单</a-button>
                               </span>
-                              <span class="unit-metric-label">{{
-                                session?.session_type === 'blue_green' ? '入口权重' : '流量'
-                              }}</span>
-                            </div>
-                          </div>
-
-                          <div v-if="!unit._snapshotOnly" class="unit-card-version">
-                            <div class="unit-version-row">
-                              <span class="unit-version-label">目标</span>
-                              <div class="unit-version-body">
-                                <router-link
-                                  v-if="session.artifact_id"
-                                  class="primary-link unit-version-value"
-                                  :to="artifactDetailRoute(session.artifact_id)"
-                                  :title="session.artifact_id"
-                                >
-                                  {{ targetArtifactLabel || shortId(session.artifact_id) }}
-                                </router-link>
-                                <span v-else class="unit-version-value is-muted">—</span>
-                                <div
-                                  v-if="unitTargetArtifactMeta || session.artifact_id"
-                                  class="unit-version-meta"
-                                  :title="session.artifact_id || ''"
-                                >
-                                  {{ unitTargetArtifactMeta || shortId(session.artifact_id) }}
-                                </div>
-                              </div>
-                            </div>
-                            <div class="unit-version-row">
-                              <span class="unit-version-label">线上</span>
-                              <div class="unit-version-body">
-                                <router-link
-                                  v-if="unitLiveArtifactId(unit.id)"
-                                  class="primary-link unit-version-value"
-                                  :to="artifactDetailRoute(unitLiveArtifactId(unit.id))"
-                                  :title="unitLiveArtifactId(unit.id)"
-                                >
-                                  {{ unitLiveArtifactLabel(unit.id) }}
-                                </router-link>
-                                <span v-else class="unit-version-value is-muted">
-                                  {{ versionContextLoading ? '读取中…' : '未读到' }}
-                                </span>
-                                <div
-                                  v-if="unitLiveArtifactMeta(unit.id)"
-                                  class="unit-version-meta"
-                                  :title="unitLiveArtifactId(unit.id)"
-                                >
-                                  {{ unitLiveArtifactMeta(unit.id) }}
-                                </div>
-                              </div>
-                            </div>
-                            <div class="unit-version-row">
-                              <span class="unit-version-label">对照</span>
-                              <a-tag
-                                v-if="unitArtifactOnLive(unit.id)"
-                                size="small"
-                                color="green"
-                              >已部署</a-tag>
-                              <a-tag
-                                v-else-if="unitArtifactBehind(unit.id)"
-                                size="small"
-                                color="orangered"
-                              >未部署</a-tag>
-                              <span v-else class="is-muted">—</span>
-                            </div>
-                          </div>
-
-                          <div
-                            v-if="!unit._snapshotOnly && unit.access"
-                            class="unit-card-access"
-                          >
-                            <div class="unit-access-row">
-                              <span class="unit-access-label">{{ showUnitTrafficWeight ? '入口' : '访问' }}</span>
-                              <div class="unit-access-body">
-                                <DeployUnitGatewayAccess
-                                  :unit="unit"
-                                  :shared-entry="showUnitTrafficWeight"
-                                  :traffic-percent="unitTrafficWeightPercent(unit)"
-                                  :gray-admit="grayAdmitProbe(unit)"
-                                />
-                              </div>
-                            </div>
-                          </div>
-
-                          <div v-if="unit._snapshotOnly" class="unit-card-deploy-line">
-                            <span class="unit-deploy-text is-muted">
-                              快照时间 · {{ formatTimelineTime(unit._capturedAt) || '—' }}
-                              <template v-if="unit.traffic_binding?.backend_ref">
-                                · {{ unit.traffic_binding.backend_ref }}
-                              </template>
-                            </span>
-                          </div>
-                          <div v-else class="unit-card-deploy-line">
-                            <template v-if="unitLatestDeploy(unit.id)">
-                              <span class="unit-deploy-text">
-                                最近部署
-                                <strong>{{ deployStatusLabel(unitLatestDeploy(unit.id).status) }}</strong>
-                                · {{ deployStrategyLabel(unitLatestDeploy(unit.id).strategy) }}
+                            </a-tooltip>
+                            <a-button
+                              v-else-if="isGraySlotCard(unit)"
+                              type="outline"
+                              :disabled="acting"
+                              @click="onActionClick('apply_whitelist')"
+                            >
+                              配置白名单
+                            </a-button>
+                            <a-button type="text" class="unit-detail-link" @click="goUnitDetail(unit.id)">
+                              详情
+                              <icon-right />
+                            </a-button>
+                          </template>
+                          <template v-else>
+                            <a-tooltip
+                              v-if="canUnitDeploy && unitDeployBlockReason(unit)"
+                              :content="unitDeployBlockReason(unit)"
+                            >
+                              <span class="unit-deploy-disabled-wrap">
+                                <a-button type="primary" disabled>
+                                  <template v-if="blueGreenUnitRole(unit) === 'opposite'" #icon><icon-plus /></template>
+                                  <template v-else-if="blueGreenUnitRole(unit) === 'primary'" #icon><icon-minus /></template>
+                                  <template v-else #icon><icon-launch /></template>
+                                  {{ unitDeployPrimaryLabel(unit) }}
+                                </a-button>
                               </span>
-                              <p
-                                v-if="deployAttentionMessage(unitLatestDeploy(unit.id))"
-                                class="unit-deploy-attention"
-                              >
-                                {{ deployAttentionMessage(unitLatestDeploy(unit.id)) }}
-                              </p>
-                            </template>
-                            <span v-else class="unit-deploy-text is-muted">最近部署 · 尚未发起</span>
-                          </div>
-                        </div>
-
-                        <div v-if="active && !unit._snapshotOnly && unitDeployNeedsAction(unit.id)" class="unit-card-foot is-attention" :class="{ 'is-gray-actions': isEphemeralGrayCard(unit) }">
-                          <a-button
-                            type="primary"
-                            :disabled="acting"
-                            @click="handleUnitDeployAction(unit.id)"
-                          >
-                            {{ unitDeployActionLabel(unit.id) }}
-                          </a-button>
-                          <a-tooltip
-                            v-if="isEphemeralGrayCard(unit) && grayWhitelistBlockReason"
-                            :content="grayWhitelistBlockReason"
-                          >
-                            <span class="unit-deploy-disabled-wrap">
-                              <a-button type="outline" disabled>配置白名单</a-button>
-                            </span>
-                          </a-tooltip>
-                          <a-button
-                            v-else-if="isEphemeralGrayCard(unit)"
-                            type="outline"
-                            :disabled="acting"
-                            @click="onActionClick('apply_whitelist')"
-                          >
-                            配置白名单
-                          </a-button>
-                          <a-button type="text" class="unit-detail-link" @click="goUnitDetail(unit.id)">
-                            详情
-                            <icon-right />
-                          </a-button>
-                        </div>
-                        <div v-else-if="active && !unit._snapshotOnly && (canUnitDeploy || canUnitConfig)" class="unit-card-foot" :class="{ 'is-gray-actions': isEphemeralGrayCard(unit) }">
-                          <a-tooltip
-                            v-if="canUnitDeploy && unitDeployBlockReason(unit)"
-                            :content="unitDeployBlockReason(unit)"
-                          >
-                            <span class="unit-deploy-disabled-wrap">
-                              <a-button type="primary" disabled>
-                                <template v-if="blueGreenUnitRole(unit) === 'opposite'" #icon><icon-plus /></template>
-                                <template v-else-if="blueGreenUnitRole(unit) === 'primary'" #icon><icon-minus /></template>
-                                <template v-else #icon><icon-launch /></template>
-                                {{ unitDeployPrimaryLabel(unit) }}
-                              </a-button>
-                            </span>
-                          </a-tooltip>
-                          <a-button
-                            v-else-if="canUnitDeploy"
-                            type="primary"
-                            :disabled="acting"
-                            @click="openUnitBlueGreenOrRoll(unit)"
-                          >
-                            <template v-if="blueGreenUnitRole(unit) === 'opposite'" #icon><icon-plus /></template>
-                            <template v-else-if="blueGreenUnitRole(unit) === 'primary'" #icon><icon-minus /></template>
-                            <template v-else #icon><icon-launch /></template>
-                            {{ unitDeployPrimaryLabel(unit) }}
-                          </a-button>
-                          <a-button
-                            v-if="canUnitConfig"
-                            type="outline"
-                            :disabled="acting"
-                            @click="openRollForUnit(unit.id, 'deploy.config_only')"
-                          >
-                            仅配置
-                          </a-button>
-                          <a-tooltip
-                            v-if="isEphemeralGrayCard(unit) && grayWhitelistBlockReason"
-                            :content="grayWhitelistBlockReason"
-                          >
-                            <span class="unit-deploy-disabled-wrap">
-                              <a-button type="outline" disabled>配置白名单</a-button>
-                            </span>
-                          </a-tooltip>
-                          <a-button
-                            v-else-if="isEphemeralGrayCard(unit)"
-                            type="outline"
-                            :disabled="acting"
-                            @click="onActionClick('apply_whitelist')"
-                          >
-                            配置白名单
-                          </a-button>
-                          <a-button type="text" class="unit-detail-link" @click="goUnitDetail(unit.id)">
-                            详情
-                            <icon-right />
-                          </a-button>
-                        </div>
-                      </article>
+                            </a-tooltip>
+                            <a-button
+                              v-else-if="canUnitDeploy"
+                              type="primary"
+                              :disabled="acting"
+                              @click="openUnitBlueGreenOrRoll(unit)"
+                            >
+                              <template v-if="blueGreenUnitRole(unit) === 'opposite'" #icon><icon-plus /></template>
+                              <template v-else-if="blueGreenUnitRole(unit) === 'primary'" #icon><icon-minus /></template>
+                              <template v-else #icon><icon-launch /></template>
+                              {{ unitDeployPrimaryLabel(unit) }}
+                            </a-button>
+                            <a-button
+                              v-if="canUnitConfig"
+                              type="outline"
+                              :disabled="acting"
+                              @click="openRollForUnit(unit.id, 'deploy.config_only')"
+                            >
+                              仅配置
+                            </a-button>
+                            <a-tooltip
+                              v-if="isGraySlotCard(unit) && grayWhitelistBlockReason"
+                              :content="grayWhitelistBlockReason"
+                            >
+                              <span class="unit-deploy-disabled-wrap">
+                                <a-button type="outline" disabled>配置白名单</a-button>
+                              </span>
+                            </a-tooltip>
+                            <a-button
+                              v-else-if="isGraySlotCard(unit)"
+                              type="outline"
+                              :disabled="acting"
+                              @click="onActionClick('apply_whitelist')"
+                            >
+                              配置白名单
+                            </a-button>
+                            <a-button type="text" class="unit-detail-link" @click="goUnitDetail(unit.id)">
+                              详情
+                              <icon-right />
+                            </a-button>
+                          </template>
+                        </template>
+                      </ReleaseSessionUnitCard>
                     </div>
                     <a-empty v-else :description="unitsEmptyDesc">
                       <template v-if="active && canUnitDeploy" #image>
@@ -1143,6 +924,7 @@
         :environment-name="environmentLabel(session?.environment_id)"
         :session-artifact-id="session?.artifact_id || ''"
         :session-artifact-tag="session?.artifact_tag || targetArtifact?.tag || ''"
+        :deploy-source="session?.application_release_id ? 'application_release' : 'direct'"
         :capacity-mode="pendingBlueGreenBatch"
         :capacity-baseline="blueGreenCapacityBaseline"
         :capacity-ceiling="blueGreenCapacityCeiling"
@@ -1325,13 +1107,13 @@
         <div class="weight-verify-title">调权后怎么验证？</div>
         <ol v-if="grayTrafficCutover" class="weight-verify-list">
           <li>确认后刷新本页「网关权重」，核对主版本槽的比例已经升高。</li>
-          <li>用部署单元卡上的访问或「测试连通」看这一档流量。异常就把比例调回去。</li>
+          <li>用部署单元卡上的「{{ servingEntryTestLabel }}」看这一档流量。异常就把比例调回去。</li>
           <li>观察通过后继续切，直到主版本槽 100%。然后标发布成功。</li>
         </ol>
         <ol v-else class="weight-verify-list">
           <li>确认后刷新本页「网关权重」，核对比例已生效。</li>
           <li>
-            用本页「部署单元」卡上的访问 /「测试连通」确认经网关可达。流量比例以单元卡「流量」与页头网关权重为准，不解读业务响应体。金丝雀通常只需
+            用本页「部署单元」卡上的访问 /「{{ servingEntryTestLabel }}」确认经网关可达。流量比例以单元卡「流量」与页头网关权重为准，不解读业务响应体。金丝雀通常只需
             <strong>5%～20%</strong> 即可验证。
             <template v-if="canaryBackendHint">
               （金丝雀节点 <code>{{ canaryBackendHint }}</code>）
@@ -1393,10 +1175,10 @@
           <a-textarea v-model="whitelistForm.values" placeholder="每行一个，或用逗号分隔" :auto-size="{ minRows: 3, maxRows: 8 }" />
         </a-form-item>
         <p v-if="admitStatus" class="whitelist-hint">
-          当前状态：{{ admitTagText(admitStatus) }}。保存会写入规则并立刻发起同步。已生效后，到下方临时灰度槽点「测网关入口」，带上同一个值。不带头仍走当前线上。
+          当前状态：{{ admitTagText(admitStatus) }}。保存会写入规则并立刻发起同步。已生效后，到下方灰度槽点「灰度测试」，带上同一个值。不带头仍走当前线上。
           <router-link v-if="admitRuleLink" class="primary-link" :to="admitRuleLink">查看规则详情</router-link>
         </p>
-        <p v-else-if="!admitBlockReason" class="whitelist-hint">保存后到下方临时灰度槽，点「测网关入口」，带上同一个值。已生效之前，带头请求仍留在当前线上。</p>
+        <p v-else-if="!admitBlockReason" class="whitelist-hint">保存后到下方灰度槽，点「灰度测试」，带上同一个值。已生效之前，带头请求仍留在当前线上。</p>
         <p v-if="admitSyncMessage && admitStatus !== 'effective' && admitStatus !== 'deleted'" class="whitelist-hint" :class="{ 'is-warn': admitSyncFailed }">{{ admitSyncMessage }}</p>
         <div class="whitelist-actions">
           <a-button size="small" :loading="admitRefreshing" @click="refreshAdmitStatus">
@@ -1424,17 +1206,18 @@
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Message, Modal } from '@arco-design/web-vue'
-import { IconApps, IconBulb, IconLaunch, IconLeft, IconLink, IconMinus, IconPlus, IconRefresh, IconRight } from '@arco-design/web-vue/es/icon'
+import { IconApps, IconBulb, IconLaunch, IconLeft, IconMinus, IconPlus, IconRefresh, IconRight } from '@arco-design/web-vue/es/icon'
 import API from '@/api'
 import ModalSubmitFooter from '@/components/ModalSubmitFooter.vue'
 import PermAction from '@/components/PermAction.vue'
-import DeployUnitGatewayAccess from '@/components/DeployUnitGatewayAccess.vue'
 import BlueGreenCapacityPanel from '@/components/BlueGreenCapacityPanel.vue'
 import QuickDeployRollPanel from '@/components/QuickDeployRollPanel.vue'
 import DetailTabMetricChip from '@/components/shared/DetailTabMetricChip.vue'
 import DetailTabOverviewShell from '@/components/shared/DetailTabOverviewShell.vue'
 import DetailTabStatusPanel from '@/components/shared/DetailTabStatusPanel.vue'
 import ExecutionApprovalHold from '@/components/ExecutionApprovalHold.vue'
+import NextStepPanel from '@/components/shared/NextStepPanel.vue'
+import ReleaseSessionUnitCard from '@/components/ReleaseSessionUnitCard.vue'
 import { useAssistant } from '@/composables/useAssistant'
 import { useExecutionApprovalHold } from '@/composables/useExecutionApprovalHold'
 import { useFootprintBack } from '@/composables/useFootprintBack'
@@ -1442,12 +1225,8 @@ import { useSessionLiveSync } from '@/composables/useSessionLiveSync'
 import { useTabAnchor } from '@/composables/useTabAnchor'
 import token from '@/stores/token'
 import {
-  deployUnitPhaseColor,
-  deployUnitPhaseLabel,
   deployUnitReleaseShapeLabel,
   deployUnitSlotRoleLabelForSession,
-  deployUnitStatusColor,
-  deployUnitStatusLabel,
   ensureDeployUnitCatalog,
 } from '@/utils/deployUnit'
 import {
@@ -1461,6 +1240,8 @@ import {
   RELEASE_SESSION_TOOLTIP,
   ensureReleaseSessionCatalog,
   filterDirectAssociatedUnits,
+  filterWaveAssociatedUnits,
+  sessionHasWavePhases,
   canPostCompleteRollback,
   isReleaseSessionActive,
   isReleaseSessionRollingBack,
@@ -1476,12 +1257,12 @@ import {
   shortDigest,
   shortDigestHex,
 } from '@/utils/artifact'
+import { ENTRY_TEST_SERVING, entryTestLabel } from '@/utils/entryTest'
 import {
   canAdvanceDeploy,
   canRedeployAfterFailure,
   canRetryDeploy,
   canSyncDeploy,
-  deployAttentionMessage,
   isTerminalDeployStatus,
   notifyServiceDeployCreated,
   pickBlueGreenSides,
@@ -1521,6 +1302,7 @@ const deployRows = ref([])
 const laneUnits = ref([])
 const laneUnitsLoading = ref(false)
 const envNameMap = ref(new Map())
+const envTypeMap = ref(new Map())
 const serviceNameMap = ref(new Map())
 const serviceAppMap = ref(new Map())
 
@@ -1609,10 +1391,19 @@ const unitName = (id) => {
 const serviceLabel = (id) => serviceNameMap.value.get(id) || shortId(id)
 const serviceAppId = (id) => serviceAppMap.value.get(id)
 const environmentLabel = (id) => envNameMap.value.get(id) || shortId(id)
+const sessionEnvType = computed(
+  () => envTypeMap.value.get(session.value?.environment_id) || '',
+)
+const servingEntryTestLabel = computed(() =>
+  entryTestLabel(ENTRY_TEST_SERVING, sessionEnvType.value),
+)
 
 const sessionTitle = computed(() => {
   const s = session.value
   if (!s) return '发布会话'
+  if (sessionHasWavePhases(s)) {
+    return `${serviceLabel(s.service_id)} · ${environmentLabel(s.environment_id)}`
+  }
   if (s.lane_id) return s.lane_id
   const unit = laneUnits.value[0]
   if (unit?.name) return unit.name
@@ -1693,11 +1484,24 @@ const ledgerFinalText = computed(() => {
   return parts.join(' · ') || '无流量账本'
 })
 const displayUnits = computed(() => {
+  const rank = (u) => {
+    const shape = String(u?.release_shape || '').toLowerCase()
+    const slot = String(u?.slot_role || '').toLowerCase()
+    if (shape === 'pre_release' || slot === 'pre_release') return 0
+    if (shape === 'gray' || slot === 'gray') return 1
+    return 2
+  }
+  const byWave = (list) =>
+    [...list].sort((a, b) => {
+      const d = rank(a) - rank(b)
+      if (d !== 0) return d
+      return String(a?.name || '').localeCompare(String(b?.name || ''))
+    })
   if (laneUnits.value.length) {
-    return laneUnits.value.map((u) => ({ ...u, _snapshotOnly: false }))
+    return byWave(laneUnits.value.map((u) => ({ ...u, _snapshotOnly: false })))
   }
   const snaps = session.value?.progress?.unit_snapshots || []
-  return snaps.map((s) => ({
+  return byWave(snaps.map((s) => ({
     id: s.deploy_unit_id,
     name: s.name || shortId(s.deploy_unit_id),
     slot_role: s.slot_role,
@@ -1714,7 +1518,7 @@ const displayUnits = computed(() => {
     _ephemeral: !!s.ephemeral,
     _snapshotOnly: true,
     _capturedAt: s.captured_at,
-  }))
+  })))
 })
 const showingSnapshotsOnly = computed(
   () => !laneUnits.value.length && displayUnits.value.some((u) => u._snapshotOnly),
@@ -1851,7 +1655,42 @@ const targetArtifactMeta = computed(() =>
   formatArtifactMeta(targetArtifact.value),
 )
 
+const liveVersionLabel = computed(() => {
+  const phase = String(session.value?.release_phase || '').toLowerCase()
+  if (phase === 'pre') return '预发槽运行'
+  if (phase === 'gray') return '灰度槽运行'
+  return '线上运行'
+})
+
+const isPreUnitRow = (u) => {
+  const shape = String(u?.release_shape || '').toLowerCase()
+  const slot = String(u?.slot_role || '').toLowerCase()
+  return shape === 'pre_release' || slot === 'pre_release'
+}
+
+const isGrayUnitRow = (u) => {
+  const shape = String(u?.release_shape || '').toLowerCase()
+  const slot = String(u?.slot_role || '').toLowerCase()
+  return shape === 'gray' || slot === 'gray' || Boolean(u?._ephemeral)
+}
+
+const phaseFocusUnitId = computed(() => {
+  const units = (displayUnits.value || []).filter((u) => u && !u._snapshotOnly)
+  const phase = String(session.value?.release_phase || '').toLowerCase()
+  if (phase === 'pre') {
+    const pre = units.find((u) => isPreUnitRow(u))
+    return pre?.id || session.value?.deploy_unit_id || ''
+  }
+  if (phase === 'gray') {
+    const gray = units.find((u) => isGrayUnitRow(u))
+    return gray?.id || ''
+  }
+  return ''
+})
+
 const primaryLiveUnitId = computed(() => {
+  const focused = phaseFocusUnitId.value
+  if (focused) return focused
   const units = (displayUnits.value || []).filter((u) => u && !u._snapshotOnly)
   const receiving = units.find((u) => unitReceivingTraffic(u))
   if (receiving?.id) return receiving.id
@@ -1910,7 +1749,15 @@ const versionDeployHint = computed(() => {
   if (type === 'blue_green') {
     return '蓝绿分批：对侧 +N → 自动权重 → 观察 → 主侧 -N；不要手填切流%。'
   }
-  if (String(session.value?.release_phase || '').toLowerCase() === 'gray') {
+  const phase = String(session.value?.release_phase || '').toLowerCase()
+  if (phase === 'pre') {
+    if (artifactOnLive.value) {
+      return '预发槽已是本场版本。测独立 Host 入口，再确认验证。正式槽保持旧版是预期，不算未部署。'
+    }
+    if (artifactBehind.value) return '把本场版本部署到预发槽。正式槽先别动，不接主流量。'
+    return '尚未读到预发槽制品，请在预发卡快速部署。'
+  }
+  if (phase === 'gray') {
     if (session.value?.progress?.gray_verified) {
       return '灰度验证已完成。部署主版本槽，切流量并观察，直到新版本承接全部流量，再发布成功。'
     }
@@ -1959,6 +1806,8 @@ const unitArtifactBehind = (unitId) => {
 }
 
 const handoverUnitId = computed(() => {
+  const focused = phaseFocusUnitId.value
+  if (focused) return focused
   if (session.value?.deploy_unit_id) return session.value.deploy_unit_id
   const units = displayUnits.value || []
   const serving = units.find(
@@ -1995,6 +1844,7 @@ const nextStepGuide = computed(() =>
       unitId: handoverUnitId.value || session.value?.deploy_unit_id || '',
       laneUnits: laneUnitGuideContext.value,
       admitStatus: admitStatus.value || session.value?.progress?.admit_status || '',
+      envType: sessionEnvType.value,
     },
   }),
 )
@@ -2192,9 +2042,6 @@ const showActiveSlot = computed(() =>
 const showTrafficObserve = computed(() =>
   ['blue_green', 'canary', 'gray'].includes(session.value?.session_type) && Boolean(session.value?.lane_id),
 )
-const showUnitTrafficWeight = computed(() =>
-  ['blue_green', 'canary', 'gray'].includes(String(session.value?.session_type || '')),
-)
 const observeWeightText = computed(() => formatTrafficWeights(trafficObserve.value?.weights))
 
 const sessionWeightText = computed(() => {
@@ -2244,8 +2091,16 @@ const unitTrafficWeightPercent = (unit) => {
   return null
 }
 
-function isEphemeralGrayCard(unit) {
-  return Boolean(unit?._ephemeral) && grayAdmitVisible.value && !unit?._snapshotOnly
+function isGrayUnitShape(unit) {
+  if (!unit) return false
+  const shape = String(unit.release_shape || '').trim()
+  const slot = String(unit.slot_role || '').trim()
+  return Boolean(unit._ephemeral) || shape === 'gray' || slot === 'gray'
+}
+
+function isGraySlotCard(unit) {
+  if (!unit || unit._snapshotOnly || !grayAdmitVisible.value) return false
+  return isGrayUnitShape(unit)
 }
 
 const grayWhitelistBlockReason = computed(() => admitBlockReason.value || '')
@@ -2266,8 +2121,7 @@ const grayAdmitChipClass = computed(() => {
 
 function grayAdmitProbe(unit) {
   if (String(session.value?.release_phase || '').toLowerCase() !== 'gray') return null
-  const ephemeralId = String(session.value?.progress?.ephemeral_gray_unit_id || '').trim()
-  if (!ephemeralId || unit?.id !== ephemeralId) return null
+  if (!isGrayUnitShape(unit)) return null
   const savedKey = String(whitelistForm.key || '').trim()
   const fallback = (admitKeys.value || []).find((item) => item.default && item.name)
   const values = String(whitelistForm.values || '')
@@ -2281,8 +2135,33 @@ function grayAdmitProbe(unit) {
   }
 }
 
+const resolvedUnitTrafficPercent = (unit) => {
+  if (!unit || unit._snapshotOnly) return 0
+  if (isGrayUnitShape(unit)) return 0
+  const shape = String(unit.release_shape || '').trim()
+  const slot = String(unit.slot_role || '').trim()
+  if (shape === 'pre_release' || slot === 'pre_release') return 0
+  const w = unitTrafficWeightPercent(unit)
+  if (w != null) return w
+  if (unit?.traffic_binding?.is_active || isActiveSlotUnit(unit)) return 100
+  return 0
+}
+
+function unitCardFooterClass(unit) {
+  const parts = []
+  if (active.value && !unit?._snapshotOnly && unitDeployNeedsAction(unit.id)) parts.push('is-attention')
+  if (isGraySlotCard(unit)) parts.push('is-gray-actions')
+  return parts.join(' ')
+}
+
+function unitArtifactCompare(unitId) {
+  if (unitArtifactOnLive(unitId)) return 'deployed'
+  if (unitArtifactBehind(unitId)) return 'behind'
+  return ''
+}
+
 const unitTrafficWeightText = (unit) => {
-  if (isEphemeralGrayCard(unit)) return '不接流'
+  if (isGraySlotCard(unit)) return '不接流'
   if (trafficObserveLoading.value && unitTrafficWeightPercent(unit) == null) return '…'
   const w = unitTrafficWeightPercent(unit)
   if (w == null) return '—'
@@ -2473,22 +2352,9 @@ const unitOptionLabel = (u) => {
   if (!u) return ''
   const slot = deployUnitSlotRoleLabelForSession(u.slot_role, session.value?.session_type)
   const shape = deployUnitReleaseShapeLabel(u.release_shape)
-  const ephemeral = u._ephemeral ? ' · 临时灰度' : ''
+  const gray = String(u.release_shape || '') === 'gray' || String(u.slot_role || '') === 'gray'
+  const ephemeral = u._ephemeral ? ' · 临时灰度' : (gray ? ' · 灰度槽' : '')
   return `${u.name} · ${slot} · ${shape}${ephemeral}`
-}
-
-const formatReadyReplicas = (record) => {
-  const ready = record?.ready_replicas
-  const desired = record?.desired_replicas
-  if (ready == null && desired == null) return '-'
-  if (desired == null) return String(ready ?? 0)
-  return `${ready ?? 0}/${desired}`
-}
-
-const isPreReleaseUnit = (unit) => {
-  const shape = String(unit?.release_shape || '').trim()
-  const cls = String(unit?.capacity_class || '').trim()
-  return shape === 'pre_release' || cls === 'validation'
 }
 
 const isActiveSlotUnit = (unit) => {
@@ -2993,12 +2859,14 @@ const copyInjectEnv = async () => {
 
 const loadScopeNameMaps = async () => {
   const envMap = new Map()
+  const typeMap = new Map()
   const svcMap = new Map()
   const appMap = new Map()
   try {
     const envResp = await API.cmdb.EnvironmentList({ page_size: 500, page_number: 1 })
     for (const item of envResp?.items || []) {
       envMap.set(item.id, item.display_name || item.name || item.id)
+      typeMap.set(item.id, item.env_type || item.type || '')
     }
   } catch {
     /* ignore */
@@ -3018,6 +2886,7 @@ const loadScopeNameMaps = async () => {
     /* ignore */
   }
   envNameMap.value = envMap
+  envTypeMap.value = typeMap
   serviceNameMap.value = svcMap
   serviceAppMap.value = appMap
 }
@@ -3091,6 +2960,11 @@ const loadVersionContext = async () => {
   }
 }
 
+function unitIsEphemeralGray(du) {
+  const labels = du?.labels || {}
+  return String(labels['mdeploy.ephemeral_gray'] || '').toLowerCase() === 'true'
+}
+
 const loadLaneUnits = async () => {
   const s = session.value
   if (!s) {
@@ -3099,6 +2973,34 @@ const loadLaneUnits = async () => {
   }
   laneUnitsLoading.value = true
   try {
+    if (sessionHasWavePhases(s)) {
+      const resp = await API.mdeploy.DeployUnitList({
+        service_id: s.service_id,
+        environment_id: s.environment_id,
+        page_size: 100,
+      })
+      const items = filterWaveAssociatedUnits(resp?.items || [])
+      const extraIds = [
+        String(s?.progress?.ephemeral_gray_unit_id || '').trim(),
+        String(s.deploy_unit_id || '').trim(),
+      ].filter(Boolean)
+      for (const extraId of extraIds) {
+        if (items.some((u) => u.id === extraId)) continue
+        try {
+          const du = await API.mdeploy.DeployUnitDetail(extraId)
+          if (du?.id) {
+            items.push({
+              ...du,
+              _ephemeral: unitIsEphemeralGray(du),
+            })
+          }
+        } catch {
+          /* unit may already be released */
+        }
+      }
+      laneUnits.value = items
+      return
+    }
     // 有泳道时必须拉全侧（蓝绿/金丝雀）；勿因 deploy_unit_id 早退只剩单卡，否则 Ready≠Desired 自动同步会漏对侧
     if (s.lane_id) {
       const resp = await API.mdeploy.DeployUnitList({
@@ -3112,7 +3014,7 @@ const loadLaneUnits = async () => {
       if (ephemeralId && !items.some((u) => u.id === ephemeralId)) {
         try {
           const du = await API.mdeploy.DeployUnitDetail(ephemeralId)
-          if (du?.id) items.push({ ...du, _ephemeral: true })
+          if (du?.id) items.push({ ...du, _ephemeral: unitIsEphemeralGray(du) })
         } catch {
           /* ephemeral unit may already be released */
         }
@@ -3513,11 +3415,11 @@ const submitWeight = async () => {
     Message.info('权重已回 0%：流量回到主版本槽。确认主槽已是新版本后，可「确认验证」并发布成功。')
   } else if (target >= 50) {
     Message.success(
-      `已调到金丝雀 ${target}%。可在下方部署单元卡「测试连通」抽检；通过后升级主版本槽，再把权重调回 0%。`,
+      `已调到金丝雀 ${target}%。可在下方部署单元卡「${servingEntryTestLabel.value}」抽检；通过后升级主版本槽，再把权重调回 0%。`,
     )
   } else {
     Message.success(
-      `已调到金丝雀 ${target}%。请刷新「网关权重」，并用部署单元卡上的访问 /「测试连通」抽检。`,
+      `已调到金丝雀 ${target}%。请刷新「网关权重」，并用部署单元卡上的访问 /「${servingEntryTestLabel.value}」抽检。`,
     )
   }
 }
@@ -3693,7 +3595,7 @@ const doAction = (kind) => {
     Modal.confirm({
       title: '确认发布失败？',
       content:
-        '确认将本场标为失败并结束？关联流水线将按失败策略继续，临时灰度槽将被释放。此操作不可撤销。',
+        '确认将本场标为失败并结束？关联流水线将按失败策略继续。灰度阶段只撤白名单，不删灰度槽。此操作不可撤销。',
       okText: '发布失败',
       okButtonProps: { status: 'danger' },
       onOk: async () => {
@@ -3714,7 +3616,7 @@ const doAction = (kind) => {
   if (kind === 'cancel') {
     Modal.confirm({
       title: '确认取消发布？',
-      content: '取消会先把入口收回基线接流（金丝雀权重归 0% / 蓝绿切回开场槽），再关闭本场。若只是部署失败想重试，请用「重试部署」而非取消。',
+      content: '取消会先把入口收回基线接流（金丝雀权重归 0% / 蓝绿切回开场槽），再关闭本场。灰度阶段只撤白名单，不删灰度槽。若只是部署失败想重试，请用「重试部署」而非取消。',
       okText: '取消发布',
       onOk: async () => {
         acting.value = true
@@ -4029,52 +3931,6 @@ watch(
   margin-top: 4px;
 }
 
-.unit-card-version {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
-  border: 1px solid var(--color-border-2);
-  background: #fff;
-}
-
-.unit-version-row {
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
-  gap: 8px;
-  align-items: start;
-}
-
-.unit-version-label {
-  font-size: 11px;
-  color: var(--color-text-3);
-  line-height: 1.45;
-  padding-top: 1px;
-}
-
-.unit-version-body {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.unit-version-value {
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.35;
-  word-break: break-all;
-}
-
-.unit-version-meta {
-  font-size: 11px;
-  line-height: 1.4;
-  color: var(--color-text-3);
-  font-variant-numeric: tabular-nums;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  word-break: break-all;
-}
-
 @media (max-width: 900px) {
   .version-hub {
     grid-template-columns: 1fr;
@@ -4083,82 +3939,6 @@ watch(
   .version-hub-sep {
     display: none;
   }
-}
-
-.next-step-panel {
-  padding: 16px 20px;
-}
-
-.next-step-content {
-  margin-top: 4px;
-}
-
-.next-step-desc {
-  margin: 0 0 10px;
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--color-text-2);
-}
-
-.next-step-autosync {
-  margin: 0 0 10px;
-  font-size: 12px;
-  line-height: 1.4;
-}
-
-.next-step-steps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  margin: 0 0 14px;
-  padding: 0;
-  list-style: none;
-}
-
-.next-step-step {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--color-text-3);
-}
-
-.next-step-step.is-done {
-  color: var(--color-text-2);
-}
-
-.next-step-step.is-current {
-  color: rgb(var(--primary-6));
-  font-weight: 600;
-}
-
-.next-step-step-idx {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border: 1px solid currentColor;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  opacity: 0.85;
-}
-
-.next-step-step.is-done .next-step-step-idx {
-  background: var(--color-fill-2);
-  border-color: transparent;
-}
-
-.next-step-step.is-current .next-step-step-idx {
-  background: rgb(var(--primary-6));
-  border-color: transparent;
-  color: #fff;
-}
-
-.next-step-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 
 .deploy-message {
@@ -4171,18 +3951,6 @@ watch(
   color: var(--color-text-3);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.unit-deploy-attention {
-  margin: 6px 0 0;
-  font-size: 12px;
-  line-height: 1.45;
-  color: rgb(var(--orange-6));
-}
-
-.unit-card-foot.is-attention {
-  border-top-color: rgba(var(--orange-6), 0.25);
-  background: rgba(var(--orange-1), 0.35);
 }
 
 .next-step-inline {
@@ -4270,34 +4038,6 @@ watch(
   justify-content: start;
 }
 
-.unit-card {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  max-width: 440px;
-  border: 1px solid var(--color-border-2);
-  background: #fff;
-  transition: border-color 0.15s ease;
-}
-
-.unit-card:hover {
-  border-color: var(--color-border-3);
-}
-
-.unit-card.is-pre-release,
-.unit-card.is-ephemeral-gray {
-  background: #faf8ff;
-}
-
-.unit-card.is-active-slot {
-  border-color: rgb(var(--primary-6));
-}
-
-.unit-card.is-snapshot {
-  background: var(--color-fill-1);
-  border-style: dashed;
-}
-
 .timeline-panel {
   padding: 8px 4px 4px;
 }
@@ -4321,223 +4061,8 @@ watch(
   line-height: 1.4;
 }
 
-.unit-card-body {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px 16px 12px;
-}
-
-.unit-card-top {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.unit-card-name {
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.35;
-  word-break: break-all;
-}
-
-.unit-card-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.unit-chip {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--color-text-2);
-  background: var(--color-fill-2);
-}
-
-.unit-chip.is-muted {
-  color: var(--color-text-3);
-  background: transparent;
-  padding-left: 0;
-  padding-right: 0;
-}
-
-.unit-chip.is-live {
-  color: rgb(var(--success-6));
-  background: var(--color-fill-2);
-}
-
-.unit-chip.is-purple {
-  color: rgb(var(--primary-6));
-  background: var(--color-fill-2);
-}
-
-.unit-chip.is-pending {
-  color: rgb(var(--orangered-6));
-  background: var(--color-fill-2);
-}
-
-a.unit-chip.is-link {
-  gap: 4px;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.unit-chip-link-icon {
-  flex: none;
-}
-
-a.unit-chip.is-link:hover {
-  text-decoration: underline;
-}
-
-.unit-card-meta {
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--color-text-3);
-}
-
-.unit-meta-dot {
-  margin: 0 4px;
-}
-
-.unit-meta-lane {
-  word-break: break-all;
-}
-
-.unit-card-metrics {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  padding: 10px 12px;
-  background: var(--color-fill-1);
-}
-
-.unit-card-metrics.has-traffic {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-.unit-metric {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  min-width: 0;
-}
-
-.unit-metric-num {
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.2;
-  color: var(--color-text-1);
-}
-
-.unit-metric-num.tabular-nums {
-  font-variant-numeric: tabular-nums;
-}
-
-.unit-metric-num.is-traffic-live {
-  color: rgb(var(--green-6));
-}
-
-.unit-metric-num.is-muted {
-  color: var(--color-text-3);
-  font-weight: 500;
-}
-
-.unit-metric-label {
-  font-size: 11px;
-  line-height: 1.2;
-  color: var(--color-text-3);
-}
-
-.unit-card-access {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--color-border-2);
-  background: #fff;
-}
-
-.unit-access-row {
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
-  gap: 8px;
-  align-items: start;
-}
-
-.unit-access-label {
-  font-size: 11px;
-  line-height: 1.45;
-  color: var(--color-text-3);
-  padding-top: 2px;
-}
-
-.unit-access-body {
-  min-width: 0;
-}
-
-.unit-access-body :deep(.du-access-line) {
-  flex-wrap: wrap;
-  gap: 6px 8px;
-}
-
-.unit-access-body :deep(.du-access-url) {
-  max-width: 100%;
-}
-
-.unit-access-body :deep(.du-access-note) {
-  margin-top: 6px;
-}
-
-.unit-card-deploy-line {
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--color-text-2);
-}
-
-.unit-deploy-text strong {
-  font-weight: 600;
-  color: var(--color-text-1);
-}
-
-.unit-card-foot {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 8px;
-  box-sizing: border-box;
-  min-height: 56px;
-  margin-top: auto;
-  padding: 12px 16px;
-  border-top: 1px solid var(--color-border-2);
-}
-
 .unit-deploy-disabled-wrap {
   display: inline-flex;
-}
-
-.unit-card-foot.is-gray-actions {
-  flex-wrap: wrap;
-}
-
-.unit-card-foot :deep(.arco-btn) {
-  height: 32px;
-}
-
-.unit-detail-link {
-  margin-left: auto;
-  padding-right: 0;
-  color: var(--color-text-3);
-}
-
-.unit-detail-link:hover {
-  color: rgb(var(--primary-6));
 }
 
 .is-muted {
@@ -4547,22 +4072,6 @@ a.unit-chip.is-link:hover {
 @media (max-width: 768px) {
   .unit-cards {
     grid-template-columns: 1fr;
-  }
-
-  .unit-card {
-    max-width: none;
-  }
-
-  .unit-card-metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .unit-card-metrics.has-traffic {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .unit-detail-link {
-    margin-left: 0;
   }
 }
 

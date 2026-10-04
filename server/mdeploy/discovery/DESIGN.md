@@ -13,7 +13,7 @@
 |---|------|----------|------|
 | 1 | 设施类型名 | `kind=service_registry` | `discovery` |
 | 2 | 谁选注册中心 | **应用 / DeployUnit 显式 `registry_facility_ref`**；环境可挂多套，平台不默认 | 环境强制唯一 Pick |
-| 3 | 染色值来源 | **ReleaseSession `release_tag`**；stable 槽为空或 `stable` | 每 DeployUnit 手填 |
+| 3 | 染色值来源 | **正式 / 金丝雀 / 灰度**：会话或 Program `release_tag`。**预发**：环境阶段 `chain_tag_pre`（本单本环境预发共用，带 `-pre` 语义，不与灰度/正式混用）。stable 槽为 `stable` | 每 DeployUnit 手填；预发各会话各自生成 |
 | 4 | 注入方式 | 部署时合并 **平台标准 env** + **按 provider 展开的连接 env** | 仅文档约定，平台不注入 |
 | 5 | 多服务联动 | 第二期 `DyeGroup`（多 lane 共享 tag） | 人工对齐多个会话 |
 | 6 | 平台是否调注册中心 API | **第一期不调**（只注入）；第二期可选 health / 实例数只读 | 平台改 Nacos 权重 |
@@ -52,7 +52,9 @@
         · 消费端按 tag 选实例（框架）
 ```
 
-同一 ReleaseSession 内 **`release_tag` 为唯一染色主键**；APISIX 若注入 Header，值必须与之一致。
+同一 ReleaseSession / Program 内 **`release_tag` 为唯一染色主键**；预发阶段改用环境阶段 `chain_tag_pre`（apprelease §4.6.11.3）。APISIX 若注入 Header，值必须与当次注入实例的 tag 一致。
+
+预发：南北向独立 Host，东西向必须带预发 tag，否则入口进预发、下游仍是正式。预发 **不** 创建 ReleaseProgram。
 
 ---
 
@@ -217,7 +219,8 @@ EUREKA_INSTANCE_METADATA_MAP_RELEASE_TAG=<release_tag>  # 键名由应用框架�
 | 时机 | 行为 |
 |------|------|
 | `deploy.roll`（ReleaseSession 动作） | Executor 合并 registry env + release_tag |
-| 直发 `ServiceDeploy`（无会话） | 不注入 `release_tag`（或 stable） |
+| 预发直发（`release_phase=pre` + 预发槽） | 注入阶段 `chain_tag_pre`（与 session_type=direct 无关） |
+| 直发 `ServiceDeploy`（无会话 / 非预发槽） | 不注入 `release_tag`（或 stable） |
 | K8s | 写入 Deployment/Pod template env |
 | VM | 写入启动 env / unit 文件（与现有 executor 一致） |
 

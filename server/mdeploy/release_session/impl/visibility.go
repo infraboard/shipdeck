@@ -2,6 +2,7 @@ package impl
 
 import (
 	"context"
+	"sort"
 	"strings"
 	"time"
 
@@ -22,7 +23,6 @@ func (i *ReleaseSessionServiceImpl) refreshUnitSnapshots(ctx context.Context, se
 	if err != nil || len(units) == 0 {
 		return
 	}
-	ephemeralID := strings.TrimSpace(sess.Progress.EphemeralGrayUnitId)
 	now := time.Now()
 	snaps := make([]releasesession.UnitSnapshot, 0, len(units))
 	for _, u := range units {
@@ -37,7 +37,7 @@ func (i *ReleaseSessionServiceImpl) refreshUnitSnapshots(ctx context.Context, se
 			Phase:        string(u.Phase),
 			Status:       string(u.Status),
 			LaneId:       u.LaneId,
-			Ephemeral:    u.Id == ephemeralID,
+			Ephemeral:    deployunit.IsEphemeralGrayUnit(u),
 			CapturedAt:   now,
 		}
 		if u.TrafficBinding != nil {
@@ -89,7 +89,72 @@ func (i *ReleaseSessionServiceImpl) collectSessionUnits(ctx context.Context, ses
 		add(u)
 	}
 	loadByID(sess.Progress.EphemeralGrayUnitId)
+	if sessionHasWavePhases(sess) {
+		wave, werr := i.listServiceEnvUnits(ctx, sess)
+		if werr != nil {
+			return out, werr
+		}
+		for _, u := range wave {
+			if waveAssociatedUnit(u) {
+				add(u)
+			}
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		ri, rj := deployunit.WaveDisplayRank(out[i]), deployunit.WaveDisplayRank(out[j])
+		if ri != rj {
+			return ri < rj
+		}
+		return strings.TrimSpace(out[i].Name) < strings.TrimSpace(out[j].Name)
+	})
 	return out, nil
+}
+
+func sessionHasWavePhases(sess *releasesession.ReleaseSession) bool {
+	if sess == nil {
+		return false
+	}
+	for _, p := range sess.Progress.RequiredPhases {
+		switch strings.ToLower(strings.TrimSpace(p)) {
+		case "pre", "gray":
+			return true
+		}
+	}
+	return false
+}
+
+func waveAssociatedUnit(u *deployunit.DeployUnit) bool {
+	if u == nil {
+		return false
+	}
+	if deployunit.IsPreReleaseUnit(u) || deployunit.IsGrayUnit(u) {
+		return true
+	}
+	switch u.ReleaseShape {
+	case deployunit.SHAPE_SINGLE, deployunit.SHAPE_BLUE_GREEN, deployunit.SHAPE_MULTI_SLOT:
+		return true
+	default:
+		return false
+	}
+}
+
+func (i *ReleaseSessionServiceImpl) listServiceEnvUnits(ctx context.Context, sess *releasesession.ReleaseSession) ([]*deployunit.DeployUnit, error) {
+	if sess == nil {
+		return nil, nil
+	}
+	req := deployunit.NewQueryDeployUnitRequest()
+	req.Namespace = sess.Namespace
+	req.ServiceId = sess.ServiceId
+	req.EnvironmentId = sess.EnvironmentId
+	req.PageSize = 100
+	set, err := deployunit.GetService().QueryDeployUnit(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	if set == nil {
+		return nil, nil
+	}
+	return set.Items, nil
 }
 
 // hydrateVisibility Describe 时水合流量账本与子部署，便于办结后过程可见。

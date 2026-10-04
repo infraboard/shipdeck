@@ -179,6 +179,53 @@ export function explainAdmitSyncError(raw) {
   return ''
 }
 
+export function admitRuleSyncState({ status, syncing, lastError, missing } = {}) {
+  const error = explainAdmitSyncError(lastError)
+  const raw = String(lastError || '')
+  const mountFailed = !!error && !raw.includes('全部实例确认')
+  const ackFailed = raw.includes('全部实例确认')
+  if (status === 'effective') {
+    return { kind: 'ok', title: '已经生效', detail: '', next: '' }
+  }
+  if (status === 'deleted') {
+    return { kind: 'ok', title: '已经删除', detail: '', next: '' }
+  }
+  if (mountFailed) {
+    return {
+      kind: 'failed',
+      title: '名单没有下发到网关',
+      detail: error,
+      next: '不用一直等。先让管理员检查网关到平台的连接，修好后再点「同步这条规则」。',
+    }
+  }
+  if (ackFailed) {
+    const who = Array.isArray(missing) && missing.length ? `还没确认：${missing.join('、')}。` : '没有在线节点确认。'
+    return {
+      kind: 'failed',
+      title: '网关没有确认这次名单',
+      detail: error || who,
+      next: '点刷新看最新结果。节点超过 2 分钟不回报就不再算在线。',
+    }
+  }
+  if (syncing) {
+    return {
+      kind: 'syncing',
+      title: '正在同步到网关',
+      detail: '确认前不会生效。刷新只看结果，不会再开一轮。',
+      next: '',
+    }
+  }
+  if (status === 'pending' || status === 'update_pending' || status === 'delete_pending') {
+    return {
+      kind: 'waiting',
+      title: '还没有生效',
+      detail: '可以点「同步这条规则」。后台也会定时再试。',
+      next: '',
+    }
+  }
+  return { kind: 'idle', title: '', detail: '', next: '' }
+}
+
 export function buildAdmitSyncReadout(admit) {
   const mode = admit?.config?.mode || ''
   const generation = Number(admit?.config?.generation || 0)

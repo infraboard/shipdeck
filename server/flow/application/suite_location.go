@@ -140,7 +140,18 @@ func validSuiteRepoURL(raw string) bool {
 		return ok && host != "" && path != "" && !strings.ContainsAny(path, " ;|&$`")
 	}
 	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" {
+	if err != nil {
+		return false
+	}
+	// 本地联调可用 file:///path/to/repo，避免外网 clone 失败拖垮验证轨 demo。
+	if u.Scheme == "file" {
+		path := u.Path
+		if path == "" {
+			path = u.Opaque
+		}
+		return path != "" && !strings.ContainsAny(path, " ;|&$`")
+	}
+	if u.Host == "" {
 		return false
 	}
 	return u.Scheme == "https" || u.Scheme == "http" || u.Scheme == "ssh"

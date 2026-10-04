@@ -126,7 +126,7 @@ Pipeline 步骤: release_session.open
 | `direct` | 单次或多次 `deploy.roll`（含分批），可选确认后办结 | `single` |
 | `blue_green` | 对侧 +N → 观察 →（异常：对侧 -N）/（正常：主版本 -N）循环至主版本 0 | `blue_green` lane（双集群 + 共用 LB） |
 | `canary` | slot_b 升版 → **promote_weight** 渐进 → slot_a 升版 → 缩 slot_b | `multi_slot` lane（slot_a + slot_b） |
-| `gray` | 临时灰度槽验证 → A/B 标准槽升版 → **切流** → 缩旧 A/B 槽 | `multi_slot` lane（slot_a + slot_b）；灰度槽会话级自动创建 |
+| `gray` | 持久灰度槽 + 白名单验证（不切主流量）→ 同一会话进入正式方式再切流 | 灰度槽由发版单初始化，会话不临时建、办结不删 |
 | `sequential` | VM 逐台：`deploy.roll` + 多次 `deploy.continue_batch` → complete | `single` / VM |
 
 **禁止**
@@ -186,8 +186,10 @@ Pipeline 步骤: release_session.open
 
 | 术语 | 模型表达 | 含义 | UI 建议文案 |
 |------|----------|------|-------------|
-| **预发** | 发版环节内的发布阶段 `pre`；入口仍是 `pre_release` 或独立预发环境 | 全量副本、不接公网主流量，做集成/回归。开不开由空间发版策略按环境类型决定，生产默认开 | 预发 |
-| **灰度阶段** | 会话 `release_phase=gray`（内部仍用 `session_type=gray`） | 临时验证槽 + 网关白名单。已生效且槽可达才进入。完成灰度后规则删除，才能进正式。不切主流量 | 灰度阶段 |
+| **预发** | 会话阶段 `pre` + 单元 `pre_release` | 全量副本、不接**主流量**。南北向独立 Host；东西向本阶段 chain_tag。不是主轴 `type=pre` 环境，也不是 Program 工作台 | 预发 |
+| **全链路工作台** | `ReleaseProgram` | 正式阶段多服务并进、入口白名单、再切全量 | 全链路 |
+| **全链路染色** | `release_tag` / 预发 `chain_tag_pre` | 注册 metadata + 透传 + 按标选实例 | 染色 |
+| **灰度阶段** | 会话 `release_phase=gray` | 持久灰度槽 + 网关白名单。已生效且槽可达才进入。完成灰度后只删规则、不删槽。不切主流量。`session_type` 仍是正式方式，进入正式后才写 | 灰度 |
 | **金丝雀放量** | `ReleaseSession(canary)` + `promote_weight` | slot_a stable + slot_b canary；权重渐进，收尾升 stable、缩 canary | 金丝雀发布 |
 | **蓝绿分批** | `ReleaseSession(blue_green)` + 分批扩缩 + **Ready 驱动自动权重** | 人控每批 N；平台按就绪副本写网关；禁扩旧侧 | 蓝绿分批 |
 | **暗启动** | 会话内仅完成 expand，未 `switch_traffic` | 已扩容未接主流量 | 扩容验证 |
@@ -201,9 +203,9 @@ Pipeline 步骤: release_session.open
 
 **口语「灰度发布」映射规则：**
 
-- **灰度阶段**（发版策略打开，不能单独新建）：进入该阶段时克隆当前主流量 A/B 槽，自动创建临时验证槽。会话按网关已启用的模式选 key、填写这次的白名单，保存即写入网关规则。规则已生效且临时槽入口可达时，命中才盖本场 `x-release-tag` 并进入该槽。完成灰度、取消或失败时标记删除；插件确认已删除后才能进入正式。临时槽可以留到会话办结再释放，但确认删除后不再接流量。不切主流量。见 [gateway/DESIGN.md](./gateway/DESIGN.md) §9。  
+- **灰度阶段**（发版策略打开，不能单独新建）：打**已初始化的持久灰度槽**，不在会话里再建临时槽。会话写白名单；规则已生效且灰度槽可达后才验证。完成灰度、取消或失败只撤规则，不删槽。不切主流量。见 [gateway/DESIGN.md](./gateway/DESIGN.md) §9。  
 - 在**正式阶段**按百分比渐进放量 → `ReleaseSession(canary)`，`promote_weight`  
-- **预发阶段**打本环境 `pre_release` 槽，直发，不切公网  
+- **预发阶段**打本环境 `pre_release` 槽，直发；主流量不切。人走独立 Host（§4.6.11.2）；多服务调用链走阶段染色（§4.6.11.3），不是正式全链路工作台。  
 - **不要**把灰度阶段与金丝雀渐进调权混为同一流程。
 
 **`blue_green` 形态 vs `multi_slot` 形态选型：**
@@ -393,7 +395,7 @@ Pipeline 步骤: release_session.open
 |-----------------|------------------------------|----------------------|
 | `blue_green` | 恰好 `blue` + `green` 各 1 | `capacity_class`、`release_shape`、`platform`（`kind` 可同可异，通常相同） |
 | `multi_slot` | 金丝雀：**slot_a（stable）+ slot_b（canary）**；灰度：持久 slot_a + slot_b + 会话级灰度槽 | 同上 |
-| `pre_release` / `gray`（持久） | 各 1 槽（可同 lane 或分 lane）；**灰度阶段的验证槽是会话级临时槽，见 §4.3** | `capacity_class=validation` |
+| `pre_release` / `gray`（持久） | **分 lane**：预发 1 槽独占验证泳道（独立 Host 入口）；灰度 1 槽不与预发共 lane（灰度走正式入口白名单） | `capacity_class=validation` |
 
 - 禁止同一 lane 内重复 `slot_role`。  
 - 禁止 `blue_green` lane 只有单槽（创建向导应**成对创建**）。  
@@ -403,12 +405,11 @@ Pipeline 步骤: release_session.open
 
 ```text
 order-api @ prod
-├── lane: order-api-prod-validate
-│     ├── unit: order-api-pre_release  (validation/pre_release, slot=pre_release)
-│     └── unit: order-api-gray         (validation/gray, slot=gray)
+├── lane: order-api-prod-pre          预发槽；网关 Route Host=pre.shop.xxx.com
+├── lane: order-api-prod-gray         灰度槽；不单独占公网 Host，走 serving 白名单
 └── lane: order-api-prod-serving
-      ├── unit: order-api-blue         (standard/blue_green, slot=blue, is_active=true)
-      └── unit: order-api-green        (standard/blue_green, slot=green, is_active=false)
+      ├── unit: order-api-blue        (standard/blue_green, is_active=true)
+      └── unit: order-api-green       (standard/blue_green, is_active=false)
 ```
 
 ### 3.6 校验规则
@@ -762,7 +763,7 @@ type TrafficPolicy struct {
 | standard / blue_green / blue | `apisix` | true（**初始活跃槽，定稿默认 blue**） |
 | standard / blue_green / green | `apisix` | false |
 | standard / multi_slot / slot_a… | `apisix` | **不设主槽语义**（默认全 false；权重在 Session promote） |
-| validation / pre_release | `manual` | false |
+| validation / pre_release | `apisix` | true（只接**预发 Route**，不是正式 serving） |
 | validation / gray | `apisix` | false（按本场标签进入；白名单规则在网关清单，不在槽的 `Policy` 里） |
 
 ### 5.3 规划实体：`TrafficRoute`（P3，本文仅定义）

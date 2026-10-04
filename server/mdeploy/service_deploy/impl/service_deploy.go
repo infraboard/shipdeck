@@ -1098,6 +1098,9 @@ func (i *ServiceDeployServiceImpl) syncFromPipeline(ctx context.Context, ins *se
 	i.syncUnitPhaseFromDeploy(ctx, ins.DeployUnitId, ins.Namespace, ins, false)
 	if servicedeploy.CanonicalStatus(ins.Status) == servicedeploy.DEPLOY_STATUS_SUCCESS {
 		i.markConfigLiveOnSuccess(ctx, ins)
+		if unit, err := deployunit.GetService().DescribeDeployUnit(ctx, deployunit.NewDescribeDeployUnitRequest(ins.DeployUnitId)); err == nil {
+			i.maybeSyncPreReleaseBackend(ctx, unit)
+		}
 	}
 	recordDeployTerminalEvent(ctx, ins, nil)
 	return ins, nil

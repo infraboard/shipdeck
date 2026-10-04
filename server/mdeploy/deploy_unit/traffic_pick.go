@@ -35,6 +35,37 @@ func PickTrafficUnit(units []*DeployUnit) *DeployUnit {
 	return best
 }
 
+// AdmitRouteID 白名单写在正式入口路由上：gateway_ref 优先，否则 lane_id。预发/灰度泳道不写白名单。
+func AdmitRouteID(unit *DeployUnit) string {
+	if unit == nil {
+		return ""
+	}
+	if unit.TrafficBinding != nil {
+		if ref := strings.TrimSpace(unit.TrafficBinding.GatewayRef); ref != "" {
+			return ref
+		}
+	}
+	return strings.TrimSpace(unit.LaneId)
+}
+
+// AdmitGatewayFacilityRef 优先正式槽钉的网关，否则同环境任意单元上的网关。
+func AdmitGatewayFacilityRef(units []*DeployUnit) string {
+	if serving := PickServingUnit(units); serving != nil && serving.TrafficBinding != nil {
+		if ref := strings.TrimSpace(serving.TrafficBinding.GatewayFacilityRef); ref != "" {
+			return ref
+		}
+	}
+	for _, unit := range units {
+		if unit == nil || unit.TrafficBinding == nil {
+			continue
+		}
+		if ref := strings.TrimSpace(unit.TrafficBinding.GatewayFacilityRef); ref != "" {
+			return ref
+		}
+	}
+	return ""
+}
+
 func trafficUnitBeats(a, b *DeployUnit) bool {
 	if a == nil || b == nil {
 		return a != nil

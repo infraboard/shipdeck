@@ -351,6 +351,8 @@ const props = defineProps({
     default:
       '在发布会话内快速部署：选好版本后将执行 rollout 并记入本会话子部署记录。',
   },
+  /** 发布会话/发版单传入 application_release，生产禁止直发时仍可部署预发槽 */
+  deploySource: { type: String, default: 'direct' },
 })
 
 const emit = defineEmits([
@@ -653,9 +655,11 @@ const qualityGateHint = computed(() => {
 
 const canSubmit = computed(() => !submitBlockReason.value)
 
-const needsBreakglass = computed(
-  () => showBreakglassOption.value && !form.use_breakglass,
-)
+const controlSource = computed(() => {
+  if (form.use_breakglass) return 'breakglass'
+  const src = String(props.deploySource || '').trim()
+  return src || 'direct'
+})
 
 const submitBlockReason = computed(() => {
   if (!props.deployUnitId?.trim()) return '请选择部署单元'
@@ -684,7 +688,7 @@ const submitBlockReason = computed(() => {
     if (!form.artifact_id?.trim()) return '请选择上线版本'
     if (qualityEval.value?.blocked) return '质量门禁已阻断，请更换版本或先处理质量证据'
   }
-  if (showBreakglassOption.value && !form.use_breakglass) {
+  if (showBreakglassOption.value && !form.use_breakglass && controlSource.value === 'direct') {
     return '当前环境禁止直发，请开启「紧急上线」后再部署'
   }
   if (form.use_breakglass && !form.breakglass_reason?.trim()) {
@@ -892,7 +896,7 @@ async function evaluateDeployControl(source = 'direct') {
 
 async function runDeployControlPrecheck() {
   resetControlHint()
-  const result = await evaluateDeployControl('direct')
+  const result = await evaluateDeployControl(controlSource.value)
   if (!result) return
   if (result.allowed) {
     deployControlHint.value = null
@@ -953,7 +957,7 @@ function goRegisterVersion() {
 }
 
 function getPayload() {
-  const source = form.use_breakglass ? 'breakglass' : 'direct'
+  const source = controlSource.value
   const lockedId = String(props.sessionArtifactId || '').trim()
   const payload = {
     strategy: form.strategy,
@@ -973,7 +977,7 @@ function getPayload() {
 
 async function validateBeforeSubmit() {
   if (!canSubmit.value) return false
-  const source = form.use_breakglass ? 'breakglass' : 'direct'
+  const source = controlSource.value
   const precheck = await evaluateDeployControl(source)
   if (!precheck) return false
   if (!precheck.allowed) {

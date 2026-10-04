@@ -53,6 +53,9 @@ func shouldCarryReleaseTag(sess *releasesession.ReleaseSession, unit *deployunit
 	if sess == nil || unit == nil {
 		return false
 	}
+	if strings.EqualFold(strings.TrimSpace(sess.ReleasePhase), "pre") {
+		return deployunit.IsPreReleaseUnit(unit)
+	}
 	switch sess.SessionType {
 	case releasesession.SESSION_CANARY:
 		return unit.SlotRole == deployunit.SLOT_B

@@ -7,7 +7,7 @@
 | 变量 | 说明 |
 |------|------|
 | `MDEPLOY_RELEASE_TAG` | 会话级染色主键；stable 部署为 `stable` |
-| `MDEPLOY_SLOT_ROLE` | 槽位角色 `a` / `b` / `gray` |
+| `MDEPLOY_SLOT_ROLE` | 槽位角色 `a` / `b` / `gray` / `pre_release` |
 | `MDEPLOY_LANE_ID` | 泳道 ID |
 | `MDEPLOY_SERVICE_ID` | 服务 ID |
 | `MDEPLOY_REGISTRY_*` | 注册中心设施与 provider 信息 |
@@ -64,9 +64,11 @@ dubbo:
 SPRING_CLOUD_NACOS_DISCOVERY_METADATA_RELEASE_TAG: ${MDEPLOY_RELEASE_TAG}
 ```
 
-## 多服务全链路（ReleaseProgram）
+## 多服务全链路（ReleaseProgram）与预发串链
 
-创建 **全链路发布**（ReleaseProgram）后，各成员的 ReleaseSession 共享同一 `release_tag`。每个服务部署到 canary / gray / 蓝绿槽时都会带上该 tag；应用侧只需保证 **入站 tag → 出站 tag** 在各服务一致即可串联全链路。
+创建 **全链路发布**（ReleaseProgram）后，各成员的 ReleaseSession 共享同一 `release_tag`。每个服务部署到 canary / gray / 蓝绿槽时都会带上该 tag。这只用于**正式阶段**工作台。
+
+**预发**不创建 Program。同一发版单、同一环境的预发槽共享 `chain_tag_pre`，注入规则相同：应用侧仍是 **入站 tag → 出站 tag**。人从入口服务的 `pre.` Host 进来；下游靠 tag 选预发实例，不要指望每个服务单独打开预发域名就自动成链。见 [apprelease/DESIGN.md](../apprelease/DESIGN.md) §4.6.11.3。
 
 | 场景 | 平台侧 | 应用侧 |
 |------|--------|--------|

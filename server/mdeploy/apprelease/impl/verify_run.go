@@ -77,12 +77,12 @@ func (i *ApplicationReleaseServiceImpl) RunStageTrack(ctx context.Context, in *a
 		return nil, err
 	}
 	track := tracks[trackIdx]
+	wantSubject := strings.TrimSpace(in.Subject)
 	if phase == nil {
-		if err := i.assertPurposeTrackReady(ctx, rel, stage, track); err != nil {
+		if err := i.assertPurposeTrackReady(ctx, rel, stage, track, wantSubject); err != nil {
 			return nil, err
 		}
 	}
-	wantSubject := strings.TrimSpace(in.Subject)
 	if wantSubject == "" && track.Status == apprelease.TRACK_STATUS_PASSED && !in.Rerun {
 		return rel, nil
 	}
@@ -165,8 +165,30 @@ func (i *ApplicationReleaseServiceImpl) RunStageTrack(ctx context.Context, in *a
 
 	endpoints := phaseServiceEndpoints(ctx, rel, stage, phase, evidencePhase)
 	missing := missingEntryByService(ctx, rel, stage.EnvironmentId, endpoints)
+	entryID := ""
+	if evidencePhase == string(apprelease.RELEASE_PHASE_PRE) {
+		hasHTTP := map[string]bool{}
+		for id, url := range endpoints.ByID {
+			if strings.TrimSpace(url) != "" {
+				hasHTTP[id] = true
+			}
+		}
+		entryID = apprelease.ResolvePreEntryServiceID(rel.Members, hasHTTP)
+	}
 	var runnable []suiteSubject
 	for _, subject := range pending {
+		if evidencePhase == string(apprelease.RELEASE_PHASE_PRE) && apprelease.TrackSuiteOwner(track.TrackKey) == "service" {
+			sid := subjectServiceID(subject)
+			if sid != "" && !preSlotOnBinding(ctx, rel.Namespace, sid, stage.EnvironmentId, bindingArtifact(stage, sid)) {
+				track.Runs = append(track.Runs, apprelease.TrackRun{
+					Subject:    subject.Key,
+					Status:     "failed",
+					Note:       "该服务预发槽还不是本场版本",
+					TargetMode: mode,
+				})
+				continue
+			}
+		}
 		if note := subjectEntryNote(track.TrackKey, subject, endpoints, missing); note != "" {
 			track.Runs = append(track.Runs, apprelease.TrackRun{
 				Subject:    subject.Key,
@@ -208,7 +230,7 @@ func (i *ApplicationReleaseServiceImpl) RunStageTrack(ctx context.Context, in *a
 		return nil, err
 	}
 	for _, subject := range pending {
-		run, err := startSuiteJob(ctx, rel.Namespace, stage.EnvironmentId, envType, evidencePhase, mode, track.TrackKey, subject, accounts, endpoints, published)
+		run, err := startSuiteJob(ctx, rel.Namespace, stage.EnvironmentId, envType, evidencePhase, mode, track.TrackKey, subject, accounts, endpoints, published, entryID)
 		if err != nil {
 			return nil, err
 		}
@@ -225,6 +247,9 @@ func (i *ApplicationReleaseServiceImpl) RunStageTrack(ctx context.Context, in *a
 }
 
 func saveRelease(ctx context.Context, rel *apprelease.ApplicationRelease) (*apprelease.ApplicationRelease, error) {
+	// 插件写回报告与 settle 可能并发 Save。落库前先并入库里已有 raw_ref，避免后写的整单把报告盖掉。
+	_ = absorbTrackReports(ctx, rel)
+	_ = repairReportedRuns(rel)
 	touch(rel)
 	if err := datasource.DBFromCtx(ctx).Where("id = ?", rel.Id).Save(rel).Error; err != nil {
 		return nil, err
@@ -593,7 +618,7 @@ func evidencePhaseOf(phase *apprelease.ReleasePhase, track apprelease.ReleaseSta
 }
 
 // assertPurposeTrackReady 预发、灰度的验证在该阶段结束线之后即可跑。正式验证仍等环境发布完成。
-func (i *ApplicationReleaseServiceImpl) assertPurposeTrackReady(ctx context.Context, rel *apprelease.ApplicationRelease, stage *apprelease.ReleaseStage, track apprelease.ReleaseStageTrack) error {
+func (i *ApplicationReleaseServiceImpl) assertPurposeTrackReady(ctx context.Context, rel *apprelease.ApplicationRelease, stage *apprelease.ReleaseStage, track apprelease.ReleaseStageTrack, wantSubject string) error {
 	if stage != nil && stage.Status == apprelease.STAGE_STATUS_VERIFIED {
 		return nil
 	}
@@ -608,6 +633,9 @@ func (i *ApplicationReleaseServiceImpl) assertPurposeTrackReady(ctx context.Cont
 	}
 	if purpose == "formal" || rel == nil || stage == nil || len(stage.RequiredPhases) == 0 {
 		return exception.NewBadRequest("本阶段还没发布完成")
+	}
+	if purpose == "pre" {
+		return assertPreTrackSlotReady(ctx, rel, stage, track.TrackKey, wantSubject)
 	}
 	var sessions []releasesession.ReleaseSession
 	if err := datasource.DBFromCtx(ctx).
@@ -644,6 +672,53 @@ func (i *ApplicationReleaseServiceImpl) assertPurposeTrackReady(ctx context.Cont
 		}
 	}
 	return nil
+}
+
+func assertPreTrackSlotReady(ctx context.Context, rel *apprelease.ApplicationRelease, stage *apprelease.ReleaseStage, trackKey, wantSubject string) error {
+	if apprelease.TrackSuiteOwner(trackKey) == "service" {
+		sid := strings.TrimSpace(wantSubject)
+		if sid == "" {
+			return nil
+		}
+		if !preSlotOnBinding(ctx, rel.Namespace, sid, stage.EnvironmentId, bindingArtifact(stage, sid)) {
+			return exception.NewBadRequest("该服务预发槽还不是本场版本")
+		}
+		return nil
+	}
+	var missing []string
+	for _, member := range rel.Members {
+		sid := strings.TrimSpace(member.ServiceId)
+		if sid == "" {
+			continue
+		}
+		if preSlotOnBinding(ctx, rel.Namespace, sid, stage.EnvironmentId, bindingArtifact(stage, sid)) {
+			continue
+		}
+		missing = append(missing, sid)
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	return exception.NewBadRequest("%s", apprelease.FormatMissingPreMembers(missing))
+}
+
+func bindingArtifact(stage *apprelease.ReleaseStage, serviceID string) string {
+	if stage == nil {
+		return ""
+	}
+	if b := apprelease.BindingByService(stage.Bindings, serviceID); b != nil {
+		return strings.TrimSpace(b.ArtifactId)
+	}
+	return ""
+}
+
+func subjectServiceID(subject suiteSubject) string {
+	for _, art := range subject.Arts {
+		if id := strings.TrimSpace(art.ServiceID); id != "" {
+			return id
+		}
+	}
+	return strings.TrimSpace(subject.Key)
 }
 
 func concludeTrack(track *apprelease.ReleaseStageTrack, subjects []suiteSubject, allowPass bool) bool {
@@ -1012,7 +1087,7 @@ func subjectEntryNote(trackKey string, subject suiteSubject, endpoints phaseEndp
 	if !apprelease.TrackNeedsDeployedURL(trackKey) {
 		return ""
 	}
-	if firstEndpoint(endpoints, subject) != "" {
+	if firstEndpoint(endpoints, subject, trackKey, "", "") != "" {
 		return ""
 	}
 	var names []string
@@ -1099,10 +1174,22 @@ func unitAccessURL(ctx context.Context, namespace, unitID string) string {
 	if err != nil || unit == nil || unit.Access == nil {
 		return ""
 	}
-	return strings.TrimSpace(unit.Access.URL)
+	if deployunit.IsPreReleaseUnit(unit) {
+		if u := deployunit.CallableGatewayURL(unit.Access.URL); u != "" {
+			return u
+		}
+	}
+	// 验证套件要打可调用的探测入口（如 /stock/version），不要把路由通配 /stock* 原样塞给 curl。
+	if u := strings.TrimSpace(unit.Access.GatewayCheckURL); u != "" {
+		return u
+	}
+	if u := strings.TrimSpace(unit.Access.ProbeURL); u != "" {
+		return u
+	}
+	return deployunit.CallableGatewayURL(unit.Access.URL)
 }
 
-func startSuiteJob(ctx context.Context, namespace, environmentID, environmentType, phase, mode, trackKey string, subject suiteSubject, accounts map[string]string, endpoints phaseEndpoints, published *job.Job) (apprelease.TrackRun, error) {
+func startSuiteJob(ctx context.Context, namespace, environmentID, environmentType, phase, mode, trackKey string, subject suiteSubject, accounts map[string]string, endpoints phaseEndpoints, published *job.Job, entryServiceID string) (apprelease.TrackRun, error) {
 	agentEnv := strings.TrimSpace(subject.Location.AgentEnvName)
 	if agentEnv == "" {
 		return apprelease.TrackRun{}, exception.NewBadRequest("请先在套件位置里选择 Agent 环境")
@@ -1122,7 +1209,7 @@ func startSuiteJob(ctx context.Context, namespace, environmentID, environmentTyp
 		"environment_type":  strings.ToLower(strings.TrimSpace(environmentType)),
 		"phase":             phase,
 		"target_mode":       mode,
-		"target_url":        firstEndpoint(endpoints, subject),
+		"target_url":        firstEndpoint(endpoints, subject, trackKey, phase, entryServiceID),
 		"service_endpoints": "",
 		"git_sha":           "",
 		"subjects":          string(rawSubjects),
@@ -1187,7 +1274,13 @@ func startSuiteJob(ctx context.Context, namespace, environmentID, environmentTyp
 	}, nil
 }
 
-func firstEndpoint(endpoints phaseEndpoints, subject suiteSubject) string {
+func firstEndpoint(endpoints phaseEndpoints, subject suiteSubject, trackKey, phase, entryServiceID string) string {
+	if strings.EqualFold(strings.TrimSpace(phase), string(apprelease.RELEASE_PHASE_PRE)) &&
+		apprelease.TrackSuiteOwner(trackKey) == "application" {
+		if url := endpoints.ByID[strings.TrimSpace(entryServiceID)]; url != "" {
+			return url
+		}
+	}
 	for _, art := range subject.Arts {
 		if url := endpoints.ByID[art.ServiceID]; url != "" {
 			return url

@@ -183,6 +183,7 @@ type Pod struct {
 	PodIP             string
 	Image             string
 	ContainerName     string
+	ContainerPort     int32
 	RestartCount      int
 	StatusMessage     string
 	ContainerWaiting  string
@@ -256,10 +257,14 @@ func mapPod(item *corev1.Pod) Pod {
 		}
 	}
 	image := ""
+	var containerPort int32
 	if len(item.Spec.Containers) > 0 {
 		image = item.Spec.Containers[0].Image
 		if containerName == "" {
 			containerName = item.Spec.Containers[0].Name
+		}
+		if len(item.Spec.Containers[0].Ports) > 0 {
+			containerPort = item.Spec.Containers[0].Ports[0].ContainerPort
 		}
 	}
 	labels := item.Labels
@@ -276,6 +281,7 @@ func mapPod(item *corev1.Pod) Pod {
 		PodIP:            item.Status.PodIP,
 		Image:            image,
 		ContainerName:    containerName,
+		ContainerPort:    containerPort,
 		RestartCount:     restartCount,
 		StatusMessage:    statusMessage,
 		ContainerWaiting: waitingReason,

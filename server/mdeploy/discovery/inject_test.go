@@ -38,6 +38,37 @@ func TestGenerateReleaseTag(t *testing.T) {
 	}
 }
 
+func TestResolveReleaseTagForUnit_PreReleaseDirect(t *testing.T) {
+	sess := &releasesession.ReleaseSession{
+		CreateReleaseSessionSpec: releasesession.CreateReleaseSessionSpec{
+			SessionType:  releasesession.SESSION_DIRECT,
+			ReleasePhase: "pre",
+		},
+		Status:   releasesession.SESSION_STATUS_AWAITING_USER,
+		Progress: releasesession.SessionProgress{ReleaseTag: "pre-aaaaaaaa-bbbbbbbb"},
+	}
+	pre := &deployunit.DeployUnit{
+		CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{
+			ReleaseShape: deployunit.SHAPE_PRE_RELEASE,
+			SlotRole:     deployunit.SLOT_PRE_RELEASE,
+		},
+	}
+	if got := discovery.ResolveReleaseTagForUnit(sess, pre); got != "pre-aaaaaaaa-bbbbbbbb" {
+		t.Fatalf("pre slot tag=%q", got)
+	}
+	serving := &deployunit.DeployUnit{
+		CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{SlotRole: deployunit.SLOT_A},
+	}
+	if got := discovery.ResolveReleaseTagForUnit(sess, serving); got != discovery.StableReleaseTag {
+		t.Fatalf("serving during pre must stay stable, got %q", got)
+	}
+	sess.ReleasePhase = "gray"
+	sess.SessionType = releasesession.SESSION_GRAY
+	if got := discovery.ResolveReleaseTagForUnit(sess, pre); got != discovery.StableReleaseTag {
+		t.Fatalf("pre slot during gray must not take gray tag, got %q", got)
+	}
+}
+
 func TestSessionTypesWithReleaseTag(t *testing.T) {
 	if !discovery.SessionTypesWithReleaseTag(releasesession.SESSION_CANARY) {
 		t.Fatal("canary should need tag")

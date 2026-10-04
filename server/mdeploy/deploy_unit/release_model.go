@@ -9,7 +9,7 @@ type TrafficPolicy struct {
 }
 
 // TrafficBinding 流量绑定：provider 决定执行面；apisix 走环境网关设施。
-// 新建 serving 默认 provider=apisix；预发 validation 默认 manual。
+// 新建 serving 与预发默认 provider=apisix；预发 is_active 只表示预发 Route，不是正式主流量。
 type TrafficBinding struct {
 	Provider           TRAFFIC_PROVIDER `json:"provider,omitempty" description:"provider"`
 	GatewayFacilityRef string           `json:"gateway_facility_ref,omitempty" description:"网关设施引用"`
@@ -55,6 +55,10 @@ func DefaultTrafficBinding(cap CAPACITY_CLASS, shape RELEASE_SHAPE, role SLOT_RO
 		out.Provider = TRAFFIC_PROVIDER_MANUAL
 		if shape == SHAPE_GRAY {
 			out.Provider = TRAFFIC_PROVIDER_APISIX
+		}
+		if shape == SHAPE_PRE_RELEASE {
+			out.Provider = TRAFFIC_PROVIDER_APISIX
+			out.IsActive = true
 		}
 	case CAPACITY_STANDARD:
 		out.Provider = TRAFFIC_PROVIDER_APISIX

@@ -39,24 +39,8 @@ func ValidateSessionLane(sessionType SESSION_TYPE, units []*deployunit.DeployUni
 		}
 		return nil
 	case SESSION_GRAY:
-		persistent := PersistentStandardLaneUnits(units)
-		if err := deployunit.ValidateLaneUnitsShape(persistent, deployunit.SHAPE_MULTI_SLOT); err != nil {
-			return err
-		}
-		hasA, hasB := false, false
-		for _, u := range persistent {
-			if u == nil {
-				continue
-			}
-			switch u.SlotRole {
-			case deployunit.SLOT_A:
-				hasA = true
-			case deployunit.SLOT_B:
-				hasB = true
-			}
-		}
-		if !hasA || !hasB {
-			return exception.NewBadRequest("gray session lane requires standard slot_a and slot_b deploy units (A/B serving pair)")
+		if deployunit.PickServingUnit(PersistentStandardLaneUnits(units)) == nil && deployunit.PickServingUnit(units) == nil {
+			return exception.NewBadRequest("灰度阶段需要已有正式槽。请先初始化发布槽")
 		}
 		return nil
 	case SESSION_SEQUENTIAL, SESSION_DIRECT:

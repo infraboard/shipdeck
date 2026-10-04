@@ -22,8 +22,12 @@ func (i *DeployUnitServiceImpl) GatewayCheck(ctx context.Context, in *deployunit
 		return &deployunit.GatewayCheckResult{Message: reason}, nil
 	}
 	route := deployunit.PublishedRouteURI(unit.Exposure, acc.URL)
-	target, viaProbe := deployunit.SelectGatewayCheck(acc.URL, route, acc.ProbePath)
-	resolved, err := deployunit.ApplyGatewayCheckURL(target, route, in.URL)
+	target := strings.TrimSpace(acc.GatewayCheckURL)
+	viaProbe := true
+	if target == "" {
+		target, viaProbe = deployunit.SelectGatewayCheck(acc.URL, route, acc.ProbePath)
+	}
+	resolved, err := deployunit.ApplyGatewayCheckURLAllowHost(target, route, in.URL, acc.Host)
 	if err != nil {
 		return &deployunit.GatewayCheckResult{Message: err.Error(), URL: target, Route: route}, nil
 	}
@@ -37,7 +41,8 @@ func (i *DeployUnitServiceImpl) GatewayCheck(ctx context.Context, in *deployunit
 		Method: in.Method, Body: in.Body,
 	})
 	out.Route = route
-	if strings.TrimSpace(unit.LaneId) != "" {
+	deployunit.AnnotateGatewayCheck(unit, &out)
+	if strings.TrimSpace(unit.LaneId) != "" && out.Note == "" {
 		out.Note = "只验证本单元发布到网关上的这一条路由，不检查同泳道的其它服务"
 	}
 	return &out, nil

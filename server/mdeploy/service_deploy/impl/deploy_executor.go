@@ -5,13 +5,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/infraboard/shipdeck/server/mdeploy/apprelease"
 	deployconfig "github.com/infraboard/shipdeck/server/mdeploy/deploy_config"
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 	"github.com/infraboard/shipdeck/server/mdeploy/discovery"
 	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"
-	"github.com/infraboard/shipdeck/server/mdeploy/service_deploy/executor"
 	servicedeploy "github.com/infraboard/shipdeck/server/mdeploy/service_deploy"
+	"github.com/infraboard/shipdeck/server/mdeploy/service_deploy/executor"
 	serviceinstance "github.com/infraboard/shipdeck/server/mdeploy/service_instance"
+	"github.com/infraboard/shipdeck/server/mdeploy/traffic"
 
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
 )
@@ -67,6 +69,7 @@ func (i *ServiceDeployServiceImpl) runNativeExecutor(
 	i.syncUnitInstancesFromK8s(ctx, unit)
 	if servicedeploy.CanonicalStatus(ins.Status) == servicedeploy.DEPLOY_STATUS_SUCCESS {
 		i.maybeSyncBlueGreenWeights(ctx, ins)
+		i.maybeSyncPreReleaseBackend(ctx, unit)
 	}
 	return nil
 }
@@ -88,10 +91,12 @@ func (i *ServiceDeployServiceImpl) syncFromExecutor(
 				if err == nil {
 					i.syncUnitInstancesFromK8s(ctx, unit)
 					i.maybeSyncBlueGreenWeights(ctx, ins)
+					i.maybeSyncPreReleaseBackend(ctx, unit)
 				}
 			} else {
 				i.syncUnitInstancesFromK8s(ctx, unit)
 				i.maybeSyncBlueGreenWeights(ctx, ins)
+				i.maybeSyncPreReleaseBackend(ctx, unit)
 			}
 		}
 		return ins, nil
@@ -145,6 +150,7 @@ func (i *ServiceDeployServiceImpl) syncFromExecutor(
 	if !changed {
 		i.syncUnitInstancesFromK8s(ctx, unit)
 		i.maybeSyncBlueGreenWeights(ctx, ins)
+		i.maybeSyncPreReleaseBackend(ctx, unit)
 		return ins, nil
 	}
 
@@ -157,6 +163,7 @@ func (i *ServiceDeployServiceImpl) syncFromExecutor(
 		i.markConfigLiveOnSuccess(ctx, ins)
 		i.syncUnitInstancesFromK8s(ctx, unit)
 		i.maybeSyncBlueGreenWeights(ctx, ins)
+		i.maybeSyncPreReleaseBackend(ctx, unit)
 	}
 	recordDeployTerminalEvent(ctx, ins, unit)
 	return ins, nil
@@ -172,6 +179,38 @@ func (i *ServiceDeployServiceImpl) maybeSyncBlueGreenWeights(ctx context.Context
 	}
 	if err := releasesession.GetService().SyncBlueGreenWeightsAfterDeploy(ctx, ins.Namespace, sid, ins.CreateBy); err != nil {
 		i.log.Warn().Err(err).Str("deploy_id", ins.Id).Msg("sync blue_green weights after deploy")
+	}
+}
+
+func (i *ServiceDeployServiceImpl) maybeSyncPreReleaseBackend(ctx context.Context, unit *deployunit.DeployUnit) {
+	if unit == nil || !deployunit.IsPreReleaseUnit(unit) {
+		return
+	}
+	synced, err := deployunit.GetService().SyncPreReleaseBackend(ctx, &deployunit.DescribeDeployUnitRequest{
+		DeployUnitId: unit.Id,
+		Namespace:    unit.Namespace,
+	})
+	if err != nil {
+		i.log.Warn().Err(err).Str("unit_id", unit.Id).Msg("sync pre-release backend_ref")
+		return
+	}
+	if synced != nil {
+		unit = synced
+	}
+	i.maybePublishPreReleaseRoute(ctx, unit)
+}
+
+func (i *ServiceDeployServiceImpl) maybePublishPreReleaseRoute(ctx context.Context, unit *deployunit.DeployUnit) {
+	if unit == nil || !deployunit.IsPreReleaseUnit(unit) {
+		return
+	}
+	if unit.TrafficBinding == nil || strings.TrimSpace(unit.TrafficBinding.BackendRef) == "" {
+		return
+	}
+	route := traffic.BuildRouteContext(unit.Namespace, unit.ServiceId, unit.EnvironmentId, unit.LaneId, []*deployunit.DeployUnit{unit})
+	route.ReleaseTag = apprelease.LookupPreChainTag(ctx, unit.Namespace, unit.ServiceId, unit.EnvironmentId)
+	if err := traffic.ExecuteEnsurePreRelease(ctx, route); err != nil {
+		i.log.Warn().Err(err).Str("unit_id", unit.Id).Msg("publish pre-release gateway route")
 	}
 }
 
@@ -225,6 +264,7 @@ func (i *ServiceDeployServiceImpl) buildDiscoveryEnv(
 		if err != nil {
 			return nil, err
 		}
+		sess = apprelease.RefreshPreSessionReleaseTag(ctx, sess)
 	}
 	env, err := discovery.BuildInjectEnv(ctx, unit, sess)
 	if err != nil {

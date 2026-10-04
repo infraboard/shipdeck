@@ -28,6 +28,8 @@ type RouteContext struct {
 	// Dye 非空时，入口先跑准入，命中才盖 x-release-tag。
 	// 空表示这次调用没有染色计划：会话单独同步仍会无条件盖标。全链路未选择策略时不会走到这里。
 	Dye *dye.Policy
+	// ReleaseTag 预发 Route 无条件 proxy-rewrite 盖 x-release-tag。不要走 serving 的 SyncGatewayReleaseTag。
+	ReleaseTag string
 }
 
 // SlotBackend 槽位与后端池映射（Webhook 载荷）。

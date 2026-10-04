@@ -18,6 +18,30 @@ import (
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
 )
 
+func sessionExecSnapOf(sess *releasesession.ReleaseSession) apprelease.SessionExecSnap {
+	if sess == nil {
+		return apprelease.SessionExecSnap{}
+	}
+	formal := strings.TrimSpace(sess.Progress.FormalSessionType)
+	if !releasesession.FormalModeChosen(formal) {
+		formal = ""
+	}
+	return apprelease.SessionExecSnap{
+		Type:             string(sess.SessionType),
+		FormalType:       formal,
+		Status:           string(sess.Status),
+		Verified:         sess.Progress.Verified,
+		PhaseHint:        sess.Progress.PhaseHint,
+		FinishedPhases:   append([]string(nil), sess.Progress.FinishedPhases...),
+		WhitelistApplied: sess.Progress.WhitelistApplied,
+		DeployCount:      len(sess.Progress.DeployIds),
+		CanaryWeight:     sess.Progress.CanaryWeight,
+		ActiveSlotRole:   sess.Progress.ActiveSlotRole,
+		ProgramId:        strings.TrimSpace(sess.Progress.ReleaseProgramId),
+		CurrentPhase:     strings.TrimSpace(sess.ReleasePhase),
+	}
+}
+
 func (i *ApplicationReleaseServiceImpl) DescribeApplicationRelease(ctx context.Context, in *apprelease.DescribeApplicationReleaseRequest) (*apprelease.ApplicationReleaseDetail, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
@@ -70,19 +94,7 @@ func (i *ApplicationReleaseServiceImpl) hydrateDetail(ctx context.Context, rel *
 			sessionSnaps[id] = apprelease.SessionExecSnap{}
 			return nil
 		}
-		sessionSnaps[id] = apprelease.SessionExecSnap{
-			Type:             string(sess.SessionType),
-			Status:           string(sess.Status),
-			Verified:         sess.Progress.Verified,
-			PhaseHint:        sess.Progress.PhaseHint,
-			FinishedPhases:   append([]string(nil), sess.Progress.FinishedPhases...),
-			WhitelistApplied: sess.Progress.WhitelistApplied,
-			DeployCount:      len(sess.Progress.DeployIds),
-			CanaryWeight:     sess.Progress.CanaryWeight,
-			ActiveSlotRole:   sess.Progress.ActiveSlotRole,
-			ProgramId:        strings.TrimSpace(sess.Progress.ReleaseProgramId),
-			CurrentPhase:     strings.TrimSpace(sess.ReleasePhase),
-		}
+		sessionSnaps[id] = sessionExecSnapOf(sess)
 		return sess
 	}
 	loadProgram := func(id string) {
@@ -191,19 +203,7 @@ func (i *ApplicationReleaseServiceImpl) hydrateDetail(ctx context.Context, rel *
 			if _, seen := sessionSnaps[sess.Id]; seen {
 				continue
 			}
-			sessionSnaps[sess.Id] = apprelease.SessionExecSnap{
-				Type:             string(sess.SessionType),
-				Status:           string(sess.Status),
-				Verified:         sess.Progress.Verified,
-				PhaseHint:        sess.Progress.PhaseHint,
-				FinishedPhases:   append([]string(nil), sess.Progress.FinishedPhases...),
-				WhitelistApplied: sess.Progress.WhitelistApplied,
-				DeployCount:      len(sess.Progress.DeployIds),
-				CanaryWeight:     sess.Progress.CanaryWeight,
-				ActiveSlotRole:   sess.Progress.ActiveSlotRole,
-				ProgramId:        strings.TrimSpace(sess.Progress.ReleaseProgramId),
-				CurrentPhase:     strings.TrimSpace(sess.ReleasePhase),
-			}
+			sessionSnaps[sess.Id] = sessionExecSnapOf(sess)
 		}
 	}
 	if len(activeByStage) > 0 {
@@ -423,29 +423,67 @@ func liveArtifactID(ctx context.Context, duSvc deployunit.Service, sdSvc service
 	if err != nil || len(units) == 0 {
 		return ""
 	}
-	unit := deployunit.PickTrafficUnit(units)
+	return liveArtifactOfUnit(ctx, namespace, deployunit.PickTrafficUnit(units), sdSvc)
+}
+
+func liveArtifactOfUnit(ctx context.Context, namespace string, unit *deployunit.DeployUnit, sdSvc servicedeploy.Service) string {
 	if unit == nil {
 		return ""
 	}
-	q := servicedeploy.NewQueryServiceDeployRequest()
-	q.Namespace = namespace
-	q.DeployUnitId = unit.Id
-	q.PageSize = 30
-	set, err := sdSvc.QueryServiceDeploy(ctx, q)
-	if err == nil && set != nil {
-		for _, item := range set.Items {
-			if item == nil || !item.Status.IsSelectableTarget() || item.IsScaleOnlyDeploy() {
-				continue
-			}
-			if id := strings.TrimSpace(item.ArtifactId); id != "" {
-				return id
+	if sdSvc != nil {
+		q := servicedeploy.NewQueryServiceDeployRequest()
+		q.Namespace = namespace
+		q.DeployUnitId = unit.Id
+		q.PageSize = 30
+		set, err := sdSvc.QueryServiceDeploy(ctx, q)
+		if err == nil && set != nil {
+			for _, item := range set.Items {
+				if item == nil || !item.Status.IsSelectableTarget() || item.IsScaleOnlyDeploy() {
+					continue
+				}
+				if id := strings.TrimSpace(item.ArtifactId); id != "" {
+					return id
+				}
 			}
 		}
 	}
 	return strings.TrimSpace(unit.WorkloadSpec.ArtifactId)
 }
 
-// fillMemberServingUnits 给成员行挂上正式槽部署单元与接流态，方便对账。
+func unitArtifactLive(ctx context.Context, namespace, unitID, want string) bool {
+	want = strings.TrimSpace(want)
+	unitID = strings.TrimSpace(unitID)
+	if want == "" || unitID == "" {
+		return false
+	}
+	unit, err := deployunit.GetService().DescribeDeployUnit(ctx, &deployunit.DescribeDeployUnitRequest{
+		DeployUnitId: unitID,
+		Namespace:    namespace,
+	})
+	if err != nil || unit == nil {
+		return false
+	}
+	if strings.TrimSpace(unit.WorkloadSpec.ArtifactId) == want {
+		return true
+	}
+	q := servicedeploy.NewQueryServiceDeployRequest()
+	q.Namespace = namespace
+	q.DeployUnitId = unitID
+	q.Status = servicedeploy.DEPLOY_STATUS_SUCCESS
+	q.PageSize = 20
+	set, err := servicedeploy.GetService().QueryServiceDeploy(ctx, q)
+	if err != nil || set == nil {
+		return false
+	}
+	return servicedeploy.LatestImageArtifactID(set.Items) == want
+}
+
+func preSlotOnBinding(ctx context.Context, namespace, serviceID, environmentID, want string) bool {
+	unitID, _ := preReleaseUnitID(ctx, namespace, serviceID, environmentID)
+	return unitArtifactLive(ctx, namespace, unitID, want)
+}
+
+// fillMemberServingUnits 给成员行挂上正式槽与各会话阶段槽上的制品落地。
 func (i *ApplicationReleaseServiceImpl) fillMemberServingUnits(
 	ctx context.Context,
 	rel *apprelease.ApplicationRelease,
@@ -455,11 +493,34 @@ func (i *ApplicationReleaseServiceImpl) fillMemberServingUnits(
 		return
 	}
 	duSvc := deployunit.GetService()
+	sdSvc := servicedeploy.GetService()
 	envByStage := map[string]string{}
+	phasesByStage := map[string][]string{}
+	wantByStageSvc := map[string]string{}
 	for _, st := range rel.Stages {
 		envByStage[st.StageKey] = strings.TrimSpace(st.EnvironmentId)
+		phasesByStage[st.StageKey] = st.RequiredPhases
+		for _, b := range st.Bindings {
+			wantByStageSvc[st.StageKey+"\n"+strings.TrimSpace(b.ServiceId)] = strings.TrimSpace(b.ArtifactId)
+		}
 	}
-	cache := map[string][]apprelease.ServingUnitView{}
+	type memberUnits struct {
+		serving []apprelease.ServingUnitView
+		units   []*deployunit.DeployUnit
+	}
+	cache := map[string]memberUnits{}
+	liveCache := map[string]string{}
+	liveOf := func(u *deployunit.DeployUnit) string {
+		if u == nil {
+			return ""
+		}
+		if v, ok := liveCache[u.Id]; ok {
+			return v
+		}
+		v := liveArtifactOfUnit(ctx, rel.Namespace, u, sdSvc)
+		liveCache[u.Id] = v
+		return v
+	}
 	for vi := range views {
 		v := &views[vi]
 		envID := envByStage[v.StageKey]
@@ -468,36 +529,58 @@ func (i *ApplicationReleaseServiceImpl) fillMemberServingUnits(
 			continue
 		}
 		key := sid + "\n" + envID
-		if cached, ok := cache[key]; ok {
-			v.ServingUnits = cached
-			continue
-		}
-		_, units, err := findDeployUnitsForMember(ctx, duSvc, rel.Namespace, sid, envID)
-		if err != nil || len(units) == 0 {
-			cache[key] = nil
-			continue
-		}
-		out := make([]apprelease.ServingUnitView, 0, len(units))
-		for _, u := range units {
-			if u == nil || deployunit.IsRollbackSideUnit(u) {
-				continue
+		got, ok := cache[key]
+		if !ok {
+			_, units, err := findDeployUnitsForMember(ctx, duSvc, rel.Namespace, sid, envID)
+			if err != nil {
+				units = nil
 			}
-			row := apprelease.ServingUnitView{
-				DeployUnitId:  u.Id,
-				Name:          u.Name,
-				SlotRole:      string(u.SlotRole),
-				ReadyReplicas: u.ReadyReplicas,
-			}
-			if u.TrafficBinding != nil {
-				row.IsActive = u.TrafficBinding.IsActive
-				if u.TrafficBinding.Policy != nil {
-					row.WeightPercent = u.TrafficBinding.Policy.WeightPercent
+			out := make([]apprelease.ServingUnitView, 0, len(units))
+			for _, u := range units {
+				if u == nil || deployunit.IsRollbackSideUnit(u) || deployunit.IsPreReleaseUnit(u) || deployunit.IsGrayUnit(u) {
+					continue
 				}
+				row := apprelease.ServingUnitView{
+					DeployUnitId:  u.Id,
+					Name:          u.Name,
+					SlotRole:      string(u.SlotRole),
+					ReadyReplicas: u.ReadyReplicas,
+				}
+				if u.TrafficBinding != nil {
+					row.IsActive = u.TrafficBinding.IsActive
+					if u.TrafficBinding.Policy != nil {
+						row.WeightPercent = u.TrafficBinding.Policy.WeightPercent
+					}
+				}
+				out = append(out, row)
 			}
-			out = append(out, row)
+			got = memberUnits{serving: out, units: units}
+			cache[key] = got
 		}
-		cache[key] = out
-		v.ServingUnits = out
+		v.ServingUnits = got.serving
+		liveByPhase := map[string]string{}
+		slotPresent := map[string]bool{}
+		for _, phase := range apprelease.SessionPhasesForDisplay(phasesByStage[v.StageKey]) {
+			var unit *deployunit.DeployUnit
+			switch phase {
+			case string(apprelease.RELEASE_PHASE_PRE):
+				unit = deployunit.FindPreReleaseUnit(got.units)
+			case string(apprelease.RELEASE_PHASE_GRAY):
+				unit = deployunit.FindGrayUnit(got.units)
+			default:
+				unit = deployunit.PickTrafficUnit(got.units)
+			}
+			slotPresent[phase] = unit != nil
+			if unit != nil {
+				liveByPhase[phase] = liveOf(unit)
+			}
+		}
+		v.PhaseDeploys = apprelease.PhaseDeployStates(
+			phasesByStage[v.StageKey],
+			wantByStageSvc[v.StageKey+"\n"+sid],
+			liveByPhase,
+			slotPresent,
+		)
 	}
 }
 
@@ -577,11 +660,20 @@ func (i *ApplicationReleaseServiceImpl) assertMembersReadyForPass(
 		if strings.TrimSpace(b.ArtifactId) == "" {
 			continue
 		}
-		if strings.TrimSpace(b.SessionId) != "" {
-			continue
-		}
 		if liveOK(b.ServiceId, b.ArtifactId) {
 			continue
+		}
+		sid := strings.TrimSpace(b.SessionId)
+		if sid != "" {
+			var sess releasesession.ReleaseSession
+			if err := datasource.DBFromCtx(ctx).Where("id = ? AND namespace = ?", sid, rel.Namespace).First(&sess).Error; err == nil {
+				phase := strings.ToLower(strings.TrimSpace(sess.ReleasePhase))
+				formalDone := sess.Status == releasesession.SESSION_STATUS_COMPLETED &&
+					(phase == "" || phase == string(apprelease.RELEASE_PHASE_FORMAL) || len(stage.RequiredPhases) == 0)
+				if formalDone {
+					continue
+				}
+			}
 		}
 		n++
 	}

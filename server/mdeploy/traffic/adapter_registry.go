@@ -145,6 +145,41 @@ func ExecuteReleaseGray(ctx context.Context, route *RouteContext) (executed bool
 	return true, ad.ReleaseGray(ctx, route)
 }
 
+type preReleasePublisher interface {
+	EnsurePreRelease(context.Context, *RouteContext) error
+	ReleasePreRelease(context.Context, *RouteContext) error
+}
+
+func ExecuteEnsurePreRelease(ctx context.Context, route *RouteContext) error {
+	if route == nil || !shouldCallAdapter(route) {
+		return nil
+	}
+	ad, err := getAdapterOrErr(route)
+	if err != nil {
+		return err
+	}
+	pub, ok := ad.(preReleasePublisher)
+	if !ok {
+		return nil
+	}
+	return pub.EnsurePreRelease(ctx, route)
+}
+
+func ExecuteReleasePreRelease(ctx context.Context, route *RouteContext) error {
+	if route == nil || !shouldCallAdapter(route) {
+		return nil
+	}
+	ad, err := getAdapterOrErr(route)
+	if err != nil {
+		return err
+	}
+	pub, ok := ad.(preReleasePublisher)
+	if !ok {
+		return nil
+	}
+	return pub.ReleasePreRelease(ctx, route)
+}
+
 func ExecuteSyncReleaseTagHeader(ctx context.Context, route *RouteContext, releaseTag string) (executed bool, err error) {
 	if !shouldCallAdapter(route) {
 		return false, nil

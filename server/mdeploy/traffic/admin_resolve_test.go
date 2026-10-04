@@ -21,6 +21,9 @@ func (stubAdmin) PatchRoute(context.Context, string, map[string]any) (*apisix.Ro
 	return nil, nil
 }
 func (stubAdmin) DeleteRoute(context.Context, string) error { return nil }
+func (stubAdmin) ListRoutes(context.Context) ([]apisix.Route, error) {
+	return nil, nil
+}
 func (stubAdmin) GetUpstream(context.Context, string) (*apisix.Upstream, error) {
 	return nil, nil
 }

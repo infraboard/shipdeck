@@ -114,56 +114,50 @@
           </div>
         </section>
 
-        <a-alert
+        <NextStepPanel
           v-if="nextStepGuide"
           :type="nextStepGuide.alertType || 'info'"
-          class="program-next-banner"
-          show-icon
+          :title="nextStepGuide.title"
+          :description="nextStepGuide.desc"
+          :steps="nextStepGuide.steps"
+          :current-step="nextStepGuide.currentStep || 0"
+          steps-aria-label="全链路发布步骤"
         >
-          <div class="program-next-banner-body">
-            <div class="program-next-banner-kicker">下一步该做什么</div>
-            <div class="program-next-banner-title">{{ nextStepGuide.title }}</div>
-            <p class="program-next-banner-desc">{{ nextStepGuide.desc }}</p>
-            <ol
-              v-if="nextStepGuide.steps?.length"
-              class="program-next-banner-steps"
+          <template #actions>
+            <PermAction
+              v-if="nextStepGuide.cta?.needsWrite"
+              code="mdeploy.release:write"
+              :block-reason="nextStepGuide.cta.blockReason || ''"
             >
-              <li v-for="(s, i) in nextStepGuide.steps" :key="i">{{ s }}</li>
-            </ol>
-            <div v-if="nextStepGuide.cta" class="program-next-banner-actions">
-              <PermAction
-                v-if="nextStepGuide.cta.needsWrite"
-                code="mdeploy.release:write"
-                :block-reason="nextStepGuide.cta.blockReason || ''"
-              >
-                <template #default="{ disabled }">
-                  <a-button
-                    type="primary"
-                    :status="nextStepGuide.cta.status"
-                    :disabled="disabled"
-                    :loading="acting"
-                    @click="runNextStepCta"
-                  >
-                    {{ nextStepGuide.cta.label }}
-                  </a-button>
-                </template>
-              </PermAction>
-              <a-button
-                v-else
-                type="primary"
-                @click="runNextStepCta"
-              >
-                {{ nextStepGuide.cta.label }}
-              </a-button>
-              <span
-                v-if="nextStepGuide.cta.blockReason"
-                class="program-next-banner-block"
-              >
-                {{ nextStepGuide.cta.blockReason }}
-              </span>
-            </div>
-          </div>
-        </a-alert>
+              <template #default="{ disabled }">
+                <a-button
+                  type="primary"
+                  size="small"
+                  :status="nextStepGuide.cta.status"
+                  :disabled="disabled"
+                  :loading="acting"
+                  @click="runNextStepCta"
+                >
+                  {{ nextStepGuide.cta.label }}
+                </a-button>
+              </template>
+            </PermAction>
+            <a-button
+              v-else-if="nextStepGuide.cta"
+              type="primary"
+              size="small"
+              @click="runNextStepCta"
+            >
+              {{ nextStepGuide.cta.label }}
+            </a-button>
+            <span
+              v-if="nextStepGuide.cta?.blockReason"
+              class="next-step-inline-block"
+            >
+              {{ nextStepGuide.cta.blockReason }}
+            </span>
+          </template>
+        </NextStepPanel>
 
         <div class="detail-body">
           <div class="detail-blocks">
@@ -496,6 +490,7 @@ import PermAction from '@/components/PermAction.vue'
 import DetailTabMetricChip from '@/components/shared/DetailTabMetricChip.vue'
 import DetailTabOverviewShell from '@/components/shared/DetailTabOverviewShell.vue'
 import DetailTabStatusPanel from '@/components/shared/DetailTabStatusPanel.vue'
+import NextStepPanel from '@/components/shared/NextStepPanel.vue'
 import { useFootprintBack } from '@/composables/useFootprintBack'
 import { ensureReleaseSessionCatalog, releaseSessionTypeLabel } from '@/utils/releaseSession'
 import { ensureTrafficCatalog, TRAFFIC_CATALOG } from '@/utils/traffic'
@@ -685,6 +680,7 @@ const nextStepGuide = computed(() => {
     return {
       title: '推进各成员发布会话',
       desc: `还有 ${unverified.length} 个成员未验证。请进入对应发布会话完成部署、切流与验证。`,
+      currentStep: 0,
       steps: [
         '在下方成员矩阵点「看会话」',
         '在会话内：部署 → 切流 → 验证',
@@ -702,6 +698,7 @@ const nextStepGuide = computed(() => {
   return {
     title: '办结全链路',
     desc: entryAdmitGuide(d).desc,
+    currentStep: Math.max((entryAdmitGuide(d).steps || []).length - 1, 0),
     steps: entryAdmitGuide(d).steps,
     cta: {
       kind: 'complete',
@@ -957,58 +954,7 @@ onMounted(async () => {
   display: inline-flex;
 }
 
-.program-next-banner {
-  margin: 0 0 16px;
-  border-radius: 0;
-}
-
-.program-next-banner :deep(.arco-alert-body) {
-  flex: 1;
-  min-width: 0;
-}
-
-.program-next-banner-body {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.program-next-banner-kicker {
-  font-size: 12px;
-  color: var(--color-text-3);
-}
-
-.program-next-banner-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--color-text-1);
-  line-height: 1.4;
-}
-
-.program-next-banner-desc {
-  margin: 0;
-  font-size: 13px;
-  color: var(--color-text-2);
-  line-height: 1.55;
-}
-
-.program-next-banner-steps {
-  margin: 2px 0 0;
-  padding-left: 18px;
-  font-size: 13px;
-  color: var(--color-text-2);
-  line-height: 1.55;
-}
-
-.program-next-banner-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin-top: 6px;
-}
-
-.program-next-banner-block {
+.next-step-inline-block {
   font-size: 12px;
   color: rgb(var(--warning-6));
 }

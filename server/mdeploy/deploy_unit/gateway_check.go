@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"sort"
@@ -55,6 +56,9 @@ func GatewayCheckBlockReason(acc *AccessView) string {
 	if acc == nil || acc.Blocker == AccessBlockerNotApplicable {
 		return "该服务没有经网关的入口"
 	}
+	if reason := strings.TrimSpace(acc.CheckBlocked); reason != "" {
+		return reason
+	}
 	if strings.TrimSpace(acc.URL) == "" {
 		if acc.Blocker == AccessBlockerGatewayMissing {
 			return "环境还没有网关数据面，请先添加网关"
@@ -65,9 +69,13 @@ func GatewayCheckBlockReason(acc *AccessView) string {
 }
 
 // PublishedRouteURI 本单元发布到边缘网关的路由。
-// 有路径前缀用前缀；否则访问地址是根路径时视为 /*，其它情况用访问地址的路径。
+// 有路径前缀用前缀；根路径 / 与空前缀一样视为 /*（整站入口）。
+// 否则访问地址是根路径时视为 /*，其它情况用访问地址的路径。
 func PublishedRouteURI(exp ExposureSpec, accessURL string) string {
 	if p := normalizeRouteURI(exp.PathPrefix); p != "" {
+		if p == "/" {
+			return "/*"
+		}
 		return p
 	}
 	path := requestPath(accessURL)
@@ -139,6 +147,11 @@ func CallableGatewayURL(raw string) string {
 
 // ApplyGatewayCheckURL 用户改了入口时，仍只能打这套网关，且路径必须落在本单元路由上。
 func ApplyGatewayCheckURL(defaultURL, routeURI, override string) (string, error) {
+	return ApplyGatewayCheckURLAllowHost(defaultURL, routeURI, override, "")
+}
+
+// ApplyGatewayCheckURLAllowHost 允许把展示用的预发 Host 改写成数据面 origin 再探测。
+func ApplyGatewayCheckURLAllowHost(defaultURL, routeURI, override, allowHost string) (string, error) {
 	base := CallableGatewayURL(defaultURL)
 	override = strings.TrimSpace(override)
 	if override == "" {
@@ -158,6 +171,14 @@ func ApplyGatewayCheckURL(defaultURL, routeURI, override string) (string, error)
 	u, err := url.Parse(raw)
 	if err != nil || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return "", fmt.Errorf("入口只能使用这套网关的地址")
+	}
+	allowHost = strings.TrimSpace(allowHost)
+	if allowHost != "" && hostnamesEqual(u.Host, allowHost) {
+		ou, err := url.Parse(origin)
+		if err == nil && ou.Host != "" {
+			u.Scheme = ou.Scheme
+			u.Host = ou.Host
+		}
 	}
 	if u.Scheme+"://"+u.Host != origin {
 		return "", fmt.Errorf("入口只能使用这套网关的地址")
@@ -325,6 +346,25 @@ func ExecuteGatewayCheckCall(ctx context.Context, call GatewayCheckCall) Gateway
 		out.Message = fmt.Sprintf("请求已进入该路由，服务返回 HTTP %d", resp.StatusCode)
 	}
 	return out
+}
+
+// AnnotateGatewayCheck 预发/灰度打到公网正式路由时，把 502 说清楚。
+func AnnotateGatewayCheck(unit *DeployUnit, out *GatewayCheckResult) {
+	if unit == nil || out == nil || out.OK {
+		return
+	}
+	if out.StatusCode != http.StatusBadGateway && out.StatusCode != http.StatusServiceUnavailable && out.StatusCode != http.StatusGatewayTimeout {
+		return
+	}
+	switch {
+	case IsPreReleaseUnit(unit):
+		out.Message = "预发独立入口没有从预发槽拿到正常响应。请检查预发 backend_ref 是否仍监听（集群外网关常用 NodePort / host.docker.internal）。"
+		if strings.TrimSpace(out.Note) == "" {
+			out.Note = "预发测试打的是预发 Host 对应的 Route，不是正式主流量。"
+		}
+	case IsGrayUnit(unit):
+		out.Message = "灰度不切主流量。这次若打到正式入口，上游仍是正式槽。正式槽不可达时会 502；灰度要等白名单路由指向灰度槽的 backend_ref。"
+	}
 }
 
 // 不跟随重定向：3xx 本身就是网关给出的响应，跟过去会变成下一条请求的报文。
@@ -530,4 +570,21 @@ func requestPath(raw string) string {
 		return ""
 	}
 	return u.Path
+}
+
+func hostnamesEqual(a, b string) bool {
+	ha := hostnameOnly(a)
+	hb := hostnameOnly(b)
+	return ha != "" && strings.EqualFold(ha, hb)
+}
+
+func hostnameOnly(hostport string) string {
+	hostport = strings.TrimSpace(hostport)
+	if hostport == "" {
+		return ""
+	}
+	if h, _, err := net.SplitHostPort(hostport); err == nil {
+		return h
+	}
+	return hostport
 }

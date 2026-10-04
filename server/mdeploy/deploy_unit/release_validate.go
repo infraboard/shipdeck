@@ -179,6 +179,9 @@ func ValidateReleaseProfile(spec *CreateDeployUnitSpec) error {
 			return exception.NewBadRequest("intended_session_type must be canary for multi_slot")
 		}
 	}
+	if err := ValidateExposureForShape(spec.ReleaseShape, spec.Exposure); err != nil {
+		return err
+	}
 	return nil
 }
 

@@ -1,12 +1,17 @@
 package deployunit
 
-import "strings"
+import (
+	"net"
+	"net/url"
+	"strings"
+)
 
 const (
 	AccessBlockerNone           = ""
 	AccessBlockerNotApplicable  = "not_applicable"
 	AccessBlockerExposureOff    = "exposure_off"
 	AccessBlockerGatewayMissing = "gateway_missing"
+	AccessBlockerBackendMissing = "backend_missing"
 )
 
 // AccessView 单元访问入口（Describe / 列表水合，不落库）。
@@ -25,6 +30,8 @@ type AccessView struct {
 	ProbeEnforced bool `json:"probe_enforced,omitempty"`
 	// GatewayCheckURL 连通测试默认打这里：前缀路由用 /<service>/version，根路由用 /version。
 	GatewayCheckURL string `json:"gateway_check_url,omitempty"`
+	// CheckBlocked 入口可展示，但入口测试不可用时的原因（例如预发还没有 upstream）。
+	CheckBlocked string `json:"check_blocked,omitempty"`
 }
 
 // ComposeAccess 拼访问地址。serving=false（无南北向）→ not_applicable。
@@ -48,7 +55,12 @@ func ComposeAccess(exp ExposureSpec, dataplaneURL string, serving bool) AccessVi
 			if !strings.HasPrefix(prefix, "/") {
 				prefix = "/" + prefix
 			}
-			url += prefix
+			prefix = strings.TrimSuffix(prefix, "*")
+			if prefix == "" || prefix == "/" {
+				url += "/"
+			} else {
+				url += prefix
+			}
 		}
 		return AccessView{URL: url, Host: host}
 	}
@@ -56,6 +68,29 @@ func ComposeAccess(exp ExposureSpec, dataplaneURL string, serving bool) AccessVi
 		return AccessView{Blocker: AccessBlockerGatewayMissing}
 	}
 	return AccessView{Blocker: AccessBlockerExposureOff}
+}
+
+// RewriteAccessURLHost 把展示 URL 的主机改成 Exposure Host，保留数据面端口。
+func RewriteAccessURLHost(raw, host string) string {
+	host = strings.TrimSpace(host)
+	raw = strings.TrimSpace(raw)
+	if host == "" || raw == "" {
+		return raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return raw
+	}
+	port := ""
+	if _, p, err := net.SplitHostPort(u.Host); err == nil {
+		port = p
+	}
+	if port != "" {
+		u.Host = net.JoinHostPort(host, port)
+	} else {
+		u.Host = host
+	}
+	return u.String()
 }
 
 // LooksLikeServing 有 Exposure 声明或切流绑定时视为对外服务。

@@ -153,6 +153,20 @@ func (h *ApplicationReleaseRestfulApiHandler) Init() error {
 		Writes(apprelease.ApplicationRelease{}).
 		Returns(200, "OK", apprelease.ApplicationRelease{}))
 
+	ws.Route(ws.POST("/{id}/stages/{stage_key}/init-pre-release").To(h.InitStagePreRelease).
+		Doc("按正式槽一键初始化本环境会话要用的槽").
+		Notes("环境 required_phases 含预发则克隆预发槽，含灰度则克隆持久灰度槽；正式槽必须已存在，只核对不新建。已有则跳过。不静默自动创建。会话里直接用这些槽。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Metadata(middleware.RequiredAudit(true)).
+		Param(restful.PathParameter("id", "发版单 Id")).
+		Param(restful.PathParameter("stage_key", "阶段键")).
+		Reads(apprelease.InitStagePreReleaseRequest{}).
+		Writes(apprelease.InitStagePreReleaseResult{}).
+		Returns(200, "OK", apprelease.InitStagePreReleaseResult{}))
+
 	ws.Route(ws.POST("/{id}/stages/{stage_key}/bind-artifacts").To(h.BindArtifacts).
 		Doc("绑定阶段制品").
 		Metadata(restfulspec.KeyOpenAPITags, tags).

@@ -50,6 +50,25 @@ func TestBuildMemberExecutions_OpenedIsNotCompleted(t *testing.T) {
 	}
 }
 
+func TestBuildMemberExecutions_FormalTypeNotPhase(t *testing.T) {
+	rel := &ApplicationRelease{
+		Members: []ReleaseMember{{ServiceId: "web"}},
+		Stages: []ReleaseStage{{
+			StageKey: "env-prod",
+			Bindings: []ServiceBinding{{ServiceId: "web", SessionId: "s-web"}},
+		}},
+	}
+	got := BuildMemberExecutions(rel, map[string]SessionExecSnap{
+		"s-web": {Type: "direct", FormalType: "canary", Status: "awaiting_user", CurrentPhase: "pre"},
+	}, nil)
+	if len(got) != 1 {
+		t.Fatalf("len=%d", len(got))
+	}
+	if got[0].ReleasePhase != "pre" || got[0].SessionType != "direct" || got[0].FormalSessionType != "canary" {
+		t.Fatalf("got=%+v", got[0])
+	}
+}
+
 func TestBuildMemberExecutions_PurposeEndLine(t *testing.T) {
 	rel := &ApplicationRelease{
 		Members: []ReleaseMember{{ServiceId: "web"}},

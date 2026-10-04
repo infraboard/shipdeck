@@ -50,6 +50,24 @@ describe('resolveReleaseSessionNextStep', () => {
     expect(guide?.title).toContain('线上已是')
   })
 
+  it('预发部署完成后主按钮是预发测试，确认验证放次按钮', () => {
+    const guide = resolveReleaseSessionNextStep({
+      session: {
+        ...baseSession,
+        release_phase: 'pre',
+        progress: { verified: false, required_phases: ['pre', 'gray', 'formal'] },
+      },
+      deployRows: [{ id: 'd1', status: 'success', deploy_unit_id: 'unit-1' }],
+      operationalActions: ['deploy.roll', 'ack_verify', 'complete'],
+      extras: { artifactOnLive: true, unitId: 'unit-1' },
+    })
+    expect(guide?.primaryLabel).toBe('预发测试')
+    expect(guide?.primaryAction).toBe('tab_units')
+    expect(guide?.secondaryLabel).toBe('确认验证')
+    expect(guide?.secondaryAction).toBe('ack_verify')
+    expect(guide?.steps).toEqual(['部署预发槽', '预发测试', '确认验证', '完成预发'])
+  })
+
   it('本场已有成功部署后才提示确认验证', () => {
     const guide = resolveReleaseSessionNextStep({
       session: baseSession,

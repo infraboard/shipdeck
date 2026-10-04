@@ -81,7 +81,7 @@ pkg/apisix.Client        REST（无 DeployUnit）
 | `mesh` | Service Mesh | Webhook 或仅账本 |
 | `manual` | 手动/内网 | 永不调用执行面 |
 
-预发 `validation/pre_release` 仍默认 `manual`。
+预发 `validation/pre_release` 默认 `apisix`，发的是**验证泳道自己的 Route**，不是正式 serving 的旁路。没有环境网关时入口停在「去添加网关」，槽探活仍可用。灰度仍默认 `apisix` 且 `is_active=false`（白名单进候选）。旧文「预发默认 manual」废止。
 
 ### 2.2 调度规则（替换当前「没有 webhook 就 noop」）
 
@@ -133,12 +133,26 @@ Upstream.nodes 的 key 来自各槽 `traffic_binding.backend_ref`（`host:port`�
 
 Route：
 
-- `uri`：泳道内第一个启用 Exposure 的 `path_prefix`，缺省 `/*`
-- `hosts`：Exposure.hosts；全空则不设 host（匹配所有 Host，仅建议本地调试）
+- `uri`：泳道内第一个启用 Exposure 的 `path_prefix`；空或 `/` 视为 `/*`（否则 APISIX 只匹配根路径，`/version` 会落到别的 catch-all）
+- `hosts`：Exposure.hosts；全空则不设 host（匹配所有 Host，仅建议本地调试）。预发 Route **禁止**再抄成空 Host，否则会和这条 catch-all 抢流量（见 §3.3）
 - `upstream_id`：serving upstream id
 - **切流/调权只 PATCH upstream.nodes，不改 Route**（灰度白名单除外）
 
-### 3.3 灰度：第二条高优先级 Route
+### 3.3 预发：验证泳道自己的 Route
+
+预发不是 serving Route 上的第三条旁路。初始化已给预发独立 `lane_id`，按「一泳道一套入口」发布：
+
+| 资源 | id | 说明 |
+|------|-----|------|
+| Pre Upstream | `{pre_lane_id}` | 只有预发槽 `backend_ref`，weight=1 |
+| Pre Route | `{pre_lane_id}` | hosts=`pre.`+正式 Host（或 `pre.{slug}.local`）；uri 与正式相同；priority 与灰度旁路同档（高于 serving 0） |
+
+id **必须是预发 lane_id**，禁止用正式槽 `gateway_ref`。首次有 `backend_ref` 才 Put；删预发单元才删 Route。禁止与同网关上任意 Route 的 `(hosts, uri)` 相同。禁止用平台路径前缀当默认隔离。
+
+人与套件走这条 URL。白名单、权重、蓝绿都不作用在这条 Route 上。多服务东西向不靠再开一张 Host，靠预发阶段 chain_tag（见 apprelease §4.6.11.3）：预发 Route **盖** `x-release-tag` = 该 tag，与实例注入同源。细节见 [apprelease/DESIGN.md](../apprelease/DESIGN.md) §4.6.11.2 / §4.6.11.3。
+
+### 3.4 灰度：第二条高优先级 Route
+
 
 > **2026-10-01 修订：** 白名单不再把用户直接送进临时槽。命中只盖 `x-release-tag`，再按标签选本场临时槽。规则清单、三种模式和真生效见 [gateway/DESIGN.md](../gateway/DESIGN.md) §9。下面的 `apply_whitelist` / `X-Gray-Uid` 旁路是现行代码，待替换。
 
@@ -155,7 +169,7 @@ APISIX 先匹配路由，再跑插件。白名单插件在 rewrite 里才盖上 
 
 会话 `complete` / `cancel` 释放灰度槽时：Adapter **Delete** gray route + gray upstream（忽略 404）。serving 入口保留。
 
-### 3.4 白名单 → APISIX `vars`
+### 3.5 白名单 → APISIX `vars`
 
 | TrafficPolicy | vars（AND） |
 |---------------|-------------|
@@ -168,7 +182,7 @@ APISIX 先匹配路由，再跑插件。白名单插件在 rewrite 里才盖上 
 
 现行代码要求客户端带这些平台 Header。目标模型改为读取业务 JWT claim 或业务自己的头，见 gateway §9。JWT 场景不在请求路径上查询用户中心。
 
-### 3.5 容量轴蓝绿 vs 流量轴
+### 3.6 容量轴蓝绿 vs 流量轴
 
 | 模式 | 要不要调 APISIX |
 |------|-----------------|

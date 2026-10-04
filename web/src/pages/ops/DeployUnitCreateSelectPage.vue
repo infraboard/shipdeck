@@ -90,7 +90,7 @@ const CREATE_TYPES = DEPLOY_UNIT_CREATE_TYPES.map((item) => ({
 const goType = (item) => {
   if (item.disabled || !item.routeName) return
   const q = {}
-  for (const k of ['app_id', 'service_id', 'environment_id', 'session_type', 'lane_id', 'slot_role']) {
+  for (const k of ['app_id', 'service_id', 'environment_id', 'session_type', 'lane_id', 'slot_role', 'release_shape', 'capacity_class']) {
     const v = String(route.query[k] || '').trim()
     if (v) q[k] = v
   }

@@ -228,8 +228,22 @@ func putTrackReportOn(tracks []apprelease.ReleaseStageTrack, taskID string, repo
 				continue
 			}
 			run.Report = report
-			if summary := strings.TrimSpace(report.Summary); summary != "" && strings.TrimSpace(run.Note) == "" {
+			summary := ""
+			if report != nil {
+				summary = strings.TrimSpace(report.Summary)
+			}
+			note := strings.TrimSpace(run.Note)
+			if summary != "" && (note == "" || note == "跑完了，但没有本阶段的成功证据" || note == "已有报告") {
 				run.Note = summary
+			}
+			// 任务成功后报告晚到时，把「没有成功证据」收回为通过。
+			if run.Status == "failed" && note == "跑完了，但没有本阶段的成功证据" && apprelease.ReportReady(report) {
+				run.Status = "passed"
+				if summary != "" {
+					run.Note = summary
+				} else {
+					run.Note = "已有报告"
+				}
 			}
 			return true
 		}

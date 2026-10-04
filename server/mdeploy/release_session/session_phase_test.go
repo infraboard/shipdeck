@@ -69,6 +69,29 @@ func TestPreSlotReady(t *testing.T) {
 	}
 }
 
+func TestSessionScopeIDs(t *testing.T) {
+	unit, lane := SessionScopeIDs(SESSION_DIRECT, "pre-unit", "serving-lane")
+	if unit != "pre-unit" || lane != "" {
+		t.Fatalf("pre/direct got unit=%q lane=%q", unit, lane)
+	}
+	unit, lane = SessionScopeIDs(SESSION_SEQUENTIAL, "host-1", "lane-x")
+	if unit != "host-1" || lane != "" {
+		t.Fatalf("sequential got unit=%q lane=%q", unit, lane)
+	}
+	unit, lane = SessionScopeIDs(SESSION_CANARY, "pre-unit", "serving-lane")
+	if unit != "" || lane != "serving-lane" {
+		t.Fatalf("canary got unit=%q lane=%q", unit, lane)
+	}
+	unit, lane = SessionScopeIDs(SESSION_GRAY, "gray-unit", "serving-lane")
+	if unit != "" || lane != "serving-lane" {
+		t.Fatalf("gray got unit=%q lane=%q", unit, lane)
+	}
+	unit, lane = SessionScopeIDs(SESSION_BLUE_GREEN, "u", "bg-lane")
+	if unit != "" || lane != "bg-lane" {
+		t.Fatalf("blue_green got unit=%q lane=%q", unit, lane)
+	}
+}
+
 func TestPhaseSessionType(t *testing.T) {
 	if got := PhaseSessionType("pre", "canary"); got != SESSION_DIRECT {
 		t.Fatalf("pre %s", got)

@@ -241,6 +241,9 @@ func parseServiceManifest(content string) (*corev1.Service, error) {
 	if err := yaml.Unmarshal([]byte(raw), svc); err != nil {
 		return nil, fmt.Errorf("parse service manifest: %w", err)
 	}
+	if strings.TrimSpace(svc.Name) == "" {
+		return nil, fmt.Errorf("service metadata.name is required")
+	}
 	if svc.APIVersion == "" {
 		svc.APIVersion = "v1"
 	}

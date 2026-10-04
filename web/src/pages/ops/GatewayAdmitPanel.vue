@@ -68,6 +68,7 @@
         </ul>
         <p v-if="syncNodeExtra" class="sync-note">另外还有 {{ syncNodeExtra }} 个更早的离线节点。</p>
         <p class="sync-meta">{{ syncMeta }}</p>
+        <p class="sync-note">整网关重试只在这一页。某条规则请到规则详情点「同步这条规则」。失败的下发后台每两分钟再试一次。</p>
         <p v-if="syncNeedsAck" class="sync-note">
           点刷新只看最新结果，不会重新同步。节点超过 2 分钟不回报，就不再算在线。
         </p>

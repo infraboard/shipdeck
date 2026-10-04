@@ -50,6 +50,7 @@ type Service interface {
 	SuggestTargetPath(context.Context, *SuggestTargetPathRequest) (*SuggestTargetPathResult, error)
 	VisibleEnvironments(context.Context, *VisibleEnvironmentsRequest) (*VisibleEnvironmentSet, error)
 	CDReadiness(context.Context, *CDReadinessRequest) (*CDReadinessSet, error)
+	InitStagePreRelease(context.Context, *InitStagePreReleaseRequest) (*InitStagePreReleaseResult, error)
 }
 
 type CreateApplicationReleaseRequest struct {
@@ -640,4 +641,28 @@ type CDReadinessRequest struct {
 	ApplicationId string `json:"application_id" form:"application_id"`
 	EnvironmentId string `json:"environment_id" form:"environment_id"`
 	ServiceId     string `json:"service_id" form:"service_id"`
+}
+
+type InitStagePreReleaseRequest struct {
+	ApplicationReleaseId string `json:"application_release_id"`
+	Namespace            string `json:"namespace"`
+	StageKey             string `json:"stage_key"`
+	ServiceId            string `json:"service_id,omitempty"`
+	Operator             string `json:"operator,omitempty"`
+}
+
+type InitPreReleaseMemberResult struct {
+	ServiceId    string `json:"service_id"`
+	Kind         string `json:"kind,omitempty" description:"serving|pre|gray"`
+	DeployUnitId string `json:"deploy_unit_id,omitempty"`
+	Name         string `json:"name,omitempty"`
+	Created      bool   `json:"created"`
+	Error        string `json:"error,omitempty"`
+}
+
+type InitStagePreReleaseResult struct {
+	Created int                          `json:"created"`
+	Existed int                          `json:"existed"`
+	Failed  int                          `json:"failed"`
+	Items   []InitPreReleaseMemberResult `json:"items"`
 }
