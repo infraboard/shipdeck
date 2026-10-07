@@ -38,10 +38,17 @@ func (i *DeployUnitServiceImpl) SyncPreReleaseBackend(ctx context.Context, in *d
 	if unit.TrafficBinding != nil {
 		backend = strings.TrimSpace(unit.TrafficBinding.BackendRef)
 	}
-	if deployunit.PreReleaseExposureNeedsHeal(unit) || backend == "" {
-		deployunit.ApplyPreReleaseExposureToUnit(unit, serving)
+	preferRef := ""
+	if unit.TrafficBinding != nil && strings.TrimSpace(unit.TrafficBinding.GatewayFacilityRef) != "" {
+		preferRef = unit.TrafficBinding.GatewayFacilityRef
+	} else {
+		preferRef = deployunit.ServingGatewayRef(serving)
 	}
-	if deployunit.PreReleaseNeedsNodePort(servingHint) {
+	gatewayInCluster := deployunit.GatewayPlacementInCluster(ctx, unit.EnvironmentId, preferRef)
+	if deployunit.PreReleaseExposureNeedsHeal(unit) || backend == "" {
+		deployunit.ApplyPreReleaseExposureToUnit(unit, serving, gatewayInCluster)
+	}
+	if deployunit.PreReleaseNeedsNodePort(servingHint, gatewayInCluster) {
 		unit.Exposure.Type = deployunit.EXPOSURE_NODE_PORT
 		unit.Exposure.Enabled = true
 	}
@@ -69,7 +76,7 @@ func (i *DeployUnitServiceImpl) SyncPreReleaseBackend(ctx context.Context, in *d
 		ep.Port = int(svc.Spec.Ports[0].Port)
 		ep.NodePort = int(svc.Spec.Ports[0].NodePort)
 	}
-	ref := deployunit.BackendRefFromService(ep, servingHint)
+	ref := deployunit.BackendRefFromService(ep, servingHint, gatewayInCluster)
 	tbChanged := false
 	if unit.TrafficBinding == nil {
 		tb := deployunit.DefaultTrafficBinding(unit.CapacityClass, unit.ReleaseShape, unit.SlotRole)

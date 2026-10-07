@@ -2,12 +2,12 @@ package reconcile
 
 import (
 	"fmt"
-	"net"
 	"sort"
 	"strings"
 	"time"
 
 	"context"
+
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
 	"github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 )
@@ -26,12 +26,17 @@ const (
 
 // SlotReadinessInput 一个发布槽的"期望态 vs 实际态"。
 //
-// 期望态来自平台记录（暴露方式、绑定）；**实际态必须来自现实**（真拨一次 TCP）——
+// 期望态来自平台记录（暴露方式、绑定）；**实际态必须来自现实**（真拨一次）——
 // 本会话最痛的教训就是"平台记录已对、集群里 Service 还是 ClusterIP" ✗，
 // 于是 `whitelist_applied` 永远不写、确认验证永远 400 ✗。
 type SlotReadinessInput struct {
 	Service string
 	Slot    string
+	// EnvironmentId 该槽所在环境（集群内探测要按它解析集群身份 ✓）
+	EnvironmentId string
+	// GatewayInCluster **唯一判据 = 网关在哪** ✓（由 `deployunit.GatewayPlacementInCluster` 给出 ✓）。
+	// 判"暴露是否可达"必须用它，**不能**判"是不是 node_port" ✗（见 A13 ✓）。
+	GatewayInCluster bool
 	// ExposureType 平台记录里的暴露方式
 	ExposureType string
 	// BackendRef 平台记录里网关用的地址（host:port）
@@ -40,8 +45,13 @@ type SlotReadinessInput struct {
 	GatewayRef string
 	// SessionId 相关会话（可下钻 ✓）
 	SessionId string
-	// Reachable 实际拨测结果；nil 表示探测成功
+	// ReachErr 实际拨测结果；nil 表示探测成功
 	ReachErr error
+	// ReachVerified 这次探测的结论**是否可信** ✓（来自 `traffic.ProbeBackendRef` 的第二个返回值 ✓）：
+	//   - 外部地址 ⇒ 平台本机可判 ✓
+	//   - 集群内地址 ⇒ 由集群内视角判定 ✓；无在线 agent / 通道不可用 ⇒ **不可信** ✗
+	// 不可信时上层必须"保持现状"（既不判不可达 ✗ 也不报缺口 ✗）。
+	ReachVerified bool
 }
 
 // EvaluateSlotReadiness 判定一个槽的就绪度（纯函数，便于单测与回放）。
@@ -54,13 +64,18 @@ func EvaluateSlotReadiness(in SlotReadinessInput) ([]Finding, bool /*unconfirmed
 			NextAction: next, SessionId: in.SessionId,
 		})
 	}
-	// ① 记录层：暴露方式必须对**集群外网关**可达
-	switch strings.ToLower(strings.TrimSpace(in.ExposureType)) {
-	case "node_port", "load_balancer":
-	default:
-		add(CHECK_EXPOSURE_NOT_REACHABLE, fmt.Sprintf(
-			"槽「%s」的暴露方式是 %s，集群外网关够不着 ⇒ 平台会按设计留在正式槽（点灰度测试必然 502）",
-			ref, in.ExposureType), "点「一键修复」或重新部署该槽（平台会按网关可达规则建成 node_port）")
+	// ① 记录层：暴露方式必须能被**网关所在位置**到达 ✓（判据唯一 = 网关在哪 ✓，见 A13 ✓）
+	if !deployunit.ExposureReachableFromGateway(deployunit.EXPOSURE_TYPE(in.ExposureType), in.GatewayInCluster) {
+		if in.GatewayInCluster {
+			add(CHECK_EXPOSURE_NOT_REACHABLE, fmt.Sprintf(
+				"槽「%s」的暴露方式是 %s，而网关在**集群内** ⇒ 网关按设计只走集群网络、够不着集群外的暴露方式。\n"+
+					"期望形态是 **ClusterIP**（网关同集群 ⇒ `<svc>.<ns>.svc:<port>` ✓，不再需要 NodePort ✗）",
+				ref, in.ExposureType), "点「一键修复」或重新部署该槽（平台会按网关位置建成 ClusterIP）")
+		} else {
+			add(CHECK_EXPOSURE_NOT_REACHABLE, fmt.Sprintf(
+				"槽「%s」的暴露方式是 %s，集群外网关够不着 ⇒ 平台会按设计留在正式槽（点灰度测试必然 502）",
+				ref, in.ExposureType), "点「一键修复」或重新部署该槽（平台会按网关可达规则建成 node_port）")
+		}
 	}
 	// ② 记录层：必须能解析出入口路由
 	if strings.TrimSpace(in.GatewayRef) == "" {
@@ -75,10 +90,13 @@ func EvaluateSlotReadiness(in SlotReadinessInput) ([]Finding, bool /*unconfirmed
 			ref), "在界面重新部署该槽（平台无法凭空补地址）")
 	}
 	// ④ **现实层**：真拨一次
+	//
+	// "结论是否可信"由**地址形态**给出 ✓（外部 ⇒ 平台本机可判 ✓；集群内 ⇒ 集群内视角 ✓，
+	// 无在线 agent ⇒ 不可信 ✗）。**不再靠错误文案猜** ✗（A27 收口 ✓）。
 	unconfirmed := false
 	if in.ReachErr != nil {
-		if isTransientProbeErr(in.ReachErr) {
-			// 超时/DNS 之类 ⇒ 基础设施问题，**不算缺口**（避免抖动刷屏淹没真问题 ✗）
+		if !in.ReachVerified {
+			// 平台**无权下结论** ✗ ⇒ 不算缺口（既不误杀可用槽 ✗ 也不假装验过 ✗）
 			unconfirmed = true
 		} else {
 			// **降级为疑似（非致命）** —— 阶段复盘的自我纠错 ✗✓：
@@ -100,75 +118,30 @@ func EvaluateSlotReadiness(in SlotReadinessInput) ([]Finding, bool /*unconfirmed
 	return findings, unconfirmed
 }
 
-// isTransientProbeErr 探测错误是"基础设施抖动"还是"资源确实不对"。
-//
-// connection refused / no route ⇒ 端口没人监听 ⇒ **资源不对** ✓（要报缺口）
-// timeout / DNS 解析失败 ⇒ 环境问题 ⇒ 只记"未能确认" ✓（不报缺口）
-func isTransientProbeErr(err error) bool {
-	if err == nil {
-		return false
-	}
-	// **超时也是缺口，不是"未能确认"** ✗（阶段复盘的修正）：
-	// 对发布槽来说，"拨号超时"最常见的含义就是"那个端口后面没人"——
-	// 把它归为未能确认 ⇒ 真实故障被静默成"环境抖动" ⇒ 又回到了"平台知道却不说" ✗。
-	// 只有**名字解析不了**才说明是环境/DNS 问题（与槽自身无关）✓。
-	msg := strings.ToLower(err.Error())
-	for _, s := range []string{"no such host", "server misbehaving", "temporary failure in name resolution"} {
-		if strings.Contains(msg, s) {
-			return true
-		}
-	}
-	return false
-}
-
-// ProbeBackendTCP 真拨一次（与平台既有探测同语义，见 traffic/backend_probe.go）。
-//
-// 刻意自己写而不是复用：那是未导出函数，且此处只需"通/不通 + 错误原因" ✓。
-func ProbeBackendTCP(addr string, timeout time.Duration) error {
-	addr = strings.TrimSpace(addr)
-	if addr == "" {
-		return fmt.Errorf("backend_ref 为空，无法探测")
-	}
-	conn, err := net.DialTimeout("tcp", NormalizeProbeAddr(addr), timeout)
-	if err != nil {
-		return err
-	}
-	_ = conn.Close()
-	return nil
-}
+// isTransientProbeErr 已删除 ✗（A27 收口 ✓）：
+// "结论是否可信"由**地址形态**统一给出 ✓（`traffic.ProbeBackendRef` 的第二个返回值 ✓），
+// 不再靠错误文案猜 ✗ —— 见 `SlotReadinessInput.ReachVerified` ✓。
 
 // SlotReadinessFromUnit 把部署单元映射成对账输入（观测器的一半：平台记录侧）。
+//
+// ⚠️ `GatewayInCluster` 需要 `ctx` 才能判定（网关设施的地址形态 ✓）⇒ 由调用方
+// （`SlotReadinessReconciler.Run` ✓）用 `deployunit.GatewayPlacementInCluster` 填 ✓，
+// 本函数只做**不依赖现实**的映射 ✓（保持纯函数 ✓）。
 func SlotReadinessFromUnit(u *deployunit.DeployUnit) SlotReadinessInput {
 	if u == nil {
 		return SlotReadinessInput{}
 	}
 	in := SlotReadinessInput{
-		Service:      strings.TrimSpace(u.ServiceId),
-		Slot:         strings.TrimSpace(u.Name),
-		ExposureType: strings.TrimSpace(string(u.Exposure.Type)),
-		GatewayRef:   u.TrafficBindingGatewayRef(),
+		Service:       strings.TrimSpace(u.ServiceId),
+		Slot:          strings.TrimSpace(u.Name),
+		EnvironmentId: strings.TrimSpace(u.EnvironmentId),
+		ExposureType:  strings.TrimSpace(string(u.Exposure.Type)),
+		GatewayRef:    u.TrafficBindingGatewayRef(),
 	}
 	if u.TrafficBinding != nil {
 		in.BackendRef = strings.TrimSpace(u.TrafficBinding.BackendRef)
 	}
 	return in
-}
-
-// NormalizeProbeAddr 把"容器内专用地址"规范化为主机可达地址。
-//
-// 真实教训（阶段复盘）：探测地址取自平台记录 `traffic_binding.backend_ref`，
-// 而它写成 `host.docker.internal:30104` —— 这个名字**只在容器内可解析** ✓（网关就在容器里 ✓），
-// 但**从主机上的平台进程解析失败** ✗（gaierror）⇒ 我把 6 个槽全判成"未能确认" ✗、
-// 一条真缺口都不报 ✗。规范化后：这些地址实测为 Connection refused ⇒ **正确报成缺口** ✓
-// （即"记录说可达、端口后面没人"✗，正是本会话最痛的那类漂移）。
-func NormalizeProbeAddr(addr string) string {
-	addr = strings.TrimSpace(addr)
-	for _, host := range []string{"host.docker.internal", "gateway.docker.internal"} {
-		if strings.HasPrefix(strings.ToLower(addr), host+":") {
-			return "127.0.0.1:" + addr[len(host)+1:]
-		}
-	}
-	return addr
 }
 
 // Converge 实施自动修复（实现 Converger ✓）：**按缺口逐项修**，修不成的**如实说清楚** ✓。
@@ -224,9 +197,10 @@ func (r SlotReadinessReconciler) Converge(ctx context.Context, findings []Findin
 		changed := false
 		unfixable := []string{}
 
-		// ① 暴露不可外部到达 ⇒ 按"网关可达"规则对齐
-		if want[name][CHECK_EXPOSURE_NOT_REACHABLE] || deployunit.SlotExposureNeedsHeal(unit, serving) {
-			deployunit.ApplySlotExposureToUnit(unit, serving)
+		// ① 暴露方式按**网关位置**对齐 ✓（集群内 ⇒ ClusterIP；集群外 ⇒ NodePort ✓）
+		gwInCluster := deployunit.GatewayPlacementInCluster(ctx, unit.EnvironmentId, deployunit.ServingGatewayRef(serving))
+		if want[name][CHECK_EXPOSURE_NOT_REACHABLE] || deployunit.SlotExposureNeedsHeal(unit, serving, gwInCluster) {
+			deployunit.ApplySlotExposureToUnit(unit, serving, gwInCluster)
 			changed = true
 		}
 		// ② 缺 gateway_ref ⇒ **无条件补**（这是原实现漏掉的分支 ✗）

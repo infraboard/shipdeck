@@ -12,23 +12,42 @@ func TestGrayExposureNeedsHealOnRealIncident(t *testing.T) {
 		ReleaseShape: SHAPE_GRAY,
 		Exposure:     ExposureSpec{Enabled: true, Type: "cluster_ip"},
 	}}
-	if !GrayExposureNeedsHeal(gray, serving) {
-		t.Fatal("灰度槽与 serving 暴露类型不一致时必须对齐")
+	if !GrayExposureNeedsHeal(gray, serving, false) {
+		t.Fatal("集群外网关：灰度槽与 serving 暴露类型不一致时必须对齐")
 	}
 	// 已对齐则不再反复改（幂等）
 	gray.Exposure.Type = "node_port"
-	if GrayExposureNeedsHeal(gray, serving) {
+	if GrayExposureNeedsHeal(gray, serving, false) {
 		t.Fatal("已对齐时不应再 heal")
 	}
 	// 未启用暴露也必须 heal
 	gray.Exposure.Type = "node_port"
 	gray.Exposure.Enabled = false
-	if !GrayExposureNeedsHeal(gray, serving) {
+	if !GrayExposureNeedsHeal(gray, serving, false) {
 		t.Fatal("灰度槽未启用暴露时必须 heal")
 	}
 	// 非灰度单元不归这条规则管（避免误改正式槽）
-	if GrayExposureNeedsHeal(serving, serving) {
+	if GrayExposureNeedsHeal(serving, serving, false) {
 		t.Fatal("非灰度单元不应被灰度规则改动")
+	}
+}
+
+// 网关在集群内：灰度槽应该是 ClusterIP（用 Service DNS 被网关访问）；
+// serving 是 node_port（历史错误形态）也不抄。
+func TestGrayExposureInClusterGatewayWantsClusterIP(t *testing.T) {
+	serving := &DeployUnit{CreateDeployUnitSpec: CreateDeployUnitSpec{
+		Exposure: ExposureSpec{Enabled: true, Type: "node_port"},
+	}}
+	gray := &DeployUnit{CreateDeployUnitSpec: CreateDeployUnitSpec{
+		ReleaseShape: SHAPE_GRAY,
+		Exposure:     ExposureSpec{Enabled: true, Type: "node_port"},
+	}}
+	if !GrayExposureNeedsHeal(gray, serving, true) {
+		t.Fatal("网关在集群内：node_port 灰度槽必须被判为需要修")
+	}
+	ApplyGrayExposureToUnit(gray, serving, true)
+	if gray.Exposure.Type != EXPOSURE_CLUSTER_IP {
+		t.Fatalf("网关在集群内：灰度槽必须是 ClusterIP，got %s", gray.Exposure.Type)
 	}
 }
 
@@ -44,10 +63,10 @@ func TestApplyGrayExposureKeepsGrayShape(t *testing.T) {
 		ReleaseShape: SHAPE_GRAY,
 		Exposure:     ExposureSpec{Enabled: true, Type: "cluster_ip"},
 	}}
-	ApplyGrayExposureToUnit(gray, serving)
+	ApplyGrayExposureToUnit(gray, serving, false)
 
 	if gray.Exposure.Type != "node_port" {
-		t.Fatalf("暴露类型必须对齐 serving，got %s", gray.Exposure.Type)
+		t.Fatalf("集群外网关：暴露类型必须对齐 node_port，got %s", gray.Exposure.Type)
 	}
 	if len(gray.Exposure.Hosts) != 1 || gray.Exposure.Hosts[0] != "demo-shop-api-prod.local" {
 		t.Fatalf("Host 必须沿用 serving（不能用预发生成的 Host），got %v", gray.Exposure.Hosts)

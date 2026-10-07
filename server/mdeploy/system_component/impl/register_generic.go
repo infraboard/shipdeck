@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"strconv"
 	"strings"
 	"time"
 
@@ -154,6 +155,59 @@ func probeTCP(host string, port int) func(ctx context.Context) error {
 	}
 }
 
+// componentProbe 组件登记前的探活 ✓ —— **"谁在观测"只在这一处表达** ✓。
+//
+// 与 `traffic/backend_probe.go` 同一条规则 ✓（见 docs/CLUSTER_AGENT_ARCHITECTURE.md §9/§10 ✓）：
+//   - 集群内地址（`<svc>.<ns>` / `<svc>.<ns>.svc` / ClusterIP ✓）⇒ 由**集群内 agent** 判定 ✓；
+//     平台本机探测对这类地址**必然误判** ✗ —— 真实踩到（2026-10-07 ✓）：
+//     给网关登记 `cluster_ip` 设施时报
+//     `dial tcp: lookup etcd.shipdeck-gateway.svc: no such host` ✗ ⇒ **设施登记不上** ✗
+//     （而地址本身是对的 ✓ —— 是"谁在观测"选错了 ✗）。
+//   - 其余（本机 / 域名 / 公网 ✓）⇒ 平台本机探测 ✓。
+func componentProbe(ctx context.Context, environmentID, address, protocol, path string) func(context.Context) error {
+	if kind, err := clusterproxy.ClassifyAddress(address); err == nil && kind == clusterproxy.AddressClusterInternal {
+		return func(pctx context.Context) error {
+			clusterID, err := clusterproxy.ResolveClusterID(pctx, environmentID)
+			if err != nil {
+				return fmt.Errorf("集群内地址 %s 需要集群内视角判定，但环境 %s 解析不到集群身份: %w", address, environmentID, err)
+			}
+			res, err := clusterproxy.Get().Probe(pctx, clusterID, clusterproxy.Target{
+				Address:  address,
+				Protocol: protocol,
+				Path:     path,
+			})
+			if err != nil {
+				// 无法判定 ≠ 不可达 ✓：如实报"取不到集群内结论" ✓，不要假装连不上 ✗。
+				return err
+			}
+			if res == nil || !res.Reachable {
+				reason := "集群内判定不可达"
+				if res != nil && strings.TrimSpace(res.Reason) != "" {
+					reason = res.Reason
+				}
+				return fmt.Errorf("集群内探测 %s 不可达: %s", address, reason)
+			}
+			return nil
+		}
+	}
+	if strings.EqualFold(strings.TrimSpace(protocol), "http") {
+		url := address
+		if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
+			url = "http://" + url
+		}
+		if p := strings.TrimSpace(path); p != "" && p != "/" {
+			url = strings.TrimRight(url, "/") + "/" + strings.TrimLeft(p, "/")
+		}
+		return func(pctx context.Context) error { return probeHTTP(pctx, url) }
+	}
+	host, port, err := clusterproxy.SplitHostPort(address)
+	if err != nil {
+		return func(context.Context) error { return fmt.Errorf("地址不完整: %s", address) }
+	}
+	p, _ := strconv.Atoi(port)
+	return probeTCP(host, p)
+}
+
 // RegisterDatabaseFacility 登记数据库设施（MySQL 等）。
 func RegisterDatabaseFacility(ctx context.Context, installId string) (*RegisterResult, error) {
 	rec, comp, params, err := loadComponentInstall(ctx, installId, facility.KIND_DATABASE)
@@ -259,13 +313,18 @@ func RegisterSimpleFacility(ctx context.Context, installId string) (*RegisterRes
 	}
 
 	// 探活：按组件声明选（默认 TCP —— 缓存/消息/注册中心都不是 HTTP）
-	probe := probeTCP(host, port)
-	address := net.JoinHostPort(host, fmt.Sprintf("%d", port))
+	// **传输方式由 `componentProbe` 统一决定** ✓（集群内地址经集群 agent 判定 ✓，见 §10）
+	protocol := "tcp"
+	probePath := "/"
 	if strings.EqualFold(strings.TrimSpace(comp.ProbeKind), "http") {
-		url := fmt.Sprintf("http://%s%s", address, pathOr(comp.ProbePath, "/"))
-		address = fmt.Sprintf("http://%s", address)
-		probe = func(ctx context.Context) error { return probeHTTP(ctx, url) }
+		probePath = pathOr(comp.ProbePath, "/")
+		protocol = "http"
 	}
+	address := net.JoinHostPort(host, fmt.Sprintf("%d", port))
+	if protocol == "http" {
+		address = fmt.Sprintf("http://%s", address)
+	}
+	probe := componentProbe(ctx, rec.EnvironmentId, address, protocol, probePath)
 
 	// 凭证：**统一从组件声明的密钥取密** ✓（见 credential.go ✓）。
 	// 没声明凭证的组件（如内网消息队列）登记为无凭证设施 ✓。

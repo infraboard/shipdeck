@@ -39,6 +39,10 @@ func (reachableClusterExecutor) Exec(context.Context, string, clusterproxy.ExecR
 	return nil, clusterproxy.ErrNotImplemented
 }
 
+func (reachableClusterExecutor) HTTP(context.Context, string, clusterproxy.HTTPRequest) (*clusterproxy.HTTPResponse, error) {
+	return nil, clusterproxy.ErrChannelUnavailable
+}
+
 func (reachableClusterExecutor) Apply(context.Context, string, []byte) (*clusterproxy.ApplyResult, error) {
 	return nil, clusterproxy.ErrNotImplemented
 }
@@ -56,6 +60,10 @@ func (unverifiableClusterExecutor) Probe(context.Context, string, clusterproxy.T
 
 func (unverifiableClusterExecutor) Exec(context.Context, string, clusterproxy.ExecRequest) (*clusterproxy.ExecResult, error) {
 	return nil, clusterproxy.ErrNotImplemented
+}
+
+func (unverifiableClusterExecutor) HTTP(context.Context, string, clusterproxy.HTTPRequest) (*clusterproxy.HTTPResponse, error) {
+	return nil, clusterproxy.ErrChannelUnavailable
 }
 
 func (unverifiableClusterExecutor) Apply(context.Context, string, []byte) (*clusterproxy.ApplyResult, error) {

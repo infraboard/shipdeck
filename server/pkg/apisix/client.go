@@ -2,13 +2,13 @@ package apisix
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
-
-	"resty.dev/v3"
 )
 
 const (
@@ -25,12 +25,22 @@ type Config struct {
 	Timeout time.Duration
 	// Prefix 默认 /apisix/admin
 	Prefix string
+	// Transport 传输实现 ✓（为空则用**本机直连** `HTTPTransport` ✓）。
+	//
+	// ⚠️ 业务调用点**不要**自己判断"该直连还是该经集群 agent" ✗ ——
+	// 那是**部署形态**问题 ✓，统一在 `pkg/gatewayclient` 决定 ✓（见 `transport.go` 说明 ✓）。
+	Transport Transport
 }
 
 // Client Apache APISIX Admin API v3 的 REST 封装。
+//
+// 所有调用都收口到 `transport` ✓（= 本包**唯一**的传输接缝 ✓）——
+// 换传输方式（本机直连 ↔ 经集群 agent）**不改任何业务调用点** ✓。
 type Client struct {
-	http   *resty.Client
-	prefix string
+	transport Transport
+	prefix    string
+	headers   http.Header
+	closeOnce sync.Once
 }
 
 func New(cfg Config) (*Client, error) {
@@ -47,24 +57,32 @@ func New(cfg Config) (*Client, error) {
 		prefix = defaultAdminPrefix
 	}
 
-	httpClient := resty.New().
-		SetBaseURL(base).
-		SetTimeout(timeout).
-		SetHeader("Content-Type", "application/json").
-		SetHeader("Accept", "application/json").
-		SetHeader("User-Agent", "devops-mdeploy-apisix/1.0")
+	headers := http.Header{}
+	headers.Set("Content-Type", "application/json")
+	headers.Set("Accept", "application/json")
+	headers.Set("User-Agent", "devops-mdeploy-apisix/1.0")
 	if key := strings.TrimSpace(cfg.APIKey); key != "" {
-		httpClient.SetHeader("X-API-KEY", key)
+		headers.Set("X-API-KEY", key)
 	}
 
-	return &Client{http: httpClient, prefix: prefix}, nil
+	transport := cfg.Transport
+	if transport == nil {
+		transport = &HTTPTransport{BaseURL: base, Timeout: timeout}
+	}
+	return &Client{transport: transport, prefix: prefix, headers: headers}, nil
 }
 
 func (c *Client) Close() error {
-	if c == nil || c.http == nil {
+	if c == nil || c.transport == nil {
 		return nil
 	}
-	return c.http.Close()
+	var err error
+	c.closeOnce.Do(func() {
+		if closer, ok := c.transport.(interface{ Close() error }); ok {
+			err = closer.Close()
+		}
+	})
+	return err
 }
 
 // ProbeResult Admin API 探测结果。
@@ -121,30 +139,38 @@ func (c *Client) doWithQuery(ctx context.Context, method, rel string, query map[
 }
 
 func (c *Client) doWithHeaders(ctx context.Context, method, rel string, query map[string]string, body any) ([]byte, http.Header, error) {
-	if c == nil || c.http == nil {
+	if c == nil || c.transport == nil {
 		return nil, nil, fmt.Errorf("apisix client is nil")
 	}
-	path := c.prefix + rel
-	req := c.http.R().SetContext(ctx)
-	if len(query) > 0 {
-		req.SetQueryParams(query)
+	req := &Request{
+		Method:  method,
+		Path:    c.prefix + rel,
+		Query:   query,
+		Headers: c.headers.Clone(),
 	}
 	if body != nil {
-		req.SetBody(body)
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return nil, nil, err
+		}
+		req.Body = raw
 	}
-	resp, err := req.Execute(method, path)
+	resp, err := c.transport.Do(ctx, req)
 	if err != nil {
 		return nil, nil, err
 	}
-	raw := resp.Bytes()
-	if resp.IsError() {
-		return nil, resp.Header(), &Error{
-			StatusCode: resp.StatusCode(),
+	if resp == nil {
+		return nil, nil, fmt.Errorf("apisix transport 返回空响应")
+	}
+	raw := resp.Body
+	if resp.StatusCode >= http.StatusBadRequest {
+		return nil, resp.Header, &Error{
+			StatusCode: resp.StatusCode,
 			Message:    apiMessageFromBody(raw),
 			Body:       strings.TrimSpace(string(raw)),
 		}
 	}
-	return raw, resp.Header(), nil
+	return raw, resp.Header, nil
 }
 
 func resourcePath(kind, id string) (string, error) {

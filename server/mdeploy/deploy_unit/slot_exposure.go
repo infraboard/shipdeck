@@ -2,46 +2,52 @@ package deployunit
 
 import "strings"
 
-// SlotExposureNeedsHeal 任何**发布槽**（灰度 / 标准槽）的暴露是否与 serving 不一致。
+// SlotExposureNeedsHeal 任何**发布槽**（灰度 / 标准槽）的暴露是否与**网关位置**不一致。
 //
-// 为什么不能只治灰度槽：真实事故里整个 api 服务的槽**整组**都被建成了 `ingress`
-// （灰度槽 + 标准槽 slot-a/slot-b），而网关跑在**集群外** ⇒ 平台解析不出可达地址 ⇒
-// `SelectReleaseTagSlot` 按设计"留在正式槽"（有测试保护）⇒ 白名单永远判不进灰度、
-// 点「确认验证」被拦（`whitelist_applied` 永远 false）。
+// **唯一判据 = 网关在哪** ✓（`gatewayInCluster` ✓，由 `clusterproxy.GatewayInCluster` 统一判定 ✓）：
+//   - 网关在**集群内**（生产常态 ✓）：槽用 **ClusterIP + Service DNS** ✓ ⇒ 期望 ClusterIP ✓；
+//   - 网关在**集群外**（仅本机开发/遗留 ✗）：槽必须**外部可达**（node_port / load_balancer ✓）。
 //
-// 结论：网关在集群外时，**所有槽**都必须外部可达（通常是 node_port），
-// 不能只对齐其中一个 —— 否则就会出现"同一个发版单里 web 对、api 错"。
-func SlotExposureNeedsHeal(u, serving *DeployUnit) bool {
+// 不再"和 serving 比" ✓ —— 真实普查里多个 serving 槽自己就是错的形态 ✗，
+// 照它对齐等于把错的抄过来 ✗（见下文历史注释 ✓）。
+func SlotExposureNeedsHeal(u, serving *DeployUnit, gatewayInCluster bool) bool {
 	if u == nil || serving == nil || !isStandardSlotUnit(u) {
 		return false
 	}
 	if !u.Exposure.Enabled {
 		return true
 	}
-	// ⚠️⚠️ **本判据只在「网关位于集群外」时成立** ✗✓（用户指出的设计错误，见评审阶段 16）：
-	//
-	//   正确模型：暴露方式应由**网关所在位置**决定 ✓ ——
-	//     · 网关在**集群内**（生产常态 ✓）：槽用 **ClusterIP + Service DNS** ✓，
-	//       稳定、无端口漂移、不占用主机端口 ✓；
-	//     · 网关在**集群外**（仅本机开发：dev 的 APISIX 跑在宿主机容器里 ✗）：才需要 NodePort ✓。
-	//
-	//   当前实现**无条件要求外部可达** ✗ ⇒ 把开发环境的权宜之计写成了平台规则 ✗。后果：
-	//     ① 生产不该用 NodePort（主机端口有限、会冲突 ✗）；
-	//     ② **NodePort 会被重新分配** ⇒ backend_ref 里的端口过期 ✗
-	//        ⇒ **这正是本轮所有 502 的根因** ✗✗（30104→30938、30107→30646 ✓）；
-	//     ③ 用 NodePort 验证**不代表生产行为** ✗。
-	//
-	//   TODO（A11，最高优先 ✓）：把「网关位置」作为入参传进来 ✓ ——
-	//     集群内 ⇒ ClusterIP ✓；集群外 ⇒ NodePort ✓（可由设施 address 判定 ✓：
-	//     loopback / host.docker.internal / 主机 IP ⇒ 集群外 ✗）。
-	//
-	// **唯一判据（暂定，仅适用于本机开发）**：槽必须对集群外网关可达。
-	//
-	// 为什么不是"和 serving 比"：真实普查里多个服务的 serving 槽**自己也是 ingress** ✗，
-	// 比它等于把错的抄过来；而且修正后（node_port）与 serving（ingress）不同，会**反复判需要修** ✗
-	// （自相矛盾的判据，被回归用例当场抓住 ✓）。
-	_ = serving
-	return !externallyReachableType(u.Exposure.Type)
+	return !ExposureReachableFromGateway(u.Exposure.Type, gatewayInCluster)
+}
+
+// ExposureReachableFromGateway 某个暴露方式**能否被网关所在网络位置到达**（唯一判据 ✓）。
+//
+// 这是 A13 的落地：对账**不能**判"是不是 node_port" ✗，只能判"从网关所在位置能不能到" ✓
+// —— 否则网关搬进集群后，平台会把自己刚建好的 ClusterIP 槽报成"不可达" ✗，
+// 再"一键修复"回 node_port ✗，把迁移整个推翻 ✗（同一个 `gatewayInCluster` 判据，
+// 与 `SlotExposureNeedsHeal` / `ApplySlotExposureToUnit` / `BackendRefFromService` 同源 ✓）。
+func ExposureReachableFromGateway(t EXPOSURE_TYPE, gatewayInCluster bool) bool {
+	if gatewayInCluster {
+		// 集群内网关：槽统一走集群网络 ⇒ 只有 cluster_ip 是本平台的期望形态 ✓
+		return normalizedExposureType(t) == EXPOSURE_CLUSTER_IP
+	}
+	return externallyReachableType(t)
+}
+
+// normalizedExposureType 把暴露方式归一到"集群内可达形态"（cluster_ip / ingress ✓）。
+//
+// 历史背景：早期实现**无条件要求外部可达** ✗ ⇒ 把本机开发的权宜之计写成了平台规则 ✗，
+// 导致槽一律 node_port ⇒ NodePort 重分配后 backend_ref 端口过期 ⇒ 502 ✗
+// （30104→30938、30107→30646 ✓）。现在由 `gatewayInCluster` 决定 ✓。
+func normalizedExposureType(t EXPOSURE_TYPE) EXPOSURE_TYPE {
+	switch strings.ToLower(strings.TrimSpace(string(t))) {
+	case string(EXPOSURE_NODE_PORT), string(EXPOSURE_LOAD_BALANCER):
+		return EXPOSURE_NODE_PORT
+	case string(EXPOSURE_INGRESS):
+		return EXPOSURE_INGRESS
+	default:
+		return EXPOSURE_CLUSTER_IP
+	}
 }
 
 // isStandardSlotUnit 是否属于"需要与 serving 对齐暴露"的标准槽。
@@ -62,21 +68,21 @@ func isStandardSlotUnit(u *DeployUnit) bool {
 	return false
 }
 
-// ApplySlotExposureToUnit 把槽的暴露对齐到 serving（类型/端口/Host + 网关引用）。
+// ApplySlotExposureToUnit 把槽的暴露对齐到**网关位置**（类型/端口/Host + 网关引用）。
 //
 // 关键：**保留槽自己的 shape / slot_role** —— 对齐的是"怎么被访问"，
 // 不是"它是什么槽"。复用预发的 apply 会把 Host 换成为预发生成的名字，所以这里显式覆盖回 serving 的 Host。
-func ApplySlotExposureToUnit(u, serving *DeployUnit) {
+func ApplySlotExposureToUnit(u, serving *DeployUnit, gatewayInCluster bool) {
 	if u == nil || serving == nil {
 		return
 	}
 	spec := u.CreateDeployUnitSpec
-	applyPreReleaseExposure(&spec, serving)
-	// **不要盲抄 serving 的暴露方式**：普查发现多个服务的 serving 槽**自己也是 ingress** ✗，
-	// 照它对齐等于把错的抄过来（网关在集群外仍然够不着 ✗）。
-	// 判据回到"网关能不能到达"：serving 不是外部可达形态时，槽必须显式用 node_port
-	// （本平台已联通服务的既有形态：web / api ✓）。
-	if !externallyReachableType(serving.Exposure.Type) {
+	applyPreReleaseExposure(&spec, serving, gatewayInCluster)
+	// **不要盲抄 serving 的暴露方式**：真实普查里多个 serving 槽自己也是错形态 ✗。
+	// 判据回到"网关能不能到达"：网关在集群内 ⇒ ClusterIP ✓；集群外 ⇒ 显式 node_port ✓。
+	if gatewayInCluster {
+		spec.Exposure.Type = EXPOSURE_CLUSTER_IP
+	} else if !externallyReachableType(serving.Exposure.Type) {
 		spec.Exposure.Type = "node_port"
 	}
 	if len(serving.Exposure.Hosts) > 0 {
@@ -104,22 +110,32 @@ func ApplySlotExposureToUnit(u, serving *DeployUnit) {
 	}
 	tb.Provider = TRAFFIC_PROVIDER_APISIX
 	tb.IsActive = true
+	// **网关位置变了 ⇒ 网关往哪发也要跟着变** ✓（本轮迁移的关键一步 ✓）。
+	//
+	// 为什么必须在这里：`Exposure.Type` 改成 ClusterIP 后，单元重建 Service 会**丢掉 NodePort** ✗
+	// ⇒ 旧的 `host.docker.internal:<NodePort>` 立刻失效 ⇒ 502 ✗。
+	// 推导是**纯函数** ✓（`ServingBackendRefForUnit` ✓，与 Service 渲染同源 ✓）；
+	// 记录不足以推出可信地址时它返回 `ok=false` ✓ ⇒ **保留原值** ✓
+	// （宁可报"需重新部署该槽" ✗，也不用猜出来的端口/名字覆盖可用地址 ✗）。
+	if ref, ok := ServingBackendRefForUnit(u, gatewayInCluster); ok {
+		tb.BackendRef = ref
+	}
 	u.TrafficBinding = &tb
 }
 
 // GrayExposureNeedsHeal / ApplyGrayExposureToUnit 保留为**薄包装**（灰度只是标准槽的一种）。
-func GrayExposureNeedsHeal(u, serving *DeployUnit) bool {
+func GrayExposureNeedsHeal(u, serving *DeployUnit, gatewayInCluster bool) bool {
 	if u == nil || !IsGrayUnit(u) {
 		return false
 	}
-	return SlotExposureNeedsHeal(u, serving)
+	return SlotExposureNeedsHeal(u, serving, gatewayInCluster)
 }
 
-func ApplyGrayExposureToUnit(u, serving *DeployUnit) {
+func ApplyGrayExposureToUnit(u, serving *DeployUnit, gatewayInCluster bool) {
 	if u == nil || !IsGrayUnit(u) {
 		return
 	}
-	ApplySlotExposureToUnit(u, serving)
+	ApplySlotExposureToUnit(u, serving, gatewayInCluster)
 }
 
 // externallyReachableType 该暴露方式能否被**集群外的网关**到达。

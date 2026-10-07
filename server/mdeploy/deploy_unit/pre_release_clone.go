@@ -122,7 +122,8 @@ func PreReleaseLaneFromServing(lane, fallbackName string) string {
 }
 
 // BuildPreReleaseSpec 按正式槽克隆预发槽：同集群/工作负载，独立名字、泳道、验证容量；独立 Host 入口，不接主流量。
-func BuildPreReleaseSpec(serving *DeployUnit) CreateDeployUnitSpec {
+// gatewayInCluster 决定预发 Service 暴露方式（网关在集群内 ⇒ ClusterIP + Service DNS ✓）。
+func BuildPreReleaseSpec(serving *DeployUnit, gatewayInCluster bool) CreateDeployUnitSpec {
 	if serving == nil {
 		return CreateDeployUnitSpec{}
 	}
@@ -147,7 +148,7 @@ func BuildPreReleaseSpec(serving *DeployUnit) CreateDeployUnitSpec {
 	tb.GatewayRef = ""
 	tb.BackendRef = ""
 	spec.TrafficBinding = &tb
-	applyPreReleaseExposure(&spec, serving)
+	applyPreReleaseExposure(&spec, serving, gatewayInCluster)
 	if spec.Labels == nil {
 		spec.Labels = map[string]string{}
 	}
@@ -192,7 +193,8 @@ func GrayLaneFromServing(lane, fallbackName string) string {
 }
 
 // BuildGraySpec 按正式槽克隆持久灰度槽：独立名字和泳道，不接公网；会话只写白名单。
-func BuildGraySpec(serving *DeployUnit) CreateDeployUnitSpec {
+// gatewayInCluster 决定灰度 Service 暴露方式（网关在集群内 ⇒ ClusterIP + Service DNS ✓）。
+func BuildGraySpec(serving *DeployUnit, gatewayInCluster bool) CreateDeployUnitSpec {
 	if serving == nil {
 		return CreateDeployUnitSpec{}
 	}
@@ -222,6 +224,8 @@ func BuildGraySpec(serving *DeployUnit) CreateDeployUnitSpec {
 		tb.Provider = TRAFFIC_PROVIDER_MANUAL
 	}
 	spec.TrafficBinding = &tb
+	// 暴露方式由**网关位置**决定 ✓（不再无条件继承 serving 的 node_port ✗）。
+	spec.Exposure.Type = expectedExposureType(gatewayInCluster)
 	spec.Exposure.ExternalURL = ""
 	spec.Exposure.Hosts = nil
 	if spec.Labels == nil {

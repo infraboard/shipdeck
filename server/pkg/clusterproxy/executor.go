@@ -39,6 +39,33 @@ type ProbeResult struct {
 	Detail string `json:"detail,omitempty"`
 }
 
+// HTTPRequest 一次**集群内** HTTP 调用（控制面语义 ✓：要回传状态码/响应体 ✓）。
+//
+// 为什么它也属于"集群内动作"（见 docs/CLUSTER_AGENT_ARCHITECTURE.md §10 ✓）：
+// 平台对网关 **Admin API** 的调用，产品语义上就是"访问**环境集群内**的一个服务" ✓；
+// 平台在集群外时**不可**本机直连 ✗ —— 否则只能靠受管隧道 ✗ / 给每个服务开 NodePort ✗
+// （真实代价：端口漂移 ⇒ 502 ✗；平台本机判集群内地址 ⇒ 误判 ✗）。
+type HTTPRequest struct {
+	// URL 完整地址（集群内推荐 `<svc>.<ns>.svc:<port>` 或 ClusterIP ✓）
+	URL string `json:"url"`
+	// Method 默认 GET ✓
+	Method string `json:"method,omitempty"`
+	// Headers 请求头（如 `X-API-KEY` ✓）
+	Headers map[string]string `json:"headers,omitempty"`
+	// Body 请求体原文（JSON ✓）
+	Body string `json:"body,omitempty"`
+	// TimeoutS 超时（秒 ✓；<=0 用实现默认 ✓）
+	TimeoutS int `json:"timeout_s,omitempty"`
+}
+
+// HTTPResponse 集群内调用的结果。**有响应 ≠ 成功** ✓ ⇒ 4xx/5xx 也**原样回传** ✓
+// （否则"网关说 401（key 不对）"会被误判成"网关不可达" ✗）。
+type HTTPResponse struct {
+	StatusCode int                 `json:"status_code"`
+	Header     map[string][]string `json:"header,omitempty"`
+	Body       string              `json:"body,omitempty"`
+}
+
 // ExecRequest 集群内执行请求（命令/脚本 ✓）。
 type ExecRequest struct {
 	Namespace string            `json:"namespace"`
@@ -83,6 +110,8 @@ type Observed struct {
 type Executor interface {
 	// Probe 判定"该地址从**集群内**是否可达" ✓。
 	Probe(ctx context.Context, clusterID string, t Target) (*ProbeResult, error)
+	// HTTP 在**集群内**发起一次 HTTP 调用并回传响应 ✓（控制面：网关 Admin API ✓）。
+	HTTP(ctx context.Context, clusterID string, req HTTPRequest) (*HTTPResponse, error)
 	// Exec 在集群内执行 ✓。
 	Exec(ctx context.Context, clusterID string, in ExecRequest) (*ExecResult, error)
 	// Apply 下发期望态 ✓。
@@ -120,6 +149,22 @@ func ClassifyAddress(addr string) (AddressKind, error) {
 		return AddressClusterInternal, nil
 	}
 	return AddressExternal, nil
+}
+
+// ClassifyEndpoint 按 URL 形态判定地址归属（纯函数 ✓）——
+// 与 `ClassifyAddress` 同一判据 ✓，只多一步"去掉 scheme / path" ✓。
+//
+// 为什么要它 ✓：网关 Admin 地址是 `http://<host>:<port>` 形态 ✓（见 gatewayclient.Access ✓）；
+// 直接把带 scheme 的串喂给 `ClassifyAddress` 会把 `http://10.104.83.63:80` 误判为集群外 ✗。
+func ClassifyEndpoint(endpoint string) (AddressKind, error) {
+	hostport := endpoint
+	if i := strings.Index(hostport, "://"); i >= 0 {
+		hostport = hostport[i+3:]
+	}
+	if i := strings.IndexAny(hostport, "/?#"); i >= 0 {
+		hostport = hostport[:i]
+	}
+	return ClassifyAddress(hostport)
 }
 
 // SplitHostPort 拆出 host/port（纯函数 ✓）。

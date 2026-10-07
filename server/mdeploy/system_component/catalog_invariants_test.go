@@ -219,6 +219,48 @@ func TestCatalogExposurePicksUniqueEntryService(t *testing.T) {
 	}
 }
 
+// 多 Service 组件必须**显式声明入口步骤**（`StepSpec.Entry` ✓）。
+//
+// 真实缺陷（2026-10-07 ✓）：入口此前靠"按 Service 类型匹配暴露方式"挑 ✗ ——
+// 网关有 etcd 与 apisix 两个 Service ✓，而 `cluster_ip` 下**两者类型都是 ClusterIP** ✗
+// ⇒ 挑到了 **etcd** ✗ ⇒ 设施地址被登记成 `http://etcd.shipdeck-gateway.svc:29180` ✗。
+// 上面那条 `TestCatalogExposurePicksUniqueEntryService` 只覆盖 node_port/load_balancer ✗
+// ⇒ 漏掉了 cluster_ip ✓ ⇒ 补本条 ✓（改设计，不改断言 ✓）。
+func TestCatalogMultiServiceComponentsDeclareEntryStep(t *testing.T) {
+	for _, c := range Catalog() {
+		if c.Outbound {
+			continue
+		}
+		specs, err := c.UnitSpecs(validParamsFor(&c))
+		if err != nil {
+			t.Fatalf("组件 %s 渲染失败: %v", c.Id, err)
+		}
+		svcSteps := 0
+		declared := 0
+		for _, s := range specs {
+			hasSvc := false
+			for _, d := range s.Manifests {
+				if d.Kind == "service" {
+					hasSvc = true
+				}
+			}
+			if !hasSvc {
+				continue
+			}
+			svcSteps++
+			for _, st := range c.Steps {
+				if st.Name == s.Name && st.Entry {
+					declared++
+				}
+			}
+		}
+		if svcSteps > 1 && declared != 1 {
+			t.Errorf("组件 %s 有 %d 个带 Service 的步骤，但显式入口步骤有 %d 个（应恰好 1 个，否则 cluster_ip 下会挑错 Service）",
+				c.Id, svcSteps, declared)
+		}
+	}
+}
+
 // 默认 etcd 镜像的二进制路径必须与清单里的 command 一致。
 // 真实踩点：换成 Bitnami 镜像（etcd 在 /opt/bitnami/etcd/bin/）后容器起不来。
 func TestCatalogEtcdImageMatchesCommand(t *testing.T) {

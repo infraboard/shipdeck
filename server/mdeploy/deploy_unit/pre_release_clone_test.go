@@ -77,7 +77,7 @@ func TestBuildPreReleaseSpecDoesNotShareServingLane(t *testing.T) {
 			Exposure:       ExposureSpec{Enabled: true, PathPrefix: "/payments*", Hosts: []string{"shop.xxx.com"}},
 		},
 	}
-	spec := BuildPreReleaseSpec(serving)
+	spec := BuildPreReleaseSpec(serving, false)
 	if spec.LaneId == serving.LaneId {
 		t.Fatal("pre-release must not share serving lane")
 	}
@@ -161,7 +161,7 @@ func TestBuildGraySpecIndependentLane(t *testing.T) {
 			},
 		},
 	}
-	spec := BuildGraySpec(serving)
+	spec := BuildGraySpec(serving, false)
 	if spec.LaneId == serving.LaneId {
 		t.Fatal("gray must not share serving lane")
 	}
@@ -189,7 +189,7 @@ func TestBuildGraySpecFallsBackManualWithoutBackend(t *testing.T) {
 			TrafficBinding: &TrafficBinding{Provider: TRAFFIC_PROVIDER_APISIX, IsActive: true},
 		},
 	}
-	spec := BuildGraySpec(serving)
+	spec := BuildGraySpec(serving, false)
 	if spec.TrafficBinding == nil || spec.TrafficBinding.Provider != TRAFFIC_PROVIDER_MANUAL {
 		t.Fatalf("want manual when backend missing, got %#v", spec.TrafficBinding)
 	}
@@ -224,7 +224,7 @@ func TestPreReleaseExposureNeedsHeal(t *testing.T) {
 				Provider: TRAFFIC_PROVIDER_APISIX, GatewayFacilityRef: "gw-1", GatewayRef: "serving",
 			},
 		},
-	})
+	}, false)
 	if PreReleaseExposureNeedsHeal(pre) {
 		t.Fatalf("healed still dirty hosts=%v tb=%#v prefix=%s", pre.Exposure.Hosts, pre.TrafficBinding, pre.Exposure.PathPrefix)
 	}

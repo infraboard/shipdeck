@@ -9,12 +9,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/infraboard/shipdeck/server/pkg/clusterproxy"
 	"github.com/infraboard/shipdeck/server/pkg/promapi"
 )
 
 const metricsWindow = "5m"
 
 // FetchGatewayMetrics 从 Prometheus 或 APISIX 指标导出读取网关概览指标。
+//
+// **"从哪抓"由网关地址形态决定** ✓：集群内地址（`<svc>.<ns>` ✓）经**集群 agent** ✓
+// （否则平台本机解析不了 `.svc` ⇒ 整个「网关指标」不可用 ✗，见 `clusterproxy.Transport` ✓）。
 func FetchGatewayMetrics(ctx context.Context, gw *Gateway, routeIndex map[string]GatewayRoute) (*GatewayMetrics, error) {
 	if gw == nil {
 		return &GatewayMetrics{Available: false, Message: "gateway is required"}, nil
@@ -26,13 +30,37 @@ func FetchGatewayMetrics(ctx context.Context, gw *Gateway, routeIndex map[string
 			Message:   "未配置 metrics_url，且无法从数据面推断 APISIX 指标地址；请在网关登记 Prometheus 或 /apisix/prometheus/metrics",
 		}, nil
 	}
-	httpClient := &http.Client{Timeout: 10 * time.Second}
+	httpClient, err := newMetricsHTTPClient(ctx, gw)
+	if err != nil {
+		return &GatewayMetrics{Available: false, Message: err.Error()}, nil
+	}
 	switch mode {
 	case "prometheus":
 		return fetchViaPrometheus(ctx, endpoint, routeIndex, httpClient)
 	default:
 		return fetchViaScrape(ctx, endpoint, routeIndex, httpClient)
 	}
+}
+
+// newMetricsHTTPClient 按**网关位置**选择传输 ✓（集群内 ⇒ 经 agent ✓；其余 ⇒ 平台本机直连 ✓）。
+func newMetricsHTTPClient(ctx context.Context, gw *Gateway) (*http.Client, error) {
+	client := &http.Client{Timeout: 10 * time.Second}
+	if gw == nil {
+		return client, nil
+	}
+	addr := strings.TrimSpace(gw.Address)
+	if addr == "" {
+		return client, nil
+	}
+	kind, err := clusterproxy.ClassifyEndpoint(addr)
+	if err != nil || kind != clusterproxy.AddressClusterInternal {
+		return client, nil
+	}
+	clusterID, err := clusterproxy.ResolveClusterID(ctx, gw.EnvironmentId)
+	if err != nil {
+		return nil, fmt.Errorf("网关 %s 是集群内地址，但环境 %s 解析不到集群身份，无法经集群 agent 抓取指标: %w", addr, gw.EnvironmentId, err)
+	}
+	return &http.Client{Timeout: 10 * time.Second, Transport: &clusterproxy.Transport{ClusterID: clusterID}}, nil
 }
 
 func fetchViaPrometheus(ctx context.Context, base string, routeIndex map[string]GatewayRoute, httpClient *http.Client) (*GatewayMetrics, error) {
@@ -213,4 +241,9 @@ func RouteIndexFrom(items []GatewayRoute) map[string]GatewayRoute {
 // ResolveMetricsEndpointForTest 暴露 endpoint 推断逻辑供单测使用。
 func ResolveMetricsEndpointForTest(gw *Gateway) (string, string) {
 	return resolveMetricsEndpoint(gw)
+}
+
+// MetricsHTTPClientForTest 暴露"按网关位置选传输"的逻辑供单测使用。
+func MetricsHTTPClientForTest(ctx context.Context, gw *Gateway) (*http.Client, error) {
+	return newMetricsHTTPClient(ctx, gw)
 }

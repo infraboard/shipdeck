@@ -140,8 +140,9 @@ func RegisterGatewayFacility(ctx context.Context, installId string) (*RegisterRe
 	declaredSecretID := cred.facilityCredentialSecretId()
 
 	// 先探活：探不通就不登记（附上原因，便于定位暴露方式/端口/密钥问题）
+	// **谁在观测由 `gateway.AdminProbe` 统一决定** ✓（集群内地址经集群 agent ✓，见 §10 ✓）
 	probeURL := gatewayProbeURL(adminURL, params["healthcheck_path"])
-	if err := gateway.HTTPHealthcheck(ctx, probeURL, adminKey); err != nil {
+	if err := gateway.AdminProbe(ctx, rec.EnvironmentId, probeURL, adminKey); err != nil {
 		return nil, fmt.Errorf("网关 Admin API 探活失败（%s），暂不登记设施：%w", probeURL, err)
 	}
 
@@ -226,9 +227,21 @@ func resolveGatewayAddress(
 		Host:        strings.TrimSpace(params["exposure_host"]),
 		Namespace:   targetNS,
 		ServiceName: entry.ServiceName,
-		AdminPort:   atoiOr(params["local_admin_port"], 0),
-		DataPort:    atoiOr(params["local_data_port"], 0),
-		MetricsPort: atoiOr(params["local_metrics_port"], 0),
+	}
+	// 端口语义**随模式不同** ✓（别再混用 ✗，真实缺陷 ✓）：
+	//   cluster_ip ⇒ Admin/Data/Metrics 用**容器/Service 端口**（admin_port ✓）；
+	//   其余（port_forward 等）⇒ 用**宿主机本地端口**（local_admin_port ✓）。
+	// 混用的后果（真实踩到 ✓）：`cluster_ip` 下地址被拼成
+	// `http://apisix.shipdeck-gateway.svc:29180` ✗（29180 是宿主机本地端口，集群内没有它 ✗）
+	// ⇒ 探活/后续访问全部失败 ✗。
+	if mode == systemcomponent.EXPOSURE_CLUSTER_IP {
+		in.AdminPort = atoiOr(params["admin_port"], 0)
+		in.DataPort = atoiOr(params["data_port"], 0)
+		in.MetricsPort = atoiOr(params["metrics_port"], 0)
+	} else {
+		in.AdminPort = atoiOr(params["local_admin_port"], 0)
+		in.DataPort = atoiOr(params["local_data_port"], 0)
+		in.MetricsPort = atoiOr(params["local_metrics_port"], 0)
 	}
 
 	var ep systemcomponent.EndpointPorts
@@ -243,12 +256,21 @@ func resolveGatewayAddress(
 
 // findEntryWorkload 找出**声明了 Service 的那一步**。
 //
+// 判据优先级（**顺序很重要** ✓）：
+//  1. 组件**显式声明**的入口步骤（`StepSpec.Entry` ✓）—— 唯一可靠判据 ✓；
+//  2. 兜底：按 Service 类型匹配暴露方式 ✓（单 Service 组件 ✓ / 未声明入口的存量组件 ✓）。
+//
+// 为什么不能只靠 2（真实缺陷 ✓）：网关有 etcd 与 apisix 两个 Service ✓，
+// 而 `cluster_ip` 下**两者类型都是 ClusterIP** ✗ ⇒ 类型不再是"入口"的身份 ✗
+// ⇒ 会把 **etcd** 当入口 ✗ ⇒ 设施地址登记成 `http://etcd.<ns>.svc:<port>` ✗
+// （`port_forward` 模式看不出来 ✗：地址里不含 Service 名 ✓）。
+//
 // 数据驱动，不做两个假设：① "最后一步就是入口" ② "Service 一定叫某个固定名字"。
-// 前者在组件步骤顺序变化时就错，后者在清单改名时就错。
 func findEntryWorkload(ctx context.Context, rec *systemcomponent.InstallRecord, mode systemcomponent.EXPOSURE_MODE) (*entryWorkload, error) {
 	if rec == nil || len(rec.UnitIds) == 0 {
 		return nil, fmt.Errorf("安装记录没有部署单元，无法定位入口工作负载")
 	}
+	entryUnitName := declaredEntryUnitName(rec.ComponentId)
 	svc := deployunit.GetService()
 	wantType := systemcomponent.ServiceTypeForExposure(mode)
 	var fallback *entryWorkload
@@ -266,18 +288,41 @@ func findEntryWorkload(ctx context.Context, rec *systemcomponent.InstallRecord, 
 			continue
 		}
 		cur := &entryWorkload{Unit: unit, ServiceName: names[0]}
-		// 一个组件可能有多个 Service（网关有 etcd 与 apisix）：只有类型与暴露方式
-		// 匹配的那个才是真正的对外入口喂。不按类型挑会挑到 ClusterIP 的 etcd，
-		// 然后报"Service 还没有分配 NodePort"（真实踩到）。
+		if entryUnitName != "" {
+			// 组件声明了入口 ⇒ **只认它** ✓（类型相同不再是判据 ✓）
+			if strings.EqualFold(strings.TrimSpace(unit.Name), entryUnitName) {
+				return cur, nil
+			}
+			continue
+		}
+		// 未声明入口：一个组件可能有多个 Service（网关有 etcd 与 apisix）⇒ 类型匹配的那个才是入口
+		// （历史坑：不按类型挑会挑到 ClusterIP 的 etcd，然后报"Service 还没有分配 NodePort" ✗）。
 		if t, ok, terr := kube.ServiceType(docs); terr == nil && ok && t == wantType {
 			return cur, nil
 		}
 		fallback = cur
 	}
+	if entryUnitName != "" {
+		return nil, fmt.Errorf("组件 %s 声明了入口步骤 %q，但安装记录里没有对应的部署单元/Service", rec.ComponentId, entryUnitName)
+	}
 	if fallback != nil {
 		return fallback, nil
 	}
 	return nil, fmt.Errorf("安装记录 %s 的单元里没有声明 Service 的入口工作负载", rec.Id)
+}
+
+// declaredEntryUnitName 取组件**显式声明**的入口步骤的单元名（未声明 ⇒ 空 ✓）。
+func declaredEntryUnitName(componentID string) string {
+	comp, err := systemcomponent.Describe(strings.TrimSpace(componentID))
+	if err != nil || comp == nil {
+		return ""
+	}
+	for _, st := range comp.Steps {
+		if st.Entry {
+			return strings.TrimSpace(st.Name)
+		}
+	}
+	return ""
 }
 
 // readServiceEndpoints 从集群读 Service 的实际端口/回填地址

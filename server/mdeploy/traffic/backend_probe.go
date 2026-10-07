@@ -114,17 +114,22 @@ func probeBackendTCP(addr string, timeout time.Duration) error {
 	return ProbeBackendTCP(addr, timeout)
 }
 
-// probeBackend 按**地址形态**选择观测者，并返回"结论是否可信" ✓。
+// ProbeBackendRef 探测一个 backend 地址，返回 (err, verified) ✓。
 //
-// 返回 (err, verified)：
+// **唯一入口** ✓（A27 收口 ✓）：后台对账（`reconcile`）与切流前校验（本包 ✓）都用它，
+// 不许再各写一份"自己拨 TCP" ✗ —— 那种写法没有"集群内地址必须由集群内视角判定"这层 ✗
+// ⇒ 会拿**平台网卡**判集群内地址 ⇒ 重演 502（误判不可达 ✗）。
+//
+// 语义见 probeBackend ✓：
 //
 //	err == nil            ⇒ 可达 ✓
-//	err != nil && verified  ⇒ **可信的不可达** ✓（外部地址由平台判定 ✓ / 集群内由集群内执行者判定 ✓）
-//	err != nil && !verified ⇒ **平台无法判定** ✗（集群内地址 + 无在线 agent / 超时 / 通道不可用 ✓）
-//	     ⇒ 上层必须**不改变现状** ✓（既不切流 ✗ 也不撤路由 ✗✓）——
-//	       本会话故障的两面：a) 平台用自己的网卡判集群内地址 ⇒ 误撤路由 ✗；
-//	                         b) 把"无法判定"当"可达"放行 ⇒ 破坏"不可达不切流"的安全属性 ✗。
-func probeBackend(ctx context.Context, route *RouteContext, addr string, timeout time.Duration) (error, bool) {
+//	err != nil && verified  ⇒ **可信的不可达** ✓（外部地址平台本机判 ✓ / 集群内由 agent 判 ✓）
+//	err != nil && !verified ⇒ **平台无权下结论** ✗（无在线 agent / 通道不可用 / 超时 ✓）
+//	     ⇒ 上层必须**保持现状** ✓（既不切流 ✗ 也不撤路由 / 不判"不可达" ✗）
+func ProbeBackendRef(ctx context.Context, environmentID, addr string, timeout time.Duration) (error, bool) {
+	if timeout <= 0 {
+		timeout = backendProbeTimeout
+	}
 	kind, err := clusterproxy.ClassifyAddress(addr)
 	if err != nil {
 		return err, false
@@ -133,7 +138,16 @@ func probeBackend(ctx context.Context, route *RouteContext, addr string, timeout
 		return ProbeBackendTCP(addr, timeout), true // 平台本机可判 ✓
 	}
 	// 集群内地址 ⇒ **必须**由集群内视角判定 ✓（平台用自己的网卡判必然误判 ✗）
-	return probeViaClusterExecutor(ctx, route, addr)
+	return probeViaClusterExecutor(ctx, environmentID, addr)
+}
+
+// probeBackend 按**地址形态**选择观测者，并返回"结论是否可信" ✓（`ProbeBackendRef` 的转发路由版 ✓）。
+func probeBackend(ctx context.Context, route *RouteContext, addr string, timeout time.Duration) (error, bool) {
+	environmentID := ""
+	if route != nil {
+		environmentID = route.EnvironmentId
+	}
+	return ProbeBackendRef(ctx, environmentID, addr, timeout)
 }
 
 // probeViaClusterExecutor 走 `clusterproxy` 的**唯一入口** ✓（不再有第二个"集群内判定"入口 ✗）。
@@ -141,14 +155,10 @@ func probeBackend(ctx context.Context, route *RouteContext, addr string, timeout
 // 收敛说明（见 §9 ✓）：此前这里读的是一个**全局函数变量**（"集群内判定者" ✗，**已删除** ✓）
 // —— 它从未被赋值 ⇒ 恒 nil ⇒ 所有集群内地址都"无法判定" ✗。
 // 现在改为 `clusterproxy.Get()` ✓（内置 `AgentExecutor` ✓，单测可 `Register` 替换 ✓）。
-func probeViaClusterExecutor(ctx context.Context, route *RouteContext, addr string) (error, bool) {
+func probeViaClusterExecutor(ctx context.Context, environmentID, addr string) (error, bool) {
 	ex := clusterproxy.Get()
 	if ex == nil {
 		return clusterproxy.ErrUnverifiable, false
-	}
-	environmentID := ""
-	if route != nil {
-		environmentID = route.EnvironmentId
 	}
 	clusterID, err := clusterproxy.ResolveClusterID(ctx, environmentID)
 	if err != nil {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/infraboard/shipdeck/server/cmdb/facility"
 	"github.com/infraboard/shipdeck/server/pkg/apisix"
+	"github.com/infraboard/shipdeck/server/pkg/gatewayclient"
 
 	"github.com/infraboard/mcube/v2/exception"
 )
@@ -25,8 +26,11 @@ type AdminClient interface {
 	DeleteUpstream(ctx context.Context, id string) error
 }
 
-var newAdminClient = func(cfg apisix.Config) (AdminClient, error) {
-	return apisix.New(cfg)
+// newAdminClient 是**唯一**的 Admin 客户端构造接缝 ✓ ——
+// "直连还是经集群 agent" 由 `gatewayclient` 按**地址形态**决定 ✓（见其包注释 ✓），
+// 这里**不再**自己拼 `apisix.Config` ✗（否则又会多出一处"怎么到达网关"的规则 ✗）。
+var newAdminClient = func(ctx context.Context, a gatewayclient.Access) (AdminClient, error) {
+	return gatewayclient.New(ctx, a)
 }
 
 var resolveAdminClient = ResolveAdminClient
@@ -49,7 +53,12 @@ func ResolveAdminClient(ctx context.Context, route *RouteContext) (AdminClient, 
 	ins, err := pickGateway(ctx, route.EnvironmentId, prefer)
 	if err != nil {
 		if prefer == "" && yamlFallbackAvailable(cfg) && facility.IsNoSharedGateway(err) {
-			return newAdminClient(yamlApisixConfig(cfg))
+			return newAdminClient(ctx, gatewayclient.Access{
+				EnvironmentID: route.EnvironmentId,
+				Endpoint:      strings.TrimSpace(cfg.BaseURL),
+				APIKey:        strings.TrimSpace(cfg.APIKey),
+				Timeout:       time.Duration(cfg.TimeoutSec) * time.Second,
+			})
 		}
 		if prefer == "" && facility.IsNoSharedGateway(err) {
 			return nil, exception.NewBadRequest("provider=apisix 但环境未登记公共网关，且未配置本地 fallback；请到「网关管理」登记或填写 gateway_facility_ref")
@@ -68,10 +77,11 @@ func ResolveAdminClient(ctx context.Context, route *RouteContext) (AdminClient, 
 		return nil, exception.NewBadRequest("网关设施 %s 未填写 Admin 地址", ins.Name)
 	}
 	timeout := time.Duration(cfg.TimeoutSec) * time.Second
-	return newAdminClient(apisix.Config{
-		BaseURL: endpoint,
-		APIKey:  strings.TrimSpace(string(apiKey)),
-		Timeout: timeout,
+	return newAdminClient(ctx, gatewayclient.Access{
+		EnvironmentID: ins.EnvironmentId,
+		Endpoint:      endpoint,
+		APIKey:        strings.TrimSpace(string(apiKey)),
+		Timeout:       timeout,
 	})
 }
 
@@ -81,13 +91,4 @@ func facilityEndpoint(ctx context.Context, ins *facility.Facility) (string, []by
 
 func yamlFallbackAvailable(cfg ApisixConfig) bool {
 	return strings.TrimSpace(cfg.BaseURL) != ""
-}
-
-func yamlApisixConfig(cfg ApisixConfig) apisix.Config {
-	timeout := time.Duration(cfg.TimeoutSec) * time.Second
-	return apisix.Config{
-		BaseURL: strings.TrimSpace(cfg.BaseURL),
-		APIKey:  strings.TrimSpace(cfg.APIKey),
-		Timeout: timeout,
-	}
 }

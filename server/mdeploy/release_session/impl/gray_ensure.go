@@ -37,15 +37,16 @@ func (i *ReleaseSessionServiceImpl) ensureGraySlotReady(ctx context.Context, ses
 	if serving == nil {
 		return "找不到 serving 单元，无法对齐灰度槽暴露"
 	}
+	gwInCluster := deployunit.GatewayPlacementInCluster(ctx, sess.EnvironmentId, deployunit.ServingGatewayRef(serving))
 	for _, u := range set.Items {
 		if u == nil || !deployunit.IsGrayUnit(u) {
 			continue
 		}
-		if !deployunit.SlotExposureNeedsHeal(u, serving) {
+		if !deployunit.SlotExposureNeedsHeal(u, serving, gwInCluster) {
 			return "" // 已就绪，幂等返回
 		}
 		before := string(u.Exposure.Type)
-		deployunit.ApplySlotExposureToUnit(u, serving)
+		deployunit.ApplySlotExposureToUnit(u, serving, gwInCluster)
 		now := time.Now()
 		u.UpdateAt = &now
 		if err := datasource.DBFromCtx(ctx).Where("id = ?", u.Id).Save(u).Error; err != nil {

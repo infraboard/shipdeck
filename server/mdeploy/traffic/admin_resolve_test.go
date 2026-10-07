@@ -7,6 +7,7 @@ import (
 
 	"github.com/infraboard/shipdeck/server/cmdb/facility"
 	"github.com/infraboard/shipdeck/server/pkg/apisix"
+	"github.com/infraboard/shipdeck/server/pkg/gatewayclient"
 
 	"github.com/infraboard/mcube/v2/exception"
 )
@@ -53,8 +54,8 @@ func TestResolveAdminClient_YamlFallbackWhenNoShared(t *testing.T) {
 		return nil, exception.NewBadRequest("环境 %s 未登记可用的公共网关；请到「网关管理」登记一套 share_mode=shared 的 APISIX", environmentID)
 	}
 	var gotBase string
-	newAdminClient = func(cfg apisix.Config) (AdminClient, error) {
-		gotBase = cfg.BaseURL
+	newAdminClient = func(ctx context.Context, a gatewayclient.Access) (AdminClient, error) {
+		gotBase = a.Endpoint
 		return stubAdmin{}, nil
 	}
 
@@ -110,9 +111,9 @@ func TestResolveAdminClient_FacilityWins(t *testing.T) {
 	loadGatewayEndpoint = func(ctx context.Context, ins *facility.Facility) (string, []byte, error) {
 		return "http://facility:9180", []byte("secret"), nil
 	}
-	var got apisix.Config
-	newAdminClient = func(cfg apisix.Config) (AdminClient, error) {
-		got = cfg
+	var got gatewayclient.Access
+	newAdminClient = func(ctx context.Context, a gatewayclient.Access) (AdminClient, error) {
+		got = a
 		return stubAdmin{}, nil
 	}
 
@@ -123,7 +124,7 @@ func TestResolveAdminClient_FacilityWins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.BaseURL != "http://facility:9180" || got.APIKey != "secret" {
+	if got.Endpoint != "http://facility:9180" || got.APIKey != "secret" {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -155,7 +156,7 @@ func TestResolveAdminClient_EmptyFacilityAddressNoYamlFallback(t *testing.T) {
 		return "", nil, nil
 	}
 	called := false
-	newAdminClient = func(cfg apisix.Config) (AdminClient, error) {
+	newAdminClient = func(ctx context.Context, a gatewayclient.Access) (AdminClient, error) {
 		called = true
 		return stubAdmin{}, nil
 	}

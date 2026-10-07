@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/infraboard/shipdeck/server/pkg/clusterproxy"
 )
 
 const healthHTTPTimeout = 10 * time.Second
@@ -44,7 +46,60 @@ func ResolveHealthcheckURL(adminAddress, healthcheckURL string) string {
 	return base + "/" + health
 }
 
-// HTTPHealthcheck GET 自定义健康检查 URL；可选附带 X-API-KEY。
+// AdminProbe 网关 Admin API 探活 —— **"谁在观测"只在这一处表达** ✓。
+//
+// 判据与 `HTTPHealthcheck` **完全一致** ✓（2xx 才算通；401/403 要**如实报错** ✓ ——
+// 那是"密钥不对"，不能让一个用不了的设施被登记上线 ✗）。
+// 差别只在**传输方式** ✓（见 docs/CLUSTER_AGENT_ARCHITECTURE.md §10 ✓）：
+//   - 集群内地址（`<svc>.<ns>` ✓）⇒ 由**集群 agent 代发** ✓
+//     （平台本机对它必然失败 ✗：真实踩到 `lookup apisix.shipdeck-gateway.svc: no such host` ✗
+//     ⇒ 网关进集群（`cluster_ip`）时设施登记不上 ✗）；
+//   - 其余 ⇒ 平台本机直连 ✓。
+func AdminProbe(ctx context.Context, environmentID, targetURL, apiKey string) error {
+	targetURL = strings.TrimSpace(targetURL)
+	if targetURL == "" {
+		return fmt.Errorf("healthcheck url is empty")
+	}
+	kind, err := clusterproxy.ClassifyAddress(targetURL)
+	if err != nil || kind != clusterproxy.AddressClusterInternal {
+		return HTTPHealthcheck(ctx, targetURL, apiKey)
+	}
+
+	clusterID, err := clusterproxy.ResolveClusterID(ctx, environmentID)
+	if err != nil {
+		return fmt.Errorf("集群内 Admin 地址 %s 需经集群 agent 探活，但环境 %s 解析不到集群身份: %w", targetURL, environmentID, err)
+	}
+	headers := map[string]string{"Accept": "application/json, text/plain, */*"}
+	if key := strings.TrimSpace(apiKey); key != "" {
+		headers["X-API-KEY"] = key
+	}
+	resp, err := clusterproxy.Get().HTTP(ctx, clusterID, clusterproxy.HTTPRequest{
+		URL:     targetURL,
+		Method:  http.MethodGet,
+		Headers: headers,
+		// 与 healthHTTPTimeout 对齐 ✓（先转秒，避免两处超时不一致 ✗）
+		TimeoutS: int(healthHTTPTimeout / time.Second),
+	})
+	if err != nil {
+		return err
+	}
+	if resp == nil {
+		return fmt.Errorf("集群内探活未返回响应")
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		msg := strings.TrimSpace(resp.Body)
+		if len(msg) > 512 {
+			msg = msg[:512]
+		}
+		if msg == "" {
+			msg = fmt.Sprintf("HTTP %d", resp.StatusCode)
+		}
+		return fmt.Errorf("healthcheck HTTP %d: %s", resp.StatusCode, msg)
+	}
+	return nil
+}
+
+// HTTPHealthcheck 平台**本机**直连的 Admin 探活（集群外地址用 ✓）；GET 自定义健康检查 URL，可选附带 X-API-KEY。
 func HTTPHealthcheck(ctx context.Context, targetURL, apiKey string) error {
 	targetURL = strings.TrimSpace(targetURL)
 	if targetURL == "" {

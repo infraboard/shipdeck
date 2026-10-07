@@ -25,6 +25,8 @@ import (
 	_ "github.com/infraboard/shipdeck/agent/tasks/docker_runner"
 	// 集群内探测（集群任务执行架构 ✓，见 docs/CLUSTER_AGENT_ARCHITECTURE.md）
 	_ "github.com/infraboard/shipdeck/agent/tasks/probe_runner"
+	// 集群内 HTTP 调用（平台经 agent 访问网关 Admin API ✓，见 §10）
+	_ "github.com/infraboard/shipdeck/agent/tasks/http_call"
 )
 
 func main() {

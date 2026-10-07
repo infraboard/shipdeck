@@ -95,7 +95,7 @@ func (i *DeployUnitServiceImpl) ensureFromServing(
 	ctx context.Context,
 	in *deployunit.EnsurePreReleaseUnitRequest,
 	find func([]*deployunit.DeployUnit) *deployunit.DeployUnit,
-	build func(*deployunit.DeployUnit) deployunit.CreateDeployUnitSpec,
+	build func(*deployunit.DeployUnit, bool) deployunit.CreateDeployUnitSpec,
 	missingServing, nameConflict string,
 ) (*deployunit.EnsurePreReleaseUnitResult, error) {
 	if in == nil {
@@ -118,15 +118,13 @@ func (i *DeployUnitServiceImpl) ensureFromServing(
 	if set != nil {
 		units = set.Items
 	}
+	serving := deployunit.PickServingUnit(units)
+	gatewayInCluster := deployunit.GatewayPlacementInCluster(ctx, in.EnvironmentId, deployunit.ServingGatewayRef(serving))
 	if existing := find(units); existing != nil {
-		// 灰度槽也要对齐暴露：网关在集群外时 serving 是 NodePort，
-		// 灰度槽若还是 ClusterIP，平台就够不着它 ⇒ 按设计放弃进入灰度 ⇒ 灰度测试必然 502
-		// （真实事故：demo-shop-api-prod-gray。原判定只覆盖预发，灰度被漏掉）
-		// 覆盖**所有槽**（灰度 + 标准槽）：真实事故里整组槽都是 ingress，
-		// 只治灰度槽会让标准槽继续"网关够不着"
-		if serving := deployunit.PickServingUnit(units); serving != nil &&
-			deployunit.SlotExposureNeedsHeal(existing, serving) {
-			deployunit.ApplySlotExposureToUnit(existing, serving)
+		// 暴露方式由**网关位置**决定 ✓（见 deploy_unit/slot_exposure.go ✓）：
+		// 网关在集群内 ⇒ 槽用 ClusterIP + Service DNS ✓；仅遗留集群外网关才用 NodePort ✓。
+		if serving != nil && deployunit.SlotExposureNeedsHeal(existing, serving, gatewayInCluster) {
+			deployunit.ApplySlotExposureToUnit(existing, serving, gatewayInCluster)
 			now := time.Now()
 			existing.UpdateAt = &now
 			if err := datasource.DBFromCtx(ctx).Where("id = ?", existing.Id).Save(existing).Error; err != nil {
@@ -134,8 +132,8 @@ func (i *DeployUnitServiceImpl) ensureFromServing(
 			}
 		}
 		if deployunit.IsPreReleaseUnit(existing) && deployunit.PreReleaseExposureNeedsHeal(existing) {
-			if serving := deployunit.PickServingUnit(units); serving != nil {
-				deployunit.ApplyPreReleaseExposureToUnit(existing, serving)
+			if serving != nil {
+				deployunit.ApplyPreReleaseExposureToUnit(existing, serving, gatewayInCluster)
 				now := time.Now()
 				existing.UpdateAt = &now
 				if err := datasource.DBFromCtx(ctx).Where("id = ?", existing.Id).Save(existing).Error; err != nil {
@@ -145,11 +143,10 @@ func (i *DeployUnitServiceImpl) ensureFromServing(
 		}
 		return &deployunit.EnsurePreReleaseUnitResult{Unit: existing, Created: false}, nil
 	}
-	serving := deployunit.PickServingUnit(units)
 	if serving == nil {
 		return nil, exception.NewBadRequest("%s", missingServing)
 	}
-	spec := build(serving)
+	spec := build(serving, gatewayInCluster)
 	if in.CreateBy != "" {
 		spec.CreateBy = in.CreateBy
 	}

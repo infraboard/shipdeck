@@ -9,6 +9,7 @@ import (
 
 	"github.com/infraboard/shipdeck/server/flow/event"
 	"github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
+	"github.com/infraboard/shipdeck/server/mdeploy/traffic"
 
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
 	"github.com/rs/zerolog"
@@ -59,11 +60,17 @@ func (r SlotReadinessReconciler) Run(ctx context.Context) (Result, error) {
 	for i := range units {
 		in := SlotReadinessFromUnit(&units[i])
 		in.SessionId = sessions[in.Service]
+		// **判据只有一个：网关在哪** ✓（与建设/修复走同一个 `GatewayPlacementInCluster` ✓）。
+		serving := findServingFor(ctx, &units[i])
+		in.GatewayInCluster = deployunit.GatewayPlacementInCluster(
+			ctx, units[i].EnvironmentId, deployunit.ServingGatewayRef(serving))
 		// 空地址本身就是缺口（由 EvaluateSlotReadiness 报 missing_backend），
 		// 但要探测就得有地址 —— 没有则跳过探测，**仍走判定**（第一版在这里 continue ✗，
 		// 结果 7 个槽全被算成"未能确认"、一条缺口都不报 ⇒ 对账形同失效 ✗）
 		if strings.TrimSpace(in.BackendRef) != "" {
-			in.ReachErr = ProbeBackendTCP(in.BackendRef, timeout)
+			// **唯一入口** ✓（A27 ✓）：集群内地址由集群内视角判定 ✓，
+			// 第二个返回值告诉上层"这个结论可不可信" ✓（不可信 ⇒ 只记未确认 ✗）。
+			in.ReachErr, in.ReachVerified = traffic.ProbeBackendRef(ctx, in.EnvironmentId, in.BackendRef, timeout)
 		}
 		findings, unconfirmed := EvaluateSlotReadiness(in)
 		res.Findings = append(res.Findings, findings...)

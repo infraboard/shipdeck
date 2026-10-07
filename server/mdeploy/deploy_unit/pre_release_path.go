@@ -42,8 +42,12 @@ func IsReservedPreReleasePath(path string) bool {
 	return strings.HasPrefix(p, ReservedPreReleasePathPrefix)
 }
 
-// PreReleaseNeedsNodePort 正式槽走集群外地址时，预发 Service 必须是 NodePort，否则网关写不出 upstream。
-func PreReleaseNeedsNodePort(servingBackend string) bool {
+// PreReleaseNeedsNodePort 只有**网关在集群外**时，预发 Service 才必须是 NodePort；
+// 网关在集群内 ⇒ 用 ClusterIP + Service DNS 即可 ✓（判据由 `gatewayInCluster` 统一给出 ✓）。
+func PreReleaseNeedsNodePort(servingBackend string, gatewayInCluster bool) bool {
+	if gatewayInCluster {
+		return false
+	}
 	return backendHostLooksOffCluster(servingBackend)
 }
 
@@ -64,7 +68,21 @@ func backendHostLooksOffCluster(ref string) bool {
 	}
 }
 
-func preReleaseExposureType(serving *DeployUnit) EXPOSURE_TYPE {
+// expectedExposureType 由**网关位置**决定的暴露方式（唯一判据 ✓）。
+//
+// 网关在集群内 ⇒ ClusterIP + Service DNS ✓；网关在集群外 ⇒ NodePort ✓
+// （`gatewayInCluster` 由 `clusterproxy.GatewayInCluster` 按设施 Admin 地址形态判定 ✓）。
+func expectedExposureType(gatewayInCluster bool) EXPOSURE_TYPE {
+	if gatewayInCluster {
+		return EXPOSURE_CLUSTER_IP
+	}
+	return EXPOSURE_NODE_PORT
+}
+
+func preReleaseExposureType(serving *DeployUnit, gatewayInCluster bool) EXPOSURE_TYPE {
+	if gatewayInCluster {
+		return EXPOSURE_CLUSTER_IP
+	}
 	if serving == nil {
 		return EXPOSURE_CLUSTER_IP
 	}
@@ -145,7 +163,7 @@ func CopyServingPathPrefix(serving *DeployUnit) string {
 }
 
 // applyPreReleaseExposure Host 隔离：路径抄正式，Host 为 pre. 前缀。
-func applyPreReleaseExposure(spec *CreateDeployUnitSpec, serving *DeployUnit) {
+func applyPreReleaseExposure(spec *CreateDeployUnitSpec, serving *DeployUnit, gatewayInCluster bool) {
 	if spec == nil {
 		return
 	}
@@ -154,7 +172,7 @@ func applyPreReleaseExposure(spec *CreateDeployUnitSpec, serving *DeployUnit) {
 		ports = serving.Exposure.Ports
 	}
 	spec.Exposure.Enabled = true
-	spec.Exposure.Type = preReleaseExposureType(serving)
+	spec.Exposure.Type = preReleaseExposureType(serving, gatewayInCluster)
 	spec.Exposure.Ports = copyPreReleasePorts(ports)
 	spec.Exposure.PathPrefix = CopyServingPathPrefix(serving)
 	spec.Exposure.Hosts = []string{PreReleaseHost(firstServingHost(serving), servingSlug(serving, spec.Name))}
@@ -189,12 +207,12 @@ func PreReleaseExposureNeedsHeal(u *DeployUnit) bool {
 }
 
 // ApplyPreReleaseExposureToUnit 给已有预发槽补独立 Host（再次初始化时）。
-func ApplyPreReleaseExposureToUnit(u, serving *DeployUnit) {
+func ApplyPreReleaseExposureToUnit(u, serving *DeployUnit, gatewayInCluster bool) {
 	if u == nil {
 		return
 	}
 	spec := u.CreateDeployUnitSpec
-	applyPreReleaseExposure(&spec, serving)
+	applyPreReleaseExposure(&spec, serving, gatewayInCluster)
 	u.CreateDeployUnitSpec = spec
 	tb := DefaultTrafficBinding(CAPACITY_VALIDATION, SHAPE_PRE_RELEASE, SLOT_PRE_RELEASE)
 	if u.TrafficBinding != nil {

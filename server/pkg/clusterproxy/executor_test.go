@@ -39,6 +39,30 @@ func TestClassifyAddress(t *testing.T) {
 	}
 }
 
+// ClassifyEndpoint 必须先去 scheme/path，再做与 ClassifyAddress 相同的判定 ✓
+// （真实坑：带 scheme 的 `http://10.104.83.63:80` 直接喂给 ClassifyAddress 会被误判为集群外 ✗）。
+func TestClassifyEndpoint(t *testing.T) {
+	cases := []struct {
+		endpoint string
+		want     AddressKind
+	}{
+		{"http://apisix.shipdeck-gateway.svc:9180", AddressClusterInternal},
+		{"apisix.shipdeck-gateway.svc:9180", AddressClusterInternal},
+		{"http://10.104.83.63:9180/apisix/admin", AddressClusterInternal},
+		{"http://127.0.0.1:29180", AddressExternal},
+		{"http://host.docker.internal:29180", AddressExternal},
+	}
+	for _, c := range cases {
+		got, err := ClassifyEndpoint(c.endpoint)
+		if err != nil {
+			t.Fatalf("%s: 不该报错：%v", c.endpoint, err)
+		}
+		if got != c.want {
+			t.Errorf("%s: 期望 %v，得到 %v", c.endpoint, c.want, got)
+		}
+	}
+}
+
 func TestSplitHostPort(t *testing.T) {
 	h, p, err := SplitHostPort("Demo.Example.COM:8080")
 	if err != nil || h != "demo.example.com" || p != "8080" {

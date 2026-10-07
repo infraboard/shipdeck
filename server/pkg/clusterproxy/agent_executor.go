@@ -2,6 +2,7 @@ package clusterproxy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -18,6 +19,13 @@ import (
 // 当成"不可达" ✗ 会让平台凭自己的网卡误杀集群内地址（真实误撤过一条能用的灰度路由 ✗）。
 // ⇒ 上层必须**不改变现状** ✓（不切流、也不撤路由 ✓）。
 var ErrUnverifiable = errors.New("无法从平台侧判定集群内地址（需由集群内 agent 执行 ✓）")
+
+// ErrChannelUnavailable 集群**通道**不可用（无在线 agent / 下发失败 / 等待超时 ✓）。
+//
+// 与 `ErrUnverifiable` 的关系 ✓：两者都表示"**平台没能从集群内拿到结论**" ✓，
+// 区别只在调用方语境（探测 vs 控制面调用 ✓）；上层都必须**不要**把它当成
+// "对端说不行" ✗（那会把"通道不通"误判成"网关拒绝" ✗）。
+var ErrChannelUnavailable = errors.New("集群通道不可用（无在线 agent / 下发失败 / 等待超时 ✓）")
 
 // ErrNotImplemented 能力尚未接入（exec / apply / observe 属会话 6 的 S6 范围 ✓）。
 //
@@ -44,6 +52,20 @@ const (
 	probePollInterval = 150 * time.Millisecond
 )
 
+// HTTP 调用（控制面 ✓）的任务名与参数/响应键。
+//
+// ⚠️ **必须与 agent 侧一致** ✓：`agent/tasks/http_call` 的 `TASK_NAME` / `ParameterKey` / `ResponseKey` ✓。
+// 与 `ProbeTaskName` 同样**刻意不 import agent 包** ✓（server 不依赖 agent 运行时 ✓）——
+// 但**有契约用例守着** ✓：`http_call_contract_test.go` 直接比对两边的常量 ✓
+// （改单边 ⇒ 用例红 ✓，不靠口头约定 ✗）。
+const (
+	HTTPCallTaskName    = "http_call"
+	httpCallRequestKey  = "request"
+	httpCallResponseKey = "response"
+	httpCallTaskTimeout = 10
+	httpCallWaitTimeout = 15 * time.Second
+)
+
 // AgentExecutor 通过**集群内 agent**执行集群内动作（v1 ✓，会话 6 S5 的落地 ✓）。
 //
 // 时钟/解析均**按调用时**取 ioc 服务 ✓ ⇒ 构造零副作用 ✓（便于单测替换 ✓）。
@@ -63,6 +85,33 @@ var _ Executor = (*AgentExecutor)(nil)
 // 生产只有一处实现 ✓，不构成"两个入口" ✗）。
 func ResolveClusterID(ctx context.Context, environmentID string) (string, error) {
 	return ResolveClusterIDFunc(ctx, environmentID)
+}
+
+// GatewayInCluster 该环境（可选 preferRef 钉定某套网关 ✓）的网关**是否位于集群内** ✓。
+//
+// 这是"业务 Service 暴露方式该用 ClusterIP 还是 NodePort"的**唯一判据来源** ✓
+// （网关在集群内 ⇒ 业务用 ClusterIP + Service DNS ✓；网关在集群外 ⇒ 才需要 NodePort ✗）。
+// 判据与 `gatewayclient.New` **完全一致** ✓：都按 Admin 地址形态分类 ✓（集群内地址 ⇒ 经 agent ✓）。
+//
+// 复用既有解析入口 ✓（`facility.ResolveGatewayAccess` ✓），不新造第二套"网关在哪"的判定 ✗。
+func GatewayInCluster(ctx context.Context, environmentID, preferRef string) (bool, error) {
+	environmentID = strings.TrimSpace(environmentID)
+	if environmentID == "" {
+		return false, fmt.Errorf("environment_id 为空，无法判定网关位置")
+	}
+	endpoint, _, _, err := facility.ResolveGatewayAccess(ctx, environmentID, preferRef)
+	if err != nil {
+		return false, err
+	}
+	endpoint = strings.TrimSpace(endpoint)
+	if endpoint == "" {
+		return false, fmt.Errorf("环境 %s 的网关设施未填写 Admin 地址，无法判定网关是否在集群内", environmentID)
+	}
+	kind, err := ClassifyEndpoint(endpoint)
+	if err != nil {
+		return false, fmt.Errorf("无法识别网关地址 %q 的形态：%w", endpoint, err)
+	}
+	return kind == AddressClusterInternal, nil
 }
 
 // ResolveClusterIDFunc 解析实现（默认真查设施 ✓；单测可替换以脱离 DB ✓）。
@@ -199,6 +248,90 @@ func probeResultFromTask(done *task.Task, addr string) *ProbeResult {
 		out.Reason = fmt.Sprintf("集群内探测失败（%s）", status)
 	}
 	return out
+}
+
+// HTTP 由**集群内 agent**代发一次 HTTP 调用 ✓（控制面：网关 Admin API ✓，见 §10 ✓）。
+//
+// 与 `Probe` 共用**同一条**通道与**同一个**下发入口 ✓（`task.GetService().RunTask` ✓，
+// 见 §9.5 不变式 ① ✓）—— 这就是"集群内动作只有一个入口"的落地 ✓。
+//
+// 失败语义（与 `Probe` 对齐 ✓，勿改 ✗）：
+//   - 无在线 agent / 下发失败 / 等待超时 ⇒ `ErrChannelUnavailable` ✓（通道不通 ✗ ≠ 网关拒绝 ✗）；
+//   - 拿到响应 ⇒ 原样返回 ✓（**含 4xx/5xx** ✓ ⇒ 调用方能区分"401 key 不对" ✓ 与"连不上" ✗）。
+func (e *AgentExecutor) HTTP(ctx context.Context, clusterID string, req HTTPRequest) (*HTTPResponse, error) {
+	url := strings.TrimSpace(req.URL)
+	if url == "" {
+		return nil, fmt.Errorf("HTTP 调用地址为空")
+	}
+	ag, err := resolveAgentForCluster(ctx, clusterID)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrChannelUnavailable, err)
+	}
+
+	taskIns := buildHTTPCallTask(ag, req)
+	// 与 Probe 同一条路径 ✓：**必须**走平台任务入口（唯一入口 ✓，不变式 ① ✓）。
+	dispatched, err := task.GetService().RunTask(ctx, taskIns)
+	if err != nil {
+		return nil, fmt.Errorf("%w: 下发 HTTP 调用任务失败: %v", ErrChannelUnavailable, err)
+	}
+	if dispatched == nil || strings.TrimSpace(dispatched.Id) == "" {
+		return nil, fmt.Errorf("%w: HTTP 调用任务未返回任务 Id", ErrChannelUnavailable)
+	}
+
+	done, err := WaitTaskResult(ctx, dispatched.Id, httpCallWaitTimeout)
+	if err != nil {
+		return nil, err
+	}
+	return httpResponseFromTask(done, url)
+}
+
+// buildHTTPCallTask 组装 HTTP 调用任务（与 `buildProbeTask` 同构 ✓：三处必填同理 ✓）。
+func buildHTTPCallTask(ag *agent.Agent, req HTTPRequest) *task.Task {
+	method := strings.ToUpper(strings.TrimSpace(req.Method))
+	url := strings.TrimSpace(req.URL)
+	payload, _ := json.Marshal(map[string]any{
+		"url":     url,
+		"method":  method,
+		"headers": req.Headers,
+		"body":    req.Body,
+	})
+
+	spec := task.NewTaskSpec()
+	spec.Name = HTTPCallTaskName
+	spec.Namespace = ag.Namespace
+	spec.Description = fmt.Sprintf("集群内 HTTP 调用 %s %s", method, url)
+	spec.ScheduleAgent = ag.Id
+	spec.TimeoutSecond = httpCallTaskTimeout
+	spec.InputParams = map[string]string{httpCallRequestKey: string(payload)}
+	spec.AgentLable = map[string]string{"env_name": strings.TrimSpace(ag.Label["env"])}
+	spec.Label = map[string]string{"source": "clusterproxy_http"}
+	return task.NewTask(spec)
+}
+
+// httpResponseFromTask 把任务终态映射为响应（纯函数 ✓，可单测 ✓）。
+//
+// **有响应 ≠ 成功** ✓：只要任务成功且回传了 response，就原样返回（含 4xx/5xx ✓）。
+func httpResponseFromTask(done *task.Task, url string) (*HTTPResponse, error) {
+	if done == nil {
+		return nil, fmt.Errorf("%w: HTTP 调用任务无结果（url=%s）", ErrChannelUnavailable, url)
+	}
+	status := done.Status
+	if status != task.STATUS_SUCCESS && status != task.STATUS_SKIP {
+		reason := strings.TrimSpace(done.Message)
+		if reason == "" {
+			reason = fmt.Sprintf("集群内 HTTP 调用失败（%s）", status)
+		}
+		return nil, fmt.Errorf("%w: %s", ErrChannelUnavailable, reason)
+	}
+	raw := strings.TrimSpace(done.Output[httpCallResponseKey])
+	if raw == "" {
+		return nil, fmt.Errorf("%w: 集群内 HTTP 调用未回传响应（url=%s）", ErrChannelUnavailable, url)
+	}
+	out := &HTTPResponse{}
+	if err := json.Unmarshal([]byte(raw), out); err != nil {
+		return nil, fmt.Errorf("%w: 解析集群内 HTTP 响应失败: %v", ErrChannelUnavailable, err)
+	}
+	return out, nil
 }
 
 // Exec / Apply / Observe 属会话 6 的 S6 范围（尚未接入 ⇒ 明确报错 ✓，不假装成功 ✗）。

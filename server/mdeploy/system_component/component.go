@@ -80,6 +80,15 @@ type StepSpec struct {
 	EnvEntries []EnvSpec `json:"env_entries,omitempty" description:"环境变量条目（可引用密钥）"`
 	// HealthGate 该步骤的就绪判据（如 Deployment 就绪），交给安装编排执行。
 	HealthGate string `json:"health_gate,omitempty"`
+	// Entry 是否本组件的**对外入口**步骤 ✓（决定设施地址用哪个 Service ✓）。
+	//
+	// 为什么必须显式声明（真实缺陷 ✓，2026-10-07 ✓）：
+	// 入口此前是"**按 Service 类型匹配暴露方式**"猜出来的 ✗ ——
+	// 网关有 `etcd` 与 `apisix` 两个 Service ✓，而 `cluster_ip` 模式下**两者类型都是 ClusterIP** ✗
+	// ⇒ 猜中了 **etcd** ✗ ⇒ 设施地址被登记成 `http://etcd.shipdeck-gateway.svc:29180` ✗。
+	// 该缺陷在 `port_forward` 模式下**看不出来** ✗（那种模式的地址里不含 Service 名 ✓）
+	// ⇒ 一直潜伏到"网关进集群（cluster_ip）"这一次才暴露 ✓。
+	Entry bool `json:"entry,omitempty" description:"是否组件的对外入口步骤（决定设施地址用哪个 Service）"`
 }
 
 // Component 组件定义。
@@ -373,6 +382,8 @@ func apisixGateway() Component {
 				Name:         "apisix",
 				DisplayName:  "APISIX（Admin + 数据面）",
 				ServiceName:  "apisix",
+				// **本组件的对外入口** ✓：设施地址、数据面地址都指向它 ✓（别让 etcd 被当成入口 ✗）。
+				Entry:        true,
 				Order:        20,
 				ManifestFile: "apisix/20-apisix.yaml",
 				HealthGate:   "Deployment apisix 就绪",

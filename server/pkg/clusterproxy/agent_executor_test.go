@@ -2,6 +2,7 @@ package clusterproxy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -125,6 +126,81 @@ func TestBuildProbeTaskCarriesClusterRouting(t *testing.T) {
 	}
 }
 
+// HTTP 调用任务必须与探测任务**同构地**带上集群路由 ✓（否则会打到别的集群 ⇒ 控制面写错网关 ✗）。
+func TestBuildHTTPCallTaskCarriesClusterRouting(t *testing.T) {
+	ag := &agent.Agent{
+		Id:                 "agent-1",
+		CreateAgentRequest: agent.CreateAgentRequest{Namespace: "system", Label: map[string]string{"env": "prod"}},
+	}
+	ts := buildHTTPCallTask(ag, HTTPRequest{
+		Method:  "put",
+		URL:     "http://apisix.shipdeck-gateway.svc:9180/apisix/admin/routes/r1",
+		Headers: map[string]string{"X-API-KEY": "k-1"},
+		Body:    `{"uri":"/x"}`,
+	})
+
+	if ts.Name != HTTPCallTaskName {
+		t.Fatalf("任务名必须与 agent 侧 runner 一致，实际 %q", ts.Name)
+	}
+	if ts.Namespace != "system" || ts.ScheduleAgent != "agent-1" || ts.AgentLable["env_name"] != "prod" {
+		t.Fatalf("集群路由三要素不完整：ns=%q agent=%q env=%q", ts.Namespace, ts.ScheduleAgent, ts.AgentLable["env_name"])
+	}
+	if ts.TimeoutSecond != httpCallTaskTimeout {
+		t.Fatalf("任务超时应为 %d，实际 %d", httpCallTaskTimeout, ts.TimeoutSecond)
+	}
+	// 入参必须是可被 agent 解析的 JSON ✓（否则 agent 只能报"缺参数" ✗）
+	var in struct {
+		URL     string            `json:"url"`
+		Method  string            `json:"method"`
+		Headers map[string]string `json:"headers"`
+		Body    string            `json:"body"`
+	}
+	if err := json.Unmarshal([]byte(ts.InputParams[httpCallRequestKey]), &in); err != nil {
+		t.Fatalf("入参应为 JSON：%v（%q）", err, ts.InputParams[httpCallRequestKey])
+	}
+	if in.URL != "http://apisix.shipdeck-gateway.svc:9180/apisix/admin/routes/r1" || in.Method != "PUT" || in.Headers["X-API-KEY"] != "k-1" || in.Body != `{"uri":"/x"}` {
+		t.Fatalf("入参内容不符：%+v", in)
+	}
+	if err := ts.TaskSpec.Validate(); err != nil {
+		t.Fatalf("HTTP 调用任务应通过校验：%v", err)
+	}
+}
+
+// **有响应 ≠ 成功** ✓：401 必须原样回传，不能被当成"通道不通" ✗。
+func TestHTTPResponseFromTaskKeeps4xxBody(t *testing.T) {
+	done := &task.Task{TaskStatus: task.TaskStatus{
+		Status: task.STATUS_SUCCESS,
+		Output: map[string]string{httpCallResponseKey: `{"status_code":401,"body":"{\"error_msg\":\"invalid api key\"}"}`},
+	}}
+	got, err := httpResponseFromTask(done, "http://gw/apisix/admin/routes")
+	if err != nil {
+		t.Fatalf("拿到响应不应报错：%v", err)
+	}
+	if got.StatusCode != 401 || !strings.Contains(got.Body, "invalid api key") {
+		t.Fatalf("401 与响应体必须原样回传：%+v", got)
+	}
+}
+
+func TestHTTPResponseFromTaskChannelFailures(t *testing.T) {
+	// 任务失败 ⇒ 通道不可用（**不是**"网关拒绝" ✗）
+	failed := &task.Task{TaskStatus: task.TaskStatus{Status: task.STATUS_FAILED, Message: "HTTP 调用失败：dial tcp: i/o timeout"}}
+	if _, err := httpResponseFromTask(failed, "u"); !errors.Is(err, ErrChannelUnavailable) {
+		t.Fatalf("任务失败应为 ErrChannelUnavailable，实际 %v", err)
+	}
+	// 成功但没回传响应 ⇒ 同样不可用（**不假装**拿到响应 ✗）
+	empty := &task.Task{TaskStatus: task.TaskStatus{Status: task.STATUS_SUCCESS}}
+	if _, err := httpResponseFromTask(empty, "u"); !errors.Is(err, ErrChannelUnavailable) {
+		t.Fatalf("缺响应应为 ErrChannelUnavailable，实际 %v", err)
+	}
+	if _, err := httpResponseFromTask(nil, "u"); !errors.Is(err, ErrChannelUnavailable) {
+		t.Fatalf("无结果应为 ErrChannelUnavailable，实际 %v", err)
+	}
+	// 空地址**在触达通道之前**就该被拒（不浪费一次任务下发 ✗）
+	if _, err := (&AgentExecutor{}).HTTP(context.Background(), "k8s:h:6443", HTTPRequest{}); err == nil {
+		t.Fatal("空地址应报错")
+	}
+}
+
 func TestAgentExecutorUnimplementedCapabilities(t *testing.T) {
 	e := &AgentExecutor{}
 	if _, err := e.Exec(context.Background(), "c-1", ExecRequest{}); !errors.Is(err, ErrNotImplemented) {
@@ -152,6 +228,10 @@ func (s probeStub) Probe(context.Context, string, Target) (*ProbeResult, error) 
 
 func (probeStub) Exec(context.Context, string, ExecRequest) (*ExecResult, error) {
 	return nil, ErrNotImplemented
+}
+
+func (probeStub) HTTP(context.Context, string, HTTPRequest) (*HTTPResponse, error) {
+	return nil, ErrChannelUnavailable
 }
 
 func (probeStub) Apply(context.Context, string, []byte) (*ApplyResult, error) {

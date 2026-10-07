@@ -14,6 +14,7 @@ import (
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 	"github.com/infraboard/shipdeck/server/mdeploy/gateway"
 	"github.com/infraboard/shipdeck/server/pkg/apisix"
+	"github.com/infraboard/shipdeck/server/pkg/gatewayclient"
 
 	"github.com/infraboard/mcube/v2/exception"
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
@@ -363,9 +364,10 @@ func (i *GatewayServiceImpl) ProbeGateway(ctx context.Context, in *gateway.Probe
 	version := ""
 	var probeErr error
 	if target := gateway.ResolveHealthcheckURL(address, healthURL); target != "" {
-		probeErr = gateway.HTTPHealthcheck(ctx, target, apiKey)
+		// **谁在观测由 `AdminProbe` 统一决定** ✓（集群内地址经集群 agent ✓，见 §10 ✓）
+		probeErr = gateway.AdminProbe(ctx, fac.EnvironmentId, target, apiKey)
 		if probeErr == nil && apiKey != "" && strings.TrimSpace(address) != "" {
-			if cli, err := newAdminClient(address, apiKey); err == nil {
+			if cli, err := adminClientFor(ctx, fac, address, apiKey); err == nil {
 				if pr, err := cli.Probe(ctx); err == nil && pr != nil {
 					version = strings.TrimSpace(pr.Version)
 				}
@@ -379,7 +381,7 @@ func (i *GatewayServiceImpl) ProbeGateway(ctx context.Context, in *gateway.Probe
 			_ = i.writebackProbe(ctx, fac, in, out)
 			return out, nil
 		}
-		cli, err := newAdminClient(address, apiKey)
+		cli, err := adminClientFor(ctx, fac, address, apiKey)
 		if err != nil {
 			out.Connected = false
 			out.Message = err.Error()
@@ -820,7 +822,7 @@ func clientFromFacility(ctx context.Context, fac *facility.Facility) (*apisix.Cl
 	if err != nil {
 		return nil, err
 	}
-	return newAdminClient(endpoint, string(key))
+	return adminClientFor(ctx, fac, endpoint, string(key))
 }
 
 func loadAPIKey(ctx context.Context, secretID, facilityID, facilityName string) (string, error) {
@@ -844,21 +846,19 @@ func loadAPIKey(ctx context.Context, secretID, facilityID, facilityName string) 
 	return key, nil
 }
 
-func newAdminClient(address, apiKey string) (*apisix.Client, error) {
-	base := adminBaseURL(address)
-	if base == "" {
-		return nil, fmt.Errorf("缺少 Admin API 地址")
+// adminClientFor 构造 Admin 客户端（**唯一**入口 ✓，见 `pkg/gatewayclient` ✓）。
+//
+// fac 可为空（只给了 address+secret 的探测路径 ✓）⇒ 此时若地址是**集群内**地址，
+// `gatewayclient.New` 会**明确报错** ✓（无从解析集群身份 ✓）—— 这是刻意的：
+// "平台本机直连集群内地址"正是本架构要消除的形态 ✗（见 docs/CLUSTER_AGENT_ARCHITECTURE.md §10 ✓）。
+func adminClientFor(ctx context.Context, fac *facility.Facility, address, apiKey string) (*apisix.Client, error) {
+	envID := ""
+	if fac != nil {
+		envID = fac.EnvironmentId
 	}
-	return apisix.New(apisix.Config{BaseURL: base, APIKey: strings.TrimSpace(apiKey)})
-}
-
-func adminBaseURL(endpoint string) string {
-	e := strings.TrimSpace(endpoint)
-	if e == "" {
-		return ""
-	}
-	if strings.Contains(e, "://") {
-		return e
-	}
-	return "http://" + e
+	return gatewayclient.New(ctx, gatewayclient.Access{
+		EnvironmentID: envID,
+		Endpoint:      address,
+		APIKey:        strings.TrimSpace(apiKey),
+	})
 }
