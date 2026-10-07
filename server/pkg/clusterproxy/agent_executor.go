@@ -27,8 +27,9 @@ var ErrNotImplemented = errors.New("clusterproxy: exec/apply/observe 尚未接�
 // LabelClusterRef agent 与集群的绑定标签键 ✓。
 //
 // 落在 `devops_agents.label`（JSON 列 ✓，模型无独立 cluster 列 ✓，见 §9.2）。
-// 值 = **环境的 k8s 设施 Id**（`cmdb_facilities` `kind=kubernetes` ✓）——
-// 与"每集群一个 agent"的架构一致 ✓（多环境共集群 ⇒ 同一 facility ⇒ 同一 agent ✓）。
+// 值 = **物理集群身份** ✓（`k8s:<host:port>` ✓，由 `ClusterIdentity` 从设施的接入地址派生 ✓）
+// —— 与"每集群一个 agent"的架构一致 ✓：多环境共集群时**各环境解析出同一个身份** ✓
+// （此前取"环境那一条设施的 Id" ✗ ⇒ 同一 agent 被互相覆盖 ⇒ 只有最后安装的环境能探测 ✗，见 A29 ✓）。
 const LabelClusterRef = "cluster_ref"
 
 // ProbeTaskName 与 agent 侧 `agent/tasks/probe_runner` 注册名一致 ✓（勿改单边 ✗）。
@@ -50,10 +51,13 @@ type AgentExecutor struct{}
 
 var _ Executor = (*AgentExecutor)(nil)
 
-// ResolveClusterID 环境 → **集群身份**（k8s 设施 Id ✓）。
+// ResolveClusterID 环境 → **集群身份**（物理集群 ✓，`k8s:<host:port>` ✓）。
 //
-// 这是"环境 → 集群"的**唯一**解析入口 ✓（复用既有 `facility.PickK8sForEnvironment` ✓，
-// 不新造第二套 ✓）。调用点已持有 `RouteContext.EnvironmentId` ✓。
+// 这是"环境 → 集群"的**唯一**解析入口 ✓（复用既有 `facility.PickK8sForEnvironment` ✓
+// 与 `facility.EffectiveAPIEndpoint` ✓，不新造第二套 ✓）。调用点已持有 `RouteContext.EnvironmentId` ✓。
+//
+// 身份**按物理集群归一**（`ClusterIdentity` ✓）而不取"环境那一条设施的 Id" ✗：
+// 多环境共集群时只有归一才让同一个 agent 对所有环境都成立 ✓（真实故障见 A29 ✓）。
 //
 // 实现体见 `ResolveClusterIDFunc` ✓（暴露为变量**仅为单测注入** ✓ ——
 // 生产只有一处实现 ✓，不构成"两个入口" ✗）。
@@ -73,10 +77,14 @@ func resolveClusterIDViaFacility(ctx context.Context, environmentID string) (str
 	if err != nil {
 		return "", err
 	}
-	if fac == nil || strings.TrimSpace(fac.Id) == "" {
+	if fac == nil {
 		return "", fmt.Errorf("环境 %s 未解析到 k8s 设施", environmentID)
 	}
-	return fac.Id, nil
+	clusterID := ClusterIdentity(fac)
+	if clusterID == "" {
+		return "", fmt.Errorf("环境 %s 的 k8s 设施 %s 没有可用的接入地址（address 或 host:port），无法确定集群身份", environmentID, fac.Id)
+	}
+	return clusterID, nil
 }
 
 // resolveAgentForCluster 找**绑定该集群且在线的** agent（`label.cluster_ref = clusterID` ✓）。
@@ -97,7 +105,7 @@ func resolveAgentForCluster(ctx context.Context, clusterID string) (*agent.Agent
 		return nil, fmt.Errorf("查询集群 %s 的 agent 失败: %w", clusterID, err)
 	}
 	if set == nil || len(set.Items) == 0 {
-		return nil, fmt.Errorf("集群 %s 没有绑定 agent（需在 agent 的 label.%s 写该集群的 k8s 设施 Id ✓）", clusterID, LabelClusterRef)
+		return nil, fmt.Errorf("集群 %s 没有绑定 agent（需在 agent 的 label.%s 写该集群身份 ✓，安装集群 agent 时由平台幂等写入 ✓）", clusterID, LabelClusterRef)
 	}
 	for _, ag := range set.Items {
 		if ag != nil && ag.Status == agent.STATUS_ONLINE {

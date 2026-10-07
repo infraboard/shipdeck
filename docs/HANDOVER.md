@@ -292,8 +292,9 @@ CodeMirror 的 linter 原来拿**补位后的整篇文本**去校验 ✗（编�
 > ✅ **② 同步 probe 已实现** ✓：`WaitTaskResult(ctx, taskID, timeout)` 短轮询 `DescribeTask` 到终态 ✓；
 >    **超时/无 agent/查询失败/ctx 取消 ⇒ `ErrUnverifiable`** ✓（**不是**"不可达" ✗，见单测 ✓ ——
 >    这条语义保证"不切流、也不撤路由" ✓，正是本轮 502 的教训 ✓）。
-> ✅ **③ `clusterID → agent` 已实现** ✓：`ResolveClusterID`（环境 → **k8s 设施 Id** ✓，复用
->    `facility.PickK8sForEnvironment` ✓）+ `resolveAgentForCluster`（按 `label.cluster_ref` + 在线 ✓）。
+> ✅ **③ `clusterID → agent` 已实现** ✓：`ResolveClusterID`（环境 → **物理集群身份** `k8s:<host:port>` ✓ ——
+>    **A29 已按物理集群归一** ✓，见下 ⓒ；复用 `facility.PickK8sForEnvironment` ✓、
+>    `facility.EffectiveAPIEndpoint` ✓，不新造第二套 ✓）+ `resolveAgentForCluster`（按 `label.cluster_ref` + 在线 ✓）。
 > ⚠️ **④ 剩余前提**（**不解决则端到端验收过不了** ✗）：
 >    a. ✅ **`label.cluster_ref` 注入已完成**（2026-10-07 ✓，= `OPEN_ITEMS.md` **A26** ✓）：
 >       新增 `clusterproxy.BindAgentToCluster` ✓（`server/pkg/clusterproxy/bind.go` ✓），
@@ -302,21 +303,31 @@ CodeMirror 的 linter 原来拿**补位后的整篇文本**去校验 ✗（编�
 >       agent 身份取 `shipdeck_agent_key.metadata.agent_id` ✓（与 agent 自己用的**同一处** ✓ ⇒ 不会绑错 ✓）；
 >       **幂等** ✓（已是目标值不写库 ✓）、**只合并一个键** ✓（`env`/`gateway` 等既有标签保留 ✓）；
 >       绑定失败**不推翻**已完成的设施登记 ✓，而是如实写进 `RegisterResult.Message` ✓（安装响应里可见 ✓）。
->       ⇒ "没有 agent 绑定该集群"这条原因已消除 ✓（**仍未实测** ✓：随 A25 一起验收 ✓）。
+>       ⇒ "没有 agent 绑定该集群"这条原因已消除 ✓（**已在存量记录上实测** ✓：`label.cluster_ref` 已写入 ✓；
+>       端到端的 probe 实测仍待做 ✓，随本会话的最终验收一起 ✓）。
 >       ⚠️ **存量 agent 要重装一次** ✗（只读核实 ✓，2026-10-07 14:3x）：`prod-cluster-agent`
 >       （`da1a24bc-…` ✓）当前 `label={}` ✓（三套 agent 都是会话 5 装的 ✓，早于 A26 ✓）
 >       ⇒ 端到端验收**之前**先对它跑一次 `POST /system_component/shipdeck-agent/install`
 >       （`namespace=system` ✓ + 该环境 `environment_id` ✓ + 同参数 ✓）⇒ 登记阶段幂等写入 ✓
 >       （A23 已修 ✓ ⇒ **Pod 不会再无谓滚动** ✓，重装安全 ✓）。见 `OPEN_ITEMS.md` **A26-存量** ✓。
+>       ✅ **已完成（2026-10-07 15:07 ✓）**：`register_message` 含「已绑定集群 `k8s:127.0.0.1:6443`（`label.cluster_ref ✓`）」✓；
+>       只读核对：`prod-cluster-agent` 的 `label={"cluster_ref":"k8s:127.0.0.1:6443"}` ✓、`status=ONLINE` ✓；
+>       Pod **未被重建** ✓（`shipdeck-agent-cd84d4cdd-fd96c` ✓ / `05:25:18Z` ✓ / `generation=23` ✓）。
 >       ⓘ 顺带核实 ✓：该 agent 记录**没有 `env` 标签** ✓ 也**不阻塞**探测 ✓（任务恒带 `ScheduleAgent` ✓
 >       ⇒ 走 `occupySpecified` ✓；`env_name` 为空时 `EnvPausedUntil(ns,"")` 直接返回 nil ✓）——
 >       且**不该**由绑定顺手写 `env` ✗（集群 agent 无唯一环境归属 ✓，见 **A28** ✓）。
->    b. **网关控制面地址失效** ✗（见 `OPEN_ITEMS.md` **A25** ✓）—— **实测复核后修法已更正** ✓（2026-10-07 14:4x ✓）：
+>    b. ✅ **网关控制面地址失效（A25 ✓）** —— **实测复核后修法已更正并已修完** ✓（2026-10-07 14:4x–15:0x ✓）：
 >       - ⛔ **改指集群内 Service DNS 不可行** ✗：平台进程在**宿主机**上，宿主机**解析不了** `.svc` ✓（实测 `curl http://apisix.shipdeck-gateway.svc:9180` ⇒ exit 6 ✗）；该 Service 现为 **ClusterIP** ✓。`exposure_mode=cluster_ip` 只在"平台与网关同集群"时成立 ✓。
 >       - ✅ **正确方式 = `port_forward`（受管隧道）** ✓，而**它早就实现了** ✓（`system_component/impl/portforward.go` ✓，启动/周期对账 + 安装收尾 ✓，计划按 `exposure_mode=+local_*_port` ✓）⇒ **OPEN_ITEMS 的 B4 已更正为"已实现"** ✓（别再实现第二份 ✗）。**已有活隧道** ✓：dev 网关设施 `de261751-…` 地址 `http://127.0.0.1:29180` ⇒ 实探 **401**（通 ✓）。
 >       - 🎯 **真实根因** ✓：prod 环境的 `local-apisix-prod`（`aaf32467-…` ✓，`labels={}` ✗）是**手工登记**的 ✓，地址是**旧网关的自动分配 NodePort** `127.0.0.1:32332` ✗（实探 `code=000` 连不上 ✗）；新网关被按 `port_forward` 重装后那条 Service 变成 ClusterIP ⇒ NodePort 被回收 ✗（= A12"自动分配端口会漂移"的同类实例 ✗）。
->       - ⇒ **动作**：把 prod 网关设施的控制面/数据面指向**平台受管隧道** ✓（走平台 API 改设施 ✓，不碰集群 ✗、不改用户 URL ✗、可回退 ✓）。
->    c. ⚠️ **另有 A29（必须先解决，否则验收仍过不了）** ✗：dev/test/prod 的 k8s 设施地址**完全相同** ✓（都是 `https://127.0.0.1:6443` ✓）却**Id 不同** ✗，而集群里**只有一个 agent** ✓ ⇒ `cluster_ref` 只能取一个值 ✗ ⇒ **多环境共集群时只有最后安装的环境能探测** ✗（装 dev 则 dev 通过 ✓、再装 prod 则 dev 立即失效 ✗）。端到端验收用 **prod** 环境 ✓ ⇒ 先把**集群身份按物理集群归一** ✓（同一 address ⇒ 同一 clusterID ✓），见表中 A29 ✓。
+>       - ⇒ **动作（已完成 ✓，2026-10-07 ✓）**：把 prod 网关设施的控制面/数据面指向**平台受管隧道** ✓（走平台 API 改设施 ✓，不碰集群 ✗、不改用户 URL ✗、可回退 ✓）—— `PUT /facility/aaf32467…`（`namespace=system` ✓）改 `address/port/dataplane_url/metrics_url` ✓（**按 GET 结果全量回填** ✓，否则整行 Save 会清掉凭证 ✗）；实探 `POST /gateway/aaf32467…/probe` ⇒ `connected=true`「3.18.0」✓，**重启平台后仍 `connected=true`** ✓（隧道由对账重建 ✓，不再依赖手工 `kubectl port-forward` ✓）。⚠️ 顺带修掉"查重把同一套网关的重复登记误判成撞车" ✗→✓（见 `OPEN_ITEMS.md` **A25** ✓）。
+>    c. ✅ **A29 已修（必须先解决的那条 ✓，2026-10-07 ✓）**：dev/test/prod 的 k8s 设施地址**完全相同** ✓
+>    （都是 `https://127.0.0.1:6443` ✓）却**Id 不同** ✗，而集群里**只有一个 agent** ✓ ⇒ `cluster_ref` 只能取一个值 ✗
+>    ⇒ **多环境共集群时只有最后安装的环境能探测** ✗。**用户拍板方案 A** ✓：`clusterID` 改为
+>    **按物理集群派生** ✓（`clusterproxy.ClusterIdentity` ✓ = `k8s:<host:port>` ✓，纯函数 `NormalizeClusterEndpoint` ✓
+>    归一 scheme/userinfo/path/大小写 ✓）⇒ dev/test/prod 解析出**同一个身份** ✓✓；
+>    单测 `identity_test.go` ✓（11 例归一 + 跨环境等价 + host:port 与 address 等价 ✓）+ **变异验证** ✓；
+>    `docs/CLUSTER_AGENT_ARCHITECTURE.md` §9.2/§9.4 已同步修订 ✓；后续硬化（设施显式 `cluster_uid`）留在 `OPEN_ITEMS.md` **A29** ✓。
 > ⓘ v0 `kubeAPIExecutor` **决定不做** ✓（直接走 v1 agent 通道 ✓，避免维护两套 ✗，见架构文档 §7 ✓）。
 >
 > ✅ **测试基线已转绿（2026-10-07 14:2x ✓）**：`GOWORK=off go test -short -count=1 ./server/...` **零 FAIL** ✓。

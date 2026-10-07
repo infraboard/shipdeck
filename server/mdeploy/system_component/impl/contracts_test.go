@@ -285,6 +285,78 @@ func TestLocalAddressConflictExcludesOwnFacility(t *testing.T) {
 	}
 }
 
+// 同址≠撞车：**同一套物理网关**被多个环境各登记一条设施时，必须放行。
+//
+// 真实踩到（2026-10-07）：把 prod 的 `local-apisix-prod` 指向平台受管隧道的本机地址后，
+// 隧道自身的查重把这条重复登记当成撞车 ⇒ `skip port-forward: local address conflict`
+// ⇒ 受管隧道再也建不起来 ⇒ 网关 admin 通道整体失效（越修越坏）。
+func TestSamePhysicalGatewayFacility(t *testing.T) {
+	// prod 的真实登记（只读核实）：数据面/指标都指向受管隧道的本机端口
+	prodMirror := &facility.Facility{}
+	prodMirror.Name = "local-apisix-prod"
+	prodMirror.Address = "http://127.0.0.1:29180"
+	prodMirror.DataplaneURL = "http://127.0.0.1:29080"
+	prodMirror.MetricsURL = "http://127.0.0.1:29091/apisix/prometheus/metrics"
+	if !samePhysicalGatewayFacility(prodMirror, "127.0.0.1", 29080, 29091) {
+		t.Fatal("数据面+指标都指向同一本机端口 ⇒ 同一套物理网关，必须放行（否则受管隧道建不起来）")
+	}
+	// localhost 写法等价
+	if !samePhysicalGatewayFacility(prodMirror, "localhost", 29080, 29091) {
+		t.Fatal("localhost 与 127.0.0.1 应等价")
+	}
+
+	// 另一套网关（数据面端口不同）⇒ 仍须拦下（原安全属性不变）
+	otherGateway := &facility.Facility{}
+	otherGateway.Name = "another-gateway"
+	otherGateway.Address = "http://127.0.0.1:29180"
+	otherGateway.DataplaneURL = "http://127.0.0.1:31508"
+	otherGateway.MetricsURL = "http://127.0.0.1:29091/apisix/prometheus/metrics"
+	if samePhysicalGatewayFacility(otherGateway, "127.0.0.1", 29080, 29091) {
+		t.Fatal("数据面端口不同 ⇒ 是另一套网关，不能放行")
+	}
+
+	// 信息不全（缺 metrics）⇒ 保守判为撞车
+	noMetrics := &facility.Facility{}
+	noMetrics.Address = "http://127.0.0.1:29180"
+	noMetrics.DataplaneURL = "http://127.0.0.1:29080"
+	if samePhysicalGatewayFacility(noMetrics, "127.0.0.1", 29080, 29091) {
+		t.Fatal("缺指标地址 ⇒ 不敢认定同一套网关（原行为更安全）")
+	}
+	// 隧道没有数据面/指标端口（如只有 admin 的组件）⇒ 不适用本豁免
+	if samePhysicalGatewayFacility(prodMirror, "127.0.0.1", 0, 0) {
+		t.Fatal("没有数据面/指标端口时不该套用本豁免")
+	}
+	if samePhysicalGatewayFacility(nil, "127.0.0.1", 29080, 29091) {
+		t.Fatal("nil 设施不该认定同一套网关")
+	}
+}
+
+// sameLocalHostPort：路径不参与比较（APISIX 的指标在 `/apisix/prometheus/metrics`）。
+func TestSameLocalHostPort(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+		host string
+		port int
+		want bool
+	}{
+		{"带路径的真值", "http://127.0.0.1:29091/apisix/prometheus/metrics", "127.0.0.1", 29091, true},
+		{"无 scheme", "127.0.0.1:29080", "127.0.0.1", 29080, true},
+		{"localhost 等价", "http://localhost:29080", "127.0.0.1", 29080, true},
+		{"端口不同", "http://127.0.0.1:31508", "127.0.0.1", 29080, false},
+		{"主机不同", "http://host.docker.internal:29080", "127.0.0.1", 29080, false},
+		{"空值", "", "127.0.0.1", 29080, false},
+		{"端口非法", "http://127.0.0.1:29080", "127.0.0.1", 0, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := sameLocalHostPort(tc.raw, tc.host, tc.port); got != tc.want {
+				t.Fatalf("sameLocalHostPort(%q, %s, %d) = %v, want %v", tc.raw, tc.host, tc.port, got, tc.want)
+			}
+		})
+	}
+}
+
 // FinishInstall 用的是**显式列清单**（Select）：漏一个字段就会"看起来写了、其实没落库"。
 //
 // 真实踩到：total_ms/phase_ms 加进记录后忘了加进 Select，安装记录里的耗时一直是 NULL ——

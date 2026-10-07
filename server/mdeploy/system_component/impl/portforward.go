@@ -3,6 +3,7 @@ package impl
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"strings"
 	"sync"
 
@@ -310,11 +311,50 @@ func verifyLocalAddressAvailable(ctx context.Context, rec *systemcomponent.Insta
 	// 于是启动后再也建不起隧道（地址在、连不通）。
 	own := componentFacilityName(rec.ComponentId, rec)
 	if conflict := localAddressConflict(own, want, owned); conflict != nil {
+		// 同址**不一定**是撞车：同一套物理网关会被多个环境各登记一条设施（平台把设施绑在环境上），
+		// 那些设施必然与本隧道同址 —— 见 samePhysicalGatewayFacility 的实测证据。
+		if samePhysicalGatewayFacility(conflict, host, plan.LocalPorts()["data"], plan.LocalPorts()["metrics"]) {
+			return nil
+		}
 		return fmt.Errorf("本机地址 %s 已被设施 %s（环境 %s / 空间 %s）占用："+
 			"两个设施指向同一地址会导致路由下发到错误的网关，请换一组 local_*_port（当前 admin=%d）",
 			want, conflict.Name, conflict.EnvironmentId, conflict.Namespace, local)
 	}
 	return nil
+}
+
+// samePhysicalGatewayFacility 判断"同址的另一条设施"是否就是**本隧道所服务的那套物理网关**（纯函数，便于单测）。
+//
+// 为什么必须做这层判断（2026-10-07 实测踩到）：一套物理网关会被**多个环境各登记一条**设施
+// （平台把设施绑在环境上，dev/test/prod 无法共用同一条）。把 prod 的 `local-apisix-prod`
+// 指向平台受管隧道的本机地址后，隧道自己的查重逻辑把这条**重复登记**当成了
+// "两台网关抢同一个本机端口"，于是 `skip port-forward: local address conflict`，
+// 受管隧道再也建不起来 —— 网关 admin 通道随之**整体失效**（越修越坏，正是查重想防的反面）。
+//
+// 判据刻意**窄**：该设施的**数据面**与**指标**地址都指向本隧道的本机端口，才认定为同一套网关
+// （少一条对不上就仍按撞车拦下，原安全属性不变）。
+func samePhysicalGatewayFacility(f *facility.Facility, host string, dataLocal, metricsLocal int) bool {
+	if f == nil || dataLocal <= 0 || metricsLocal <= 0 {
+		return false
+	}
+	return sameLocalHostPort(f.DataplaneURL, host, dataLocal) &&
+		sameLocalHostPort(f.MetricsURL, host, metricsLocal)
+}
+
+// sameLocalHostPort 比较两个地址是否指向同一个**本机 host:port**（路径不参与，如 `/apisix/prometheus/metrics`）。
+func sameLocalHostPort(raw, host string, port int) bool {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || port <= 0 {
+		return false
+	}
+	if !strings.Contains(raw, "://") {
+		raw = "http://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	return sameLocalAddress("http://"+u.Host, fmt.Sprintf("http://%s:%d", host, port))
 }
 
 // sameLocalAddress 判断两个地址是否指向**同一个本机端口**（纯函数，便于单测）。

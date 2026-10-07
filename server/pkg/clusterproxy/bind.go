@@ -36,7 +36,7 @@ func BindAgentToCluster(ctx context.Context, environmentID, agentID string) (str
 		return "", fmt.Errorf("agent 身份为空（需在凭证密钥的 metadata.agent_id 里给出 ✓），无法绑定集群")
 	}
 
-	// **与 Probe 同一个解析** ✓（勿各算一遍 ✗）：环境 → k8s 设施 Id
+	// **与 Probe 同一个解析** ✓（勿各算一遍 ✗）：环境 → 物理集群身份（`k8s:<host:port>` ✓）
 	clusterID, err := ResolveClusterID(ctx, environmentID)
 	if err != nil {
 		return "", fmt.Errorf("解析环境 %s 的集群身份失败: %w", environmentID, err)
