@@ -141,7 +141,7 @@ func (i *DeployConfigServiceImpl) CopyApply(ctx context.Context, in *deployconfi
 				Namespace: dst.Namespace, DeployUnitId: dst.Id, ConfigBlockId: newBlock.Id,
 				Enabled: true, SortOrder: p.att.SortOrder, MountPath: p.att.MountPath,
 				MountMergeMode: p.att.MountMergeMode,
-				CreateBy: in.CreateBy,
+				CreateBy:       in.CreateBy,
 			},
 		}
 		att, err := i.CreateAttachment(ctx, attReq)
@@ -302,9 +302,9 @@ func (i *DeployConfigServiceImpl) copyBlockToEnv(ctx context.Context, src *deplo
 			Name: name, DisplayName: src.DisplayName, Description: src.Description,
 			Kind: src.Kind, Visibility: vis,
 			FileFormat: src.FileFormat, FileContent: src.FileContent,
-			FileEntries: append([]deployconfig.FileEntry(nil), src.FileEntries...),
+			FileEntries:      append([]deployconfig.FileEntry(nil), src.FileEntries...),
 			DefaultMountPath: defaultMount, FileMode: fileMode,
-			EnvEntries: entries,
+			EnvEntries:        entries,
 			CopiedFromBlockId: src.Id, CreateBy: createBy,
 		},
 	}

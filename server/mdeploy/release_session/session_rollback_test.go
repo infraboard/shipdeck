@@ -53,7 +53,7 @@ func TestCatalogHasRollbackStatuses(t *testing.T) {
 
 func TestRollbackStatusBlockReason(t *testing.T) {
 	cases := map[SESSION_STATUS]string{
-		SESSION_STATUS_COMPLETED:      "",
+		SESSION_STATUS_COMPLETED:       "",
 		SESSION_STATUS_ROLLBACK_FAILED: "",
 		SESSION_STATUS_ROLLING_BACK:    "回滚进行中",
 		SESSION_STATUS_ROLLED_BACK:     "本场已回滚",

@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
-	deploytemplate "github.com/infraboard/shipdeck/server/mdeploy/deploy_template"
 	"github.com/infraboard/shipdeck/server/flow/application"
+	deploytemplate "github.com/infraboard/shipdeck/server/mdeploy/deploy_template"
+	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 )
 
 // renderK8sDeploymentManifest resolves the deploy template and renders a Deployment YAML.

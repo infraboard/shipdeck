@@ -6,11 +6,10 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/infraboard/mcube/v2/exception"
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 	"github.com/infraboard/shipdeck/server/mdeploy/traffic/dye"
 	"github.com/infraboard/shipdeck/server/pkg/apisix"
-
-	"github.com/infraboard/mcube/v2/exception"
 )
 
 // APISIXAdapter 将泳道槽位映射为 APISIX Route / Upstream。
@@ -105,10 +104,27 @@ func (a APISIXAdapter) SelectReleaseTagSlot(ctx context.Context, route *RouteCon
 		return exception.NewBadRequest("临时槽入口不可达，流量留在当前线上：%s", err.Error())
 	}
 	var failed []string
+	var unverified []string
 	for _, addr := range addrs {
-		if err := probeBackendTCP(addr, backendProbeTimeout); err != nil {
+		// **按视角判定** ✓（S2b）：集群内地址必须由集群内视角回答 ✓
+		// 上轮我漏了这处 ⇒ 它**直接用平台本机 TCP 判** ✗ ⇒ 误判不可达 ⇒ **撤掉灰度路由** ✗
+		//（本会话真实故障 ✓：把 backend_ref 改成 Service DNS 后路由被撤 ✓）
+		err, verified := probeBackend(addr, backendProbeTimeout)
+		switch {
+		case err == nil: // 通过 ✓
+		case !verified:
+			// **无法判定** ⇒ ① 不切流（安全 ✓）② **不撤已有路由**（不破坏现状 ✓✓）
+			// （本会话故障：平台用自己的网卡判集群内地址 ⇒ 误撤了一条本来能用的灰度路由 ✗）
+			unverified = append(unverified, addr)
+		default:
 			failed = append(failed, fmt.Sprintf("%s 不可达：%v", addr, err))
 		}
+	}
+	if len(unverified) > 0 {
+		// **不删已有资源** ✓（删掉一条能用的路由本身就是破坏 ✗），只拒绝切流 ✓
+		return exception.NewBadRequest(
+			"临时槽地址无法从平台侧判定（%s）：需先接入集群内执行者 ✓（docs/CLUSTER_AGENT_ARCHITECTURE.md）；"+
+				"已有路由保持不动", strings.Join(unverified, "、"))
 	}
 	if len(failed) > 0 {
 		_ = deleteGrayResources(ctx, cli, grayID)

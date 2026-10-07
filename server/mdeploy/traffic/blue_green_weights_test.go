@@ -9,7 +9,7 @@ import (
 func TestBlueGreenWeightsFromReady(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
-		name           string
+		name               string
 		readyOpp, readyPri int
 		wantOpp, wantPri   int
 	}{

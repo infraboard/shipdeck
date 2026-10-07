@@ -138,8 +138,10 @@ func (i *DeployControlServiceImpl) Evaluate(ctx context.Context, in *deploycontr
 
 	// 4) 直发 / 发版单 / 蓝图 / 破窗
 	switch in.Source {
-	case deploycontrol.DEPLOY_SOURCE_BLUEPRINT, deploycontrol.DEPLOY_SOURCE_APPLICATION_RELEASE:
-		// 蓝图或应用发版单触发：放行 direct_deploy=deny
+	case deploycontrol.DEPLOY_SOURCE_BLUEPRINT, deploycontrol.DEPLOY_SOURCE_APPLICATION_RELEASE,
+		deploycontrol.DEPLOY_SOURCE_SYSTEM_COMPONENT:
+		// 蓝图 / 应用发版单 / **系统组件安装**：放行 direct_deploy=deny ✓
+		//（系统组件是平台自身基础设施 ✓，不是业务应用直发 ✗ —— 否则 deny 环境装不上任何组件 ✓）
 	case deploycontrol.DEPLOY_SOURCE_BREAKGLASS:
 		if policy.DirectDeploy == deploycontrol.DIRECT_DEPLOY_ALLOW {
 			break

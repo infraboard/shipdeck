@@ -1,0 +1,93 @@
+# 系统组件 shipdeck-gateway 的第 1 步：etcd（路由表存储）
+#
+# 占位符（由组件安装流程按安装参数替换）：
+#   ${NAMESPACE}     安装目标命名空间（平台在集群外时建议独立命名空间，如 apisix-prod）
+#   ${ETCD_IMAGE}    etcd 镜像（默认 registry.k8s.io/etcd:3.6.4-0）
+#                    注意：下面的 command 写死了 /usr/local/bin/etcd ——
+#                    换 Bitnami 等其他镜像时必须同步改 command（它们的二进制在别处）
+#   ${STORAGE_SIZE}  PVC 容量（默认 1Gi）
+#
+# ⚠️ etcd 必须持久化：路由表存在这里，用 emptyDir 的话 Pod 一重建全部路由丢失。
+# ⚠️ Service 名固定为 etcd：APISIX 的 config.yaml 里 etcd.host 写的是 http://etcd:2379，
+#    同命名空间内直接解析。所以这个 Service 名不要随意改。
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: etcd-data
+  namespace: ${NAMESPACE}
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: ${STORAGE_SIZE}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: etcd
+  namespace: ${NAMESPACE}
+  labels:
+    app.kubernetes.io/name: etcd
+    app.kubernetes.io/part-of: shipdeck-gateway
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: etcd
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: etcd
+        app.kubernetes.io/part-of: shipdeck-gateway
+    spec:
+      containers:
+        - name: etcd
+          image: ${ETCD_IMAGE}
+          imagePullPolicy: IfNotPresent
+          command: ["/usr/local/bin/etcd"]
+          args:
+            - --name=s1
+            - --data-dir=/etcd-data
+            - --listen-client-urls=http://0.0.0.0:2379
+            - --advertise-client-urls=http://etcd:2379
+            - --listen-peer-urls=http://0.0.0.0:2380
+            - --initial-advertise-peer-urls=http://etcd:2380
+            - --initial-cluster=s1=http://etcd:2380
+            - --initial-cluster-token=shipdeck-gateway
+            - --initial-cluster-state=new
+          ports:
+            - name: client
+              containerPort: 2379
+          volumeMounts:
+            - name: data
+              mountPath: /etcd-data
+          readinessProbe:
+            tcpSocket:
+              port: 2379
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: etcd-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: etcd
+  namespace: ${NAMESPACE}
+  labels:
+    app.kubernetes.io/name: etcd
+    app.kubernetes.io/part-of: shipdeck-gateway
+spec:
+  selector:
+    app.kubernetes.io/name: etcd
+  ports:
+    - name: client
+      port: 2379
+      targetPort: 2379

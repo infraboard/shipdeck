@@ -24,10 +24,10 @@ const (
 	KIND_JOB         UNIT_KIND = "job"
 	KIND_CRONJOB     UNIT_KIND = "cronjob"
 	// vm — 运行拓扑 / 交付形态（按 Platform=vm 解释；≠ ServiceDeploy 发布策略）
-	KIND_INSTANCE_GROUP  UNIT_KIND = "instance_group"  // 对等实例组
-	KIND_SINGLE_HOST     UNIT_KIND = "single_host"     // 单机
-	KIND_BLUE_GREEN      UNIT_KIND = "blue_green"      // 蓝绿双组长期共存
-	KIND_MASTER_SLAVE    UNIT_KIND = "master_slave"    // 主从 / 主备
+	KIND_INSTANCE_GROUP  UNIT_KIND = "instance_group" // 对等实例组
+	KIND_SINGLE_HOST     UNIT_KIND = "single_host"    // 单机
+	KIND_BLUE_GREEN      UNIT_KIND = "blue_green"     // 蓝绿双组长期共存
+	KIND_MASTER_SLAVE    UNIT_KIND = "master_slave"   // 主从 / 主备
 	KIND_DOCKER_COMPOSE  UNIT_KIND = "docker_compose"
 	KIND_CONTAINER_GROUP UNIT_KIND = "container_group"
 	// aws / cloud

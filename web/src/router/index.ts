@@ -1405,6 +1405,24 @@ const router = createRouter({
           },
         },
         {
+          path: 'system-components',
+          name: 'SystemComponentList',
+          component: () => import('@/pages/ops/SystemComponentListPage.vue'),
+          meta: {
+            title: '系统组件',
+            parentTitle: '资产中心',
+          },
+        },
+        {
+          path: 'facilities',
+          name: 'FacilityList',
+          component: () => import('@/pages/ops/FacilityListPage.vue'),
+          meta: {
+            title: '公共设施',
+            parentTitle: '资产中心',
+          },
+        },
+        {
           path: 'domains',
           name: 'DomainZoneList',
           component: () => import('@/pages/ops/DomainZoneListPage.vue'),

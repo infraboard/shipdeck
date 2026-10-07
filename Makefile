@@ -17,7 +17,7 @@ VERSION_PATH := "github.com/infraboard/mcube/v2/ioc/config/application"
 OUTPUT_NAME := "shipdeck-server"
 MAIN_FILE ?= ./server
 
-.PHONY: all dep lint vet test test-coverage build clean deps-up deps-down deps-ps apisix-up apisix-down test-apisix test-apisix-integration test-traffic-integration test-gateway-metrics-integration
+.PHONY: all dep lint vet test test-coverage build clean deps-up deps-down deps-ps check-env apisix-up apisix-down apisix-prod-up apisix-prod-down apisix-k8s-up apisix-k8s-down test-apisix test-apisix-integration test-traffic-integration test-gateway-metrics-integration
 
 all: build
 
@@ -44,6 +44,9 @@ deps-down: ## Stop local debug deps (keep volumes)
 
 deps-ps: ## Show local debug deps status
 	docker compose -p ${DEV_COMPOSE_PROJECT} -f ${DEV_COMPOSE} ps
+
+check-env: ## Check local dev environment readiness (deps / APISIX / app / whitelist chain)
+	@./server/scripts/dev-env-check.sh
 
 run-server: ## Run ShipDeck Server
 	@$(GOWORK_ENV) go run ./server start -f server/etc/application.toml
@@ -112,6 +115,30 @@ apisix-up: ## Start local APISIX Admin API (:9180) + metrics (:9091)
 apisix-down: ## Stop local APISIX
 	docker compose -f ${APISIX_COMPOSE} down -v
 
+APISIX_PROD_COMPOSE := server/pkg/apisix/testdata/docker-compose-prod.yml
+
+apisix-prod-up: ## Start the prod-environment APISIX (Admin :19180, dataplane :19080) with current plugins mounted
+	@docker image inspect $(APISIX_IMAGE) >/dev/null 2>&1 || { \
+		echo "missing $(APISIX_IMAGE); pulling via DaoCloud host-side"; \
+		./server/scripts/docker-pull-daocloud.sh apache/apisix:3.18.0-debian; \
+	}
+	APISIX_IMAGE=$(APISIX_IMAGE) APISIX_ETCD_IMAGE=$(APISIX_ETCD_IMAGE) \
+		docker compose -p apisix-prod -f ${APISIX_PROD_COMPOSE} up -d --pull never
+
+apisix-prod-down: ## Stop the prod-environment APISIX
+	docker compose -p apisix-prod -f ${APISIX_PROD_COMPOSE} down
+
+# 集群内网关（贴近生产形态：上游走 ClusterIP / Service DNS，业务零 NodePort）
+# 方案与迁移步骤见 docs/APISIX_K8S_MIGRATION.md
+APISIX_K8S_SCRIPT := server/scripts/apisix-k8s-up.sh
+INSTANCE ?= prod
+
+apisix-k8s-up: ## Start the in-cluster APISIX+etcd and host port-forwards (INSTANCE=prod|e2e)
+	@./${APISIX_K8S_SCRIPT} up ${INSTANCE}
+
+apisix-k8s-down: ## Stop the in-cluster APISIX+etcd (INSTANCE=prod|e2e)
+	@./${APISIX_K8S_SCRIPT} down ${INSTANCE}
+
 test-apisix: ## Unit-test APISIX Admin client (no Docker)
 	$(GOWORK_ENV) go test ./server/pkg/apisix -count=1
 
@@ -158,4 +185,4 @@ smoke-mdeploy-mainstream: ## Full HTTP smoke: gateway→unit→sessions→visibi
 	./server/scripts/mdeploy-mainstream-smoke.sh
 
 help: ## Display this help screen
-	@grep -h -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-30s\033[0m %s\n", $$1, $$2}'
+	@grep -h -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-30s\033[0m %s\n", $$1, $$2}'

@@ -1,6 +1,8 @@
 package discovery
 
 import (
+	"crypto/sha1"
+	"encoding/hex"
 	"fmt"
 	"strings"
 	"time"
@@ -17,6 +19,43 @@ func SessionTypesWithReleaseTag(t releasesession.SESSION_TYPE) bool {
 	default:
 		return false
 	}
+}
+
+// ReleaseTagScope 标记的**归属**：发版单优先。
+//
+// 全链路灰度的前提是"同一发版单内所有服务认同一个标记"；
+// 归属取发版单（没有发版单的自由会话才退化为会话本身）——
+// 这也让"同一发版单两次发布会话"天然共用标记。
+func ReleaseTagScope(sessionId, releaseProgramId string) string {
+	if v := strings.TrimSpace(releaseProgramId); v != "" {
+		return v
+	}
+	return strings.TrimSpace(sessionId)
+}
+
+// GenerateReleaseTagForScope 按「归属 + 阶段」生成**确定性**标记。
+//
+// 为什么必须确定性（而不是像 GenerateReleaseTag 那样拼时间戳）：
+//  1. 同一发版单内每个服务各生成一次，时间戳必然不同 ⇒ 标记分叉 ⇒
+//     "一次 uid 打通全链路"根本不成立（真实现象：api 用 rs-5315652c…，
+//     web 用 rs-e8c4a7a1…，两边 `-gray` 路由各认各的）；
+//  2. 确定性可复算：排障/自检时按同一输入能算出同一个标记，便于比对。
+//
+// 为什么把「阶段」作为输入：预发车道与灰度车道**不能共用标记**（阶段推进要轮换）；
+// 把阶段变成输入而不是"每次重新随机"，轮换才是**发版单级统一**的 ——
+// 否则各会话在预发→灰度时各自轮换，标记照旧分叉。
+func GenerateReleaseTagForScope(scope, phase string) string {
+	scope = strings.TrimSpace(scope)
+	phase = strings.ToLower(strings.TrimSpace(phase))
+	if scope == "" {
+		scope = "sess"
+	}
+	short := scope
+	if len(short) > 8 {
+		short = short[:8]
+	}
+	sum := sha1.Sum([]byte(scope + "|" + phase))
+	return fmt.Sprintf("rs-%s-%s", short, hex.EncodeToString(sum[:])[:8])
 }
 
 // GenerateReleaseTag 生成会话级染色主键。

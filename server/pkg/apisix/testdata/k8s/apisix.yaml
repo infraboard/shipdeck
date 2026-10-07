@@ -1,0 +1,128 @@
+# 集群内网关（贴近生产的形态）：APISIX 与业务同网，上游直接走 ClusterIP / Service DNS，
+# 不再需要给每个业务开 NodePort。
+#
+#   kubectl apply -n apisix-prod  -f 本文件
+#   kubectl apply -n apisix-e2e   -f 本文件
+#
+# 命名刻意与 docker-compose 那两套保持一致（etcd / apisix），
+# 且 config.yaml 里 etcd.host 写的就是 "http://etcd:2379" —— 同 namespace 内可直接解析，
+# 所以两套实例各自放一个 namespace 即可，配置文件不用改。
+#
+# ⚠️ ConfigMap（apisix-config / apisix-plugin-admit / apisix-plugin-dye）由
+#    server/scripts/apisix-k8s-up.sh 从仓库文件生成，不写死在这里，避免与源码不同步。
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: etcd-data
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: etcd
+  labels: {app: etcd}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: etcd}
+  template:
+    metadata:
+      labels: {app: etcd}
+    spec:
+      containers:
+        - name: etcd
+          image: bitnamilegacy/etcd:3.5.11
+          imagePullPolicy: IfNotPresent
+          command: ["/usr/local/bin/etcd"]
+          args:
+            - --name=s1
+            - --data-dir=/etcd-data
+            - --listen-client-urls=http://0.0.0.0:2379
+            - --advertise-client-urls=http://etcd:2379
+            - --listen-peer-urls=http://0.0.0.0:2380
+            - --initial-advertise-peer-urls=http://etcd:2380
+            - --initial-cluster=s1=http://etcd:2380
+            - --initial-cluster-token=devops-apisix
+            - --initial-cluster-state=new
+          ports:
+            - {name: client, containerPort: 2379}
+          volumeMounts:
+            - {name: data, mountPath: /etcd-data}
+          readinessProbe:
+            tcpSocket: {port: 2379}
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: etcd-data}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: etcd
+spec:
+  selector: {app: etcd}
+  ports:
+    - {name: client, port: 2379, targetPort: 2379}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: apisix
+  labels: {app: apisix}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: apisix}
+  template:
+    metadata:
+      labels: {app: apisix}
+    spec:
+      containers:
+        - name: apisix
+          image: docker.m.daocloud.io/apache/apisix:3.18.0-debian
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {name: dataplane, containerPort: 9080}
+            - {name: admin, containerPort: 9180}
+            - {name: metrics, containerPort: 9091}
+          volumeMounts:
+            # 单文件挂载用 subPath；ConfigMap 更新不会自动同步，改插件要滚动重启 pods
+            - {name: config, mountPath: /usr/local/apisix/conf/config.yaml, subPath: config.yaml, readOnly: true}
+            - {name: admit, mountPath: /usr/local/apisix/apisix/plugins/shipdeck-admit.lua, subPath: shipdeck-admit.lua, readOnly: true}
+            - {name: dye, mountPath: /usr/local/apisix/apisix/plugins/shipdeck-dye.lua, subPath: shipdeck-dye.lua, readOnly: true}
+          readinessProbe:
+            httpGet:
+              path: /apisix/admin/routes
+              port: 9180
+              httpHeaders:
+                - {name: X-API-KEY, value: edd1c9f034335f136f87ad84b625c8f1}
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+      volumes:
+        - name: config
+          configMap: {name: apisix-config}
+        - name: admit
+          configMap: {name: apisix-plugin-admit}
+        - name: dye
+          configMap: {name: apisix-plugin-dye}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: apisix
+spec:
+  selector: {app: apisix}
+  ports:
+    - {name: admin, port: 9180, targetPort: 9180}
+    - {name: dataplane, port: 9080, targetPort: 9080}
+    - {name: metrics, port: 9091, targetPort: 9091}

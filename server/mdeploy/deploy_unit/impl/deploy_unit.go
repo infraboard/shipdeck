@@ -119,6 +119,20 @@ func (i *DeployUnitServiceImpl) ensureFromServing(
 		units = set.Items
 	}
 	if existing := find(units); existing != nil {
+		// 灰度槽也要对齐暴露：网关在集群外时 serving 是 NodePort，
+		// 灰度槽若还是 ClusterIP，平台就够不着它 ⇒ 按设计放弃进入灰度 ⇒ 灰度测试必然 502
+		// （真实事故：demo-shop-api-prod-gray。原判定只覆盖预发，灰度被漏掉）
+		// 覆盖**所有槽**（灰度 + 标准槽）：真实事故里整组槽都是 ingress，
+		// 只治灰度槽会让标准槽继续"网关够不着"
+		if serving := deployunit.PickServingUnit(units); serving != nil &&
+			deployunit.SlotExposureNeedsHeal(existing, serving) {
+			deployunit.ApplySlotExposureToUnit(existing, serving)
+			now := time.Now()
+			existing.UpdateAt = &now
+			if err := datasource.DBFromCtx(ctx).Where("id = ?", existing.Id).Save(existing).Error; err != nil {
+				return nil, err
+			}
+		}
 		if deployunit.IsPreReleaseUnit(existing) && deployunit.PreReleaseExposureNeedsHeal(existing) {
 			if serving := deployunit.PickServingUnit(units); serving != nil {
 				deployunit.ApplyPreReleaseExposureToUnit(existing, serving)
@@ -146,7 +160,7 @@ func (i *DeployUnitServiceImpl) ensureFromServing(
 			if spec.WorkloadSpec.KindSpec == nil {
 				spec.WorkloadSpec.KindSpec = map[string]any{}
 			}
-			spec.WorkloadSpec.KindSpec["deployment_name"] = spec.Name
+			spec.WorkloadSpec.KindSpec[deployunit.KindSpecDeploymentName] = spec.Name
 		}
 		created, cerr := i.CreateDeployUnit(ctx, &deployunit.CreateDeployUnitRequest{CreateDeployUnitSpec: spec})
 		if cerr == nil {
@@ -179,6 +193,12 @@ func (i *DeployUnitServiceImpl) UpdateDeployUnit(ctx context.Context, in *deploy
 	ins.UpdateDeployUnitSpec = mergeUpdateSpec(ins.UpdateDeployUnitSpec, in.UpdateDeployUnitSpec)
 	if in.WorkloadSpec != nil {
 		ins.WorkloadSpec = *in.WorkloadSpec
+	}
+	if in.Target != nil {
+		// 落点（含 k8s 命名空间）必须可更新：否则已有的单元会一直带着旧落点，
+		// 平台认知与清单不一致（真实踩到：Service 被建到 default）。
+		in.Target.Normalize()
+		ins.Target = *in.Target
 	}
 	if in.Exposure != nil {
 		in.Exposure.Normalize()
@@ -380,6 +400,10 @@ func (i *DeployUnitServiceImpl) QueryDeployUnit(ctx context.Context, in *deployu
 	}
 	if v := strings.TrimSpace(in.LaneId); v != "" {
 		query = query.Where("lane_id = ?", v)
+	}
+	// gateway_ref 存在 traffic_binding JSON 里；白名单挂插件按入口路由 id 反查正式入口单元时用。
+	if v := strings.TrimSpace(in.GatewayRef); v != "" {
+		query = query.Where("traffic_binding->>'$.gateway_ref' = ?", v)
 	}
 	if v := strings.TrimSpace(string(in.CapacityClass)); v != "" {
 		query = query.Where("capacity_class = ?", v)
@@ -1016,8 +1040,15 @@ func accessForUnit(ctx context.Context, ins *deployunit.DeployUnit, cache *acces
 	if target, _ := deployunit.SelectGatewayCheck(acc.URL, route, acc.ProbePath); target != "" {
 		acc.GatewayCheckURL = deployunit.CallableGatewayURL(target)
 	}
-	if host := strings.TrimSpace(acc.Host); host != "" && strings.TrimSpace(acc.URL) != "" {
-		acc.URL = deployunit.RewriteAccessURLHost(acc.URL, host)
+	// **灰度槽不改写显示 host** ✓（真实缺陷修复）：
+	// 灰度入口就是**共享入口**（网关正式入口 + 服务路径），靠**灰度头**命中灰度路由 ✓，
+	// 不靠该槽自己的域名。而灰度槽的 hosts 常是从预发槽克隆来的 ✗
+	//（实测 7 个里 6 个带 `pre.` 域名 ✗）⇒ 若改写，界面会把 `http://pre.xxx.local:19080/payments`
+	// 显示成"灰度入口" ✗ —— 那个域名**没有对应路由** ✗，会把人指向错误的测试地址 ✗。
+	if !deployunit.IsGrayUnit(ins) {
+		if host := strings.TrimSpace(acc.Host); host != "" && strings.TrimSpace(acc.URL) != "" {
+			acc.URL = deployunit.RewriteAccessURLHost(acc.URL, host)
+		}
 	}
 	if deployunit.IsPreReleaseUnit(ins) {
 		if ins.TrafficBinding == nil || strings.TrimSpace(ins.TrafficBinding.BackendRef) == "" {

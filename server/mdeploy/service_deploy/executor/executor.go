@@ -149,25 +149,12 @@ func k8sNamespace(unit *deployunit.DeployUnit) string {
 	return ns
 }
 
-func k8sDeploymentName(unit *deployunit.DeployUnit) string {
-	if unit == nil {
-		return ""
-	}
-	if unit.WorkloadSpec.KindSpec != nil {
-		if v, ok := unit.WorkloadSpec.KindSpec["deployment_name"].(string); ok && strings.TrimSpace(v) != "" {
-			return strings.TrimSpace(v)
-		}
-	}
-	return unit.Name
-}
+// k8sDeploymentName / k8sContainerName 仅保留为调用点兼容的薄委托：
+// 命名不变量的唯一定义在 deployunit.WorkloadName / WorkloadContainerName。
+func k8sDeploymentName(unit *deployunit.DeployUnit) string { return deployunit.WorkloadName(unit) }
 
 func k8sContainerName(unit *deployunit.DeployUnit) string {
-	if unit != nil && unit.WorkloadSpec.KindSpec != nil {
-		if v, ok := unit.WorkloadSpec.KindSpec["container_name"].(string); ok {
-			return strings.TrimSpace(v)
-		}
-	}
-	return ""
+	return deployunit.WorkloadContainerName(unit)
 }
 
 func buildImage(ref, tag string) string {

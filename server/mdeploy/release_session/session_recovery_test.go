@@ -8,7 +8,7 @@ import (
 
 func TestComputeAvailableActions_ActiveSession(t *testing.T) {
 	sess := &ReleaseSession{
-		Status: SESSION_STATUS_AWAITING_USER,
+		Status:   SESSION_STATUS_AWAITING_USER,
 		Progress: SessionProgress{DeployIds: []string{"d1"}},
 	}
 	actions := ComputeAvailableActions(sess)

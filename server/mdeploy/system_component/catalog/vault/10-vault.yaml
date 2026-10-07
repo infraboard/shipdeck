@@ -1,0 +1,95 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: vault-data
+  namespace: ${NAMESPACE}
+  labels:
+    app.kubernetes.io/name: vault
+    shipdeck.io/managed-by: system-component
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: ${STORAGE_SIZE}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vault
+  namespace: ${NAMESPACE}
+  labels:
+    app.kubernetes.io/name: vault
+    shipdeck.io/managed-by: system-component
+spec:
+  type: ${SERVICE_TYPE}
+  selector:
+    app.kubernetes.io/name: vault
+  ports:
+    - name: api
+      port: ${VAULT_PORT}
+      targetPort: ${VAULT_PORT}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vault
+  namespace: ${NAMESPACE}
+  labels:
+    app.kubernetes.io/name: vault
+    shipdeck.io/managed-by: system-component
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: vault
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: vault
+    spec:
+      containers:
+        - name: vault
+          image: ${VAULT_IMAGE}
+          # :latest 标签会让 k8s 默认 Always 拉取 —— 集群没有外网/仓库访问时就 ErrImagePull
+          # （真实踩到）。系统组件的镜像通常由运维预置，固定用 IfNotPresent。
+          imagePullPolicy: IfNotPresent
+          command:
+            - vault
+            - server
+            - -config=/vault/config/vault.hcl
+          env:
+            # CLI 与探针都通过 localhost 访问本容器（tls_disable 的 HTTP 监听）
+            - name: VAULT_ADDR
+              value: "http://127.0.0.1:${VAULT_PORT}"
+          ports:
+            - name: api
+              containerPort: ${VAULT_PORT}
+          # **关键**：就绪探针必须容忍 sealed —— 否则容器永远不就绪，
+          # 初始化（init/unseal）根本没法执行，变成死锁。
+          # 探索 "组件是否可用" 交给**设施登记前的严格探活**（不带 sealedok）。
+          readinessProbe:
+            httpGet:
+              # 关键：Vault 的健康接口用的是**状态码覆盖**参数，不是 sealedok/uninitializedok
+              # （真实踩到：写成 *ok 时服务端不认，未初始化仍返 501，容器永远不就绪、init 进不去）：
+              #   uninitcode=200 —— 全新实例"未初始化"（默认 501）
+              #   sealedcode=200 —— 已初始化但未解封（默认 503）
+              #   standbycode=200/performancestandbycode=200 —— 将来多节点的备用节点
+              path: /v1/sys/health?uninitcode=200&sealedcode=200&standbycode=200&performancestandbycode=200
+              port: api
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            failureThreshold: 24
+          volumeMounts:
+            - name: data
+              mountPath: /vault/data
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: vault-data

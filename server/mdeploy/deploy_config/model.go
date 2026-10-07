@@ -26,14 +26,14 @@ func NewConfigBlock(spec CreateConfigBlockSpec) *ConfigBlock {
 
 func NewConfigBlockRevision(blockID string, rev uint64, content BlockContentSnapshot, summary, createBy string) *ConfigBlockRevision {
 	return &ConfigBlockRevision{
-		Id:            uuid.NewString(),
-		ConfigBlockId: blockID,
-		Revision:      rev,
-		CreateAt:      time.Now(),
-		CreateBy:      createBy,
-		ChangeSummary: summary,
+		Id:                   uuid.NewString(),
+		ConfigBlockId:        blockID,
+		Revision:             rev,
+		CreateAt:             time.Now(),
+		CreateBy:             createBy,
+		ChangeSummary:        summary,
 		BlockContentSnapshot: content,
-		ContentDigest: content.Digest(),
+		ContentDigest:        content.Digest(),
 	}
 }
 
@@ -47,8 +47,8 @@ func NewConfigAttachment(spec CreateConfigAttachmentSpec) *ConfigAttachment {
 
 func NewConfigRelease(spec CreateConfigReleaseSpec) *ConfigRelease {
 	return &ConfigRelease{
-		Id:                     uuid.NewString(),
-		CreateAt:               time.Now(),
+		Id:                      uuid.NewString(),
+		CreateAt:                time.Now(),
 		CreateConfigReleaseSpec: spec,
 	}
 }
@@ -96,11 +96,11 @@ type CreateConfigBlockSpec struct {
 	Kind       BLOCK_KIND `json:"kind" gorm:"column:kind;type:varchar(16);index" validate:"required" description:"类型/形态"`
 	Visibility VISIBILITY `json:"visibility" gorm:"column:visibility;type:varchar(16);index" validate:"required" description:"可见性"`
 
-	OwnerDeployUnitId string     `json:"owner_deploy_unit_id" gorm:"column:owner_deploy_unit_id;type:varchar(64);index" description:"归属部署单元 Id"`
+	OwnerDeployUnitId string      `json:"owner_deploy_unit_id" gorm:"column:owner_deploy_unit_id;type:varchar(64);index" description:"归属部署单元 Id"`
 	ShareScope        SHARE_SCOPE `json:"share_scope" gorm:"column:share_scope;type:varchar(32)" description:"共享范围"`
-	ServiceIds        []string   `json:"service_ids" gorm:"column:service_ids;serializer:json;type:json" description:"service Id 列表"`
-	WriteMode         WRITE_MODE `json:"write_mode" gorm:"column:write_mode;type:varchar(32)" description:"写入模式"`
-	Maintainers       []string   `json:"maintainers" gorm:"column:maintainers;serializer:json;type:json" description:"维护人列表"`
+	ServiceIds        []string    `json:"service_ids" gorm:"column:service_ids;serializer:json;type:json" description:"service Id 列表"`
+	WriteMode         WRITE_MODE  `json:"write_mode" gorm:"column:write_mode;type:varchar(32)" description:"写入模式"`
+	Maintainers       []string    `json:"maintainers" gorm:"column:maintainers;serializer:json;type:json" description:"维护人列表"`
 
 	FileFormat       FILE_FORMAT `json:"file_format" gorm:"column:file_format;type:varchar(32)" description:"文件格式"`
 	FileContent      string      `json:"file_content" gorm:"column:file_content;type:longtext" description:"文件正文"`
@@ -292,7 +292,7 @@ func validateEnvEntries(entries []EnvEntry) error {
 func isValidFileFormat(f FILE_FORMAT) bool {
 	switch f {
 	case FILE_FORMAT_TEXT, FILE_FORMAT_JSON, FILE_FORMAT_YAML, FILE_FORMAT_PROPERTIES,
-		FILE_FORMAT_TOML, FILE_FORMAT_XML, FILE_FORMAT_NGINX, FILE_FORMAT_OTHER:
+		FILE_FORMAT_TOML, FILE_FORMAT_XML, FILE_FORMAT_NGINX, FILE_FORMAT_LUA, FILE_FORMAT_OTHER:
 		return true
 	default:
 		return false
@@ -413,7 +413,7 @@ type CreateConfigAttachmentSpec struct {
 	ConfigBlockId string `json:"config_block_id" gorm:"column:config_block_id;type:varchar(64);index;uniqueIndex:uk_att_unit_block" validate:"required" description:"配置块 Id"`
 	Enabled       bool   `json:"enabled" gorm:"column:enabled;type:bool;default:true" description:"是否启用"`
 	SortOrder     int    `json:"sort_order" gorm:"column:sort_order;type:int;default:0" description:"挂载排序，越小越靠前"`
-	MountPath      string           `json:"mount_path" gorm:"column:mount_path;type:varchar(512)" description:"挂载路径"`
+	MountPath     string `json:"mount_path" gorm:"column:mount_path;type:varchar(512)" description:"挂载路径"`
 	// MountMergeMode 同路径后续块策略：merge 深度合并 / overwrite 覆盖；空=自动（可合并格式默认 merge）
 	MountMergeMode MOUNT_MERGE_MODE `json:"mount_merge_mode" gorm:"column:mount_merge_mode;type:varchar(32)" description:"MountMergeMode 同路径后续块策略：merge 深度合并 / overwrite 覆盖；空=自动（可合并格式默认 merge）"`
 	// PinRevision 空=跟随最新；发布时固化
@@ -459,31 +459,31 @@ func (r *ConfigRelease) TableName() string { return "mdeploy_config_releases" }
 func (r *ConfigRelease) String() string    { return pretty.ToJSON(r) }
 
 type CreateConfigReleaseSpec struct {
-	Namespace              string        `json:"namespace" gorm:"column:namespace;type:varchar(100);index" validate:"required" description:"所属空间 code"`
-	DeployUnitId           string        `json:"deploy_unit_id" gorm:"column:deploy_unit_id;type:varchar(64);uniqueIndex:uk_unit_release;index" validate:"required" description:"部署单元 Id"`
-	ReleaseNo              uint64        `json:"release_no" gorm:"column:release_no;uniqueIndex:uk_unit_release" description:"发布号"`
-	DeployConfigRevision   uint64        `json:"deploy_config_revision" gorm:"column:deploy_config_revision" description:"配置根修订"`
-	AttachmentsSnapshot    []AttachmentSnapshotItem `json:"attachments_snapshot" gorm:"column:attachments_snapshot;serializer:json;type:json" description:"关联快照"`
-	EffectivePreview       *EffectiveConfigPreview  `json:"effective_preview" gorm:"column:effective_preview;serializer:json;type:json" description:"生效预览"`
-	EffectiveDigest        string        `json:"effective_digest" gorm:"column:effective_digest;type:varchar(128)" description:"生效摘要"`
-	Source                 RELEASE_SOURCE `json:"source" gorm:"column:source;type:varchar(32)" description:"来源"`
-	RollbackFromReleaseNo  *uint64       `json:"rollback_from_release_no,omitempty" gorm:"column:rollback_from_release_no" description:"回滚自发布号"`
-	Remark                 string        `json:"remark" gorm:"column:remark;type:varchar(512)" description:"备注"`
-	CreateBy               string        `json:"create_by" gorm:"column:create_by;type:varchar(60)" description:"创建人"`
+	Namespace             string                   `json:"namespace" gorm:"column:namespace;type:varchar(100);index" validate:"required" description:"所属空间 code"`
+	DeployUnitId          string                   `json:"deploy_unit_id" gorm:"column:deploy_unit_id;type:varchar(64);uniqueIndex:uk_unit_release;index" validate:"required" description:"部署单元 Id"`
+	ReleaseNo             uint64                   `json:"release_no" gorm:"column:release_no;uniqueIndex:uk_unit_release" description:"发布号"`
+	DeployConfigRevision  uint64                   `json:"deploy_config_revision" gorm:"column:deploy_config_revision" description:"配置根修订"`
+	AttachmentsSnapshot   []AttachmentSnapshotItem `json:"attachments_snapshot" gorm:"column:attachments_snapshot;serializer:json;type:json" description:"关联快照"`
+	EffectivePreview      *EffectiveConfigPreview  `json:"effective_preview" gorm:"column:effective_preview;serializer:json;type:json" description:"生效预览"`
+	EffectiveDigest       string                   `json:"effective_digest" gorm:"column:effective_digest;type:varchar(128)" description:"生效摘要"`
+	Source                RELEASE_SOURCE           `json:"source" gorm:"column:source;type:varchar(32)" description:"来源"`
+	RollbackFromReleaseNo *uint64                  `json:"rollback_from_release_no,omitempty" gorm:"column:rollback_from_release_no" description:"回滚自发布号"`
+	Remark                string                   `json:"remark" gorm:"column:remark;type:varchar(512)" description:"备注"`
+	CreateBy              string                   `json:"create_by" gorm:"column:create_by;type:varchar(60)" description:"创建人"`
 }
 
 type AttachmentSnapshotItem struct {
-	BlockId         string     `json:"block_id" description:"block Id"`
-	BlockRevision   uint64     `json:"block_revision" description:"block revision"`
-	Kind            BLOCK_KIND `json:"kind" description:"类型/形态"`
-	MountPath       string           `json:"mount_path,omitempty" description:"mount path"`
-	MountMergeMode  MOUNT_MERGE_MODE `json:"mount_merge_mode,omitempty" description:"mount merge mode"`
-	FileMode        string           `json:"file_mode,omitempty" description:"file mode"`
-	FileEntryCount  int              `json:"file_entry_count,omitempty" description:"file entry count"`
-	FileEntryPaths  []string         `json:"file_entry_paths,omitempty" description:"file entry paths"`
-	SortOrder       int        `json:"sort_order" description:"sort order"`
-	Enabled         bool       `json:"enabled" description:"是否启用"`
-	BlockName       string     `json:"block_name" description:"block name"`
+	BlockId        string           `json:"block_id" description:"block Id"`
+	BlockRevision  uint64           `json:"block_revision" description:"block revision"`
+	Kind           BLOCK_KIND       `json:"kind" description:"类型/形态"`
+	MountPath      string           `json:"mount_path,omitempty" description:"mount path"`
+	MountMergeMode MOUNT_MERGE_MODE `json:"mount_merge_mode,omitempty" description:"mount merge mode"`
+	FileMode       string           `json:"file_mode,omitempty" description:"file mode"`
+	FileEntryCount int              `json:"file_entry_count,omitempty" description:"file entry count"`
+	FileEntryPaths []string         `json:"file_entry_paths,omitempty" description:"file entry paths"`
+	SortOrder      int              `json:"sort_order" description:"sort order"`
+	Enabled        bool             `json:"enabled" description:"是否启用"`
+	BlockName      string           `json:"block_name" description:"block name"`
 }
 
 // ---- DeployConfig ----
@@ -494,13 +494,13 @@ type DeployConfig struct {
 	UpdateAt *time.Time `json:"update_at" gorm:"column:update_at" description:"更新时间"`
 
 	CreateDeployConfigSpec
-	Revision          uint64         `json:"revision" gorm:"column:revision" description:"修订号"`
-	ReleaseStatus     RELEASE_STATUS `json:"release_status" gorm:"column:release_status;type:varchar(32);index" description:"发布状态"`
-	CurrentReleaseNo  uint64         `json:"current_release_no" gorm:"column:current_release_no" description:"当前发布号"`
-	LiveReleaseNo     *uint64        `json:"live_release_no,omitempty" gorm:"column:live_release_no" description:"当前生效发布号"`
-	LiveServiceDeployId string       `json:"live_service_deploy_id,omitempty" gorm:"column:live_service_deploy_id;type:varchar(64)" description:"当前生效服务部署 Id"`
-	LiveAt            *time.Time     `json:"live_at,omitempty" gorm:"column:live_at" description:"生效时间"`
-	LastEffectiveDigest string       `json:"last_effective_digest,omitempty" gorm:"column:last_effective_digest;type:varchar(128)" description:"最近生效配置摘要"`
+	Revision            uint64         `json:"revision" gorm:"column:revision" description:"修订号"`
+	ReleaseStatus       RELEASE_STATUS `json:"release_status" gorm:"column:release_status;type:varchar(32);index" description:"发布状态"`
+	CurrentReleaseNo    uint64         `json:"current_release_no" gorm:"column:current_release_no" description:"当前发布号"`
+	LiveReleaseNo       *uint64        `json:"live_release_no,omitempty" gorm:"column:live_release_no" description:"当前生效发布号"`
+	LiveServiceDeployId string         `json:"live_service_deploy_id,omitempty" gorm:"column:live_service_deploy_id;type:varchar(64)" description:"当前生效服务部署 Id"`
+	LiveAt              *time.Time     `json:"live_at,omitempty" gorm:"column:live_at" description:"生效时间"`
+	LastEffectiveDigest string         `json:"last_effective_digest,omitempty" gorm:"column:last_effective_digest;type:varchar(128)" description:"最近生效配置摘要"`
 }
 
 func (d *DeployConfig) TableName() string { return "mdeploy_deploy_configs" }
@@ -626,16 +626,16 @@ func DefaultConfigPolicyFromProduction(isProduction bool, environmentId string) 
 // ---- EffectiveConfig ----
 
 type EffectiveConfig struct {
-	Env           map[string]string      `json:"env" description:"环境变量"`
-	Files         map[string]*FileBlob   `json:"files" description:"文件列表"`
-	SecretEnvKeys []string               `json:"secret_env_keys,omitempty" description:"密钥环境变量键"`
-	SecretRefs    []string               `json:"secret_refs,omitempty" description:"密钥引用"`
-	SourceTrace   []MergeTrace           `json:"source_trace,omitempty" description:"配置来源追溯"`
+	Env           map[string]string    `json:"env" description:"环境变量"`
+	Files         map[string]*FileBlob `json:"files" description:"文件列表"`
+	SecretEnvKeys []string             `json:"secret_env_keys,omitempty" description:"密钥环境变量键"`
+	SecretRefs    []string             `json:"secret_refs,omitempty" description:"密钥引用"`
+	SourceTrace   []MergeTrace         `json:"source_trace,omitempty" description:"配置来源追溯"`
 	// EnvSealed Accept-Sealed 时 SecretEnvKeys 对应值的 JWE（明文 env 键置空）
 	EnvSealed map[string]*SealedValue `json:"env_sealed,omitempty" description:"密封的环境变量值"`
 	// FilesContentSealed Accept-Sealed 且解析过 Secret 引用时，文件 content_text 的 JWE
 	FilesContentSealed map[string]*SealedValue `json:"files_content_sealed,omitempty" description:"密封的文件内容"`
-	Seal *SealMeta `json:"seal,omitempty" description:"密封算法元信息"`
+	Seal               *SealMeta               `json:"seal,omitempty" description:"密封算法元信息"`
 }
 
 // SealedValue 与 token/encryption.SealedValue JSON 对齐。
@@ -655,6 +655,8 @@ type FileBlob struct {
 	FileMode    string      `json:"file_mode,omitempty" description:"file mode"`
 	Content     []byte      `json:"-"`
 	ContentText string      `json:"content_text" description:"content text"`
+	// Secret 内容敏感：下发时应走 Secret 而不是 ConfigMap。
+	Secret bool `json:"secret,omitempty" description:"内容敏感，走 Secret 下发"`
 }
 
 type MergeTrace struct {
@@ -729,7 +731,7 @@ func MaskEffectiveConfig(e *EffectiveConfig) *EffectiveConfig {
 		if f == nil {
 			continue
 		}
-		cp := &FileBlob{Format: f.Format, FileMode: f.FileMode, ContentText: f.ContentText}
+		cp := &FileBlob{Format: f.Format, FileMode: f.FileMode, ContentText: f.ContentText, Secret: f.Secret}
 		if len(e.SecretRefs) > 0 {
 			// 文件内密文已替换时预览掩码：简单替换为 *** 占位提示
 			cp.ContentText = maskSecretPlaceholders(f.ContentText)

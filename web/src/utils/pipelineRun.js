@@ -151,7 +151,10 @@ export function formatDuration(startAt, endAt) {
   const min = Math.floor(sec / 60)
   if (min < 60) return `${min} 分 ${sec % 60} 秒`
   const hr = Math.floor(min / 60)
-  return `${hr} 时 ${min % 60} 分`
+  // 长跑实例（部署单元实例列表的「运行时长」）会到天级，不能只报「98 时」✓
+  if (hr < 24) return `${hr} 时 ${min % 60} 分`
+  const day = Math.floor(hr / 24)
+  return `${day} 天 ${hr % 24} 时`
 }
 
 /** DAG 拓扑序排列步骤（用于步骤导航 / 步骤轨） */

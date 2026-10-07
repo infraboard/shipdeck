@@ -4,8 +4,8 @@ import (
 	"context"
 	"strings"
 
-	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"
 	"github.com/infraboard/shipdeck/server/flow/task"
+	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"
 
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
 )

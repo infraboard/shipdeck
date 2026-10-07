@@ -28,12 +28,17 @@
           <template #icon><icon-bookmark /></template>
         </DetailTabMetricChip>
         <DetailTabStatusPanel label="建设完整度">
+          <!-- Arco 2.58 起 percent 为 0~1 比例（progress/line.js 内部 ×100 渲染），
+               这里直接传 ratio；再乘 100 会显示成 4400%。
+               文本插槽自行取整，避免 4/9 渲染成 44.44444444444444%。 -->
           <a-progress
-            :percent="Math.round((completeness.ratio || 0) * 100)"
+            :percent="completeness.ratio || 0"
             :stroke-width="8"
             size="small"
             style="width: 100%"
-          />
+          >
+            <template #text>{{ completenessPercent }}%</template>
+          </a-progress>
         </DetailTabStatusPanel>
       </template>
     </DetailTabOverviewShell>
@@ -302,6 +307,10 @@ const items = ref([])
 const kindPickerVisible = ref(false)
 
 const completeness = computed(() => computeFacilityCompleteness(items.value))
+/** 展示用整数百分比（progress percent 是 0~1 比例） */
+const completenessPercent = computed(() =>
+  Math.round((completeness.value.ratio || 0) * 100),
+)
 const optionalCoverage = computed(() =>
   computeFacilityKindCoverage(items.value, FACILITY_OPTIONAL_KINDS),
 )

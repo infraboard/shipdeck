@@ -21,6 +21,7 @@ import { StreamLanguage } from '@codemirror/language'
 import { toml } from '@codemirror/legacy-modes/mode/toml'
 import { properties } from '@codemirror/legacy-modes/mode/properties'
 import { nginx } from '@codemirror/legacy-modes/mode/nginx'
+import { lua } from '@codemirror/legacy-modes/mode/lua'
 import { linter } from '@codemirror/lint'
 import {
   CONFIG_FILE_FORMAT_LABELS,
@@ -36,7 +37,7 @@ const props = defineProps({
     type: String,
     default: 'text',
     validator: (v) =>
-      ['text', 'json', 'yaml', 'properties', 'toml', 'xml', 'nginx', 'other'].includes(v),
+      ['text', 'json', 'yaml', 'properties', 'toml', 'xml', 'nginx', 'lua', 'other'].includes(v),
   },
   maxHeight: { type: Number, default: 280 },
   minHeight: { type: Number, default: 120 },
@@ -65,6 +66,8 @@ const languageExtension = (format) => {
       return StreamLanguage.define(properties)
     case 'nginx':
       return StreamLanguage.define(nginx)
+    case 'lua':
+      return StreamLanguage.define(lua)
     default:
       return []
   }

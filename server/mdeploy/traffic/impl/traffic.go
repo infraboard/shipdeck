@@ -238,11 +238,7 @@ func (i *TrafficServiceImpl) InstallAdmitPlugin(ctx context.Context, in *traffic
 	if in == nil || len(in.Plugin) == 0 {
 		return exception.NewBadRequest("白名单插件配置为空")
 	}
-	units, err := i.loadLaneUnitsWithGray(ctx, in.Namespace, in.ServiceId, in.EnvironmentId, in.LaneId, "")
-	if err != nil {
-		return err
-	}
-	route, err := i.buildLaneRoute(in.Namespace, in.ServiceId, in.EnvironmentId, in.LaneId, units)
+	route, err := i.admitRouteContext(ctx, in)
 	if err != nil {
 		return err
 	}
@@ -250,6 +246,34 @@ func (i *TrafficServiceImpl) InstallAdmitPlugin(ctx context.Context, in *traffic
 		return exception.NewBadRequest("当前入口不是 APISIX，白名单插件挂不上去")
 	}
 	return traffic.APISIXAdapter{}.InstallAdmitPlugin(ctx, route, in.Plugin)
+}
+
+// admitRouteContext 解析白名单该挂到哪条入口路由。
+// 调用方钉了 DeployUnitId 就用它：无泳道的正式入口 lane_id 为空、route id 来自 gateway_ref，
+// 按泳道解析拿不到节点，会把插件挂空。没钉才退回按泳道解析（老路径）。
+func (i *TrafficServiceImpl) admitRouteContext(ctx context.Context, in *traffic.InstallAdmitPluginRequest) (*traffic.RouteContext, error) {
+	if unitID := strings.TrimSpace(in.DeployUnitId); unitID != "" {
+		desc := deployunit.NewDescribeDeployUnitRequest(unitID)
+		desc.Namespace = in.Namespace
+		unit, err := deployunit.GetService().DescribeDeployUnit(ctx, desc)
+		if err != nil {
+			return nil, err
+		}
+		if unit == nil {
+			return nil, exception.NewBadRequest("入口部署单元不存在，白名单插件挂不上去")
+		}
+		namespace := strings.TrimSpace(unit.Namespace)
+		if namespace == "" {
+			namespace = in.Namespace
+		}
+		return traffic.BuildRouteContext(namespace, unit.ServiceId, unit.EnvironmentId,
+			unit.LaneId, []*deployunit.DeployUnit{unit}), nil
+	}
+	units, err := i.loadLaneUnitsWithGray(ctx, in.Namespace, in.ServiceId, in.EnvironmentId, in.LaneId, "")
+	if err != nil {
+		return nil, err
+	}
+	return i.buildLaneRoute(in.Namespace, in.ServiceId, in.EnvironmentId, in.LaneId, units)
 }
 
 func (i *TrafficServiceImpl) SyncGatewayReleaseTag(ctx context.Context, in *traffic.SyncGatewayReleaseTagRequest) (*traffic.TrafficOp, error) {

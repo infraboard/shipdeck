@@ -19,6 +19,8 @@ func GetService() Service {
 }
 
 type Service interface {
+	// InspectGrayLink 诊断灰度链路（只读）：是否可测、阻塞项与排障提示。
+	InspectGrayLink(ctx context.Context, sessionID, namespace string) (*GrayLinkDiagnosis, error)
 	CreateReleaseSession(context.Context, *CreateReleaseSessionRequest) (*ReleaseSession, error)
 	QueryReleaseSession(context.Context, *QueryReleaseSessionRequest) (*types.Set[*ReleaseSession], error)
 	DescribeReleaseSession(context.Context, *DescribeReleaseSessionRequest) (*ReleaseSession, error)

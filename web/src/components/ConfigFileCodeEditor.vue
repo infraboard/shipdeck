@@ -131,13 +131,20 @@ import { bracketMatching, indentOnInput, StreamLanguage } from '@codemirror/lang
 import { toml } from '@codemirror/legacy-modes/mode/toml'
 import { properties } from '@codemirror/legacy-modes/mode/properties'
 import { nginx } from '@codemirror/legacy-modes/mode/nginx'
+import { lua } from '@codemirror/legacy-modes/mode/lua'
 import { linter } from '@codemirror/lint'
 import { SearchQuery, getSearchQuery, search, setSearchQuery } from '@codemirror/search'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
-import { loadAll } from 'js-yaml'
-import { parse as parseToml } from 'smol-toml'
 import ConfigSecretRefDialog from '@/components/ConfigSecretRefDialog.vue'
-import { validateNginxConfig } from '@/utils/nginxConfigSyntax'
+// 解析/校验**只有一份实现** ✓（`configFileSyntax.js` ✓）：本组件此前另抄了一份
+// parseContent / FORMAT_LABELS / locateLintRange ✗ —— 两边必须同时改才不会漂移 ✗
+// （真实踩到：加 lua 格式时两处各写一次 ✗）。viewer 用的是同一个模块 ✓。
+import {
+  CONFIG_FILE_FORMAT_LABELS,
+  locateConfigLintRange,
+  normalizeConfigFileFormat,
+  parseConfigFileContent,
+} from '@/utils/configFileSyntax'
 
 const props = defineProps({
   modelValue: { type: String, default: '' },
@@ -145,7 +152,7 @@ const props = defineProps({
     type: String,
     default: 'text',
     validator: (v) =>
-      ['text', 'json', 'yaml', 'properties', 'toml', 'xml', 'nginx', 'other'].includes(v),
+      ['text', 'json', 'yaml', 'properties', 'toml', 'xml', 'nginx', 'lua', 'other'].includes(v),
   },
   disabled: { type: Boolean, default: false },
   minHeight: { type: Number, default: 280 },
@@ -205,77 +212,14 @@ const syncEditorHeight = (text) => {
   editorHeight.value = computeEditorHeight(lines, fullscreen.value)
 }
 
-const FORMAT_LABELS = {
-  text: '文本',
-  json: 'JSON',
-  yaml: 'YAML',
-  properties: 'Properties',
-  toml: 'TOML',
-  xml: 'XML',
-  nginx: 'Nginx',
-  other: '文本',
-}
+const FORMAT_LABELS = CONFIG_FILE_FORMAT_LABELS
 
 const formatLabel = computed(() => {
-  const fmt = props.format === 'other' ? 'text' : props.format
+  const fmt = normalizeConfigFileFormat(props.format)
   return FORMAT_LABELS[fmt] || ''
 })
 
-const stripSecretPlaceholders = (text, asJsonString = false) =>
-  String(text || '').replace(
-    /\$\{secret:[^}]+\}/g,
-    asJsonString ? '"__SECRET__"' : '__SECRET__',
-  )
-
-const parseContent = (text) => {
-  const raw = String(text || '')
-  const fmt = props.format === 'other' ? 'text' : props.format
-
-  if (!raw.trim()) {
-    if (fmt === 'text') return
-    throw new Error(`${FORMAT_LABELS[fmt] || '内容'}不能为空`)
-  }
-
-  switch (fmt) {
-    case 'json':
-      JSON.parse(stripSecretPlaceholders(raw, true))
-      return
-    case 'yaml': {
-      const docs = loadAll(stripSecretPlaceholders(raw))
-      if (!docs.length || docs.every((d) => d == null)) {
-        throw new Error('YAML 解析结果为空')
-      }
-      return
-    }
-    case 'toml':
-      parseToml(stripSecretPlaceholders(raw))
-      return
-    case 'xml': {
-      const doc = new DOMParser().parseFromString(stripSecretPlaceholders(raw), 'application/xml')
-      const parseError = doc.querySelector('parsererror')
-      if (parseError) {
-        throw new Error(parseError.textContent?.trim() || 'XML 语法错误')
-      }
-      return
-    }
-    case 'properties': {
-      const lines = raw.split(/\r?\n/)
-      for (let i = 0; i < lines.length; i += 1) {
-        const line = lines[i].trim()
-        if (!line || line.startsWith('#') || line.startsWith('!')) continue
-        if (!/^[^=:#\s][^=:]*\s*[:=]\s*.+$/.test(line)) {
-          throw new Error(`第 ${i + 1} 行不符合 key=value 格式`)
-        }
-      }
-      return
-    }
-    case 'nginx':
-      validateNginxConfig(stripSecretPlaceholders(raw))
-      return
-    default:
-      return
-  }
-}
+const parseContent = (text) => parseConfigFileContent(props.format, text)
 
 const validateContent = (text) => {
   try {
@@ -290,25 +234,20 @@ const validateContent = (text) => {
   }
 }
 
-const locateLintRange = (editorView, err) => {
-  const lineNo = Number(err?.mark?.line ?? err?.lineNumber ?? err?.line)
-  if (Number.isFinite(lineNo) && lineNo >= 0) {
-    const lineInfo = editorView.state.doc.line(
-      Math.min(lineNo + 1, editorView.state.doc.lines),
-    )
-    const col = Math.max(0, Number(err?.mark?.column ?? err?.column) || 0)
-    const from = Math.min(lineInfo.from + col, lineInfo.to)
-    return { from, to: Math.min(from + 1, lineInfo.to) || from }
-  }
-  return { from: 0, to: 1 }
-}
+const locateLintRange = locateConfigLintRange
 
 const contentLinter = linter((editorView) => {
-  const text = editorView.state.doc.toString()
-  const fmt = props.format === 'other' ? 'text' : props.format
+  // 必须校验**真实内容**（`splitRealContent` 去掉补位空行 ✓），不能拿补位后的整篇 ✗：
+  // 编辑器会把不足 minLines 的内容补成空行（见 splitRealContent ✓），
+  // 拿补位后的文本去校验，行号会被**虚增** ✗，且"文件结尾"类错误（如 Lua 缺少 `end`、
+  // nginx 大括号未闭合）会落到**空补位行**上 ⇒ 只能画出一个点、画不出波浪线 ✗
+  // （真实踩到：输入 2 行 Lua，报错却指向第 13 行 ✓）。
+  // 偏移量不受影响：补位只在**末尾**追加 ✓，诊断范围都落在真实内容内 ✓。
+  const text = splitRealContent(editorView.state.doc.toString()).real
+  const fmt = normalizeConfigFileFormat(props.format)
   if (fmt === 'text') return []
   try {
-    parseContent(text)
+    parseConfigFileContent(fmt, text)
     return []
   } catch (e) {
     const { from, to } = locateLintRange(editorView, e)
@@ -322,7 +261,7 @@ const contentLinter = linter((editorView) => {
 })
 
 const languageExtension = () => {
-  switch (props.format) {
+  switch (normalizeConfigFileFormat(props.format)) {
     case 'json':
       return json()
     case 'yaml':
@@ -335,13 +274,15 @@ const languageExtension = () => {
       return StreamLanguage.define(properties)
     case 'nginx':
       return StreamLanguage.define(nginx)
+    case 'lua':
+      return StreamLanguage.define(lua)
     default:
       return []
   }
 }
 
 const lintExtensions = () => {
-  const fmt = props.format === 'other' ? 'text' : props.format
+  const fmt = normalizeConfigFileFormat(props.format)
   if (fmt === 'text') return []
   return [contentLinter]
 }

@@ -1,5 +1,26 @@
 /** 挂载路径目录树（UX 提示，非真实文件系统） */
 
+// Lua 的真实落点就是 **OpenResty/APISIX 的插件与 lualib 目录** ✓
+// （平台自己下发的 shipdeck-admit.lua / shipdeck-dye.lua 就在 `/usr/local/apisix/apisix/plugins` ✓）。
+const LUA_MOUNT_TREE = [
+  {
+    title: '/usr/local/apisix/apisix/plugins',
+    key: '/usr/local/apisix/apisix/plugins',
+    children: [
+      { title: 'shipdeck-admit.lua', key: '/usr/local/apisix/apisix/plugins/shipdeck-admit.lua', isLeaf: true },
+      { title: 'shipdeck-dye.lua', key: '/usr/local/apisix/apisix/plugins/shipdeck-dye.lua', isLeaf: true },
+      { title: 'my-plugin.lua', key: '/usr/local/apisix/apisix/plugins/my-plugin.lua', isLeaf: true },
+    ],
+  },
+  {
+    title: '/usr/local/openresty/lualib',
+    key: '/usr/local/openresty/lualib',
+    children: [
+      { title: 'my_lib.lua', key: '/usr/local/openresty/lualib/my_lib.lua', isLeaf: true },
+    ],
+  },
+]
+
 const NGINX_MOUNT_TREE = [
   {
     title: '/etc/nginx',
@@ -59,19 +80,28 @@ const DEFAULT_MOUNT_TREE = [
 ]
 
 export function getMountPathTree(format) {
-  if (String(format || '') === 'nginx') return NGINX_MOUNT_TREE
+  const fmt = String(format || '')
+  if (fmt === 'nginx') return NGINX_MOUNT_TREE
+  if (fmt === 'lua') return LUA_MOUNT_TREE
   return DEFAULT_MOUNT_TREE
 }
 
 /** @param {string} format */
 export function getMountPathPresets(format) {
-  if (String(format || '') === 'nginx') {
+  const fmt = String(format || '')
+  if (fmt === 'nginx') {
     return [
       { label: '主配置', value: '/etc/nginx/nginx.conf' },
       { label: 'MIME 类型', value: '/etc/nginx/mime.types' },
       { label: '默认站点', value: '/etc/nginx/conf.d/default.conf' },
       { label: '上游定义', value: '/etc/nginx/conf.d/upstream.conf' },
       { label: 'SSL 参数', value: '/etc/nginx/snippets/ssl.conf' },
+    ]
+  }
+  if (fmt === 'lua') {
+    return [
+      { label: 'APISIX 插件', value: '/usr/local/apisix/apisix/plugins/my-plugin.lua' },
+      { label: 'OpenResty 工具库', value: '/usr/local/openresty/lualib/my_lib.lua' },
     ]
   }
   return [

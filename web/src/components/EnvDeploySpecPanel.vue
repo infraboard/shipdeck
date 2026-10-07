@@ -278,7 +278,12 @@
         <h3 class="ds-wizard-title">正在统一导入</h3>
         <p class="ds-wizard-desc">{{ progressText }}</p>
       </div>
-      <a-progress :percent="progressPercent" :status="progressStatus" />
+      <!-- Arco 2.58 起 percent 为 0~1 比例，勿传 0~100；文本取整避免长小数 -->
+      <a-progress :percent="progressRatio" :status="progressStatus">
+        <template #text="{ percent }">
+          {{ Math.round((percent || 0) * 100) }}%
+        </template>
+      </a-progress>
       <ul class="ds-progress-log">
         <li v-for="(line, idx) in progressLog" :key="idx" :class="line.ok === false ? 'is-err' : ''">
           {{ line.text }}
@@ -419,7 +424,8 @@ const setProfileDefault = (row) => {
   }
 }
 
-const progressPercent = ref(0)
+/** 导入进度，0~1 比例（与 Arco 2.58 progress percent 语义一致） */
+const progressRatio = ref(0)
 const progressStatus = ref('normal')
 const progressText = ref('')
 const progressLog = ref([])
@@ -658,7 +664,7 @@ const confirmImport = async () => {
   defaultByProfile.value = nextDefaults
   view.value = 'progress'
   progressDone.value = false
-  progressPercent.value = 0
+  progressRatio.value = 0
   progressStatus.value = 'normal'
   progressLog.value = []
   progressText.value = `准备统一导入四类共 ${rows.length} 条…`
@@ -693,7 +699,7 @@ const confirmImport = async () => {
       })
       progressStatus.value = 'warning'
     }
-    progressPercent.value = Math.round(((i + 1) / rows.length) * 100)
+    progressRatio.value = (i + 1) / rows.length
   }
   progressDone.value = true
   progressText.value =

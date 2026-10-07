@@ -37,6 +37,7 @@ func MenuCatalog() []*MenuSystem {
 			Menus: []*MenuNode{
 				{Key: "ResourceSearch", Title: "资源检索", Icon: "IconSearch", Perm: "ui.cmdb:resource"},
 				{Key: "EnvManage", Title: "环境管理", Icon: "IconLocation", Perm: "ui.cmdb:env"},
+				{Key: "FacilityList", Title: "公共设施", Icon: "IconCommon", Perm: "ui.cmdb:facility"},
 				{Key: "DomainZoneList", Title: "域名管理", Icon: "IconLink", Perm: "ui.cmdb:domain"},
 				{Key: "GatewayList", Title: "网关管理", Icon: "IconCloud", Perm: "ui.mdeploy:gateway"},
 			},

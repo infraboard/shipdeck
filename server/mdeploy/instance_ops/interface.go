@@ -61,7 +61,7 @@ func (r *ListUnitActionsRequest) Validate() error { return validator.Validate(r)
 
 type ListInstanceActionsRequest struct {
 	ServiceInstanceId string `json:"service_instance_id" validate:"required" description:"service instance Id"`
-	Namespace           string `json:"namespace" description:"所属空间 code"`
+	Namespace         string `json:"namespace" description:"所属空间 code"`
 }
 
 func (r *ListInstanceActionsRequest) Validate() error { return validator.Validate(r) }
@@ -123,12 +123,12 @@ type OpenInstanceLogsRequest struct {
 func (r *OpenInstanceLogsRequest) Validate() error { return validator.Validate(r) }
 
 type ExecInstanceRequest struct {
-	ServiceInstanceId string                            `json:"service_instance_id" validate:"required" description:"service instance Id"`
-	Namespace         string                            `json:"namespace" description:"所属空间 code"`
-	Stdin             io.Reader                         `json:"-"`
-	Stdout            io.Writer                         `json:"-"`
-	Stderr            io.Writer                         `json:"-"`
-	SizeQueue         remotecommand.TerminalSizeQueue   `json:"-"`
+	ServiceInstanceId string                          `json:"service_instance_id" validate:"required" description:"service instance Id"`
+	Namespace         string                          `json:"namespace" description:"所属空间 code"`
+	Stdin             io.Reader                       `json:"-"`
+	Stdout            io.Writer                       `json:"-"`
+	Stderr            io.Writer                       `json:"-"`
+	SizeQueue         remotecommand.TerminalSizeQueue `json:"-"`
 }
 
 func (r *ExecInstanceRequest) Validate() error { return validator.Validate(r) }

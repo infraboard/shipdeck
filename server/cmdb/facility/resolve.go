@@ -34,13 +34,7 @@ func loadFacilityCredential(ctx context.Context, f *Facility) (endpoint string, 
 		return "", nil, nil
 	}
 	endpoint = EffectiveAPIEndpoint(f)
-	sid := strings.TrimSpace(f.CredentialSecretId)
-	if sid == "" {
-		return endpoint, nil, nil
-	}
-	req := secret.NewGetSecretForResourceRequest(sid, secret.RESOURCE_FACILITY, f.Id, f.Name)
-	req.ExpectedDomain = secret.DOMAIN_OPS
-	sec, err := secret.GetService().GetSecretForResource(ctx, req)
+	sec, err := loadFacilitySecret(ctx, f)
 	if err != nil {
 		return endpoint, nil, err
 	}
@@ -48,6 +42,29 @@ func loadFacilityCredential(ctx context.Context, f *Facility) (endpoint string, 
 		return endpoint, nil, nil
 	}
 	return endpoint, []byte(sec.SecretValue), nil
+}
+
+// loadFacilitySecret 取设施凭证引用的 **Secret 全文** ✓（含 metadata ✓）。
+//
+// 为什么需要全文而不只是明文：设施现在直接引用**组件声明的密钥** ✓ ——
+// 对象存储这类"一对凭证"的组件，主值（secret_key）在 `secret_value`、
+// 另一半（access_key）在 `metadata` ✓（见 system_component 的 CredentialMetadata ✓）。
+// 只取 `secret_value` 会丢掉 access_key ⇒ S3 取不到凭证 ✗。
+func loadFacilitySecret(ctx context.Context, f *Facility) (*secret.Secret, error) {
+	if f == nil {
+		return nil, nil
+	}
+	sid := strings.TrimSpace(f.CredentialSecretId)
+	if sid == "" {
+		return nil, nil
+	}
+	req := secret.NewGetSecretForResourceRequest(sid, secret.RESOURCE_FACILITY, f.Id, f.Name)
+	req.ExpectedDomain = secret.DOMAIN_OPS
+	sec, err := secret.GetService().GetSecretForResource(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return sec, nil
 }
 
 // PickFacility 在环境内按 kind 挑选一套公共设施。

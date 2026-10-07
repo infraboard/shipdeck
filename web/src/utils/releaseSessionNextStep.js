@@ -276,7 +276,8 @@ function nextRequiredPhase(session) {
   const cur = String(session?.release_phase || '').trim().toLowerCase()
   const idx = phases.findIndex((item) => String(item).toLowerCase() === cur)
   if (idx >= 0 && idx + 1 < phases.length) return String(phases[idx + 1]).toLowerCase()
-  // 预发、灰度不是会话的结束。列表没写出下一步时，仍进入正式去发主版本。
+  // 预发、灰度都不是会话的结束：预发通过后进入灰度，灰度通过后进入正式。
+  // 正式阶段按蓝绿发布（新版本进空闲槽 → 全量切流并关闭旧槽），措辞与正式阶段引导保持一致。
   if (cur === 'pre' || cur === 'gray') return 'formal'
   return ''
 }
@@ -293,10 +294,13 @@ function rewritePhaseAdvance(guide, session) {
     out.primaryLabel = `完成${currentName}`
     out.title = `${currentName}完成，进入${nextName}`
     if (String(session?.release_phase || '').toLowerCase() === 'gray' && next === 'formal') {
-      out.title = '灰度完成，去部署主版本'
+      // 灰度的出口：明确"本阶段结束"，并把**正式阶段**怎么发讲清楚
+      // （这是"下一步会发什么"的提示，而不是本阶段的步骤）
+      out.title = '灰度完成，进入正式'
       out.primaryLabel = '完成灰度'
       out.description =
-        '白名单验证已经做完。主版本还没发。完成灰度后进入正式，把承接流量的槽升到本场版本。全部发完才关闭会话。'
+        '灰度的完成定义是「候选已验证」—— 本阶段到此结束，灰度不改全量流量。' +
+        '进入正式后按蓝绿方式发布（候选进空闲槽 → 切流 → 验证 → 全量 → 关闭旧槽，保留回滚窗口），具体步骤见「正式」阶段引导。'
     } else {
       out.description = `${currentName}结束后进入${nextName}。其他服务或这一步的必选验证没齐时，会话会停在${currentName}等待。`
     }
@@ -307,7 +311,7 @@ function rewritePhaseAdvance(guide, session) {
   return out
 }
 
-function resolveCommonDeployGuides({ session, actions, deploys, activeDeploys }) {
+function resolveCommonDeployGuides({ actions, deploys, activeDeploys }) {
   const failedDeploy = deploys.find((d) => d.status === 'failed')
   if (failedDeploy) {
     const diag = diagnoseDeployIssue(failedDeploy)
@@ -639,8 +643,21 @@ function resolveCanaryNextStep(ctx) {
   )
 }
 
-/** 蓝绿：对侧 +N → 自动权重 → 观察 → 主侧 -N；用户不手填切流% */
-const BLUE_GREEN_STEPS = ['对侧 +N', '观察（自动权重）', '缩主侧 -N', '确认验证', '发布成功']
+/**
+ * 正式阶段（蓝绿 A/B 槽）的步骤。
+ *
+ * 次序与语义（对照行业通行做法）：
+ *   1. 对侧 +N —— 新版本进**空闲槽**并扩容（旧槽仍在接流量 = 回滚窗口）
+ *   2. 观察（自动权重）—— 权重由平台自动推进，**不让用户手填切流百分比**
+ *   3. 缩主侧 -N —— 全量切到新版本；**缩到 0 就是关闭旧槽**（回收资源）
+ *   4. 确认验证 —— 新版本已承接全量且旧槽已关
+ *   5. 发布成功
+ *
+ * 为什么"关闭旧槽"不单列一步：它的动作就是"旧槽缩到 0"，
+ * 单列会造出一个**没有独立动作**的假步骤；后端已把它作为发布成功的前置条件强制
+ * （`session_phase_advance.go`：主侧仍有容量时不允许发布成功）。
+ */
+const BLUE_GREEN_STEPS = ['对侧 +N', '观察（自动权重）', '缩主侧 -N（旧槽关闭）', '确认验证', '发布成功']
 
 function resolveBlueGreenNextStep(ctx) {
   const { session, actions, deploys, hasSessionSuccess, extras } = ctx
@@ -872,45 +889,15 @@ function resolveBlueGreenNextStep(ctx) {
   )
 }
 
-const GRAY_STEPS_TRACK = [
-  '部署灰度候选',
-  '配置白名单',
-  '确认验证',
-  '部署主版本',
-  '切流量观察',
-  '主版本完成',
-  '发布成功',
-]
-
-function standardSlots(units) {
-  return (units || []).filter((unit) => {
-    if (!unit || unit._ephemeral) return false
-    const role = String(unit.slot_role || '').trim()
-    return role === 'slot_a' || role === 'slot_b'
-  })
-}
-
-function slotWeight(unit) {
-  const weight = Number(unit?.weight)
-  if (Number.isFinite(weight)) return Math.min(100, Math.max(0, Math.round(weight)))
-  return unit?.is_active ? 100 : 0
-}
-
-/** 灰度验证之后，主版本落在 slot_a，再把流量从 slot_b 切过来。 */
-function grayMainCutover(units, deploys) {
-  const slots = standardSlots(units)
-  const main = slots.find((unit) => unit.slot_role === 'slot_a') || null
-  const live = slots.find((unit) => unit.slot_role === 'slot_b') || null
-  const mainOnTarget = Boolean(main) && (unitHasTarget(main) || hasDeploySuccessOn(deploys, main.id))
-  const mainWeight = main ? slotWeight(main) : 0
-  return {
-    main,
-    live,
-    mainOnTarget,
-    mainWeight,
-    done: Boolean(main && mainOnTarget && mainWeight >= 100),
-  }
-}
+// 灰度阶段的步骤**只包含灰度自己的事**。
+//
+// 灰度的完成定义（DoD）是"候选已验证"：它验证的是"这个候选能不能发"，
+// 本身**不改全量流量**。部署新版本槽 / 切流量 / 关闭旧槽都属于**正式阶段**
+// （见 BLUE_GREEN_STEPS），不属于灰度。
+//
+// 真实缺陷：这里曾混入「部署主版本 / 切流量观察 / 主版本完成 / 发布成功」，
+// 于是灰度阶段的引导里出现了正式阶段的操作，用户直接在界面上指出。
+const GRAY_STEPS_TRACK = ['部署灰度候选', '配置白名单', '确认验证', '灰度完成']
 
 function resolveGrayNextStep(ctx) {
   const { session, actions, deploys, hasSessionSuccess, extras } = ctx
@@ -972,60 +959,19 @@ function resolveGrayNextStep(ctx) {
   }
 
   if (phase === 'gray' && grayVerified) {
-    const cut = grayMainCutover(units, deploys)
-    if (cut.main && !cut.mainOnTarget) {
-      const liveName = unitLabel(cut.live, '当前接流槽')
-      return withExitOptions(
-        withSteps(
-          {
-            type: 'info',
-            title: '第 4 步：部署主版本',
-            description: `灰度验证已经做完。把本场版本部署到主版本槽「${unitLabel(cut.main, 'slot_a')}」。当前接流的「${liveName}」先保持旧版本。部署完成后切流量并观察，直到新版本承接全部流量，再标发布成功。`,
-            primaryLabel: '部署主版本',
-            primaryAction: 'redeploy_unit',
-            unitId: cut.main.id,
-            secondaryLabel: '查看部署单元',
-            secondaryAction: 'tab_units',
-          },
-          steps,
-          3,
-        ),
-      )
-    }
-    if (cut.main && cut.mainOnTarget && !cut.done) {
-      const liveName = unitLabel(cut.live, '当前接流槽')
-      return withExitOptions(
-        withSteps(
-          {
-            type: 'info',
-            title: '第 5 步：切流量观察',
-            description: `主版本槽「${unitLabel(cut.main, 'slot_a')}」已是本场版本，当前流量 ${cut.mainWeight}%。把「${liveName}」上的流量逐步切过来，每一档先看错误率和延迟。新版本承接全部流量后，主版本发布才算完成，然后才能发布成功。`,
-            primaryLabel: '切流量观察',
-            primaryAction: 'promote_weight',
-            secondaryLabel: '查看部署单元',
-            secondaryAction: 'tab_units',
-          },
-          steps,
-          4,
-        ),
-      )
-    }
-    if (cut.done) {
-      const guide = completeGuide(session, {
-        steps,
-        currentStep: 6,
-        title: '主版本已承接全部流量',
-        description: '新版本已经承接全部流量，主版本发布完成。可以标发布成功，结束这场会话。',
-      })
-      guide.finishRelease = true
-      return guide
-    }
+    // 灰度的完成定义（DoD）=「候选已验证」⇒ **本阶段到此结束**。
+    //
+    // 部署新版本槽 / 切流量 / 关闭旧槽属于**正式阶段**（见 resolveBlueGreenNextStep）。
+    // 这段曾经在这里实现了"灰度验证完 → 部署主版本 → 切流量 → 发布成功"，
+    // 于是灰度阶段的引导里出现了正式阶段的操作（用户直接在界面上指出）。
+    // 阶段边界必须由这里有明确出口：灰度的产出是"候选可信"这个结论，不是把主版本发上去。
     return completeGuide(session, {
       steps,
       currentStep: 3,
-      title: '灰度第 4 步：部署主版本',
+      title: '灰度完成，进入正式',
       description:
-        '灰度验证已完成。主版本还没发。完成灰度后，在这一场会话里把承接流量的槽升到本场版本，切流量观察，全部切完才关闭。',
+        '灰度的完成定义是「候选已验证」—— 本阶段到此结束，灰度不改全量流量。' +
+        '正式发布按蓝绿（候选进空闲槽 → 切流 → 验证 → 全量 → 关闭旧槽，保留回滚窗口）在「正式」阶段进行，具体步骤见该阶段引导。',
     })
   }
 
@@ -1054,7 +1000,7 @@ function resolveGrayNextStep(ctx) {
           type: 'info',
           title: '灰度第 3 步：确认验证',
           description:
-            `白名单已生效。临时槽「${entryTestLabel(ENTRY_TEST_GRAY)}」带同一个头能进候选后，点「确认验证」。确认之后完成灰度，同一场会话进入正式去部署主版本。这一步不切主流量，也不关闭会话。`,
+            `白名单已生效。临时槽「${entryTestLabel(ENTRY_TEST_GRAY)}」带同一个头能进候选后，点「确认验证」。确认之后灰度即完成、本阶段结束（正式发布按蓝绿在「正式」阶段进行）。这一步不切主流量，也不关闭会话。`,
           primaryLabel: '确认验证',
           primaryAction: 'ack_verify',
           secondaryLabel: '查看部署记录',
@@ -1093,7 +1039,9 @@ function resolveGrayNextStep(ctx) {
       {
         type: 'info',
         title: '灰度阶段进行中',
-        description: '步骤：部署灰度候选 → 白名单 → 确认验证 → 完成灰度，去部署主版本。全部发完才关闭会话。',
+        description:
+          '本阶段步骤：部署灰度候选 → 白名单 → 确认验证 → 灰度完成。' +
+          '灰度只验证候选、不改全量流量；正式发布（蓝绿）在「正式」阶段进行。',
         primaryLabel: '查看部署单元',
         primaryAction: 'tab_units',
       },

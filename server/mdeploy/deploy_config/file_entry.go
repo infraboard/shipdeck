@@ -11,6 +11,15 @@ type FileEntry struct {
 	MountPath string `json:"mount_path" description:"挂载路径"`
 	FileMode  string `json:"file_mode" description:"文件模式"`
 	Content   string `json:"content" description:"正文内容"`
+	// AsEnv 非空表示这条内容**不作为文件挂载**，而是注入成同名环境变量。
+	//
+	// 用途：绝大多数现成组件（MinIO / Vault / 数据库 / Redis）只认环境变量传配置，
+	// "只能挂文件"会把它们挡在门外；写进 args 又等于明文进 Deployment。
+	// 落地时走 valueFrom.secretKeyRef/configMapKeyRef，凭证不出现在 Pod spec 里。
+	AsEnv string `json:"as_env,omitempty" description:"作为环境变量下发（非空时不做文件挂载）"`
+	// Secret 标记该文件内容敏感：下发时走 Secret 而不是 ConfigMap。
+	// 例如网关的 config.yaml 里含 admin_key —— 放 ConfigMap 等于明文暴露。
+	Secret bool `json:"secret,omitempty" description:"内容敏感，走 Secret 下发"`
 }
 
 func (e *FileEntry) Normalize() {
@@ -19,6 +28,11 @@ func (e *FileEntry) Normalize() {
 	}
 	e.MountPath = strings.TrimSpace(e.MountPath)
 	e.FileMode = normalizeFileMode(e.FileMode)
+	e.AsEnv = strings.TrimSpace(e.AsEnv)
+	// 只声明了环境变量名时自动补合成路径：调用方不必知道这个约定
+	if e.AsEnv != "" && e.MountPath == "" {
+		e.MountPath = EnvEntryPath(e.AsEnv)
+	}
 }
 
 func validateFileEntries(format FILE_FORMAT, entries []FileEntry) error {
@@ -45,6 +59,11 @@ func validateFileEntries(format FILE_FORMAT, entries []FileEntry) error {
 		if format == FILE_FORMAT_NGINX {
 			if err := ValidateNginxConfig(entries[i].Content); err != nil {
 				return exception.NewBadRequest("file_entries[%d] nginx syntax: %s", i, err)
+			}
+		}
+		if format == FILE_FORMAT_LUA {
+			if err := ValidateLuaConfig(entries[i].Content); err != nil {
+				return exception.NewBadRequest("file_entries[%d] lua syntax: %s", i, err)
 			}
 		}
 	}
@@ -89,7 +108,8 @@ func indexFileEntriesByPath(c BlockContentSnapshot) map[string]FileEntry {
 func fileEntryEqual(a, b FileEntry) bool {
 	a.Normalize()
 	b.Normalize()
-	return a.MountPath == b.MountPath && a.FileMode == b.FileMode && a.Content == b.Content
+	return a.MountPath == b.MountPath && a.FileMode == b.FileMode &&
+		a.Content == b.Content && a.AsEnv == b.AsEnv
 }
 
 // DiffFileEntrySnapshots 对比两版文件块内容（按挂载路径）
@@ -189,4 +209,29 @@ func SnapshotFileEntryMeta(c BlockContentSnapshot) (count int, paths []string) {
 		}
 	}
 	return count, paths
+}
+
+// EnvEntryPathPrefix 环境变量型配置条目的**合成路径前缀**。
+//
+// 为什么用合成路径：配置子系统的键、版本 diff、内容摘要全都建立在"挂载路径"之上。
+// 与其为环境变量再造一套并行的键体系（会牵动合并/预览/摘要多处），
+// 不如约定一个不会被真正挂载的路径前缀 —— 一处定义、一处解析、有测试兜底。
+const EnvEntryPathPrefix = "/env/"
+
+// EnvEntryPath 生成环境变量条目的合成路径。
+func EnvEntryPath(envName string) string {
+	return EnvEntryPathPrefix + strings.TrimSpace(envName)
+}
+
+// ParseEnvEntryPath 解析合成路径；不是环境变量条目时返回 ("", false)。
+func ParseEnvEntryPath(path string) (string, bool) {
+	p := strings.TrimSpace(path)
+	if !strings.HasPrefix(p, EnvEntryPathPrefix) {
+		return "", false
+	}
+	name := strings.TrimSpace(strings.TrimPrefix(p, EnvEntryPathPrefix))
+	if name == "" {
+		return "", false
+	}
+	return name, true
 }

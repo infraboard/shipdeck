@@ -31,6 +31,15 @@ func (h *ReleaseSessionRestfulApiHandler) Init() error {
 	tags := []string{"发布会话"}
 	ws := gorestful.ObjectRouter(h)
 
+	ws.Route(ws.GET("/{id}/gray_link").To(h.InspectGrayLink).
+		Doc("灰度链路诊断").
+		Notes("只读：返回灰度链路是否可测、阻塞项与排障提示。判据与「确认验证」一致；"+
+			"并区分「数据面已生效」与「平台侧已确认」两件事。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseRead)).
+		Metadata(middleware.OpenAPI(true)))
+
 	ws.Route(ws.GET("/catalog").To(h.GetReleaseSessionCatalog).
 		Doc("发布会话字典").
 		Notes("发布会话字典。无筛选参数；返回枚举/选项供前端与集成方使用。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").

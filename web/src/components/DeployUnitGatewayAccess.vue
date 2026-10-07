@@ -11,6 +11,15 @@
       >
         {{ accessUrl }}
       </a>
+      <a-button
+        v-if="accessUrl"
+        size="mini"
+        type="text"
+        title="复制入口地址"
+        @click="copyAccessUrl"
+      >
+        <template #icon><icon-copy /></template>
+      </a-button>
       <span v-else-if="accessNotApplicable || slotProbe" class="is-muted">{{ slotProbe ? '还没有独立入口' : '无公网入口' }}</span>
       <a
         v-else-if="accessNeedsGateway"
@@ -205,6 +214,7 @@ import {
   entryTestUrlExtra,
   envTypeOf,
 } from '@/utils/entryTest'
+import { IconCopy } from '@arco-design/web-vue/es/icon'
 
 const props = defineProps({
   unit: { type: Object, default: null },
@@ -541,6 +551,18 @@ const goAddGateway = () => {
     name: 'GatewayCreate',
     query: envId ? { environment_id: envId } : {},
   })
+}
+
+// 复制入口地址：灰度/预发验证要把它带进 curl、工单或聊天 ✓
+async function copyAccessUrl() {
+  const url = String(accessUrl.value || '')
+  if (!url) return
+  try {
+    await navigator.clipboard.writeText(url)
+    Message.success('已复制入口地址')
+  } catch (e) {
+    Message.error('复制失败：' + (e?.message || '浏览器未授权剪贴板'))
+  }
 }
 </script>
 

@@ -72,7 +72,7 @@ func (s *agentHTTPStub) RepairOccupancy(context.Context, string) (*agent.RepairO
 func (s *agentHTTPStub) RepairOccupancyAll(context.Context) ([]*agent.RepairOccupancyResult, error) {
 	return nil, nil
 }
-func (s *agentHTTPStub) DrainAgent(context.Context, string, bool) error { return nil }
+func (s *agentHTTPStub) DrainAgent(context.Context, string, bool) error    { return nil }
 func (s *agentHTTPStub) WorkspaceGC(context.Context, string, string) error { return nil }
 func (s *agentHTTPStub) CachePrune(context.Context, *agent.CachePruneRequest) error {
 	return nil

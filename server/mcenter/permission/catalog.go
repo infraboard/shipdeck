@@ -197,7 +197,7 @@ func BuiltinRolePermissions() map[string][]string {
 			PermMcenterProfileRead, PermMcenterProfileWrite,
 			PermMcenterTokenCredentialManage, PermMcenterFavoriteManage,
 			PermMcenterAccessRequestCreate, PermUIAuthzMe,
-			PermCmdbEnvRead, PermCmdbResourceRead, PermCmdbDomainRead,
+			PermCmdbEnvRead, PermCmdbFacilityRead, PermCmdbResourceRead, PermCmdbDomainRead,
 		},
 
 		// 全局平台运维：仅平台面（cmdb/agent/sysconfig）

@@ -8,35 +8,14 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/util/intstr"
+	"k8s.io/apimachinery/pkg/labels"
 )
 
-// ApplyDeploymentOptions K8s Deployment 直驱参数。
-type ApplyDeploymentOptions struct {
-	Namespace      string
-	Name           string
-	Image          string
-	ContainerName  string
-	Replicas       *int32
-	StrategyType   appsv1.DeploymentStrategyType
-	MaxUnavailable *string
-	MaxSurge       *string
-	ExtraEnv       map[string]string
-}
-
-// DeploymentRolloutStatus 滚动/重建进度。
-type DeploymentRolloutStatus struct {
-	DesiredReplicas   int32
-	ReadyReplicas     int32
-	UpdatedReplicas   int32
-	AvailableReplicas int32
-	Complete          bool
-	Failed            bool
-	Message           string
-}
-
 // ApplyDeploymentRollout 更新镜像/副本/策略（由 K8s 控制器完成滚动或重建）。
-func (c *Client) ApplyDeploymentRollout(ctx context.Context, opts ApplyDeploymentOptions) error {
+//
+// 补丁实现与创建/清单路径**共用** applyDeploymentSpec（一处实现）：
+// 本函数只负责"从集群读回基准对象 + 写回"，不再自己抄一份镜像/策略规则。
+func (c *Client) ApplyDeploymentRollout(ctx context.Context, opts DeploymentApplyOptions) error {
 	if c == nil || c.client == nil {
 		return fmt.Errorf("kubernetes client is nil")
 	}
@@ -58,12 +37,10 @@ func (c *Client) ApplyDeploymentRollout(ctx context.Context, opts ApplyDeploymen
 		return fmt.Errorf("get deployment %s/%s: %w", ns, name, err)
 	}
 
-	containerIdx := 0
 	if cn := strings.TrimSpace(opts.ContainerName); cn != "" {
 		found := false
 		for i := range dep.Spec.Template.Spec.Containers {
 			if dep.Spec.Template.Spec.Containers[i].Name == cn {
-				containerIdx = i
 				found = true
 				break
 			}
@@ -72,37 +49,32 @@ func (c *Client) ApplyDeploymentRollout(ctx context.Context, opts ApplyDeploymen
 			return fmt.Errorf("container %q not found in deployment %s/%s", cn, ns, name)
 		}
 	}
-	dep.Spec.Template.Spec.Containers[containerIdx].Image = image
-	mergeContainerEnv(&dep.Spec.Template.Spec.Containers[containerIdx], opts.ExtraEnv)
 
-	if opts.Replicas != nil {
-		dep.Spec.Replicas = opts.Replicas
-	}
-
-	strategyType := opts.StrategyType
-	if strategyType == "" {
-		strategyType = appsv1.RollingUpdateDeploymentStrategyType
-	}
-	dep.Spec.Strategy.Type = strategyType
-	if strategyType == appsv1.RollingUpdateDeploymentStrategyType {
-		if dep.Spec.Strategy.RollingUpdate == nil {
-			dep.Spec.Strategy.RollingUpdate = &appsv1.RollingUpdateDeployment{}
-		}
-		if opts.MaxUnavailable != nil && strings.TrimSpace(*opts.MaxUnavailable) != "" {
-			v := intstr.Parse(strings.TrimSpace(*opts.MaxUnavailable))
-			dep.Spec.Strategy.RollingUpdate.MaxUnavailable = &v
-		}
-		if opts.MaxSurge != nil && strings.TrimSpace(*opts.MaxSurge) != "" {
-			v := intstr.Parse(strings.TrimSpace(*opts.MaxSurge))
-			dep.Spec.Strategy.RollingUpdate.MaxSurge = &v
-		}
-	}
+	applyDeploymentSpec(dep, opts)
 
 	_, err = c.client.AppsV1().Deployments(ns).Update(ctx, dep, metav1.UpdateOptions{})
 	if err != nil {
 		return fmt.Errorf("update deployment %s/%s: %w", ns, name, err)
 	}
 	return nil
+}
+
+// DeploymentRolloutStatus 滚动/重建进度。
+type DeploymentRolloutStatus struct {
+	DesiredReplicas   int32
+	ReadyReplicas     int32
+	UpdatedReplicas   int32
+	AvailableReplicas int32
+	Complete          bool
+	Failed            bool
+	Message           string
+	// ImageSynced 运行中的 Pod 是否都已经是**期望镜像**。
+	//
+	// 为什么需要它：滚动更新期间，旧 Pod 仍然健康时 Deployment 的
+	// available/ready 都等于期望值，于是 Complete 为 true ——
+	// 但新版本可能连镜像都拉不下来（新 Pod ErrImagePull）。
+	// 只看 Complete 会把"升级失败、旧版本还在顶"判成"升级成功"（真实踩到）。
+	ImageSynced bool
 }
 
 // GetDeploymentRolloutStatus 读取 Deployment 滚动进度。
@@ -150,6 +122,12 @@ func (c *Client) GetDeploymentRolloutStatus(ctx context.Context, namespace, name
 	}
 
 	out.Complete = deploymentRolloutComplete(dep)
+	out.ImageSynced = deploymentImageSynced(ctx, c, dep)
+	if out.Complete && !out.ImageSynced {
+		// 关键区分：副本数够了，但跑的还是旧镜像 —— 对"升级"而言这不算成功
+		out.Message = "副本数已满足，但运行中的 Pod 尚未更新到期望镜像（滚动未完成）"
+		return out, nil
+	}
 	if out.Complete {
 		out.Message = "deployment rollout complete"
 	} else {
@@ -157,6 +135,51 @@ func (c *Client) GetDeploymentRolloutStatus(ctx context.Context, namespace, name
 			out.ReadyReplicas, out.DesiredReplicas, out.UpdatedReplicas)
 	}
 	return out, nil
+}
+
+// deploymentImageSynced 判断该 Deployment 的 Pod 是否都已使用期望镜像。
+//
+// 期望副本数 > 0 时，还必须**至少有一个** Pod 存在 —— 否则"刚创建、Pod 还没出现"
+// 会被误判为"已同步"（那正是"升级还没开始就被判成功"的窗口）。
+func deploymentImageSynced(ctx context.Context, c *Client, dep *appsv1.Deployment) bool {
+	if dep == nil || dep.Spec.Selector == nil || len(dep.Spec.Selector.MatchLabels) == 0 {
+		return false
+	}
+	if len(dep.Spec.Template.Spec.Containers) == 0 {
+		return false
+	}
+	pods, err := c.client.CoreV1().Pods(dep.Namespace).List(ctx, metav1.ListOptions{
+		LabelSelector: labels.SelectorFromSet(dep.Spec.Selector.MatchLabels).String(),
+	})
+	if err != nil {
+		// 查不到 Pod 时不武断认为同步（宁可多等一轮，也不要把失败当成功）
+		return false
+	}
+	want := map[string]string{}
+	for _, ctr := range dep.Spec.Template.Spec.Containers {
+		want[ctr.Name] = ctr.Image
+	}
+	desired := int32(1)
+	if dep.Spec.Replicas != nil {
+		desired = *dep.Spec.Replicas
+	}
+	alive := int32(0)
+	for i := range pods.Items {
+		pod := pods.Items[i]
+		if pod.DeletionTimestamp != nil {
+			continue
+		}
+		alive++
+		for _, ctr := range pod.Spec.Containers {
+			if image, ok := want[ctr.Name]; ok && image != ctr.Image {
+				return false
+			}
+		}
+	}
+	if desired > 0 && alive == 0 {
+		return false
+	}
+	return true
 }
 
 func deploymentRolloutComplete(dep *appsv1.Deployment) bool {

@@ -143,6 +143,6 @@ func (h *DeploySpecRestfulApiHandler) Init() error {
 }
 
 type DeploySpecSet struct {
-	Total int64                   `json:"total" description:"总数"`
+	Total int64                    `json:"total" description:"总数"`
 	Items []*deployspec.DeploySpec `json:"items" description:"列表项"`
 }

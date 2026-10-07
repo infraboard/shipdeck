@@ -11,19 +11,19 @@ func TestPlanRestoreServing_CanaryPromoteZero(t *testing.T) {
 	units := []*deployunit.DeployUnit{
 		{
 			CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{
-				LaneId:           "lane-api",
-				ReleaseShape:    deployunit.SHAPE_MULTI_SLOT,
-				SlotRole:        deployunit.SLOT_A,
-				CapacityClass:   deployunit.CAPACITY_STANDARD,
+				LaneId:              "lane-api",
+				ReleaseShape:        deployunit.SHAPE_MULTI_SLOT,
+				SlotRole:            deployunit.SLOT_A,
+				CapacityClass:       deployunit.CAPACITY_STANDARD,
 				IntendedSessionType: "canary",
 			},
 		},
 		{
 			CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{
-				LaneId:           "lane-api",
-				ReleaseShape:    deployunit.SHAPE_MULTI_SLOT,
-				SlotRole:        deployunit.SLOT_B,
-				CapacityClass:   deployunit.CAPACITY_STANDARD,
+				LaneId:              "lane-api",
+				ReleaseShape:        deployunit.SHAPE_MULTI_SLOT,
+				SlotRole:            deployunit.SLOT_B,
+				CapacityClass:       deployunit.CAPACITY_STANDARD,
 				IntendedSessionType: "canary",
 			},
 		},
@@ -38,18 +38,18 @@ func TestPlanRestoreServing_GrayMultiSlotSwitch(t *testing.T) {
 	units := []*deployunit.DeployUnit{
 		{
 			CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{
-				LaneId:         "lane-pay",
-				ReleaseShape:   deployunit.SHAPE_MULTI_SLOT,
-				SlotRole:       deployunit.SLOT_A,
-				CapacityClass:  deployunit.CAPACITY_STANDARD,
+				LaneId:        "lane-pay",
+				ReleaseShape:  deployunit.SHAPE_MULTI_SLOT,
+				SlotRole:      deployunit.SLOT_A,
+				CapacityClass: deployunit.CAPACITY_STANDARD,
 			},
 		},
 		{
 			CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{
-				LaneId:         "lane-pay",
-				ReleaseShape:   deployunit.SHAPE_MULTI_SLOT,
-				SlotRole:       deployunit.SLOT_B,
-				CapacityClass:  deployunit.CAPACITY_STANDARD,
+				LaneId:        "lane-pay",
+				ReleaseShape:  deployunit.SHAPE_MULTI_SLOT,
+				SlotRole:      deployunit.SLOT_B,
+				CapacityClass: deployunit.CAPACITY_STANDARD,
 			},
 		},
 	}
@@ -63,14 +63,14 @@ func TestPlanRestoreServing_BlueGreenSwitch(t *testing.T) {
 	units := []*deployunit.DeployUnit{
 		{
 			CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{
-				LaneId:        "lane-order",
+				LaneId:       "lane-order",
 				ReleaseShape: deployunit.SHAPE_BLUE_GREEN,
 				SlotRole:     deployunit.SLOT_BLUE,
 			},
 		},
 		{
 			CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{
-				LaneId:        "lane-order",
+				LaneId:       "lane-order",
 				ReleaseShape: deployunit.SHAPE_BLUE_GREEN,
 				SlotRole:     deployunit.SLOT_GREEN,
 			},

@@ -34,8 +34,8 @@ type CreateDeploySpecRequest struct {
 	CreateDeploySpecSpec
 }
 
-func (r *CreateDeploySpecRequest) Validate() error  { return r.CreateDeploySpecSpec.Validate() }
-func (r *CreateDeploySpecRequest) Normalize()        { r.CreateDeploySpecSpec.Normalize() }
+func (r *CreateDeploySpecRequest) Validate() error { return r.CreateDeploySpecSpec.Validate() }
+func (r *CreateDeploySpecRequest) Normalize()      { r.CreateDeploySpecSpec.Normalize() }
 
 type UpdateDeploySpecRequest struct {
 	SpecId string `json:"spec_id" description:"spec Id"`

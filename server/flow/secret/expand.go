@@ -32,6 +32,41 @@ type ExpandParamMapRequest struct {
 	AllowCrossDomain bool
 }
 
+// ResolveFieldValue 取密钥实例上某个引用字段的值（`value` / `metadata.<key>`）—— **唯一实现** ✓。
+//
+// 为什么必须收口到一处（真实缺口 ✓）：同一段"按字段取值"的逻辑一度在
+// `ExpandParamMap`（Job 入参）与 `deploy_config.resolveSecretPlaceholder`（配置文件）
+// 各写一份 ✗ ⇒ 规则/报错文案会各自漂移，第三个消费方（主机落点）只能再抄一遍 ✗。
+// 现在三处都走这里 ✓（引用语法 `${secret:name[.metadata.key]}` 本身在 ref.go ✓）。
+func ResolveFieldValue(sec *Secret, secretName, field string) (string, error) {
+	name := strings.TrimSpace(secretName)
+	if sec == nil {
+		return "", exception.NewBadRequest("Secret %s 不存在", name)
+	}
+	f := strings.TrimSpace(field)
+	if f == "" || f == "value" {
+		v := strings.TrimSpace(sec.SecretValue)
+		if v == "" || v == MaskedValue {
+			return "", exception.NewBadRequest("Secret %s 密钥值为空", name)
+		}
+		return v, nil
+	}
+	if strings.HasPrefix(f, "metadata.") {
+		key := strings.TrimPrefix(f, "metadata.")
+		if key == "" {
+			return "", exception.NewBadRequest("Secret %s metadata key 不能为空", name)
+		}
+		if sec.MetaData == nil {
+			return "", exception.NewBadRequest("Secret %s 无 metadata.%s", name, key)
+		}
+		if v, ok := sec.MetaData[key]; ok && strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v), nil
+		}
+		return "", exception.NewBadRequest("Secret %s 无 metadata.%s", name, key)
+	}
+	return "", exception.NewBadRequest("不支持的密钥字段 %q（只支持 value / metadata.<key>）", f)
+}
+
 // ExpandParamMap 将 params 中的标准/旧方言 Secret 引用替换为明文。
 // 不修改入参 map；无引用时返回浅拷贝。
 func ExpandParamMap(ctx context.Context, req *ExpandParamMapRequest) (map[string]string, error) {
@@ -66,7 +101,6 @@ func ExpandParamMap(ctx context.Context, req *ExpandParamMapRequest) (map[string
 			return "", fmt.Errorf("empty secret name")
 		}
 		secretName := strings.TrimSpace(ref.Name)
-		field := ref.FieldPath()
 		sec, ok := cache[secretName]
 		if !ok {
 			loaded, err := svc.GetSecretForResourceByName(ctx, &GetSecretForResourceByNameRequest{
@@ -86,25 +120,7 @@ func ExpandParamMap(ctx context.Context, req *ExpandParamMapRequest) (map[string
 			sec = loaded
 			cache[secretName] = sec
 		}
-		if field == "value" {
-			v := strings.TrimSpace(sec.SecretValue)
-			if v == "" || v == MaskedValue {
-				return "", exception.NewBadRequest("Secret %s 密钥值为空", secretName)
-			}
-			return v, nil
-		}
-		if strings.HasPrefix(field, "metadata.") {
-			key := strings.TrimPrefix(field, "metadata.")
-			if sec.MetaData == nil {
-				return "", exception.NewBadRequest("Secret %s 无元数据 %s", secretName, key)
-			}
-			v := strings.TrimSpace(sec.MetaData[key])
-			if v == "" {
-				return "", exception.NewBadRequest("Secret %s 元数据 %s 为空或不存在", secretName, key)
-			}
-			return v, nil
-		}
-		return "", fmt.Errorf("unsupported secret field %q", field)
+		return ResolveFieldValue(sec, secretName, ref.FieldPath())
 	}
 
 	for k, raw := range req.Params {

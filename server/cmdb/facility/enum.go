@@ -26,7 +26,13 @@ const (
 	KIND_DATABASE KIND = "database"
 	KIND_CACHE    KIND = "cache"
 	KIND_MQ       KIND = "mq"
-	KIND_OTHER    KIND = "other"
+	// KIND_AGENT 集群内任务执行者（每环境一个，由系统组件安装自动登记）。
+	//
+	// 它**不是**手工登记的普通设施：地址由组件安装推导（集群内 Service），
+	// 凭证直接引用组件声明的密钥（见 system_component.CredentialSecretName ✓），
+	// 平台也**无需入向到达它**（agent 主动外拨回连 ✓）⇒ 不参与探活。
+	KIND_AGENT KIND = "agent"
+	KIND_OTHER KIND = "other"
 )
 
 // STATUS 设施自身可用性（≠ 环境生命周期）

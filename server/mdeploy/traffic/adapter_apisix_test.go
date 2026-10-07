@@ -436,8 +436,12 @@ func TestSelectReleaseTagSlotLeavesServingWhenUnreachable(t *testing.T) {
 	if err := ad.SelectReleaseTagSlot(context.Background(), route, "rel-1"); err == nil {
 		t.Fatal("unreachable slot should stay on the current line")
 	}
-	if _, err := fake.GetRoute(context.Background(), "lane-1--gray"); !apisix.IsNotFound(err) {
-		t.Fatalf("gray route should not stay, err=%v", err)
+	// 语义变更（阶段 22 ✓，刻意为之）：**无法判定/不可达时不再删除已有灰度路由** ✗→✓。
+	// 理由：删掉一条本来能用的路由，本身就是"破坏现状" ✗（本会话真实故障：平台用自己的网卡
+	// 判集群内地址 ⇒ 误撤灰度路由 ⇒ 线上灰度直接断掉 ✗）。
+	// 正确语义：**拒绝切流（安全 ✓）+ 不破坏已有资源（稳妥 ✓）**。
+	if _, err := fake.GetRoute(context.Background(), "lane-1--gray"); err == nil {
+		t.Fatal("gray route 不应被删除（拒绝切流即可，不破坏现状 ✓）")
 	}
 }
 

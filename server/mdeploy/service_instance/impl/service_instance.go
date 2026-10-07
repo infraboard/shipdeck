@@ -247,8 +247,15 @@ func (i *ServiceInstanceServiceImpl) UpsertServiceInstance(ctx context.Context, 
 		return nil, exception.NewNotFound("service instance not found")
 	}
 
+	// 启动/就绪时间必须**先合并再覆盖** ✓：k8s 同步在 Pending / CrashLoopBackOff（Waiting 态）
+	// 取不到 `state.running.startedAt` ✗，照原样覆盖会让实例列表的「启动时间」闪成 `-` ✗。
+	// 合并规则只有一处实现（`serviceinstance.MergeInstanceTimes` ✓）。
+	times := serviceinstance.MergeInstanceTimes(in.ServiceInstanceStatus, existing.Times(), now)
+
 	existing.CreateServiceInstanceSpec = in.CreateServiceInstanceSpec
 	existing.ServiceInstanceStatus = in.ServiceInstanceStatus
+	existing.StartedAt = times.StartedAt
+	existing.ReadyAt = times.ReadyAt
 	if existing.Extras == nil {
 		existing.Extras = map[string]string{}
 	}
@@ -273,16 +280,20 @@ func (i *ServiceInstanceServiceImpl) UpdateServiceInstanceStatus(ctx context.Con
 		return nil, err
 	}
 
+	now := time.Now()
+	// 与 Upsert 走同一条合并规则 ✓（这里也曾直接把 nil 覆盖上去 ⇒ 会把已记录的启动时间抹掉 ✗）
+	times := serviceinstance.MergeInstanceTimes(in.ServiceInstanceStatus, ins.Times(), now)
+
 	ins.Status = in.Status
 	ins.Ready = in.Ready
 	ins.Phase = in.Phase
 	ins.Message = in.Message
-	ins.StartedAt = in.StartedAt
+	ins.StartedAt = times.StartedAt
+	ins.ReadyAt = times.ReadyAt
 	ins.HeartbeatAt = in.HeartbeatAt
 	if in.Extras != nil {
 		ins.Extras = in.Extras
 	}
-	now := time.Now()
 	ins.UpdateAt = &now
 
 	if err := datasource.DBFromCtx(ctx).Where("id = ?", ins.Id).Save(ins).Error; err != nil {

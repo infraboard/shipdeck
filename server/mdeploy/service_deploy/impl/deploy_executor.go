@@ -151,6 +151,17 @@ func (i *ServiceDeployServiceImpl) syncFromExecutor(
 		i.syncUnitInstancesFromK8s(ctx, unit)
 		i.maybeSyncBlueGreenWeights(ctx, ins)
 		i.maybeSyncPreReleaseBackend(ctx, unit)
+		// **成功态也必须补记「配置上线」** ✓✓
+		//
+		// 为什么（真实 bug ✓）：本函数上面 changed=false 时会**提前返回** ✗，
+		// 而"配置上线"的标记在下方的 `changed` 分支里 ✗ ⇒
+		// **部署已经处于成功态、没有状态跃迁的场景（系统组件安装正是这种 ✓）永远标记不上** ✗
+		// ⇒ UI 一直显示「已发布未上线 / 已改配置未部署」✗（用户实测 ✓）。
+		// 该调用是**幂等**的 ✓（MarkLiveRelease 只写 live_release_no/live_at ✓），
+		// 因此两个分支都补一次是安全且必要的 ✓。
+		if servicedeploy.CanonicalStatus(ins.Status) == servicedeploy.DEPLOY_STATUS_SUCCESS {
+			i.markConfigLiveOnSuccess(ctx, ins)
+		}
 		return ins, nil
 	}
 

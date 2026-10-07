@@ -57,39 +57,52 @@ func (i *GatewayServiceImpl) mountAdmitPlugins(ctx context.Context, gatewayID, n
 }
 
 func mountAdmitRoute(ctx context.Context, namespace, gatewayID, routeID string, cfg *gateway.AdmitConfig, base string) error {
-	q := deployunit.NewQueryDeployUnitRequest()
-	q.Namespace = namespace
-	q.LaneId = routeID
-	q.PageSize = 20
-	set, err := deployunit.GetService().QueryDeployUnit(ctx, q)
+	unit, err := resolveAdmitUnit(ctx, namespace, routeID)
 	if err != nil {
 		return err
 	}
-	var unit *deployunit.DeployUnit
-	if set != nil {
-		for _, item := range set.Items {
-			if item == nil {
-				continue
-			}
-			if unit == nil {
-				unit = item
-			}
-			if item.TrafficBinding != nil && item.TrafficBinding.Provider == deployunit.TRAFFIC_PROVIDER_APISIX {
-				unit = item
-				break
-			}
-		}
-	}
 	if unit == nil {
-		return fmt.Errorf("泳道 %s 还没有部署单元，白名单插件挂不上去", routeID)
+		return fmt.Errorf("入口路由 %s 还没有正式部署单元，白名单插件挂不上去", routeID)
 	}
 	return traffic.GetService().InstallAdmitPlugin(ctx, &traffic.InstallAdmitPluginRequest{
 		Namespace:     namespace,
 		ServiceId:     unit.ServiceId,
 		EnvironmentId: unit.EnvironmentId,
-		LaneId:        routeID,
+		LaneId:        unit.LaneId,
+		DeployUnitId:  unit.Id,
 		Plugin:        admitPluginConf(base, gatewayID, routeID, cfg),
 	})
+}
+
+// resolveAdmitUnit 按规则记下的入口路由 id 找回正式入口单元。
+// 写规则用的是 AdmitRouteID（gateway_ref 优先，否则 lane_id），这里必须同一口径：
+// 先按 lane_id 找（泳道入口），再按 traffic_binding.gateway_ref 找（无泳道的正式入口）。
+// 只按 lane_id 找会让后者解析成空，插件挂不上、名单永远停在未生效。
+func resolveAdmitUnit(ctx context.Context, namespace, routeID string) (*deployunit.DeployUnit, error) {
+	unit, err := queryAdmitUnit(ctx, namespace, routeID, true)
+	if err != nil || unit != nil {
+		return unit, err
+	}
+	return queryAdmitUnit(ctx, namespace, routeID, false)
+}
+
+func queryAdmitUnit(ctx context.Context, namespace, routeID string, byLane bool) (*deployunit.DeployUnit, error) {
+	q := deployunit.NewQueryDeployUnitRequest()
+	q.Namespace = namespace
+	q.PageSize = 20
+	if byLane {
+		q.LaneId = routeID
+	} else {
+		q.GatewayRef = routeID
+	}
+	set, err := deployunit.GetService().QueryDeployUnit(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	if set == nil {
+		return nil, nil
+	}
+	return deployunit.PickServingUnit(set.Items), nil
 }
 
 func admitPluginConf(base, gatewayID, routeID string, cfg *gateway.AdmitConfig) map[string]any {

@@ -1,0 +1,48 @@
+# 本地「prod 环境」网关，与 docker-compose.yml 的 e2e 网关并存。
+#   Admin   http://127.0.0.1:19180   X-API-KEY: edd1c9f034335f136f87ad84b625c8f1
+#   数据面  http://127.0.0.1:19080
+#   metrics http://127.0.0.1:19091/apisix/prometheus/metrics
+#
+# 用法：make apisix-prod-up   （等价 docker compose -p apisix-prod -f 本文件 up -d）
+#
+# ⚠️ 两个插件 lua 都必须挂上。历史教训：这套曾长期只在 /tmp 有一份 compose，
+#    且漏挂了 shipdeck-admit —— 容器里跑的是当年 docker cp 进去的旧副本。
+#    旧版插件把拉取定时器放在 init_worker（且没有 init），实际只有请求打到入口才回报一次，
+#    于是网关 2 分钟没流量就全部判离线、白名单回到未生效。
+#    新版在 init 里起定时器（见 ../plugins/shipdeck-admit.lua），不再依赖请求。
+services:
+  etcd:
+    image: ${APISIX_ETCD_IMAGE:-bitnamilegacy/etcd:3.5.11}
+    pull_policy: missing
+    container_name: mdeploy-apisix-prod-etcd
+    restart: unless-stopped
+    environment:
+      ALLOW_NONE_AUTHENTICATION: "yes"
+      ETCD_ADVERTISE_CLIENT_URLS: http://etcd:2379
+      ETCD_LISTEN_CLIENT_URLS: http://0.0.0.0:2379
+    networks:
+      - apisixprod
+
+  apisix:
+    image: ${APISIX_IMAGE:-docker.m.daocloud.io/apache/apisix:3.18.0-debian}
+    pull_policy: missing
+    container_name: mdeploy-apisix-prod
+    restart: unless-stopped
+    depends_on:
+      - etcd
+    volumes:
+      - ./config.yaml:/usr/local/apisix/conf/config.yaml:ro
+      - ../plugins/shipdeck-dye.lua:/usr/local/apisix/apisix/plugins/shipdeck-dye.lua:ro
+      - ../plugins/shipdeck-admit.lua:/usr/local/apisix/apisix/plugins/shipdeck-admit.lua:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "19180:9180"
+      - "19080:9080"
+      - "19091:9091"
+    networks:
+      - apisixprod
+
+networks:
+  apisixprod:
+    driver: bridge

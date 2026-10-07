@@ -543,7 +543,161 @@ function _M.init_worker()
     start_pull_timer()
 end
 
+-- ============================================================================
+-- 内网信任（A）+ 签名校验扩展点（B）
+--
+-- 背景：插件原本**无条件**剥掉客户端自带的 x-release-tag（防伪造）。
+-- 但服务间调用（A→B）走入口域名、通常**不带 uid**，若重新求值必然判为"非灰度"
+-- ⇒ 落到正式槽（真实故障：带着合法灰度标记的请求仍 502）。
+-- 因此引入**信任边界**：
+--   A（本次）：来自**可信内网**的请求，携带的标记被信任，直接透传到灰度上游；
+--   B（预留）：在 verify_tag 里做签名校验（HMAC 等），公网请求凭签名也可信。
+-- 注意：**绝不能**无条件信任客户端标记 —— 那等于任何人加个头就能进灰度。
+-- ============================================================================
+
+local CIDR_CACHE_TTL = 5
+local _cidr_cache = {at = 0, list = {}}
+
+local function ip_to_int(ip)
+    local a, b, c, d = tostring(ip):match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+    if not a then
+        return nil
+    end
+    a, b, c, d = tonumber(a), tonumber(b), tonumber(c), tonumber(d)
+    if a > 255 or b > 255 or c > 255 or d > 255 then
+        return nil
+    end
+    return ((a * 256 + b) * 256 + c) * 256 + d
+end
+
+-- 纯算术实现（OpenResty 的 Lua 5.1 没有位运算）
+local function in_cidr(ip, cidr)
+    local net, bits = tostring(cidr):match("^([%d%.]+)/(%d+)$")
+    if not net then
+        return ip == cidr
+    end
+    bits = tonumber(bits)
+    local i, n = ip_to_int(ip), ip_to_int(net)
+    if not i or not n or bits < 0 or bits > 32 then
+        return false
+    end
+    local size = 2 ^ (32 - bits)
+    return (i - i % size) == (n - n % size)
+end
+
+local function parse_cidrs(raw)
+    local list = {}
+    for item in tostring(raw or ""):gmatch("[^,;%s]+") do
+        list[#list + 1] = item
+    end
+    return list
+end
+
+local function read_cidr_file()
+    local f = io.open("/usr/local/apisix/conf/shipdeck-internal-cidrs.txt", "r")
+    if not f then
+        return ""
+    end
+    local content = f:read("*a")
+    f:close()
+    return content or ""
+end
+
+-- trusted_cidrs 可信来源网段。优先级：插件配置 > 环境变量 > 文件。
+-- 都为空 ⇒ **没有任何来源被信任**（保持原有的防伪行为）。
+-- 带短 TTL 缓存：运维改文件后无需 reload 即可生效（也让灰度自测可以现场切换）。
+local function trusted_cidrs(conf)
+    local now = ngx.now()
+    if now - _cidr_cache.at < CIDR_CACHE_TTL then
+        return _cidr_cache.list
+    end
+    local raw = (conf and conf.internal_cidrs) or os.getenv("SHIPDECK_INTERNAL_CIDRS") or read_cidr_file()
+    _cidr_cache = {at = now, list = parse_cidrs(raw)}
+    return _cidr_cache.list
+end
+
+local function trusted_source(conf, ctx)
+    local list = trusted_cidrs(conf)
+    if #list == 0 then
+        return false
+    end
+    local ip = (ctx and ctx.var and ctx.var.remote_addr) or ngx.var.remote_addr
+    if not ip then
+        return false
+    end
+    -- IPv4-mapped（::ffff:1.2.3.4）归一化
+    ip = tostring(ip):gsub("^::ffff:", "")
+    for _, cidr in ipairs(list) do
+        if in_cidr(ip, cidr) then
+            return true
+        end
+    end
+    return false
+end
+
+-- verify_tag 标记可信性校验（B 的扩展点）。
+--
+-- 现在：A 阶段只依赖"来源可信"（trusted_source），这里恒为真；
+-- 将来：conf.tag_verify = "hmac" 时在此验签（平台签发标记，插件验签），
+--       届时**公网请求**只要签名正确也可信，不再依赖来源网段。
+local function verify_tag(conf, ctx, tag)
+    local mode = tostring((conf and conf.tag_verify) or "none"):lower()
+    if mode == "hmac" then
+        -- TODO(B)：按 conf.tag_verify_key 验签；未实现前**不放行**（宁可保守）
+        return false
+    end
+    _ = ctx
+    _ = tag
+    return true
+end
+
+-- known_tag 该标记是否是平台为**本路由**已发布的标记。
+--
+-- 为什么必须校验：只按"来源可信"透传时，**拼错的标记也会静默进灰度** ——
+-- 这类静默偏差最难排查（用户以为在测正式，其实一直在灰度）。
+-- 依据就是平台自己下发的规则：规则的 release_tag 才是"本路由合法的灰度标记"。
+local function known_tag(conf, tag)
+    tag = tostring(tag or "")
+    if tag == "" then
+        return false
+    end
+    local route = conf.route_id or ""
+    for _, rule in pairs(rules_of(conf)) do
+        if type(rule) == "table" and rule.op ~= "delete" and rule.release_tag == tag then
+            if route == "" or rule.route_id == route then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+-- passthrough_gray 把已带合法标记的请求交给灰度上游（与命中路径共用同一套动作）。
+local function passthrough_gray(conf, ctx, tag)
+    core.request.set_header(ctx, TAG, tag)
+    local route_id = conf.route_id
+    if type(route_id) ~= "string" or route_id == "" then
+        return
+    end
+    local upstream = require("apisix.upstream")
+    local gray_id = route_id .. "--gray"
+    if upstream.get_by_id(gray_id) then
+        ctx.upstream_id = gray_id
+    end
+end
+
 function _M.rewrite(conf, ctx)
+    -- 先看请求是否**已经带着**标记：服务间调用会带上（平台已把标记注入工作负载）。
+    -- 只有"来源可信 + 校验通过"才认，否则照旧剥掉 —— 防伪造的边界在这里。
+    local incoming = core.request.header(ctx, TAG)
+    if incoming and incoming ~= "" and trusted_source(conf, ctx) and known_tag(conf, incoming)
+        and verify_tag(conf, ctx, incoming) then
+        core.log.info("shipdeck-admit passthrough tag=", incoming, " from=", ngx.var.remote_addr)
+        passthrough_gray(conf, ctx, incoming)
+        schedule_pull(conf)
+        return
+    end
+
     core.request.set_header(ctx, TAG, nil)
     schedule_pull(conf)
     local tag = match_tag(conf, ctx)

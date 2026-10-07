@@ -1,0 +1,82 @@
+# 系统组件 shipdeck-gateway 的第 2 步：APISIX（Admin API + 数据面）
+#
+# 占位符（由组件安装流程按安装参数替换）：
+#   ${NAMESPACE}    与第 1 步相同的命名空间
+#   ${APISIX_IMAGE} apisix 镜像（默认 docker.m.daocloud.io/apache/apisix:3.18.0-debian）
+#   ${ADMIN_PORT}   Admin API 端口（容器内 9180）
+#   ${DATA_PORT}    数据面端口（容器内 9080）
+#   ${METRICS_PORT} metrics 端口（容器内 9091）
+#
+# 这里**故意不写 ConfigMap、也不写 volumes/volumeMounts**：
+#   网关的 config.yaml 与两个插件 lua（shipdeck-admit / shipdeck-dye）由「应用配置」
+#   （配置文件块 + 挂载路径）下发，平台在起负载之前先落 ConfigMap 并把挂载注入进来。
+#   这样配置有版本、能发布、能回滚，而不是散在这份清单里。
+#
+# 依赖顺序：etcd（第 1 步）必须先就绪 —— config.yaml 里 etcd.host 指向 http://etcd:2379。
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: apisix
+  namespace: ${NAMESPACE}
+  labels:
+    app.kubernetes.io/name: apisix
+    app.kubernetes.io/part-of: shipdeck-gateway
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: apisix
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: apisix
+        app.kubernetes.io/part-of: shipdeck-gateway
+    spec:
+      containers:
+        - name: apisix
+          image: ${APISIX_IMAGE}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: dataplane
+              containerPort: ${DATA_PORT}
+            - name: admin
+              containerPort: ${ADMIN_PORT}
+            - name: metrics
+              containerPort: ${METRICS_PORT}
+          # 用 tcpSocket 而不是 httpGet：Admin API 需要 X-API-KEY，而 key 属于配置内容
+          # （在 config.yaml 这个配置文件条目里），不再在这份清单里重复写一遍。
+          readinessProbe:
+            tcpSocket:
+              port: ${ADMIN_PORT}
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: apisix
+  namespace: ${NAMESPACE}
+  labels:
+    app.kubernetes.io/name: apisix
+    app.kubernetes.io/part-of: shipdeck-gateway
+spec:
+  # Service 类型由安装参数 exposure_mode 推导（见 apisixDeriveParams）：
+  # 平台在集群外时必须能让流量/请求到达这里 —— NodePort/LoadBalancer 才可达。
+  type: ${SERVICE_TYPE}
+  selector:
+    app.kubernetes.io/name: apisix
+  ports:
+    - name: admin
+      port: ${ADMIN_PORT}
+      targetPort: ${ADMIN_PORT}
+    - name: dataplane
+      port: ${DATA_PORT}
+      targetPort: ${DATA_PORT}
+    - name: metrics
+      port: ${METRICS_PORT}
+      targetPort: ${METRICS_PORT}

@@ -153,7 +153,10 @@ func rotateReleaseTagAfterPhase(sess *releasesession.ReleaseSession, from, to st
 	}
 	_ = to
 	if discovery.SessionTypesWithReleaseTag(sess.SessionType) {
-		sess.Progress.ReleaseTag = discovery.GenerateReleaseTag(sess.Id)
+		// 轮换也必须是**发版单级统一**的：各会话各自随机轮换会让标记再次分叉，
+		// 所以这里同样用「归属 + 目标阶段」确定性生成。
+		scope := discovery.ReleaseTagScope(sess.Id, sess.Progress.ReleaseProgramId)
+		sess.Progress.ReleaseTag = discovery.GenerateReleaseTagForScope(scope, to)
 		return
 	}
 	sess.Progress.ReleaseTag = ""
@@ -319,7 +322,7 @@ func (i *ReleaseSessionServiceImpl) mainCutoverReady(ctx context.Context, sess *
 		name = "slot_a"
 	}
 	if !unitArtifactIs(ctx, sess.Namespace, main, sess.ArtifactId) {
-		return false, true, fmt.Sprintf("主版本槽「%s」还不是本场版本。先部署主版本，再切流量观察，全部切到新版本后再发布成功", name), nil
+		return false, true, fmt.Sprintf("新版本槽「%s」还不是本场版本。先把本场版本部署到空闲槽（蓝绿：对侧 +N），再切流量观察，全部切到新版本后才是发布成功", name), nil
 	}
 	weight := 0
 	obs, oerr := mtraffic.GetService().ObserveTraffic(ctx, &mtraffic.ObserveTrafficRequest{

@@ -10,6 +10,7 @@ import (
 	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"
 
 	"github.com/infraboard/mcube/v2/exception"
+	"github.com/infraboard/mcube/v2/ioc/config/datasource"
 )
 
 func (i *ReleaseSessionServiceImpl) DescribeAdmit(ctx context.Context, id, namespace string) (*releasesession.AdmitForm, error) {
@@ -129,6 +130,27 @@ func (i *ReleaseSessionServiceImpl) admitForm(ctx context.Context, sess *release
 			form.SyncFailed = true
 		} else if view.Syncing {
 			form.SyncMessage = "同步进行中，数据面确认前状态不会变成已生效"
+		}
+	}
+	// 建议值：把"同一个网关上这个 key 已经用过的值"带给界面，供其一键复用。
+	// 用户不必知道该填什么；没有历史值时就留空，让用户自己输入（如实呈现，不编造）。
+	if len(form.Keys) > 0 && gw != "" {
+		rules := []gateway.AdmitRule{}
+		if err := datasource.DBFromCtx(ctx).Model(&gateway.AdmitRule{}).
+			Where("gateway_id = ?", gw).Find(&rules).Error; err == nil {
+			suggested := map[string][]string{}
+			source := ""
+			for _, k := range form.Keys {
+				vals, src := releasesession.SuggestAdmitValues(rules, k.Name, sess.Id)
+				if len(vals) > 0 {
+					suggested[k.Name] = vals
+					source = src
+				}
+			}
+			if len(suggested) > 0 {
+				form.SuggestedValues = suggested
+				form.SuggestionSource = source
+			}
 		}
 	}
 	if form.Mode == "" {

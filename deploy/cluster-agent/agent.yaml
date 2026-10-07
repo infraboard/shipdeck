@@ -1,0 +1,119 @@
+# shipdeck-agent 集群内清单（S4 ✓）——**先评审、再 apply** ✓
+#
+# 部署前提（3 项，当前尚未就绪 ✗，见 docs/CLUSTER_AGENT_ARCHITECTURE.md）：
+#   ① 平台签发 agent 凭据（agent_id / agent_key ✓）⇒ 填进下面的 Secret ✓
+#   ② 镜像构建并推入可达仓库（本地 registry 127.0.0.1:5001 或 Docker Desktop 共享镜像 ✓）
+#   ③ 平台地址在**集群内可达**（Docker Desktop 用 host.docker.internal:8080 ✓；生产用平台对外域名 ✓）
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shipdeck-system
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: shipdeck-agent
+  namespace: shipdeck-system
+---
+# 最小权限：只读 Service/Endpoints/Pod（probe/observe ✓）+ exec（在集群内执行 ✓）
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: shipdeck-agent
+rules:
+  - apiGroups: [""]
+    resources: ["services", "endpoints", "pods", "nodes", "namespaces"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create", "get"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "daemonsets", "replicasets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: shipdeck-agent
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: shipdeck-agent
+subjects:
+  - kind: ServiceAccount
+    name: shipdeck-agent
+    namespace: shipdeck-system
+---
+# agent 配置：**外拨**回连平台 ✓（无需入向端口 ✓）；凭据来自 Secret ✓
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: shipdeck-agent-config
+  namespace: shipdeck-system
+data:
+  application.toml: |
+    [app]
+    name = "devops_agent"
+    [http]
+    port = 8848
+    [script_excutor]
+    work_dir_prefix = "/app/data/workspace"
+    script_dir_prefix = "/app/shells"
+    shared_dir_prefix = "/app/data/shared"
+    [agent_connect]
+    # 集群内视角回连平台 ✓（Docker Desktop：host.docker.internal ✓；生产：平台对外域名 ✓）
+    server_address = "ws://host.docker.internal:8080"
+    # agent_id / agent_key 由 Secret 注入（见下方 env ✓）
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: shipdeck-agent-credential
+  namespace: shipdeck-system
+type: Opaque
+stringData:
+  # ⚠️ 占位：需平台签发后填入 ✓（当前尚未就绪 ✗）
+  agent-id: "6b261b1e-b72a-4513-b582-13d4da3839e5"
+  agent-key: "e0d5091f21824958d2100e12d0d0706bcb23f283eb4a6387ae368553d611114d"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shipdeck-agent
+  namespace: shipdeck-system
+  labels: { app: shipdeck-agent }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: shipdeck-agent }
+  template:
+    metadata:
+      labels: { app: shipdeck-agent }
+    spec:
+      serviceAccountName: shipdeck-agent
+      containers:
+        - name: agent
+          # ⚠️ 占位：构建后替换为可达镜像 ✓
+          image: 127.0.0.1:5001/shipdeck-agent:dev
+          imagePullPolicy: IfNotPresent
+          env:
+            # 用环境变量覆盖配置（mcube 支持 env 覆盖 ✓），凭据来自 Secret ✓
+            - name: AGENT_CONNECT_AGENT_ID
+              valueFrom: { secretKeyRef: { name: shipdeck-agent-credential, key: agent-id } }
+            - name: AGENT_CONNECT_AGENT_KEY
+              valueFrom: { secretKeyRef: { name: shipdeck-agent-credential, key: agent-key } }
+          volumeMounts:
+            - { name: config, mountPath: /app/etc }
+            - { name: data, mountPath: /app/data }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+      volumes:
+        - name: config
+          configMap: { name: shipdeck-agent-config }
+        - name: data
+          emptyDir: {}

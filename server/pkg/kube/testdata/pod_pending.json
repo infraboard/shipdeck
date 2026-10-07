@@ -1,0 +1,45 @@
+{
+  "metadata": {
+    "creationTimestamp": "2026-10-06T17:20:47Z",
+    "labels": {
+      "app.kubernetes.io/instance": "shop-web-test",
+      "app.kubernetes.io/name": "demo-shop-web-test",
+      "app.kubernetes.io/part-of": "demo-shop",
+      "env": "test",
+      "pod-template-hash": "5dc89fb544"
+    },
+    "name": "demo-shop-web-test-5dc89fb544-h8x2s",
+    "namespace": "default",
+    "uid": "e1ea0cf6-cf82-4a16-aae6-1ffb6055319e"
+  },
+  "spec": {
+    "nodeName": "",
+    "containers": [
+      {
+        "image": "127.0.0.1:5001/demo-shop-web@sha256:2cd7b48d8fb4666d20254afe031cbdc4bfb242ae8d631bfb151edc6376bb21b2",
+        "name": "shop-web",
+        "ports": [
+          {
+            "containerPort": 8080,
+            "name": "http",
+            "protocol": "TCP"
+          }
+        ]
+      }
+    ]
+  },
+  "status": {
+    "phase": "Pending",
+    "conditions": [
+      {
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-10-06T17:20:47Z",
+        "message": "0/1 nodes are available: 1 Insufficient memory. no new claims to deallocate, preemption: 0/1 nodes are available: 1 No preemption victims found for incoming pod.",
+        "observedGeneration": 1,
+        "reason": "Unschedulable",
+        "status": "False",
+        "type": "PodScheduled"
+      }
+    ]
+  }
+}

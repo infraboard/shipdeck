@@ -368,6 +368,7 @@ const capabilityHighlights = computed(() => {
     'ui.mdeploy:deploy': '查看部署',
     'ui.mdeploy:release': '查看发布',
     'ui.cmdb:env': '查看环境',
+    'ui.cmdb:facility': '查看公共设施',
     'ui.settings:deploy_control': '发布管控',
     'ui.authz:access_request': '权限申请',
     'ui.settings:user': '用户管理',

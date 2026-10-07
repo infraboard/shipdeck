@@ -66,7 +66,7 @@ func TestValidateNginxConfig_braceOnlyLine(t *testing.T) {
 
 func TestFileEntriesNormalize(t *testing.T) {
 	spec := deployconfig.CreateConfigBlockSpec{
-		Kind: deployconfig.BLOCK_KIND_FILE,
+		Kind:       deployconfig.BLOCK_KIND_FILE,
 		FileFormat: deployconfig.FILE_FORMAT_NGINX,
 		FileEntries: []deployconfig.FileEntry{
 			{MountPath: "/etc/nginx/nginx.conf", FileMode: "0644", Content: "events { worker_connections 1024; }"},

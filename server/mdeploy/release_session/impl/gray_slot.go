@@ -120,6 +120,13 @@ func (i *ReleaseSessionServiceImpl) attachGrayAdmit(ctx context.Context, sess *r
 	if rule != nil {
 		sess.Progress.AdmitStatus = rule.Status
 	}
+	// **先确保灰度槽可用**（暴露 + gateway_ref），再按标签选槽 ——
+	// 这是链路"自愈"的那一步：槽被改坏/历史数据不对时，同步会先把它修正回来，
+	// 而不是等到用户点「灰度测试」拿一个必然的 502（真实事故）。
+	if note := i.ensureGraySlotReady(ctx, sess); note != "" {
+		sess.Progress.PhaseHint = note
+		_ = i.saveSession(ctx, sess)
+	}
 	i.syncGrayTagSlot(ctx, sess, rule)
 }
 
@@ -141,7 +148,24 @@ func (i *ReleaseSessionServiceImpl) lookupSession(ctx context.Context, namespace
 func (i *ReleaseSessionServiceImpl) SyncGraySlotFromAdmit(ctx context.Context, namespace, sessionID string) error {
 	sess := i.lookupSession(ctx, namespace, sessionID)
 	if sess == nil || !sess.Status.IsActive() || !strings.EqualFold(strings.TrimSpace(sess.ReleasePhase), "gray") {
+		// 插件确认规则生效后会走这里（周期性）——把"确保槽可用"放在这条路径上，
+		// 链路才真正具备自愈能力（挂到只在打开会话时才跑的路径上，等于没接 ✗ 真实踩到）。
+		if sess != nil {
+			if note := i.ensureGraySlotReady(ctx, sess); note != "" && i.log != nil {
+				i.log.Info().Str("note", note).Msg("gray slot auto-aligned")
+			}
+		}
 		return nil
+	}
+	// **自愈那一步**：先确保灰度槽可用（暴露 + gateway_ref），再谈选槽。
+	// 位置很关键：必须在**任何提前 return 之前** —— 上次我挂在某个早退之后，
+	// 结果"改坏了也不会修"（真实踩到 ✗）。这条路径由插件 ack 周期性驱动 ⇒ 链路能自愈。
+	if note := i.ensureGraySlotReady(ctx, sess); note != "" {
+		sess.Progress.PhaseHint = note
+		_ = i.saveSession(ctx, sess)
+		if i.log != nil {
+			i.log.Info().Str("note", note).Msg("gray slot auto-aligned")
+		}
 	}
 	if sess.Progress.WhitelistApplied {
 		return nil

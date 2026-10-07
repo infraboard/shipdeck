@@ -1,0 +1,124 @@
+{
+  "metadata": {
+    "creationTimestamp": "2026-10-06T17:20:13Z",
+    "labels": {
+      "app.kubernetes.io/name": "mysql",
+      "pod-template-hash": "6f8c9586bf"
+    },
+    "name": "mysql-6f8c9586bf-srdd2",
+    "namespace": "shipdeck-mysql",
+    "uid": "b3c885e4-6609-46fe-bd11-27ca34f31b9d"
+  },
+  "spec": {
+    "nodeName": "docker-desktop",
+    "containers": [
+      {
+        "image": "mysql:8.0",
+        "name": "mysql",
+        "ports": [
+          {
+            "containerPort": 3306,
+            "name": "mysql",
+            "protocol": "TCP"
+          }
+        ]
+      }
+    ]
+  },
+  "status": {
+    "phase": "Running",
+    "podIP": "10.1.2.108",
+    "conditions": [
+      {
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-10-06T17:26:23Z",
+        "observedGeneration": 1,
+        "status": "True",
+        "type": "PodReadyToStartContainers"
+      },
+      {
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-10-06T17:26:20Z",
+        "observedGeneration": 1,
+        "status": "True",
+        "type": "Initialized"
+      },
+      {
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-10-06T17:26:20Z",
+        "message": "containers with unready status: [mysql]",
+        "observedGeneration": 1,
+        "reason": "ContainersNotReady",
+        "status": "False",
+        "type": "Ready"
+      },
+      {
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-10-06T17:26:20Z",
+        "message": "containers with unready status: [mysql]",
+        "observedGeneration": 1,
+        "reason": "ContainersNotReady",
+        "status": "False",
+        "type": "ContainersReady"
+      },
+      {
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-10-06T17:26:20Z",
+        "observedGeneration": 1,
+        "status": "True",
+        "type": "PodScheduled"
+      }
+    ],
+    "containerStatuses": [
+      {
+        "allocatedResources": {
+          "cpu": "200m",
+          "memory": "512Mi"
+        },
+        "containerID": "docker://441df0457265d172de3e8062f48849b3a04270de6de34370a292c836daa3a493",
+        "image": "mysql:8.0",
+        "imageID": "docker-pullable://mysql@sha256:25d44c5eeef80daf6a6d8c9c2bc2e77e72307e8b7fddf96a8a7d4bda777f0a17",
+        "lastState": {
+          "terminated": {
+            "containerID": "docker://441df0457265d172de3e8062f48849b3a04270de6de34370a292c836daa3a493",
+            "exitCode": 1,
+            "finishedAt": "2026-10-07T03:18:31Z",
+            "reason": "Error",
+            "startedAt": "2026-10-07T03:16:50Z"
+          }
+        },
+        "name": "mysql",
+        "ready": false,
+        "resources": {
+          "limits": {
+            "memory": "2Gi"
+          },
+          "requests": {
+            "cpu": "200m",
+            "memory": "512Mi"
+          }
+        },
+        "restartCount": 54,
+        "started": false,
+        "state": {
+          "waiting": {
+            "message": "back-off 5m0s restarting failed container=mysql pod=mysql-6f8c9586bf-srdd2_shipdeck-mysql(b3c885e4-6609-46fe-bd11-27ca34f31b9d)",
+            "reason": "CrashLoopBackOff"
+          }
+        },
+        "volumeMounts": [
+          {
+            "mountPath": "/var/lib/mysql",
+            "name": "data"
+          },
+          {
+            "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+            "name": "kube-api-access-cmh86",
+            "readOnly": true,
+            "recursiveReadOnly": "Disabled"
+          }
+        ]
+      }
+    ]
+  }
+}

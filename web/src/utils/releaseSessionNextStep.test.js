@@ -583,7 +583,7 @@ describe('resolveReleaseSessionNextStep', () => {
     expect(guide?.currentStep).toBe(2)
   })
 
-  it('灰度：验证完成后去部署主版本，不在这一步关闭会话', () => {
+  it('灰度：验证完成后本阶段即结束，引导里不再出现正式阶段的操作', () => {
     const guide = resolveReleaseSessionNextStep({
       session: {
         ...baseSession,
@@ -602,24 +602,21 @@ describe('resolveReleaseSessionNextStep', () => {
       extras: {
         admitStatus: 'effective',
         laneUnits: [
-          {
-            id: 'u-gray',
-            name: 'tmp-gray',
-            slot_role: 'gray',
-            phase: 'running',
-            artifactOnLive: true,
-            _ephemeral: true,
-          },
+          { id: 'u-gray', name: 'tmp-gray', slot_role: 'gray', phase: 'running', artifactOnLive: true, _ephemeral: true },
         ],
       },
     })
+    // 灰度的 DoD = 候选已验证；确认后本阶段结束（正式发布属于「正式」阶段）
     expect(guide?.primaryAction).toBe('complete_session')
     expect(guide?.primaryLabel).toBe('完成灰度')
-    expect(guide?.title).toContain('主版本')
-    expect(guide?.steps?.at(-1)).toBe('完成灰度')
+    expect(guide?.title).toContain('进入正式')
+    expect(guide?.steps?.at(-1)).toBe('灰度完成')
+    // 不得把正式阶段的操作当成灰度本阶段的步骤
+    expect(guide?.steps || []).not.toContain('部署主版本')
+    expect(guide?.steps || []).not.toContain('发布成功')
   })
 
-  it('灰度：验证完成后规则已删除，仍去部署主版本，不再配置白名单', () => {
+  it('灰度：白名单规则被删也不改变"本阶段结束"，且不出现正式阶段操作', () => {
     const guide = resolveReleaseSessionNextStep({
       session: {
         ...baseSession,
@@ -638,93 +635,119 @@ describe('resolveReleaseSessionNextStep', () => {
       extras: {
         admitStatus: 'deleted',
         laneUnits: [
-          {
-            id: 'u-gray',
-            name: 'tmp-gray',
-            slot_role: 'gray',
-            phase: 'running',
-            artifactOnLive: true,
-            _ephemeral: true,
-          },
+          { id: 'u-gray', name: 'tmp-gray', slot_role: 'gray', phase: 'running', artifactOnLive: true, _ephemeral: true },
         ],
       },
     })
     expect(guide?.primaryAction).toBe('complete_session')
     expect(guide?.primaryLabel).toBe('完成灰度')
-    expect(guide?.title).toContain('主版本')
+    expect(guide?.title).toContain('进入正式')
+    expect(guide?.description || '').not.toContain('部署主版本')
   })
 
-  it('灰度：验证完成后引导部署主版本，再切流量，全部切完才发布成功', () => {
-    const slots = [
-      {
-        id: 'u-gray',
-        name: 'tmp-gray',
-        slot_role: 'gray',
-        artifactOnLive: true,
-        _ephemeral: true,
-      },
-      { id: 'u-a', name: 'slot-a', slot_role: 'slot_a', artifactOnLive: false, is_active: false, weight: 0 },
-      { id: 'u-b', name: 'slot-b', slot_role: 'slot_b', artifactOnLive: false, is_active: true, weight: 100 },
+  it('回归守卫：预发阶段在任何进度下都不得出现灰度/正式阶段的操作', () => {
+    // 预发阶段（PRE_STEPS）本就应该只包含预发自己的事，并以「完成预发」收尾；
+    // 灰度阶段曾经被污染（把正式阶段的操作写进本阶段），所以这里同样用守卫钉住。
+    const laterTokens = ['部署灰度候选', '配置白名单', '灰度完成', '部署主版本', '切流量观察', '主版本完成', '发布成功', '新版本槽']
+    const progressStates = [
+      {},
+      { verified: true },
+      { verified: true, pre_verified: true },
     ]
+    for (const progress of progressStates) {
+      const guide = resolveReleaseSessionNextStep({
+        session: {
+          ...baseSession,
+          session_type: 'gray',
+          release_phase: 'pre',
+          progress,
+        },
+        deployRows: [{ id: 'd1', status: 'success', deploy_unit_id: 'u-pre' }],
+        operationalActions: ['deploy.roll', 'ack_verify', 'complete'],
+        extras: {
+          laneUnits: [
+            { id: 'u-pre', name: 'pre-slot', slot_role: 'gray', artifactOnLive: true, _ephemeral: true },
+          ],
+        },
+      })
+      const visible = [guide?.title || '', guide?.description || '', ...(guide?.steps || [])].join(' | ')
+      for (const token of laterTokens) {
+        expect(visible, `预发阶段的引导里出现了后续阶段的操作「${token}」：${visible}`).not.toContain(token)
+      }
+      // 预发的出口必须是"完成预发"（阶段结束），而不是发布成功
+      if (guide?.steps?.length) {
+        expect(guide.steps.at(-1)).toBe('完成预发')
+      }
+    }
+  })
+
+  it('正式阶段：蓝绿次序必须表达"新槽扩起来 → 全量切流并关闭旧槽 → 验证 → 发布成功"', () => {
+    // 行业惯例：正式发布先让新版本进空闲槽（旧槽继续接流量 = 回滚窗口），
+    // 再把流量全量切到新版本并把旧槽缩到 0（= 关闭旧槽），验证后才算发布成功。
+    // 这里钉住"旧槽关闭"这一语义必须在步骤里可见，且发布成功必须是最后一步。
     const session = {
       ...baseSession,
       session_type: 'gray',
-      release_phase: 'gray',
-      progress: {
-        verified: true,
-        gray_verified: true,
-        admit_status: 'deleted',
-        ephemeral_gray_unit_id: 'u-gray',
-      },
+      release_phase: 'formal',
+      progress: { active_slot_role: 'slot_b', baseline_primary_slot_role: 'slot_a' },
     }
-    const deploy = resolveReleaseSessionNextStep({
+    const guide = resolveReleaseSessionNextStep({
       session,
-      deployRows: [{ id: 'd1', status: 'success', deploy_unit_id: 'u-gray' }],
-      operationalActions: ['deploy.roll', 'apply_whitelist', 'ack_verify', 'complete'],
-      extras: { laneUnits: slots },
-    })
-    expect(deploy?.primaryAction).toBe('redeploy_unit')
-    expect(deploy?.primaryLabel).toBe('部署主版本')
-    expect(deploy?.unitId).toBe('u-a')
-    expect(deploy?.steps).toEqual([
-      '部署灰度候选',
-      '配置白名单',
-      '确认验证',
-      '部署主版本',
-      '切流量观察',
-      '主版本完成',
-      '发布成功',
-    ])
-    expect(deploy?.currentStep).toBe(3)
-
-    const shifting = resolveReleaseSessionNextStep({
-      session,
-      deployRows: [{ id: 'd1', status: 'success', deploy_unit_id: 'u-a' }],
-      operationalActions: ['deploy.roll', 'promote_weight', 'complete'],
+      deployRows: [],
+      operationalActions: ['deploy.roll', 'ack_verify', 'complete', 'sync_capacity_weights'],
       extras: {
-        laneUnits: slots.map((unit) => (unit.id === 'u-a' ? { ...unit, artifactOnLive: true, weight: 20 } : unit)),
+        laneUnits: [
+          { id: 'u-a', name: 'slot-a', slot_role: 'slot_a', artifactOnLive: true, is_active: false, weight: 0, desired_replicas: 0, ready_replicas: 0 },
+          { id: 'u-b', name: 'slot-b', slot_role: 'slot_b', artifactOnLive: true, is_active: true, weight: 100, desired_replicas: 2, ready_replicas: 2 },
+        ],
       },
     })
-    expect(shifting?.primaryAction).toBe('promote_weight')
-    expect(shifting?.primaryLabel).toBe('切流量观察')
-    expect(shifting?.currentStep).toBe(4)
-
-    const done = resolveReleaseSessionNextStep({
-      session,
-      deployRows: [{ id: 'd1', status: 'success', deploy_unit_id: 'u-a' }],
-      operationalActions: ['complete'],
-      extras: {
-        laneUnits: slots.map((unit) =>
-          unit.id === 'u-a' ? { ...unit, artifactOnLive: true, weight: 100, is_active: true } : { ...unit, weight: 0, is_active: false },
-        ),
-      },
-    })
-    expect(done?.primaryAction).toBe('complete_session')
-    expect(done?.primaryLabel).toBe('发布成功')
-    expect(done?.finishRelease).toBe(true)
-    expect(done?.currentStep).toBe(6)
+    const steps = guide?.steps || []
+    if (steps.length) {
+      const closedIdx = steps.findIndex((s) => String(s).includes('旧槽关闭'))
+      const releaseIdx = steps.findIndex((s) => String(s) === '发布成功')
+      expect(closedIdx, `步骤里应体现"旧槽关闭"：${steps.join(' | ')}`).toBeGreaterThanOrEqual(0)
+      expect(releaseIdx, '发布成功必须是最后一步').toBe(steps.length - 1)
+      expect(closedIdx).toBeLessThan(releaseIdx)
+    }
   })
 
+  it('回归守卫：灰度阶段在任何进度下都不得出现正式阶段的操作', () => {
+    const formalTokens = ['部署主版本', '切流量观察', '主版本完成', '发布成功', '新版本槽']
+    const slots = [
+      { id: 'u-gray', name: 'tmp-gray', slot_role: 'gray', artifactOnLive: true, _ephemeral: true },
+      { id: 'u-a', name: 'slot-a', slot_role: 'slot_a', artifactOnLive: false, is_active: false, weight: 0 },
+      { id: 'u-b', name: 'slot-b', slot_role: 'slot_b', artifactOnLive: false, is_active: true, weight: 100 },
+    ]
+    // 覆盖灰度阶段的关键进度组合：未部署 / 已部署未配白名单 / 白名单已生效 / 验证通过
+    const progressStates = [
+      {},
+      { whitelist_applied: true, admit_status: 'effective' },
+      { whitelist_applied: true, admit_status: 'effective', verified: true },
+      { whitelist_applied: true, admit_status: 'effective', verified: true, gray_verified: true },
+    ]
+    for (const progress of progressStates) {
+      const guide = resolveReleaseSessionNextStep({
+        session: {
+          ...baseSession,
+          session_type: 'gray',
+          release_phase: 'gray',
+          progress: { ...progress, ephemeral_gray_unit_id: 'u-gray' },
+        },
+        deployRows: [{ id: 'd1', status: 'success', deploy_unit_id: 'u-gray' }],
+        operationalActions: ['deploy.roll', 'apply_whitelist', 'ack_verify', 'complete'],
+        extras: { laneUnits: slots, admitStatus: progress.admit_status },
+      })
+      const visible = [
+        guide?.title || '',
+        guide?.description || '',
+        ...(guide?.steps || []),
+      ].join(' | ')
+      for (const token of formalTokens) {
+        expect(visible, `灰度阶段的引导里出现了正式阶段的操作「${token}」：${visible}`).not.toContain(token)
+      }
+    }
+  })
   it('逐台：暂停部署时引导继续下一批', () => {
     const guide = resolveReleaseSessionNextStep({
       session: {

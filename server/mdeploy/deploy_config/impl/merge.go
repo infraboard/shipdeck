@@ -71,6 +71,19 @@ func (i *DeployConfigServiceImpl) PreviewEffectiveConfig(ctx context.Context, in
 	return eff, nil
 }
 
+// ResolveEffectiveConfig 部署时取用：解析密文占位符后给出明文配置，供渲染挂载。
+// 与 PreviewEffectiveConfig 的区别是永远不脱敏 —— 页面预览要脱敏，下发要真值。
+func (i *DeployConfigServiceImpl) ResolveEffectiveConfig(ctx context.Context, in *deployconfig.ResolveEffectiveConfigRequest) (*deployconfig.EffectiveConfig, error) {
+	if in == nil || strings.TrimSpace(in.DeployUnitId) == "" {
+		return nil, exception.NewBadRequest("deploy_unit_id is required")
+	}
+	unit, err := i.getUnit(ctx, in.DeployUnitId, in.Namespace)
+	if err != nil {
+		return nil, err
+	}
+	return i.mergeFromLiveAttachments(ctx, unit, true)
+}
+
 type mergeWorkItem struct {
 	blockID        string
 	blockName      string
@@ -78,6 +91,7 @@ type mergeWorkItem struct {
 	mountPath      string
 	mountMergeMode deployconfig.MOUNT_MERGE_MODE
 	fileMode       string
+	secret         bool
 	content        deployconfig.BlockContentSnapshot
 }
 
@@ -258,24 +272,10 @@ func (i *DeployConfigServiceImpl) resolveSecretPlaceholder(ctx context.Context, 
 	if err != nil {
 		return "", exception.NewBadRequest("解析 Secret %s 失败: %s（请确认已补值并启用）", secretName, err)
 	}
-	field = strings.TrimSpace(field)
-	if field == "" || field == "value" {
-		return sec.SecretValue, nil
-	}
-	if strings.HasPrefix(field, "metadata.") {
-		key := strings.TrimPrefix(field, "metadata.")
-		if key == "" {
-			return "", exception.NewBadRequest("Secret %s metadata key 不能为空", secretName)
-		}
-		if sec.MetaData == nil {
-			return "", exception.NewBadRequest("Secret %s 无 metadata.%s", secretName, key)
-		}
-		if v, ok := sec.MetaData[key]; ok {
-			return v, nil
-		}
-		return "", exception.NewBadRequest("Secret %s 无 metadata.%s", secretName, key)
-	}
-	return "", exception.NewBadRequest("不支持的 Secret 引用字段: %s", field)
+	// 按字段取值只有**一处实现** ✓（value / metadata.<key>，见 flow/secret.ResolveFieldValue ✓）：
+	// 原来这里与 Job 入参展开各写一份 ✗ ⇒ 语义与报错文案会各自漂移，
+	// 第三个消费方（主机落点配置）只能再抄一遍 ✗。
+	return secret.ResolveFieldValue(sec, secretName, field)
 }
 
 func expandFileMergeItems(it mergeWorkItem) []mergeWorkItem {
@@ -299,6 +299,8 @@ func expandFileMergeItems(it mergeWorkItem) []mergeWorkItem {
 		if e.FileMode != "" {
 			fi.fileMode = e.FileMode
 		}
+		// 块级或条目级任一标记敏感，该文件就走 Secret
+		fi.secret = it.secret || e.Secret
 		fi.content = deployconfig.BlockContentSnapshot{
 			FileFormat:  it.content.FileFormat,
 			FileContent: e.Content,
@@ -336,7 +338,7 @@ func (i *DeployConfigServiceImpl) mergeOneFileItem(
 	}
 	blob := &deployconfig.FileBlob{
 		Format: it.content.FileFormat, FileMode: deployconfig.NormalizeFileMode(it.fileMode),
-		Content: []byte(content), ContentText: content,
+		Content: []byte(content), ContentText: content, Secret: it.secret,
 	}
 	acc, exists := pathAcc[path]
 	if !exists {

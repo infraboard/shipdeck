@@ -143,11 +143,15 @@ const editorPlaceholder = computed(() => {
   if (props.format === 'nginx') {
     return 'Nginx 配置；支持 ${secret:name} 占位符'
   }
+  if (props.format === 'lua') {
+    return 'Lua 源码（OpenResty/APISIX 插件）；支持 ${secret:name} 占位符'
+  }
   return '支持 ${secret:name} 与 ${secret:name.metadata.key} 占位符'
 })
 
 const mountPathPlaceholder = computed(() => {
   if (props.format === 'nginx') return '/etc/nginx/conf.d/default.conf'
+  if (props.format === 'lua') return '/usr/local/apisix/apisix/plugins/my-plugin.lua'
   return '/etc/app/config.yaml'
 })
 
@@ -217,6 +221,8 @@ const importMountPath = (filename, index) => {
     if (name === 'nginx.conf') return '/etc/nginx/nginx.conf'
     return `/etc/nginx/conf.d/${name}`
   }
+  // 导入 .lua 落到 APISIX 插件目录 ✓（lua 在当前平台最真实的落点 ✓）
+  if (props.format === 'lua') return `/usr/local/apisix/apisix/plugins/${name}`
   return `/etc/app/${name}`
 }
 

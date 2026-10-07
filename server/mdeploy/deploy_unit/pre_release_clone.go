@@ -138,7 +138,7 @@ func BuildPreReleaseSpec(serving *DeployUnit) CreateDeployUnitSpec {
 	if spec.WorkloadSpec.KindSpec == nil {
 		spec.WorkloadSpec.KindSpec = map[string]any{}
 	}
-	spec.WorkloadSpec.KindSpec["deployment_name"] = spec.Name
+	spec.WorkloadSpec.KindSpec[KindSpecDeploymentName] = spec.Name
 	patchKindSpecManifestReplicas(&spec.WorkloadSpec, 1)
 	tb := DefaultTrafficBinding(CAPACITY_VALIDATION, SHAPE_PRE_RELEASE, SLOT_PRE_RELEASE)
 	if serving.TrafficBinding != nil {
@@ -208,7 +208,7 @@ func BuildGraySpec(serving *DeployUnit) CreateDeployUnitSpec {
 	if spec.WorkloadSpec.KindSpec == nil {
 		spec.WorkloadSpec.KindSpec = map[string]any{}
 	}
-	spec.WorkloadSpec.KindSpec["deployment_name"] = spec.Name
+	spec.WorkloadSpec.KindSpec[KindSpecDeploymentName] = spec.Name
 	patchKindSpecManifestReplicas(&spec.WorkloadSpec, 1)
 	tb := DefaultTrafficBinding(CAPACITY_VALIDATION, SHAPE_GRAY, SLOT_GRAY)
 	if serving.TrafficBinding != nil {

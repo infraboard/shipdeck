@@ -123,10 +123,10 @@ func (i *EventServiceImpl) QueryEvent(ctx context.Context, in *event.QueryEventR
 		case "postgres":
 			query = query.Where("(source = ? OR label->>? = ?)", operatorFilter, event.LabelOperator, operatorFilter)
 		case "mysql", "sqlite":
-			query = query.Where(
-				"(source = ? OR JSON_UNQUOTE(JSON_EXTRACT(label, ?)) = ?)",
-				operatorFilter, "$."+event.LabelOperator, operatorFilter,
-			)
+			// 用拆出来的 operator 列（而不是 label JSON）：否则每行都要做一次 JSON 提取，
+			// 索引也用不上 —— 这是与 actor_kind 同一类的性能坑（实测 0.4s → 毫秒级）。
+			// source 仍然保留在 OR 里，兼容只写了 source 的历史数据。
+			query = query.Where("(source = ? OR operator = ?)", operatorFilter, event.ClipIndexedID(operatorFilter))
 		default:
 			return nil, fmt.Errorf("unsupported dialect for operator filter: %s", dialect)
 		}

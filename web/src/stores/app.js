@@ -1,8 +1,8 @@
 import { useStorage } from '@vueuse/core'
 
 // 顶栏/侧栏结构变更时递增，用于纠正 localStorage 残留导致的选中态冲突
-// v34: Gateway 看板更名为 Agent 接入看板
-const MENU_SCHEMA_VERSION = 34
+// v35: 资产中心新增「公共设施」入口（FacilityList）
+const MENU_SCHEMA_VERSION = 35
 
 const DEFAULT_APP = {
   menu_schema_version: MENU_SCHEMA_VERSION,
@@ -45,6 +45,12 @@ const DEFAULT_APP = {
           icon: 'IconLocation',
           title: '环境管理',
           perm: 'ui.cmdb:env',
+        },
+        {
+          key: 'FacilityList',
+          icon: 'IconCommon',
+          title: '公共设施',
+          perm: 'ui.cmdb:facility',
         },
         {
           key: 'DomainZoneList',

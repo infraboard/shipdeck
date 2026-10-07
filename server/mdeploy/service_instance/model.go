@@ -128,7 +128,8 @@ type ServiceInstanceStatus struct {
 	Ready       bool              `json:"ready" gorm:"column:ready" description:"是否就绪"`
 	Phase       string            `json:"phase" gorm:"column:phase;type:varchar(64)" description:"阶段/运行态"`
 	Message     string            `json:"message" gorm:"column:message;type:text" description:"说明信息"`
-	StartedAt   *time.Time        `json:"started_at" gorm:"column:started_at" description:"started 时间"`
+	StartedAt   *time.Time        `json:"started_at" gorm:"column:started_at" description:"启动时间（容器 state.running.startedAt）"`
+	ReadyAt     *time.Time        `json:"ready_at" gorm:"column:ready_at" description:"就绪时间（k8s Ready 条件跃迁时间；首次观测到就绪则记为观测时刻）"`
 	HeartbeatAt *time.Time        `json:"heartbeat_at" gorm:"column:heartbeat_at" description:"心跳时间"`
 	Extras      map[string]string `json:"status_extras" gorm:"column:status_extras;serializer:json;type:json" description:"状态扩展字段"`
 }

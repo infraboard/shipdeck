@@ -309,7 +309,7 @@
             <template v-else>
               <h3 class="section-title">文件内容</h3>
               <p class="section-hint">
-                一个配置块可包含多个文件，适合 Nginx 等需要多配置文件的场景；密码等敏感信息用
+                一个配置块可包含多个文件，适合 Nginx、Lua 插件等需要多配置文件的场景（同一块内格式必须一致）；密码等敏感信息用
                 <code>${secret:name}</code> 占位，部署时由平台替换。
               </p>
               <div class="form-grid">
@@ -537,6 +537,8 @@ watch(
     if (!first || first.mount_path) return
     if (form.file_format === 'nginx') {
       first.mount_path = '/etc/nginx/nginx.conf'
+    } else if (form.file_format === 'lua') {
+      first.mount_path = '/usr/local/apisix/apisix/plugins/my-plugin.lua'
     } else if (name) {
       first.mount_path = `/etc/app/${name}`
     }

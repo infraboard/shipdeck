@@ -22,6 +22,7 @@ import (
 	_ "github.com/infraboard/shipdeck/server/mdeploy/gateway/impl"
 	_ "github.com/infraboard/shipdeck/server/mdeploy/instance_ops/api"
 	_ "github.com/infraboard/shipdeck/server/mdeploy/instance_ops/impl"
+	_ "github.com/infraboard/shipdeck/server/mdeploy/reconcile/api"
 	_ "github.com/infraboard/shipdeck/server/mdeploy/release_program/api"
 	_ "github.com/infraboard/shipdeck/server/mdeploy/release_program/impl"
 	_ "github.com/infraboard/shipdeck/server/mdeploy/release_session/api"
@@ -32,6 +33,8 @@ import (
 	_ "github.com/infraboard/shipdeck/server/mdeploy/service_instance/impl"
 	_ "github.com/infraboard/shipdeck/server/mdeploy/space_release_policy/api"
 	_ "github.com/infraboard/shipdeck/server/mdeploy/space_release_policy/impl"
+	_ "github.com/infraboard/shipdeck/server/mdeploy/system_component/api"
+	_ "github.com/infraboard/shipdeck/server/mdeploy/system_component/impl"
 	_ "github.com/infraboard/shipdeck/server/mdeploy/traffic/api"
 	_ "github.com/infraboard/shipdeck/server/mdeploy/traffic/impl"
 )

@@ -61,10 +61,13 @@ func (i *ReleaseSessionServiceImpl) CreateReleaseSession(ctx context.Context, in
 		ins.Progress.RequiredPhases = append([]string(nil), in.RequiredPhases...)
 		ins.Progress.FormalSessionType = strings.TrimSpace(in.FormalSessionType)
 	}
+	// 标记归属：**发版单优先** —— 同一发版单内所有服务必须拿到同一个标记，
+	// 否则各服务各认各的 `-gray` 路由，"一次 uid 打通全链路"不成立。
+	tagScope := discovery.ReleaseTagScope(ins.Id, in.ReleaseProgramId)
 	if tag := strings.TrimSpace(in.SharedReleaseTag); tag != "" {
 		ins.Progress.ReleaseTag = tag
 	} else if discovery.SessionTypesWithReleaseTag(ins.SessionType) {
-		ins.Progress.ReleaseTag = discovery.GenerateReleaseTag(ins.Id)
+		ins.Progress.ReleaseTag = discovery.GenerateReleaseTagForScope(tagScope, "pre")
 	}
 	rp := strings.TrimSpace(in.ReleaseProgramId)
 	if rp != "" {

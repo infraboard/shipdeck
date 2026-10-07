@@ -36,7 +36,7 @@ var wsUpgrader = websocket.Upgrader{
 	ReadBufferSize:    8192,
 	WriteBufferSize:   8192,
 	EnableCompression: true,
-	CheckOrigin: func(r *http.Request) bool { return true },
+	CheckOrigin:       func(r *http.Request) bool { return true },
 }
 
 type InstanceOpsWSHandler struct {
@@ -194,9 +194,9 @@ func (s *wsStream) Write(p []byte) (int, error) {
 }
 
 type wsReader struct {
-	conn    *websocket.Conn
-	buf     []byte
-	sizeQ   *wsSizeQueue
+	conn     *websocket.Conn
+	buf      []byte
+	sizeQ    *wsSizeQueue
 	onResize func(cols, rows uint16)
 }
 

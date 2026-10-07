@@ -14,8 +14,8 @@ type CatalogResponse struct {
 	ReleaseStatuses []*catalog.Option `json:"release_statuses" description:"发布状态"`
 	ReleaseSources  []*catalog.Option `json:"release_sources" description:"发布来源"`
 	RolloutStatuses []*catalog.Option `json:"rollout_statuses" description:"滚动状态"`
-	PolicyScopes      []*catalog.Option `json:"policy_scopes" description:"策略作用域"`
-	MountMergeModes   []*catalog.Option `json:"mount_merge_modes" description:"挂载合并模式"`
+	PolicyScopes    []*catalog.Option `json:"policy_scopes" description:"策略作用域"`
+	MountMergeModes []*catalog.Option `json:"mount_merge_modes" description:"挂载合并模式"`
 }
 
 func DefaultDeployConfigCatalog() *CatalogResponse {
@@ -34,6 +34,7 @@ func DefaultDeployConfigCatalog() *CatalogResponse {
 			catalog.Opt(string(FILE_FORMAT_TOML), "TOML", catalog.Desc("如 datasource 段配置；支持语法高亮与校验")),
 			catalog.Opt(string(FILE_FORMAT_XML), "XML", catalog.Desc("XML 配置文件；支持语法高亮与校验")),
 			catalog.Opt(string(FILE_FORMAT_NGINX), "Nginx", catalog.Desc("Nginx/OpenResty 配置；支持语法高亮与基础语法校验；适合多文件块")),
+			catalog.Opt(string(FILE_FORMAT_LUA), "Lua", catalog.Desc("Lua 源码（APISIX/OpenResty 插件）；支持语法高亮与 Lua 5.1 语法校验")),
 			catalog.Opt(string(FILE_FORMAT_OTHER), "其他", catalog.Desc("未列出的格式，按纯文本编辑")),
 		},
 		FileModes: []*catalog.Option{

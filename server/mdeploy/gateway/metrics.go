@@ -106,10 +106,10 @@ func fetchViaScrape(ctx context.Context, metricsURL string, routeIndex map[strin
 
 func buildSummary(total, err4xx, err5xx float64, isRate bool) *GatewayMetricsSummary {
 	s := &GatewayMetricsSummary{
-		RequestRate:   total,
-		Error4xxRate:  err4xx,
-		Error5xxRate:  err5xx,
-		IsRate:        isRate,
+		RequestRate:  total,
+		Error4xxRate: err4xx,
+		Error5xxRate: err5xx,
+		IsRate:       isRate,
 	}
 	if isRate {
 		s.RequestTotal = 0

@@ -68,16 +68,24 @@ func DefaultFacilityCatalog() *FacilityCatalog {
 		catalog.Opt(string(KIND_OTHER), "其他", catalog.Group("other"),
 			catalog.Desc("未归类的环境级公共设施")),
 	}
+	// 平台托管：由系统组件安装**自动登记**，不建议手工新建
+	//（agent 的地址/凭证都来自组件安装，手工登记会与安装流程漂移 ✗）。
+	platform := []*CatalogOption{
+		catalog.Opt(string(KIND_AGENT), "集群代理", catalog.Group("platform"),
+			catalog.Desc("集群内任务执行者（shipdeck-agent）；由系统组件安装自动登记，每环境一个")),
+	}
 
 	groups := []*KindGroup{
 		{Key: "recommended", Label: "推荐公共设施", Hint: "计入建设完整度", Options: recommended},
 		{Key: "optional", Label: "可选公共设施", Hint: "不计入完整度；业务自建勿登记", Options: optional},
+		{Key: "platform", Label: "平台托管", Hint: "由系统组件安装自动登记", Options: platform},
 		{Key: "other", Label: "其他", Options: other},
 	}
 
-	kinds := make([]*CatalogOption, 0, len(recommended)+len(optional)+len(other))
+	kinds := make([]*CatalogOption, 0, len(recommended)+len(optional)+len(platform)+len(other))
 	kinds = append(kinds, recommended...)
 	kinds = append(kinds, optional...)
+	kinds = append(kinds, platform...)
 	kinds = append(kinds, other...)
 
 	recKeys := make([]string, 0, len(recommended))

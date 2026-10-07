@@ -1,0 +1,115 @@
+{
+  "metadata": {
+    "creationTimestamp": "2026-10-07T03:03:05Z",
+    "labels": {
+      "app": "shipdeck-agent",
+      "app.kubernetes.io/name": "shipdeck-agent",
+      "pod-template-hash": "687968fbb4"
+    },
+    "name": "shipdeck-agent-687968fbb4-9tljd",
+    "namespace": "shipdeck-system",
+    "uid": "1ef5654b-fed8-4cf5-a153-03204326b76c"
+  },
+  "spec": {
+    "nodeName": "docker-desktop",
+    "containers": [
+      {
+        "image": "127.0.0.1:5001/shipdeck-agent:dev",
+        "name": "agent",
+        "ports": [
+          {
+            "containerPort": 8848,
+            "name": "http",
+            "protocol": "TCP"
+          }
+        ]
+      }
+    ]
+  },
+  "status": {
+    "phase": "Running",
+    "podIP": "10.1.2.130",
+    "conditions": [
+      {
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-10-07T03:06:53Z",
+        "observedGeneration": 1,
+        "status": "True",
+        "type": "PodReadyToStartContainers"
+      },
+      {
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-10-07T03:06:52Z",
+        "observedGeneration": 1,
+        "status": "True",
+        "type": "Initialized"
+      },
+      {
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-10-07T03:07:04Z",
+        "observedGeneration": 1,
+        "status": "True",
+        "type": "Ready"
+      },
+      {
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-10-07T03:07:04Z",
+        "observedGeneration": 1,
+        "status": "True",
+        "type": "ContainersReady"
+      },
+      {
+        "lastProbeTime": null,
+        "lastTransitionTime": "2026-10-07T03:06:52Z",
+        "observedGeneration": 1,
+        "status": "True",
+        "type": "PodScheduled"
+      }
+    ],
+    "containerStatuses": [
+      {
+        "allocatedResources": {
+          "cpu": "50m",
+          "memory": "64Mi"
+        },
+        "containerID": "docker://c98ca55143dc1f23ccb686ba065dfe8792fc1e887c91ac31babf772eaea3f366",
+        "image": "127.0.0.1:5001/shipdeck-agent:dev",
+        "imageID": "docker-pullable://127.0.0.1:5001/shipdeck-agent@sha256:6b42cf9dab0a8244d7a18481ec83126977a0ebf3b577d8a57afbc12cc664ceda",
+        "lastState": {},
+        "name": "agent",
+        "ready": true,
+        "resources": {
+          "limits": {
+            "cpu": "500m",
+            "memory": "256Mi"
+          },
+          "requests": {
+            "cpu": "50m",
+            "memory": "64Mi"
+          }
+        },
+        "restartCount": 0,
+        "started": true,
+        "state": {
+          "running": {
+            "startedAt": "2026-10-07T03:06:53Z"
+          }
+        },
+        "volumeMounts": [
+          {
+            "mountPath": "/app/etc/application.toml",
+            "name": "shipdeck-agent-secret",
+            "readOnly": true,
+            "recursiveReadOnly": "Disabled"
+          },
+          {
+            "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+            "name": "kube-api-access-t24jv",
+            "readOnly": true,
+            "recursiveReadOnly": "Disabled"
+          }
+        ]
+      }
+    ]
+  }
+}

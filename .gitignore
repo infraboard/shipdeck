@@ -67,3 +67,5 @@ docs/archify/*.visual-check.*
 # Cursor / 本机 MCP（含 API Key，勿入库）
 .cursor/mcp.json
 **/.cursor/mcp.json
+agent-dist/
+.gocache

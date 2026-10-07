@@ -1,8 +1,8 @@
 package api
 
 import (
-	deploytemplate "github.com/infraboard/shipdeck/server/mdeploy/deploy_template"
 	"github.com/infraboard/shipdeck/server/mcenter/token"
+	deploytemplate "github.com/infraboard/shipdeck/server/mdeploy/deploy_template"
 
 	"github.com/emicklei/go-restful/v3"
 	"github.com/gin-gonic/gin/binding"

@@ -60,7 +60,7 @@ type CreateDeployTemplateSpec struct {
 
 	Platform  PLATFORM  `json:"platform" gorm:"column:platform;type:varchar(32);uniqueIndex:idx_dt_env_plat_kind_lang_stack" validate:"required" description:"平台"`
 	Kind      UNIT_KIND `json:"kind" gorm:"column:kind;type:varchar(64);uniqueIndex:idx_dt_env_plat_kind_lang_stack" validate:"required" description:"类型/形态"`
-	Language  string    `json:"language" gorm:"column:language;type:varchar(32);uniqueIndex:idx_dt_env_plat_kind_lang_stack" description:"编程语言（空表示全部）"`   // 空=所有语言
+	Language  string    `json:"language" gorm:"column:language;type:varchar(32);uniqueIndex:idx_dt_env_plat_kind_lang_stack" description:"编程语言（空表示全部）"`       // 空=所有语言
 	TechStack string    `json:"tech_stack" gorm:"column:tech_stack;type:varchar(64);uniqueIndex:idx_dt_env_plat_kind_lang_stack" description:"技术栈（空表示该语言全部）"` // 空=该语言全部 / 配合 language 空=环境默认
 	Scope     SCOPE     `json:"scope" gorm:"column:scope;type:varchar(32);index" description:"作用域"`
 
@@ -153,7 +153,7 @@ type UpdateDeployTemplateSpec struct {
 	Name          string            `json:"name" description:"名称"`
 	DisplayName   string            `json:"display_name" description:"展示名称"`
 	Description   string            `json:"description" description:"描述"`
-	Language      *string           `json:"language,omitempty" description:"编程语言（空表示全部）"`   // nil=不改；传空串切回所有语言
+	Language      *string           `json:"language,omitempty" description:"编程语言（空表示全部）"`     // nil=不改；传空串切回所有语言
 	TechStack     *string           `json:"tech_stack,omitempty" description:"技术栈（空表示该语言全部）"` // nil=不改；传空串切回该语言全部 / 配合 language
 	Enabled       *bool             `json:"enabled,omitempty" description:"是否启用"`
 	ContentFormat CONTENT_FORMAT    `json:"content_format" description:"内容格式"`
@@ -215,15 +215,15 @@ type SecretSlot struct {
 }
 
 type TemplateDefaults struct {
-	K8sNamespace  string `json:"k8s_namespace,omitempty" description:"k8s namespace"`
-	Placement     string `json:"placement,omitempty" description:"placement"` // facility|pool
-	FacilityPool  string `json:"facility_pool,omitempty" description:"facility pool"`
-	Replicas      *int   `json:"replicas,omitempty" description:"replicas"`
-	ArtifactRef   string `json:"artifact_ref,omitempty" description:"artifact ref"`
-	ArtifactTag   string `json:"artifact_tag,omitempty" description:"artifact tag"`
-	ExposureType  string `json:"exposure_type,omitempty" description:"exposure type"`
-	Port          int    `json:"port,omitempty" description:"port"`
-	TargetPort    int    `json:"target_port,omitempty" description:"target port"`
+	K8sNamespace string `json:"k8s_namespace,omitempty" description:"k8s namespace"`
+	Placement    string `json:"placement,omitempty" description:"placement"` // facility|pool
+	FacilityPool string `json:"facility_pool,omitempty" description:"facility pool"`
+	Replicas     *int   `json:"replicas,omitempty" description:"replicas"`
+	ArtifactRef  string `json:"artifact_ref,omitempty" description:"artifact ref"`
+	ArtifactTag  string `json:"artifact_tag,omitempty" description:"artifact tag"`
+	ExposureType string `json:"exposure_type,omitempty" description:"exposure type"`
+	Port         int    `json:"port,omitempty" description:"port"`
+	TargetPort   int    `json:"target_port,omitempty" description:"target port"`
 }
 
 // IsDefault 是否环境默认模版（所有语言 · 所有技术栈）。

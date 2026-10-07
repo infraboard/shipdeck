@@ -165,6 +165,15 @@ func (i *ServiceDeployServiceImpl) CreateServiceDeploy(ctx context.Context, in *
 		if err := i.runNativeExecutor(ctx, ins, unit); err != nil {
 			return ins, nil
 		}
+		// **原生执行器成功：统一在此标记配置上线** ✓✓
+		//
+		// 为什么放在这里（真实 bug + 设计收口 ✓）：
+		//  · 原来只有**状态推进回调**里才标记 ✗ ⇒ "创建即成功/无状态跃迁"的调用方
+		//    （系统组件安装 ✓ 正是）永远标记不上 ⇒ `live_release_no` 恒为 0 ✗
+		//    ⇒ UI 长期显示「已发布未上线 / 已改配置未部署」✗（用户实测 ✓）；
+		//  · 而且**部署入口只有这一个** ✓ ⇒ 逻辑放这里，所有调用方自动一致 ✓，
+		//    不必（也不该 ✗）让组件安装再写一份 ✓。
+		i.markConfigLiveOnSuccess(ctx, ins)
 		return ins, nil
 	case executor.PathPipeline:
 		if pipelineTpl == "" {
@@ -1368,12 +1377,19 @@ func (i *ServiceDeployServiceImpl) markConfigLiveOnSuccess(ctx context.Context, 
 	if ins == nil || ins.ConfigReleaseNo == nil || *ins.ConfigReleaseNo == 0 {
 		return
 	}
-	_, _ = deployconfig.GetService().MarkLiveRelease(ctx, &deployconfig.MarkLiveReleaseRequest{
+	if _, err := deployconfig.GetService().MarkLiveRelease(ctx, &deployconfig.MarkLiveReleaseRequest{
 		DeployUnitId:    ins.DeployUnitId,
 		Namespace:       ins.Namespace,
 		ConfigReleaseNo: *ins.ConfigReleaseNo,
 		ServiceDeployId: ins.Id,
-	})
+	}); err != nil {
+		// **不再吞错误** ✓：静默失败会让 UI 长期停在"已发布未上线"✗ 且无从排查 ✗
+		i.log.Error().Err(err).
+			Str("deploy_unit_id", ins.DeployUnitId).
+			Str("service_deploy_id", ins.Id).
+			Uint64("config_release_no", *ins.ConfigReleaseNo).
+			Msg("标记配置上线失败（MarkLiveRelease）")
+	}
 }
 
 func (i *ServiceDeployServiceImpl) copyArtifactFromSnapshot(from *servicedeploy.ServiceDeploy, spec *servicedeploy.CreateServiceDeploySpec) {

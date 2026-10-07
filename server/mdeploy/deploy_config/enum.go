@@ -53,7 +53,12 @@ const (
 	FILE_FORMAT_TOML       FILE_FORMAT = "toml"
 	FILE_FORMAT_XML        FILE_FORMAT = "xml"
 	FILE_FORMAT_NGINX      FILE_FORMAT = "nginx"
-	FILE_FORMAT_OTHER      FILE_FORMAT = "other"
+	// FILE_FORMAT_LUA Lua 源码（APISIX/OpenResty 插件、nginx lua 块 ✓）。
+	//
+	// 为什么必须是**一等格式**而不是 text ✗：APISIX 的插件就是 lua 源码 ✓，
+	// 标成 text 会让编辑器既不高亮也不校验 ✓（真实场景：shipdeck-admit/dye 两个插件 ✓）。
+	FILE_FORMAT_LUA   FILE_FORMAT = "lua"
+	FILE_FORMAT_OTHER FILE_FORMAT = "other"
 )
 
 // MOUNT_MERGE_MODE 同挂载路径多文件块合并策略（按 sort_order 依次处理）

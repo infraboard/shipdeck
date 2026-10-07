@@ -2,6 +2,7 @@ import { loadAll } from 'js-yaml'
 import { parse as parseToml } from 'smol-toml'
 
 import { validateNginxConfig } from '@/utils/nginxConfigSyntax'
+import { validateLuaConfig } from '@/utils/luaConfigSyntax'
 
 export const CONFIG_FILE_FORMAT_LABELS = {
   text: '文本',
@@ -11,6 +12,7 @@ export const CONFIG_FILE_FORMAT_LABELS = {
   toml: 'TOML',
   xml: 'XML',
   nginx: 'Nginx',
+  lua: 'Lua',
   other: '文本',
 }
 
@@ -33,7 +35,7 @@ export function parseConfigFileContent(format, text) {
 
   if (!raw.trim()) {
     if (fmt === 'text') return
-    throw new Error(`${CONFIG_FILE_FORMAT_LABELS[fmt] || '内容'}不能为空`)
+    throw new Error(`${CONFIG_FILE_FORMAT_LABELS[fmt] || '内容'} 不能为空`)
   }
 
   switch (fmt) {
@@ -71,6 +73,9 @@ export function parseConfigFileContent(format, text) {
     }
     case 'nginx':
       validateNginxConfig(stripConfigSecretPlaceholders(raw))
+      return
+    case 'lua':
+      validateLuaConfig(stripConfigSecretPlaceholders(raw))
       return
     default:
       return

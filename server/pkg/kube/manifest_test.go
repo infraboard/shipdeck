@@ -42,11 +42,11 @@ func TestApplyCreateDeploymentPatches_OverrideNameAndImage(t *testing.T) {
 		t.Fatalf("parse: %v", err)
 	}
 	replicas := int32(3)
-	opts := CreateDeploymentFromManifestOptions{
-		Namespace: "staging",
-		Name:      "devops-server",
-		Image:     "registry.example.com/app:v2",
-		Replicas:  &replicas,
+	opts := DeploymentApplyOptions{
+		Namespace:    "staging",
+		Name:         "devops-server",
+		Image:        "registry.example.com/app:v2",
+		Replicas:     &replicas,
 		StrategyType: appsv1.RecreateDeploymentStrategyType,
 	}
 	applyCreateDeploymentPatches(dep, opts)

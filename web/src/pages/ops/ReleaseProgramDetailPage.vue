@@ -1,5 +1,36 @@
 <template>
-  <div class="detail-hero-page page-container">
+          <a-alert
+          v-if="reconcile"
+          class="mb-12"
+          :type="reconcile.ready ? 'success' : 'warning'"
+        >
+          <template #title>
+            平台就绪度：{{ reconcile.ready ? '已就绪' : '存在缺口' }}
+            <span class="cell-sub ml-8">
+              致命 {{ reconcile.fatal_count }} · 疑似 {{ reconcile.suspected_count }} ·
+              未能确认 {{ reconcile.unconfirmed_count }} · 启动自检{{ reconcile.self_check_ok ? '通过' : '未通过' }}
+            </span>
+          </template>
+          <div v-for="(f, i) in reconcileFatalFindings" :key="'rf' + i" class="gray-link-line">
+            · {{ f.ref }}：{{ f.next_action || f.check }}
+            <router-link
+              v-if="f.session_id"
+              class="primary-link"
+              :to="`/ops/release-sessions/${f.session_id}`"
+            >查看会话</router-link>
+          </div>
+          <div v-if="reconcile.missing_apis?.length" class="gray-link-line">
+            · 关键 API 未注册（路由会静默 404）：{{ reconcile.missing_apis.join('、') }}
+          </div>
+          <div v-if="!reconcile.ready" class="mt-8">
+            <a-button size="small" :loading="reconcileActing" @click="runReconcileConverge">
+              一键修复
+            </a-button>
+            <span v-if="reconcileNote" class="cell-sub ml-8">{{ reconcileNote }}</span>
+          </div>
+        </a-alert>
+
+<div class="detail-hero-page page-container">
     <a-spin :loading="loading" class="detail-spin">
       <template v-if="detail">
         <section class="detail-hero">
@@ -578,7 +609,7 @@ const humanRemark = computed(() => {
   const r = (detail.value?.remark || '').trim()
   if (!r) return ''
   // 系统写入的溯源串不在备注区重复展示（已在「关联与溯源」）
-  if (/^application_release=/.test(r) || /stage=/.test(r)) return ''
+  if (r.startsWith('application_release=') || /stage=/.test(r)) return ''
   return r
 })
 
@@ -903,6 +934,45 @@ onMounted(async () => {
   ])
   await loadDetail()
 })
+
+// ── 平台就绪度（统一对账）：把"还有哪个服务会踩"直接显示出来 ──
+const reconcile = ref(null)
+const reconcileActing = ref(false)
+const reconcileNote = ref('')
+
+// 只展示致命缺口（疑似缺口单独计数：数据源可能过期，不能当结论 ✗）
+const reconcileFatalFindings = computed(() => {
+  const out = []
+  for (const r of reconcile.value?.results || []) {
+    for (const f of r.findings || []) if (f.fatal) out.push(f)
+  }
+  return out.slice(0, 6)
+})
+
+async function loadReconcile() {
+  reconcile.value = await API.mdeploy.ReconcileReadiness().catch(() => null)
+}
+
+// 一键修复：**以框架复核结果为准**（verified=false 时必须如实说"未生效" ✗）
+async function runReconcileConverge() {
+  reconcileActing.value = true
+  reconcileNote.value = ''
+  try {
+    const out = await API.mdeploy.ReconcileConverge()
+    const list = Object.values(out?.outcomes || {})
+    const unverified = list.filter((o) => !o.verified && (o.fatal_before || 0) > 0)
+    reconcileNote.value = unverified.length
+      ? `修复未生效：${unverified.map((o) => o.note || '缺口未减少').join('；')}`
+      : '已复核：缺口减少'
+    await loadReconcile()
+  } catch (e) {
+    reconcileNote.value = e?.message || '一键修复失败'
+  } finally {
+    reconcileActing.value = false
+  }
+}
+
+onMounted(loadReconcile)
 </script>
 
 <style scoped>

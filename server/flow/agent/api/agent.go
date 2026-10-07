@@ -130,6 +130,6 @@ type AgentSet struct {
 }
 
 type MetricSet struct {
-	Total int64                       `json:"total" description:"总数"`
+	Total int64                        `json:"total" description:"总数"`
 	Items []*agent.AgentMetricSnapshot `json:"items" description:"指标快照列表"`
 }

@@ -1,0 +1,91 @@
+# shipdeck-agent 组件清单（集群内 ✓）—— 由平台组件安装流程渲染下发 ✓
+# 占位符由安装参数替换 ✓（${NAMESPACE} / ${AGENT_IMAGE} / ${SERVER_ADDRESS} / ${HTTP_PORT}）
+# **凭据与 encrypt_key 不在清单里** ✓：它们在【应用配置】里以 ${secret:<密钥名>} 引用 ✓（密钥管理维护 ✓）
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: shipdeck-agent
+  namespace: ${NAMESPACE}
+---
+# 最小权限：只读资源（observe ✓）+ exec（集群内执行 ✓）
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: shipdeck-agent
+rules:
+  - apiGroups: [""]
+    resources: ["services", "endpoints", "pods", "nodes", "namespaces"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create", "get"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "daemonsets", "replicasets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: shipdeck-agent
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: shipdeck-agent
+subjects:
+  - kind: ServiceAccount
+    name: shipdeck-agent
+    namespace: ${NAMESPACE}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shipdeck-agent
+  namespace: ${NAMESPACE}
+  labels: { app: shipdeck-agent }
+spec:
+  replicas: 1
+  # **Recreate，不要 RollingUpdate** ✓✓（真实踩到 ✓）
+  #
+  # 为什么：默认 RollingUpdate 会先起一个 **surge 副本** ✗；agent 是**单副本**组件 ✓，
+  # 在单节点集群里这第二个副本**必然调度失败**（内存 Requests 已 99% ✗）⇒
+  # 新 Pod 永远 Pending/NotReady ✗ ⇒ 滚动更新**卡死** ✓（用户实测：实例列表里有一个 Pod 一直没 Ready ✗）。
+  # Recreate 先停后起 ⇒ 永远只需要一个副本 ✓，单节点也必然能完成滚动 ✓。
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: shipdeck-agent }
+  template:
+    metadata:
+      labels: { app: shipdeck-agent }
+    spec:
+      serviceAccountName: shipdeck-agent
+      containers:
+        - name: agent
+          image: ${AGENT_IMAGE}
+          imagePullPolicy: IfNotPresent
+          env:
+            # 外拨回连平台 ✓（无需入向端口 ✓）
+            - { name: AGENT_CONNECT_SERVER_ADDRESS, value: "${SERVER_ADDRESS}" }
+            - { name: HTTP_PORT, value: "${HTTP_PORT}" }
+          ports:
+            - { name: http, containerPort: 8848 }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: shipdeck-agent
+  namespace: ${NAMESPACE}
+spec:
+  selector: { app: shipdeck-agent }
+  ports:
+    - { name: http, port: 8848, targetPort: http }

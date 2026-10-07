@@ -556,7 +556,7 @@
                       :pagination="false"
                       row-key="id"
                       size="small"
-                      :scroll="{ x: 1200 }"
+                      :scroll="{ x: 1800 }"
                     >
                       <template #instance_key="{ record }">
                         <div class="instance-key-cell">
@@ -578,6 +578,41 @@
                         <a-tag size="small" :color="record.ready ? 'green' : 'orangered'">
                           {{ record.ready ? 'Ready' : 'NotReady' }}
                         </a-tag>
+                      </template>
+                      <!-- 创建 / 启动**合并成一列上下两行** ✓：
+                           上=创建时间（一定有值 ✓），下=启动时间（Pending / ContainerCreating 时为空 ✓）
+                           ⇒ 两行并排看，一眼看出"创建了但一直没起来" ✓（比左右两列更省横向空间 ✓）。 -->
+                      <template #created_started="{ record }">
+                        <div class="instance-time-cell">
+                          <span class="time-cell">
+                            <span class="instance-time-label">创建</span>{{ formatConfigTime(record.create_at) }}
+                          </span>
+                          <span v-if="record.started_at" class="time-cell">
+                            <span class="instance-time-label">启动</span>{{ formatConfigTime(record.started_at) }}
+                          </span>
+                          <!-- 已就绪却没有启动时间 ⇒ 只可能是本次改造前的旧记录（再同步一次即补齐）✓，
+                               不要断言「未启动」✗ -->
+                          <span v-else class="is-muted">
+                            <span class="instance-time-label">启动</span>{{ record.ready ? '—' : '未启动' }}
+                          </span>
+                        </div>
+                      </template>
+                      <template #uptime="{ record }">
+                        <span
+                          v-if="record.started_at && instanceIsRunning(record)"
+                          class="time-cell"
+                        >
+                          {{ formatDuration(record.started_at, nowTick) }}
+                        </span>
+                        <span v-else class="is-muted">—</span>
+                      </template>
+                      <template #ready_at="{ record }">
+                        <span v-if="record.ready_at" class="time-cell">
+                          {{ formatConfigTime(record.ready_at) }}
+                        </span>
+                        <span v-else class="is-muted">
+                          {{ record.ready ? '—' : '未就绪' }}
+                        </span>
                       </template>
                       <template #image="{ record }">
                         <span class="instance-image">{{ record.runtime?.image || '-' }}</span>
@@ -959,7 +994,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Message, Modal } from '@arco-design/web-vue'
 import {
@@ -1034,6 +1069,8 @@ import {
   releaseSessionTypeLabel,
 } from '@/utils/releaseSession'
 import { formatTrafficWeights } from '@/utils/traffic'
+// 运行时长用既有的单一实现（`formatDuration` ✓），不在这页另写一份 ✗
+import { formatDuration } from '@/utils/pipelineRun'
 import {
   canAdvanceDeploy,
   canSyncDeploy,
@@ -1127,6 +1164,9 @@ const shortId = (id) => {
 const instancesLoading = ref(false)
 const syncing = ref(false)
 const instances = ref([])
+// 「运行时长」= now - started_at，由前端算 ✓；定时器只为了让秒/分级的时长自己往前走 ✓。
+const nowTick = ref(Date.now())
+let nowTickTimer = null
 const workloadObserve = ref(null)
 const workloadObserveLoading = ref(false)
 const unitOpsActions = ref([])
@@ -1436,11 +1476,24 @@ const configDrift = computed(() => {
   return current > 0 && current !== live
 })
 
+/**
+ * 「此刻在跑」才有运行时长 ✓：已退出 / 已停止的实例（Succeeded / Failed / Evicted）若照算
+ * `now - started_at`，数字会一路往上涨 ✗ —— 它们的运行时长需要 `finished_at`，本列先显示 `—` ✓。
+ */
+const instanceIsRunning = (record) =>
+  ['running', 'unhealthy'].includes(String(record?.status || ''))
+
 const instanceColumns = [
   { title: '实例', slotName: 'instance_key', width: 220, ellipsis: true, tooltip: true },
   { title: '类型', dataIndex: 'kind', width: 88 },
   { title: '状态', slotName: 'status', width: 120 },
   { title: '就绪', slotName: 'ready', width: 96 },
+  // 时间列紧邻状态列：Pending / NotReady 时「创建时间有、启动/就绪时间空」⇒ 一眼看出卡在哪 ✓
+  // 创建 + 启动合并为一格两行（`created_started` ✓）：两者是"同一个实例的时间线"，拆两列
+  // 既占横向空间、又要在两列之间来回对照 ✗；上下两行读起来就是"创建 → 启动"一条线 ✓。
+  { title: '创建 / 启动', slotName: 'created_started', width: 240 },
+  { title: '运行时长', slotName: 'uptime', width: 116 },
+  { title: '就绪时间', slotName: 'ready_at', width: 160 },
   { title: '镜像', slotName: 'image', ellipsis: true, tooltip: true },
   { title: '重启', slotName: 'restart_count', width: 72 },
   { title: '节点 / IP', slotName: 'node', width: 160, ellipsis: true },
@@ -2447,6 +2500,10 @@ const submitDeploy = async () => {
 }
 
 onMounted(async () => {
+  // 运行时长（now - started_at）自己往前走：15s 一跳，秒/分级的实例不会一直停在同步那一刻 ✓
+  nowTickTimer = window.setInterval(() => {
+    nowTick.value = Date.now()
+  }, 15000)
   await Promise.all([
     ensureDeploySpecCatalog(),
     ensureDeployUnitCatalog(),
@@ -2466,6 +2523,13 @@ onMounted(async () => {
     return
   }
   onTabChange(activeTab.value)
+})
+
+onUnmounted(() => {
+  if (nowTickTimer) {
+    window.clearInterval(nowTickTimer)
+    nowTickTimer = null
+  }
 })
 </script>
 
@@ -2581,6 +2645,22 @@ onMounted(async () => {
 }
 .time-cell {
   white-space: nowrap;
+  /* 时间也是数字列：等宽数字，避免列宽跳动（ui-craft） */
+  font-variant-numeric: tabular-nums;
+}
+/* 「创建 / 启动」两行一格 ✓：行距收紧（两行同属一条时间线，不该像两条独立记录 ✗），
+   标签等宽固定（创建 / 启动 都是 2 字）⇒ 两行时间**左对齐**，一眼能比先后 ✓。 */
+.instance-time-cell {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.5;
+}
+.instance-time-label {
+  display: inline-block;
+  width: 34px;
+  margin-right: 6px;
+  color: var(--color-text-3);
+  font-size: 12px;
 }
 .is-muted {
   color: var(--color-text-3);

@@ -190,6 +190,38 @@
 
         <div class="detail-body">
           <section class="progress-card page-panel">
+            <a-alert
+              v-if="grayLink"
+              class="mb-12"
+              :type="grayLink.ready ? 'success' : 'error'"
+            >
+              <template #title>
+                灰度链路：{{ grayLink.ready ? '可测' : '不可测' }}
+                <span class="cell-sub ml-8">
+                  数据面{{ grayLink.dataplane_effective ? '已生效' : '未生效' }} ·
+                  平台侧{{ grayLink.platform_applied ? '已确认' : '未确认' }}
+                  <template v-if="grayLink.release_tag"> · 标记 {{ grayLink.release_tag }}</template>
+                </span>
+              </template>
+              <!-- 阻塞项与排障提示：把"平台知道但只在后端"的原因搬到界面上 -->
+              <div v-for="(b, i) in grayLink.blockers || []" :key="'b' + i" class="gray-link-line">
+                · {{ b }}
+              </div>
+              <div
+                v-for="(h, i) in grayLink.hints || []"
+                :key="'h' + i"
+                class="gray-link-line cell-sub"
+              >
+                → {{ h }}
+              </div>
+              <!-- 一键重试：平台侧同步失败时（例如密钥路径缺失已修好）不必等下次触发 -->
+              <div v-if="!grayLink.ready" class="mt-8">
+                <a-button size="small" :loading="grayLinkSyncing" @click="retryGrayLinkSync">
+                  重试同步
+                </a-button>
+              </div>
+            </a-alert>
+
             <h3 class="detail-block-title">本场版本</h3>
             <div class="version-hub" :class="{ 'is-match': artifactOnLive, 'is-behind': artifactBehind }">
               <div class="version-hub-col">
@@ -1173,6 +1205,12 @@
         </a-form-item>
         <a-form-item label="这次放行的值">
           <a-textarea v-model="whitelistForm.values" placeholder="每行一个，或用逗号分隔" :auto-size="{ minRows: 3, maxRows: 8 }" />
+          <template #extra>
+            <span v-if="admitSuggestionSource" class="cell-sub">
+              已自动填入建议值（{{ admitSuggestionSource }}）—— 可直接修改或替换
+            </span>
+            <span v-else class="cell-sub">没有可用历史值时请自行填写；保存后即可用于灰度测试</span>
+          </template>
         </a-form-item>
         <p v-if="admitStatus" class="whitelist-hint">
           当前状态：{{ admitTagText(admitStatus) }}。保存会写入规则并立刻发起同步。已生效后，到下方灰度槽点「灰度测试」，带上同一个值。不带头仍走当前线上。
@@ -1297,6 +1335,8 @@ const loading = ref(false)
 const acting = ref(false)
 const retryingDeployId = ref('')
 const deploysLoading = ref(false)
+// 灰度链路诊断结果（见 gray_link 接口）
+const grayLink = ref(null)
 const session = ref(null)
 const deployRows = ref([])
 const laneUnits = ref([])
@@ -1910,13 +1950,13 @@ const completeBlockReason = computed(() => {
   if (String(session.value?.release_phase || '').toLowerCase() === 'gray') {
     if (session.value?.progress?.gray_verified) {
       if (nextStepGuide.value?.finishRelease) return ''
-      return '主版本还没承接全部流量。先部署主版本，切流量并观察，全部切到新版本后再发布成功'
+      return '灰度已完成。正式发布在「正式」阶段进行：部署新版本槽 → 切流 → 验证 → 全量 → 关闭旧版本槽'
     }
     const admitReady =
       session.value?.progress?.whitelist_applied ||
       String(admitStatus.value || session.value?.progress?.admit_status || '').toLowerCase() === 'effective'
     if (!admitReady) return '白名单还没生效。先保存规则，等状态变成已生效，并在临时槽测通网关入口'
-    return '请先「确认验证」，再完成灰度去部署主版本'
+    return '请先「确认验证」；确认后灰度阶段即结束（正式发布在「正式」阶段进行）'
   }
   return ''
 })
@@ -2603,6 +2643,10 @@ const retryDeploy = async (record) => {
     await Promise.all([loadDeploys(), loadLaneUnits()])
     if (session.value?.id) {
       session.value = await API.mdeploy.ReleaseSessionDetail(sessionId.value)
+    // 灰度链路诊断：与「确认验证」同一判据，未通过时直接展示阻塞项
+    grayLink.value = await API.mdeploy
+      .ReleaseSessionGrayLink(sessionId.value, session.value?.namespace)
+      .catch(() => null)
     }
   } catch (e) {
     Message.error(e?.message || '重试失败')
@@ -3472,7 +3516,16 @@ const loadAdmitForm = async () => {
     admitSyncMessage.value = form?.sync_message || ''
     admitSyncFailed.value = !!form?.sync_failed
     whitelistForm.key = form?.rule?.key || ''
-    whitelistForm.values = (form?.rule?.values || []).join('\n')
+    // 填值策略：**已有规则就回填自己的值；没有则复用本次发版里这个 key 用过的值** ——
+    // 用户不必知道该填什么（真实诉求："直接复用之前的，没有就自己输入"）。
+    const ownValues = (form?.rule?.values || []).join('\n')
+    const effKey =
+      whitelistForm.key ||
+      (form?.keys || []).find((k) => k.default)?.name ||
+      (form?.keys || [])[0]?.name
+    const suggested = effKey ? form?.suggested_values?.[effKey] || [] : []
+    whitelistForm.values = ownValues || suggested.join('\n')
+    admitSuggestionSource.value = ownValues ? '' : form?.suggestion_source || ''
   } catch (err) {
     admitBlockReason.value = err?.message || '加载白名单失败'
   }
@@ -3704,6 +3757,29 @@ watch(
     await onActionClick(action)
   },
 )
+
+const grayLinkSyncing = ref(false)
+
+// 重试灰度链路同步：平台侧同步失败（例如密钥路径缺失、资源缺托管标签）修好后，
+// 不必等下一次触发 —— 直接调一次同步再刷新诊断。
+async function retryGrayLinkSync() {
+  grayLinkSyncing.value = true
+  try {
+    await API.mdeploy.SyncReleaseSessionAdmit(sessionId.value)
+    Message.success('已发起同步，稍候刷新诊断')
+    grayLink.value = await API.mdeploy
+      .ReleaseSessionGrayLink(sessionId.value, session.value?.namespace)
+      .catch(() => null)
+  } catch (e) {
+    Message.error(e?.message || '发起同步失败')
+  } finally {
+    grayLinkSyncing.value = false
+  }
+}
+
+// 建议值来源说明（空=当前用的是自己的值或没有建议）
+const admitSuggestionSource = ref('')
+
 </script>
 
 <style scoped>

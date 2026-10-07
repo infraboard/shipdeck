@@ -93,16 +93,16 @@ func (i *DeployConfigServiceImpl) PublishConfig(ctx context.Context, in *deployc
 		cfg.UpdateBy = in.UpdateBy
 
 		rel := deployconfig.NewConfigRelease(deployconfig.CreateConfigReleaseSpec{
-			Namespace:             unit.Namespace,
-			DeployUnitId:          unit.Id,
-			ReleaseNo:             releaseNo,
-			DeployConfigRevision:  cfg.Revision,
-			AttachmentsSnapshot:   snap,
-			EffectivePreview:      eff.ToPreview(),
-			EffectiveDigest:       eff.Digest(),
-			Source:                deployconfig.RELEASE_SOURCE_PUBLISH,
-			Remark:                strings.TrimSpace(in.Remark),
-			CreateBy:              in.UpdateBy,
+			Namespace:            unit.Namespace,
+			DeployUnitId:         unit.Id,
+			ReleaseNo:            releaseNo,
+			DeployConfigRevision: cfg.Revision,
+			AttachmentsSnapshot:  snap,
+			EffectivePreview:     eff.ToPreview(),
+			EffectiveDigest:      eff.Digest(),
+			Source:               deployconfig.RELEASE_SOURCE_PUBLISH,
+			Remark:               strings.TrimSpace(in.Remark),
+			CreateBy:             in.UpdateBy,
 		})
 		if err := tx.Create(rel).Error; err != nil {
 			return err
@@ -251,7 +251,7 @@ func (i *DeployConfigServiceImpl) RollbackUnitConfig(ctx context.Context, in *de
 				Namespace: unit.Namespace, DeployUnitId: unit.Id, ConfigBlockId: s.BlockId,
 				Enabled: s.Enabled, SortOrder: s.SortOrder, MountPath: s.MountPath,
 				MountMergeMode: s.MountMergeMode,
-				PinRevision: &rev, CreateBy: in.UpdateBy, UpdateBy: in.UpdateBy,
+				PinRevision:    &rev, CreateBy: in.UpdateBy, UpdateBy: in.UpdateBy,
 			})
 			if err := tx.Create(att).Error; err != nil {
 				return err

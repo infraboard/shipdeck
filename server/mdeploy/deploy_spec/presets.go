@@ -4,16 +4,16 @@ import "fmt"
 
 // PresetMeta 预置元数据（catalog 下发）；含成本体感字段便于选型控本。
 type PresetMeta struct {
-	DeployMode  DEPLOY_MODE    `json:"deploy_mode" description:"部署模式"`
-	Profile     PROFILE        `json:"profile" description:"资源画像"`
-	Size        SIZE           `json:"size" description:"规格档"`
-	Title       string         `json:"title" description:"标题"`
-	Description string         `json:"description" description:"描述"`
-	Default     bool           `json:"default,omitempty" description:"default"` // 该 profile 推荐默认（通常各类型 medium）
+	DeployMode  DEPLOY_MODE `json:"deploy_mode" description:"部署模式"`
+	Profile     PROFILE     `json:"profile" description:"资源画像"`
+	Size        SIZE        `json:"size" description:"规格档"`
+	Title       string      `json:"title" description:"标题"`
+	Description string      `json:"description" description:"描述"`
+	Default     bool        `json:"default,omitempty" description:"default"` // 该 profile 推荐默认（通常各类型 medium）
 	// 成本感知（相对指数，非账单金额；同 mode 内可比）
-	CostIndex int    `json:"cost_index" description:"cost index"` // 中档≈4；超小1 … 超大16
-	CostLabel string `json:"cost_label" description:"cost label"` // 如「约 1×」「约 4×（基准）」
-	CostHint  string `json:"cost_hint" description:"cost hint"`  // 选型说明
+	CostIndex int            `json:"cost_index" description:"cost index"` // 中档≈4；超小1 … 超大16
+	CostLabel string         `json:"cost_label" description:"cost label"` // 如「约 1×」「约 4×（基准）」
+	CostHint  string         `json:"cost_hint" description:"cost hint"`   // 选型说明
 	Spec      map[string]any `json:"spec" description:"规格内容"`
 }
 
@@ -150,7 +150,10 @@ func FindPreset(mode DEPLOY_MODE, profile PROFILE, size SIZE) (*PresetMeta, erro
 
 func k8sSpecAt(profile PROFILE, size SIZE) map[string]any {
 	// cpu_req, cpu_lim, mem_req, mem_lim, eph, replicas
-	type row struct{ cr, cl, mr, ml, eph string; rep int }
+	type row struct {
+		cr, cl, mr, ml, eph string
+		rep                 int
+	}
 	table := map[PROFILE]map[SIZE]row{
 		PROFILE_GENERAL: {
 			SIZE_TINY:   {"50m", "100m", "64Mi", "128Mi", "512Mi", 1},
@@ -190,7 +193,11 @@ func k8sSpecAt(profile PROFILE, size SIZE) map[string]any {
 }
 
 func vmSpecAt(profile PROFILE, size SIZE) map[string]any {
-	type row struct{ vcpu, mem, disk int; diskType string; n int }
+	type row struct {
+		vcpu, mem, disk int
+		diskType        string
+		n               int
+	}
 	table := map[PROFILE]map[SIZE]row{
 		PROFILE_GENERAL: {
 			SIZE_TINY:   {1, 1024, 20, "ssd", 1},
@@ -254,7 +261,10 @@ func lambdaSpecAt(profile PROFILE, size SIZE) map[string]any {
 }
 
 func awsStackSpecAt(profile PROFILE, size SIZE) map[string]any {
-	type row struct{ cls string; storage int }
+	type row struct {
+		cls     string
+		storage int
+	}
 	table := map[PROFILE]map[SIZE]row{
 		PROFILE_GENERAL: {
 			SIZE_TINY: {"t3.micro", 20}, SIZE_SMALL: {"t3.small", 40}, SIZE_MEDIUM: {"m5.large", 80},

@@ -25,7 +25,12 @@ func (h *ServiceDeployRestfulApiHandler) QueryServiceDeploy(r *restful.Request, 
 		return
 	}
 	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
-		req.Namespace = tk.CurrentNamespace()
+		// 显式 query 优先（A9 统一规范 ✓）：脚本/运维 token 的空间常与目标不同 ⇒ 否则 404 ✗
+		if ns := r.QueryParameter("namespace"); ns != "" {
+			req.Namespace = ns
+		} else {
+			req.Namespace = tk.CurrentNamespace()
+		}
 	}
 	set, err := h.svc.QueryServiceDeploy(r.Request.Context(), req)
 	if err != nil {
@@ -40,7 +45,12 @@ func (h *ServiceDeployRestfulApiHandler) DescribeServiceDeploy(r *restful.Reques
 		ServiceDeployId: r.PathParameter("id"),
 	}
 	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
-		req.Namespace = tk.CurrentNamespace()
+		// 显式 query 优先（A9 统一规范 ✓）：脚本/运维 token 的空间常与目标不同 ⇒ 否则 404 ✗
+		if ns := r.QueryParameter("namespace"); ns != "" {
+			req.Namespace = ns
+		} else {
+			req.Namespace = tk.CurrentNamespace()
+		}
 	}
 	ins, err := h.svc.DescribeServiceDeploy(r.Request.Context(), req)
 	if err != nil {
@@ -58,7 +68,12 @@ func (h *ServiceDeployRestfulApiHandler) CreateServiceDeploy(r *restful.Request,
 	}
 	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
 		req.CreateBy = tk.UserName
-		req.Namespace = tk.CurrentNamespace()
+		// 显式 query 优先（A9 统一规范 ✓）：脚本/运维 token 的空间常与目标不同 ⇒ 否则 404 ✗
+		if ns := r.QueryParameter("namespace"); ns != "" {
+			req.Namespace = ns
+		} else {
+			req.Namespace = tk.CurrentNamespace()
+		}
 	}
 	ins, err := h.svc.CreateServiceDeploy(r.Request.Context(), req)
 	if err != nil {
@@ -79,7 +94,12 @@ func (h *ServiceDeployRestfulApiHandler) AdvanceServiceDeploy(r *restful.Request
 	req.ServiceDeployId = r.PathParameter("id")
 	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
 		req.Operator = tk.UserName
-		req.Namespace = tk.CurrentNamespace()
+		// 显式 query 优先（A9 统一规范 ✓）：脚本/运维 token 的空间常与目标不同 ⇒ 否则 404 ✗
+		if ns := r.QueryParameter("namespace"); ns != "" {
+			req.Namespace = ns
+		} else {
+			req.Namespace = tk.CurrentNamespace()
+		}
 	}
 	if err := h.requireRollbackPermIfRollbackIntent(r.Request.Context(), req.ServiceDeployId, req.Namespace); err != nil {
 		response.Failed(w, err)
@@ -104,7 +124,12 @@ func (h *ServiceDeployRestfulApiHandler) CancelServiceDeploy(r *restful.Request,
 	req.ServiceDeployId = r.PathParameter("id")
 	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
 		req.Operator = tk.UserName
-		req.Namespace = tk.CurrentNamespace()
+		// 显式 query 优先（A9 统一规范 ✓）：脚本/运维 token 的空间常与目标不同 ⇒ 否则 404 ✗
+		if ns := r.QueryParameter("namespace"); ns != "" {
+			req.Namespace = ns
+		} else {
+			req.Namespace = tk.CurrentNamespace()
+		}
 	}
 	if err := h.requireRollbackPermIfRollbackIntent(r.Request.Context(), req.ServiceDeployId, req.Namespace); err != nil {
 		response.Failed(w, err)
@@ -168,7 +193,12 @@ func (h *ServiceDeployRestfulApiHandler) SyncServiceDeploy(r *restful.Request, w
 		ServiceDeployId: r.PathParameter("id"),
 	}
 	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
-		req.Namespace = tk.CurrentNamespace()
+		// 显式 query 优先（A9 统一规范 ✓）：脚本/运维 token 的空间常与目标不同 ⇒ 否则 404 ✗
+		if ns := r.QueryParameter("namespace"); ns != "" {
+			req.Namespace = ns
+		} else {
+			req.Namespace = tk.CurrentNamespace()
+		}
 	}
 	ins, err := h.svc.SyncServiceDeploy(r.Request.Context(), req)
 	if err != nil {
@@ -189,7 +219,12 @@ func (h *ServiceDeployRestfulApiHandler) RetryServiceDeploy(r *restful.Request, 
 	req.ServiceDeployId = r.PathParameter("id")
 	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
 		req.Operator = tk.UserName
-		req.Namespace = tk.CurrentNamespace()
+		// 显式 query 优先（A9 统一规范 ✓）：脚本/运维 token 的空间常与目标不同 ⇒ 否则 404 ✗
+		if ns := r.QueryParameter("namespace"); ns != "" {
+			req.Namespace = ns
+		} else {
+			req.Namespace = tk.CurrentNamespace()
+		}
 	}
 	ins, err := h.svc.RetryServiceDeploy(r.Request.Context(), req)
 	if err != nil {

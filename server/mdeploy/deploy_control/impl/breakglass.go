@@ -8,8 +8,8 @@ import (
 
 	"github.com/infraboard/shipdeck/server/cmdb/environment"
 	"github.com/infraboard/shipdeck/server/flow/event"
-	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 	deploycontrol "github.com/infraboard/shipdeck/server/mdeploy/deploy_control"
+	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 
 	"github.com/infraboard/mcube/v2/exception"
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"

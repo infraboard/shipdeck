@@ -1,8 +1,8 @@
 package api
 
 import (
-	"github.com/infraboard/shipdeck/server/flow/agent"
 	"fmt"
+	"github.com/infraboard/shipdeck/server/flow/agent"
 
 	restfulspec "github.com/emicklei/go-restful-openapi/v2"
 	"github.com/infraboard/mcube/v2/ioc"

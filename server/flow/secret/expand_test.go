@@ -64,3 +64,36 @@ func TestExpandSecretRefsInString_Standard(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// 按字段取值只有一处实现（value / metadata.<key>）：这里把它钉住，
+// 三个消费方（Job 入参 / 配置文件 / 主机落点）才不会各自漂移。
+func TestResolveFieldValue(t *testing.T) {
+	ins := &Secret{}
+	ins.SecretName = "db"
+	ins.SecretValue = "  p@ss  "
+	ins.MetaData = map[string]string{"username": " root ", "empty": "  "}
+
+	if v, err := ResolveFieldValue(ins, "db", ""); err != nil || v != "p@ss" {
+		t.Fatalf("value 字段应取密文并去空白: %q err=%v", v, err)
+	}
+	if v, err := ResolveFieldValue(ins, "db", "value"); err != nil || v != "p@ss" {
+		t.Fatalf("显式 value 同上: %q err=%v", v, err)
+	}
+	if v, err := ResolveFieldValue(ins, "db", "metadata.username"); err != nil || v != "root" {
+		t.Fatalf("metadata 字段应取 metadata: %q err=%v", v, err)
+	}
+	// 不支持的字段 / 缺字段 / 无密文都必须报错（不能静默给空串，否则会写出空口令 ✗）
+	for _, f := range []string{"metadata.missing", "metadata.empty", "metadata.", "password"} {
+		if _, err := ResolveFieldValue(ins, "db", f); err == nil {
+			t.Errorf("字段 %q 应报错", f)
+		}
+	}
+	empty := &Secret{}
+	empty.SecretName = "x"
+	if _, err := ResolveFieldValue(empty, "x", "value"); err == nil {
+		t.Error("空密文应报错")
+	}
+	if _, err := ResolveFieldValue(nil, "x", "value"); err == nil {
+		t.Error("空密钥实例应报错")
+	}
+}

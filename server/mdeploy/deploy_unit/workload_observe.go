@@ -33,11 +33,11 @@ const (
 
 // WorkloadObserveResponse 部署单元工作负载观测（统一抽象层）。
 type WorkloadObserveResponse struct {
-	DeployUnitId string    `json:"deploy_unit_id" description:"部署单元 Id"`
-	ObservedAt   time.Time `json:"observed_at" description:"观测时间"`
-	Basic        WorkloadBasicInfo        `json:"basic" description:"基础信息"`
-	Runtime      WorkloadRuntimeView      `json:"runtime" description:"运行时信息"`
-	Issues       []WorkloadObserveIssue   `json:"issues,omitempty" description:"观测到的问题"`
+	DeployUnitId string                     `json:"deploy_unit_id" description:"部署单元 Id"`
+	ObservedAt   time.Time                  `json:"observed_at" description:"观测时间"`
+	Basic        WorkloadBasicInfo          `json:"basic" description:"基础信息"`
+	Runtime      WorkloadRuntimeView        `json:"runtime" description:"运行时信息"`
+	Issues       []WorkloadObserveIssue     `json:"issues,omitempty" description:"观测到的问题"`
 	Conditions   []WorkloadObserveCondition `json:"conditions,omitempty" description:"观测条件列表"`
 	// PlatformPayload 各平台原始观测（K8s Deployment / VM 集群 / Lambda / Stack 等），供排障与后续适配；前端概览不直接展示。
 	PlatformPayload *WorkloadPlatformPayload `json:"platform_payload,omitempty" description:"PlatformPayload 各平台原始观测（K8s Deployment / VM 集群 / Lambda / Stack 等），供排障与后续适配；前端概览不直接展示"`

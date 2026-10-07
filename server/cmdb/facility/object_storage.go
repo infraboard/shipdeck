@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/infraboard/mcube/v2/exception"
+
+	"github.com/infraboard/shipdeck/server/flow/secret"
 )
 
 // Object storage Facility labels（与 OBJECT_STORAGE_DESIGN §2.2 一致）。
@@ -120,11 +122,11 @@ func BuildObjectStorageAccess(ctx context.Context, ins *Facility) (*ObjectStorag
 	if agentEP == "" {
 		return nil, exception.NewBadRequest("object_storage facility %s 缺少 address/host", ins.Name)
 	}
-	_, raw, err := loadFacilityCredential(ctx, ins)
+	sec, err := loadFacilitySecret(ctx, ins)
 	if err != nil {
 		return nil, err
 	}
-	ak, sk, err := ParseS3SecretValue(raw)
+	ak, sk, err := parseS3Credential(sec)
 	if err != nil {
 		return nil, err
 	}
@@ -200,6 +202,31 @@ func ParseS3SecretValue(raw []byte) (accessKey, secretKey string, err error) {
 		return strings.TrimSpace(lines[0]), strings.TrimSpace(lines[1]), nil
 	}
 	return "", "", exception.NewBadRequest("object_storage Secret 格式无法识别，请使用 JSON access_key/secret_key")
+}
+
+// parseS3Credential 解析对象存储凭证（**两种形态都支持** ✓）：
+//
+//	形态 1（历史 / 手工登记）：设施自持密钥，明文本身就是 AK/SK 组合
+//	  （JSON `{"access_key","secret_key"}` / `ak:sk` / 两行 ✓）；
+//	形态 2（推荐 ✓）：设施直接引用**组件声明的密钥** —— 主值是 secret_key、
+//	  access_key 在 `metadata` ✓（与 system_component.CredentialMetadata 同一约定 ✓）。
+//
+// 形态 2 是"轮换密钥自动跟随"的前提 ✓：设施与容器拿到的是**同一个密钥** ✓，
+// 不再是一份不会随轮换更新的复制品 ✗。
+func parseS3Credential(sec *secret.Secret) (accessKey, secretKey string, err error) {
+	if sec == nil {
+		return "", "", nil
+	}
+	raw := strings.TrimSpace(sec.SecretValue)
+	// 形态 1：明文本身就是 AK/SK 组合 ⇒ 交给既有解析器（含 JSON ✓）
+	if strings.HasPrefix(raw, "{") {
+		return ParseS3SecretValue([]byte(raw))
+	}
+	// 形态 2：access_key 在 metadata、主值是 secret_key ✓
+	if ak := strings.TrimSpace(sec.MetaData["access_key"]); ak != "" && raw != "" {
+		return ak, raw, nil
+	}
+	return ParseS3SecretValue([]byte(raw))
 }
 
 func firstNonEmpty(vals ...string) string {

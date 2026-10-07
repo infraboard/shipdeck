@@ -174,6 +174,12 @@ func (h *ReleaseSessionRestfulApiHandler) RollbackReleaseSession(r *restful.Requ
 }
 
 func sessionNS(r *restful.Request) string {
+	// **显式 query 优先**：token 的当前空间可能与会话空间不同 ——
+	// 排障时我用 API 触发同步一直 404，就是踩在这里（浏览器会话的空间与会话一致，
+	// 但脚本/运维用的 token 未必）。列出会话级排障接口都能因此被脚本调用。
+	if ns := r.QueryParameter("namespace"); ns != "" {
+		return ns
+	}
 	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
 		return tk.CurrentNamespace()
 	}
@@ -221,4 +227,23 @@ func (h *ReleaseSessionRestfulApiHandler) SyncAdmit(r *restful.Request, w *restf
 		return
 	}
 	response.Success(w, out)
+}
+
+// InspectGrayLink 灰度链路诊断（只读）。
+//
+// 空间优先取显式 query（便于运维/脚本调用），否则取当前 token 的空间 ——
+// 这次排障时我用 API 触发同步一直 404，就是因为少了这一步的显式空间。
+func (h *ReleaseSessionRestfulApiHandler) InspectGrayLink(r *restful.Request, w *restful.Response) {
+	ns := r.QueryParameter("namespace")
+	if ns == "" {
+		if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+			ns = tk.CurrentNamespace()
+		}
+	}
+	ins, err := h.svc.InspectGrayLink(r.Request.Context(), r.PathParameter("id"), ns)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, ins)
 }

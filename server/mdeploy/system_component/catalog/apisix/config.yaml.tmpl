@@ -1,0 +1,153 @@
+# shipdeck 网关（APISIX）配置模板 —— 由「应用配置」下发到 /usr/local/apisix/conf/config.yaml
+#
+# 说明：
+#   - 内容基于仓库里已在运行的 server/pkg/apisix/testdata/config.yaml，
+#     只把随安装参数变化的部分抽成占位符（端口 / etcd 地址），
+#     其余（含插件清单里的 shipdeck-dye / shipdeck-admit）保持与现网一致。
+#   - admin_key 属于敏感值 ✓：这里**只写密钥引用** ✓ `${secret:<密钥名>}`，
+#     明文由**密钥管理（/ops/secrets）**持有 ✓，平台在部署时解析并注入 ✓
+#     ⇒ 应用配置（配置块）里**没有任何明文凭证** ✓✓（本次改造的目标 ✓）。
+#     引用名必须与组件声明的 `CredentialSecretName` 一致（不变量用例守住 ✓）。
+#   - etcd 地址默认指向同命名空间的 etcd Service（见 10-etcd.yaml）。
+apisix:
+  node_listen: ${DATA_PORT}
+  enable_ipv6: false
+
+plugin_attr:
+  prometheus:
+    enable_export_server: true
+    export_uri: /apisix/prometheus/metrics
+    export_addr:
+      ip: 0.0.0.0
+      port: ${METRICS_PORT}
+
+deployment:
+  role: traditional
+  role_traditional:
+    config_provider: etcd
+  admin:
+    allow_admin:
+      - 0.0.0.0/0
+    admin_key:
+      - name: admin
+        key: "${secret:shipdeck_apisix_gateway_admin_key}"
+        role: admin
+    admin_listen:
+      ip: 0.0.0.0
+      port: ${ADMIN_PORT}
+  etcd:
+    host:
+      - "${ETCD_HOST}"
+    prefix: "/apisix"
+    timeout: 30
+
+plugins:
+  - real-ip
+  - ai
+  - client-control
+  - proxy-buffering
+  - proxy-control
+  - request-id
+  - zipkin
+  - ext-plugin-pre-req
+  - fault-injection
+  - mocking
+  - serverless-pre-function
+  - cors
+  - ip-restriction
+  - ua-restriction
+  - referer-restriction
+  - csrf
+  - uri-blocker
+  - request-validation
+  - chaitin-waf
+  - multi-auth
+  - openid-connect
+  - saml-auth
+  - cas-auth
+  - authz-casbin
+  - authz-casdoor
+  - wolf-rbac
+  - ldap-auth-advanced
+  - ldap-auth
+  - hmac-auth
+  - basic-auth
+  - jwt-auth
+  - jwe-decrypt
+  - key-auth
+  - dingtalk-auth
+  - feishu-auth
+  - acl
+  - consumer-restriction
+  - attach-consumer-label
+  - forward-auth
+  - opa
+  - authz-keycloak
+  - data-mask
+  - proxy-cache
+  - body-transformer
+  - ai-prompt-template
+  - ai-prompt-decorator
+  - ai-prompt-guard
+  - ai-rag
+  - ai-rate-limiting
+  - ai-proxy-multi
+  - ai-proxy
+  - ai-cache
+  - ai-aws-content-moderation
+  - ai-aliyun-content-moderation
+  - ai-lakera-guard
+  - proxy-mirror
+  - graphql-proxy-cache
+  - proxy-rewrite
+  - shipdeck-dye
+  - shipdeck-admit
+  - workflow
+  - api-breaker
+  - graphql-limit-count
+  - limit-conn
+  - limit-count
+  - limit-req
+  - gzip
+  - traffic-label
+  - traffic-split
+  - redirect
+  - response-rewrite
+  - oas-validator
+  - mcp-bridge
+  - degraphql
+  - kafka-proxy
+  - grpc-transcode
+  - grpc-web
+  - http-dubbo
+  - public-api
+  - prometheus
+  - datadog
+  - lago
+  - loki-logger
+  - elasticsearch-logger
+  - echo
+  - loggly
+  - http-logger
+  - splunk-hec-logging
+  - skywalking-logger
+  - google-cloud-logging
+  - sls-logger
+  - tcp-logger
+  - kafka-logger
+  - rocketmq-logger
+  - syslog
+  - udp-logger
+  - file-logger
+  - clickhouse-logger
+  - tencent-cloud-cls
+  - inspect
+  - example-plugin
+  - aws-lambda
+  - azure-functions
+  - openwhisk
+  - openfunction
+  - serverless-post-function
+  - ext-plugin-post-req
+  - ext-plugin-post-resp
+  - ai-request-rewrite

@@ -1,0 +1,24 @@
+# shipdeck-agent 应用配置模板 ✓（由平台按参数+**密钥引用**渲染后作为【部署单元的应用配置】下发 ✓）
+# 这样配置才有版本 / 发布 / 回滚 ✓✓，且**敏感值一律走密钥管理** ✓（不在配置里明文 ✗）
+[app]
+name = "devops_agent"
+# **与平台一致** ✓：agent 用它解密平台签发的 agent_key ✓（不一致会报"解密 AgentKey 失败" ✓）
+# 引用方式遵循平台规范 ✓：${secret:<密钥名>}（见「凭证引用」对话框 ✓）
+encrypt_key = "${secret:shipdeck_agent_encrypt_key}"
+
+[http]
+# **必须 0.0.0.0** ✓：默认 127.0.0.1 会让 kubelet 就绪探针连不上 ⇒ Pod 永远 0/1 ✗（真实踩到 ✓）
+host = "0.0.0.0"
+port = ${HTTP_PORT}
+
+[script_excutor]
+work_dir_prefix = "/app/data/workspace"
+script_dir_prefix = "/app/shells"
+shared_dir_prefix = "/app/data/shared"
+
+[agent_connect]
+server_address = "${SERVER_ADDRESS}"
+# **身份与凭据都从密钥管理取** ✓（不再作为安装参数传递 ✗）
+# agent_id 由 **同一个密钥的 metadata** 提供 ✓（少维护一个密钥 ✓，用户建议 ✓）
+agent_id = "${secret:shipdeck_agent_key.metadata.agent_id}"
+agent_key = "${secret:shipdeck_agent_key}"

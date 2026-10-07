@@ -43,9 +43,18 @@ func NewEventSpec() *EventSpec {
 
 type EventSpec struct {
 	// Namespace 所属空间编码，用于多租户隔离查询。
-	Namespace       string          `gorm:"column:namespace;type:varchar(100);index" json:"namespace,omitempty" description:"Namespace 所属空间编码，用于多租户隔离查询"`
+	Operator        string          `gorm:"column:operator;type:varchar(64);not null;default:'';index:idx_event_operator_time,priority:1" json:"-" description:"操作人（label.operator 的独立列）"`
+	ActorKind       string          `gorm:"column:actor_kind;type:varchar(64);not null;default:'';index:idx_event_actor_kind_time,priority:1" json:"-" description:"主体类型 user|service_account"`
+	CredentialKind  string          `gorm:"column:credential_kind;type:varchar(64);not null;default:'';index:idx_event_credential_kind_time,priority:1" json:"-" description:"凭证类型 session|pat|api_key"`
+	Via             string          `gorm:"column:via;type:varchar(64);not null;default:'';index:idx_event_via_time,priority:1" json:"-" description:"调用通道 mcp|web"`
+	BlueprintID     string          `gorm:"column:blueprint_id;type:varchar(64);not null;default:'';index:idx_event_blueprint_time,priority:1" json:"-" description:"蓝图 Id"`
+	PipelineTaskID  string          `gorm:"column:pipeline_task_id;type:varchar(64);not null;default:'';index:idx_event_pipeline_task_time,priority:1" json:"-" description:"流水线任务 Id"`
+	TaskID          string          `gorm:"column:task_id;type:varchar(64);not null;default:'';index:idx_event_task_time,priority:1" json:"-" description:"task Id"`
+	ResourceID      string          `gorm:"column:resource_id;type:varchar(64);not null;default:'';index:idx_event_resource_id_time,priority:1" json:"-" description:"资源 Id（接口可作为筛选条件）"`
+	TemplateID      string          `gorm:"column:template_id;type:varchar(64);not null;default:'';index:idx_event_template_time,priority:1" json:"-" description:"模板 Id"`
+	Namespace       string          `gorm:"column:namespace;type:varchar(100);index;index:idx_event_namespace_time,priority:1" json:"namespace,omitempty" description:"Namespace 所属空间编码，用于多租户隔离查询"`
 	Source          string          `gorm:"column:source;type:varchar(100)" json:"source,omitempty" description:"事件来源/操作者"`
-	Time            time.Time       `gorm:"column:time;type:datetime(3);not null;index:idx_event_storage_time,priority:2;index:idx_event_application_time,priority:3;index:idx_event_service_time,priority:2;index:idx_event_secret_time,priority:2;index:idx_event_token_time,priority:2;index:idx_event_job_time,priority:2;index:idx_event_agent_time,priority:2;index:idx_event_namespace_id_time,priority:2;index:idx_event_environment_time,priority:2;index:idx_event_facility_time,priority:2;index:idx_event_cron_time,priority:2;index:idx_event_trigger_time,priority:2;index:idx_event_deploy_unit_time,priority:2" json:"time" description:"事件时间"`
+	Time            time.Time       `gorm:"column:time;type:datetime(3);not null;index:idx_event_storage_time,priority:2;index:idx_event_application_time,priority:3;index:idx_event_service_time,priority:2;index:idx_event_secret_time,priority:2;index:idx_event_token_time,priority:2;index:idx_event_job_time,priority:2;index:idx_event_agent_time,priority:2;index:idx_event_namespace_id_time,priority:2;index:idx_event_environment_time,priority:2;index:idx_event_facility_time,priority:2;index:idx_event_cron_time,priority:2;index:idx_event_trigger_time,priority:2;index:idx_event_deploy_unit_time,priority:2;index:idx_event_operator_time,priority:2;index:idx_event_actor_kind_time,priority:2;index:idx_event_credential_kind_time,priority:2;index:idx_event_via_time,priority:2;index:idx_event_blueprint_time,priority:2;index:idx_event_pipeline_task_time,priority:2;index:idx_event_task_time,priority:2;index:idx_event_template_time,priority:2;index:idx_event_namespace_time,priority:2" json:"time" description:"事件时间"`
 	Level           diff.DiffLevel  `gorm:"column:level;type:int2;index;not null;default:1" json:"level" description:"事件级别"`
 	Type            string          `gorm:"column:type;type:varchar(100);index" json:"type,omitempty" description:"事件类型"`
 	Reason          string          `gorm:"column:reason;type:varchar(200)" json:"reason,omitempty" description:"原因码"`
@@ -165,6 +174,17 @@ func (s *EventSpec) SyncIndexedLabels() {
 	s.CronScheduleID = indexedLabelValue(s.Label, LabelCronScheduleID)
 	s.TriggerPolicyID = indexedLabelValue(s.Label, LabelTriggerPolicyID)
 	s.DeployUnitID = indexedLabelValue(s.Label, LabelDeployUnitID)
+	// 以下 9 个键原先只存在 label JSON 里，被当作过滤条件时只能全表扫描 + 逐行 JSON 提取。
+	// 真实事故：actor_kind=service_account 的查询在 78 万行表上要 9 秒（命中仅 2 行）。
+	s.Operator = indexedLabelValue(s.Label, LabelOperator)
+	s.ActorKind = indexedLabelValue(s.Label, LabelActorKind)
+	s.CredentialKind = indexedLabelValue(s.Label, LabelCredentialKind)
+	s.Via = indexedLabelValue(s.Label, LabelVia)
+	s.BlueprintID = indexedLabelValue(s.Label, LabelBlueprintID)
+	s.PipelineTaskID = indexedLabelValue(s.Label, LabelPipelineTaskID)
+	s.TaskID = indexedLabelValue(s.Label, LabelTaskID)
+	s.TemplateID = indexedLabelValue(s.Label, LabelTemplateID)
+	s.ResourceID = indexedLabelValue(s.Label, LabelResourceID)
 }
 
 func indexedLabelValue(labels map[string]string, key string) string {

@@ -16,6 +16,15 @@
           {{ unit.name }}
         </router-link>
         <span v-else class="unit-card-name">{{ unit.name || shortId(unit.id) }}</span>
+        <a-button
+          v-if="unit.name"
+          size="mini"
+          type="text"
+          title="复制单元名称"
+          @click="copyUnitName"
+        >
+          <template #icon><icon-copy /></template>
+        </a-button>
         <div class="unit-card-chips">
           <span v-if="unit._snapshotOnly" class="unit-chip is-muted">快照</span>
           <span v-if="receivingTraffic" class="unit-chip is-live">{{ trafficChipLabel }}</span>
@@ -181,6 +190,8 @@ import {
   deployUnitStatusLabel,
 } from '@/utils/deployUnit'
 import { deployAttentionMessage, deployStatusLabel, deployStrategyLabel } from '@/utils/serviceDeploy'
+import { IconCopy } from '@arco-design/web-vue/es/icon'
+import { Message } from '@arco-design/web-vue'
 
 const props = defineProps({
   unit: { type: Object, required: true },
@@ -277,6 +288,18 @@ const accessScopeHint = computed(() => {
   }
   return ''
 })
+
+// 复制单元名称：验收/排障常需把槽名带到命令行、工单或聊天里 ✓
+async function copyUnitName() {
+  const name = String(props.unit?.name || '')
+  if (!name) return
+  try {
+    await navigator.clipboard.writeText(name)
+    Message.success('已复制单元名称')
+  } catch (e) {
+    Message.error('复制失败：' + (e?.message || '浏览器未授权剪贴板'))
+  }
+}
 </script>
 
 <style scoped>

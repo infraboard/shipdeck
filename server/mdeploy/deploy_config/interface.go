@@ -45,6 +45,9 @@ type Service interface {
 	DescribeByDeployUnit(context.Context, *DescribeByDeployUnitRequest) (*DeployConfig, error)
 	DeleteByDeployUnit(context.Context, *DeleteByDeployUnitRequest) error
 	PreviewEffectiveConfig(context.Context, *PreviewEffectiveConfigRequest) (*EffectiveConfig, error)
+	// ResolveEffectiveConfig 部署时取用：解析密文占位符后给出明文配置，供渲染挂载。
+	// 与 PreviewEffectiveConfig 的区别是永远不脱敏 —— 页面预览要脱敏，下发要真值。
+	ResolveEffectiveConfig(context.Context, *ResolveEffectiveConfigRequest) (*EffectiveConfig, error)
 	PublishConfig(context.Context, *PublishConfigRequest) (*ConfigRelease, error)
 	QueryConfigReleases(context.Context, *QueryConfigReleasesRequest) (*types.Set[*ConfigRelease], error)
 	DescribeConfigRelease(context.Context, *DescribeConfigReleaseRequest) (*ConfigRelease, error)
@@ -104,13 +107,13 @@ func (r *UpdateConfigBlockRequest) Normalize() {
 }
 
 type UpdateConfigBlockMetaRequest struct {
-	ConfigBlockId string       `json:"config_block_id" description:"配置块 Id"`
-	Namespace     string       `json:"-" form:"-"`
-	UpdateBy      string       `json:"-"`
-	DisplayName   string       `json:"display_name" description:"展示名称"`
-	Description   string       `json:"description" description:"描述"`
-	ShareScope    SHARE_SCOPE  `json:"share_scope" description:"共享范围"`
-	ServiceIds    []string     `json:"service_ids" description:"service Id 列表"`
+	ConfigBlockId    string       `json:"config_block_id" description:"配置块 Id"`
+	Namespace        string       `json:"-" form:"-"`
+	UpdateBy         string       `json:"-"`
+	DisplayName      string       `json:"display_name" description:"展示名称"`
+	Description      string       `json:"description" description:"描述"`
+	ShareScope       SHARE_SCOPE  `json:"share_scope" description:"共享范围"`
+	ServiceIds       []string     `json:"service_ids" description:"service Id 列表"`
 	WriteMode        WRITE_MODE   `json:"write_mode" description:"写入模式"`
 	Maintainers      []string     `json:"maintainers" description:"维护人列表"`
 	DefaultMountPath *string      `json:"default_mount_path" description:"默认挂载路径"`
@@ -233,16 +236,16 @@ func (r *DiffBlockRevisionsRequest) Validate() error {
 }
 
 type BlockRevisionDiff struct {
-	From          uint64         `json:"from" description:"起始版本"`
-	To            uint64         `json:"to" description:"目标版本"`
-	EnvAdded      []EnvEntry     `json:"env_added,omitempty" description:"新增环境变量"`
-	EnvRemoved    []EnvEntry     `json:"env_removed,omitempty" description:"删除环境变量"`
-	EnvChanged    []EnvEntryDiff `json:"env_changed,omitempty" description:"变更环境变量"`
-	FileChanged   bool           `json:"file_changed" description:"文件是否变更"`
-	FromFile      string         `json:"from_file,omitempty" description:"对比起始修订"`
-	ToFile        string         `json:"to_file,omitempty" description:"对比目标修订"`
-	FilesAdded    []FileEntry    `json:"files_added,omitempty" description:"新增文件"`
-	FilesRemoved  []FileEntry    `json:"files_removed,omitempty" description:"删除文件"`
+	From          uint64            `json:"from" description:"起始版本"`
+	To            uint64            `json:"to" description:"目标版本"`
+	EnvAdded      []EnvEntry        `json:"env_added,omitempty" description:"新增环境变量"`
+	EnvRemoved    []EnvEntry        `json:"env_removed,omitempty" description:"删除环境变量"`
+	EnvChanged    []EnvEntryDiff    `json:"env_changed,omitempty" description:"变更环境变量"`
+	FileChanged   bool              `json:"file_changed" description:"文件是否变更"`
+	FromFile      string            `json:"from_file,omitempty" description:"对比起始修订"`
+	ToFile        string            `json:"to_file,omitempty" description:"对比目标修订"`
+	FilesAdded    []FileEntry       `json:"files_added,omitempty" description:"新增文件"`
+	FilesRemoved  []FileEntry       `json:"files_removed,omitempty" description:"删除文件"`
 	FilesModified []FileEntryChange `json:"files_modified,omitempty" description:"修改文件"`
 }
 
@@ -328,16 +331,16 @@ func (r *CreateAttachmentRequest) Validate() error { return r.CreateConfigAttach
 func (r *CreateAttachmentRequest) Normalize()      { r.CreateConfigAttachmentSpec.Normalize() }
 
 type UpdateAttachmentRequest struct {
-	AttachmentId string  `json:"attachment_id" description:"attachment Id"`
-	Namespace    string  `json:"-" form:"-"`
-	UpdateBy     string  `json:"-"`
-	Enabled      *bool   `json:"enabled" description:"是否启用"`
-	SortOrder    *int    `json:"sort_order" description:"排序"`
+	AttachmentId   string            `json:"attachment_id" description:"attachment Id"`
+	Namespace      string            `json:"-" form:"-"`
+	UpdateBy       string            `json:"-"`
+	Enabled        *bool             `json:"enabled" description:"是否启用"`
+	SortOrder      *int              `json:"sort_order" description:"排序"`
 	MountPath      *string           `json:"mount_path" description:"挂载路径"`
 	MountMergeMode *MOUNT_MERGE_MODE `json:"mount_merge_mode" description:"mount merge mode"`
 	PinRevision    *uint64           `json:"pin_revision" description:"pin revision"`
-	ClearPin     bool    `json:"clear_pin" description:"clear pin"`
-	Remark       *string `json:"remark" description:"备注"`
+	ClearPin       bool              `json:"clear_pin" description:"clear pin"`
+	Remark         *string           `json:"remark" description:"备注"`
 }
 
 func (r *UpdateAttachmentRequest) Validate() error {
@@ -402,6 +405,14 @@ type PreviewEffectiveConfigRequest struct {
 }
 
 func (r *PreviewEffectiveConfigRequest) Validate() error { return validator.Validate(r) }
+
+// ResolveEffectiveConfigRequest 部署时取用配置（不脱敏），按部署单元解析。
+type ResolveEffectiveConfigRequest struct {
+	DeployUnitId string `json:"deploy_unit_id" validate:"required" description:"部署单元 Id"`
+	Namespace    string `json:"namespace" form:"namespace" description:"所属空间 code"`
+}
+
+func (r *ResolveEffectiveConfigRequest) Validate() error { return validator.Validate(r) }
 
 type PublishConfigRequest struct {
 	DeployUnitId string `json:"deploy_unit_id" validate:"required" description:"部署单元 Id"`
@@ -518,10 +529,10 @@ type CopyPreviewBlock struct {
 }
 
 type CopySecretPlan struct {
-	ReusedActive        []string `json:"reused_active_secrets" description:"reused active secrets"`
-	PendingExisting     []string `json:"pending_existing_secrets" description:"pending existing secrets"`
-	WillCreatePending   []string `json:"will_create_pending_secrets" description:"will create pending secrets"`
-	BlockedInactive     []string `json:"blocked_inactive_secrets" description:"blocked inactive secrets"`
+	ReusedActive      []string `json:"reused_active_secrets" description:"reused active secrets"`
+	PendingExisting   []string `json:"pending_existing_secrets" description:"pending existing secrets"`
+	WillCreatePending []string `json:"will_create_pending_secrets" description:"will create pending secrets"`
+	BlockedInactive   []string `json:"blocked_inactive_secrets" description:"blocked inactive secrets"`
 }
 
 type CopyApplyRequest struct {

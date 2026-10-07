@@ -83,6 +83,7 @@ func (i *SecretServiceImpl) Init() error {
 		}
 	}
 	i.startLifecycleScanner()
+	i.startIntegrityCheck()
 	return nil
 }
 

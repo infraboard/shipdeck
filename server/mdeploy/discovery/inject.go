@@ -19,10 +19,10 @@ func BuildInjectEnv(ctx context.Context, unit *deployunit.DeployUnit, sess *rele
 		return nil, nil
 	}
 	out := map[string]string{
-		EnvReleaseTag:  ResolveReleaseTagForUnit(sess, unit),
-		EnvSlotRole:    string(unit.SlotRole),
-		EnvLaneID:      strings.TrimSpace(unit.LaneId),
-		EnvServiceID:   strings.TrimSpace(unit.ServiceId),
+		EnvReleaseTag:          ResolveReleaseTagForUnit(sess, unit),
+		EnvSlotRole:            string(unit.SlotRole),
+		EnvLaneID:              strings.TrimSpace(unit.LaneId),
+		EnvServiceID:           strings.TrimSpace(unit.ServiceId),
 		EnvRegistryMetadataTag: ResolveReleaseTagForUnit(sess, unit),
 	}
 	if rb := unit.RegistryBinding; rb != nil {

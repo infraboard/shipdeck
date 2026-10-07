@@ -22,11 +22,11 @@ type ManifestValidationError struct {
 
 // ManifestValidateResult dry-run / 静态校验结果。
 type ManifestValidateResult struct {
-	OK               bool                    `json:"ok"`
-	ClusterReachable bool                    `json:"cluster_reachable"`
-	DryRunLevel      string                  `json:"dry_run_level"` // server | static | none
+	OK               bool                      `json:"ok"`
+	ClusterReachable bool                      `json:"cluster_reachable"`
+	DryRunLevel      string                    `json:"dry_run_level"` // server | static | none
 	Errors           []ManifestValidationError `json:"errors,omitempty"`
-	Warnings         []string                `json:"warnings,omitempty"`
+	Warnings         []string                  `json:"warnings,omitempty"`
 }
 
 // WorkloadManifestDoc 单份 YAML 文档。
@@ -84,6 +84,27 @@ func (c *Client) DryRunManifests(ctx context.Context, namespace string, docs []W
 			if err := validateIngressYAML(yamlText, ns); err != nil {
 				res.Errors = append(res.Errors, ManifestValidationError{
 					DocKind: "Ingress",
+					Message: err.Error(),
+				})
+			}
+		case "configmap":
+			if err := validateConfigMapYAML(yamlText, ns); err != nil {
+				res.Errors = append(res.Errors, ManifestValidationError{
+					DocKind: "ConfigMap",
+					Message: err.Error(),
+				})
+			}
+		case "secret":
+			if err := validateSecretYAML(yamlText, ns); err != nil {
+				res.Errors = append(res.Errors, ManifestValidationError{
+					DocKind: "Secret",
+					Message: err.Error(),
+				})
+			}
+		case "persistentvolumeclaim":
+			if err := validatePersistentVolumeClaimYAML(yamlText, ns); err != nil {
+				res.Errors = append(res.Errors, ManifestValidationError{
+					DocKind: "PersistentVolumeClaim",
 					Message: err.Error(),
 				})
 			}
@@ -186,6 +207,54 @@ func (c *Client) DryRunManifests(ctx context.Context, namespace string, docs []W
 					Message: fmt.Sprintf("集群校验失败: %v", err),
 				})
 			}
+		case "configmap":
+			cm := &corev1.ConfigMap{}
+			if err := yaml.Unmarshal([]byte(yamlText), cm); err != nil {
+				res.Errors = append(res.Errors, ManifestValidationError{DocKind: "ConfigMap", Message: err.Error()})
+				continue
+			}
+			if strings.TrimSpace(cm.Namespace) == "" {
+				cm.Namespace = ns
+			}
+			_, err := c.client.CoreV1().ConfigMaps(cm.Namespace).Create(ctx, cm, dryOpts)
+			if err != nil {
+				res.Errors = append(res.Errors, ManifestValidationError{
+					DocKind: "ConfigMap",
+					Message: fmt.Sprintf("集群校验失败: %v", err),
+				})
+			}
+		case "secret":
+			sec := &corev1.Secret{}
+			if err := yaml.Unmarshal([]byte(yamlText), sec); err != nil {
+				res.Errors = append(res.Errors, ManifestValidationError{DocKind: "Secret", Message: err.Error()})
+				continue
+			}
+			if strings.TrimSpace(sec.Namespace) == "" {
+				sec.Namespace = ns
+			}
+			_, err := c.client.CoreV1().Secrets(sec.Namespace).Create(ctx, sec, dryOpts)
+			if err != nil {
+				res.Errors = append(res.Errors, ManifestValidationError{
+					DocKind: "Secret",
+					Message: fmt.Sprintf("集群校验失败: %v", err),
+				})
+			}
+		case "persistentvolumeclaim":
+			pvc := &corev1.PersistentVolumeClaim{}
+			if err := yaml.Unmarshal([]byte(yamlText), pvc); err != nil {
+				res.Errors = append(res.Errors, ManifestValidationError{DocKind: "PersistentVolumeClaim", Message: err.Error()})
+				continue
+			}
+			if strings.TrimSpace(pvc.Namespace) == "" {
+				pvc.Namespace = ns
+			}
+			_, err := c.client.CoreV1().PersistentVolumeClaims(pvc.Namespace).Create(ctx, pvc, dryOpts)
+			if err != nil {
+				res.Errors = append(res.Errors, ManifestValidationError{
+					DocKind: "PersistentVolumeClaim",
+					Message: fmt.Sprintf("集群校验失败: %v", err),
+				})
+			}
 		}
 	}
 
@@ -227,6 +296,48 @@ func validateServiceYAML(content, defaultNS string) error {
 		return fmt.Errorf("metadata.name 不能为空")
 	}
 	if strings.TrimSpace(svc.Namespace) == "" && strings.TrimSpace(defaultNS) == "" {
+		return fmt.Errorf("namespace 不能为空")
+	}
+	return nil
+}
+
+func validateConfigMapYAML(content, defaultNS string) error {
+	cm := &corev1.ConfigMap{}
+	if err := yaml.Unmarshal([]byte(strings.TrimSpace(content)), cm); err != nil {
+		return fmt.Errorf("解析 ConfigMap 失败: %w", err)
+	}
+	if strings.TrimSpace(cm.Name) == "" {
+		return fmt.Errorf("metadata.name 不能为空")
+	}
+	if strings.TrimSpace(cm.Namespace) == "" && strings.TrimSpace(defaultNS) == "" {
+		return fmt.Errorf("namespace 不能为空")
+	}
+	return nil
+}
+
+func validateSecretYAML(content, defaultNS string) error {
+	sec := &corev1.Secret{}
+	if err := yaml.Unmarshal([]byte(strings.TrimSpace(content)), sec); err != nil {
+		return fmt.Errorf("解析 Secret 失败: %w", err)
+	}
+	if strings.TrimSpace(sec.Name) == "" {
+		return fmt.Errorf("metadata.name 不能为空")
+	}
+	if strings.TrimSpace(sec.Namespace) == "" && strings.TrimSpace(defaultNS) == "" {
+		return fmt.Errorf("namespace 不能为空")
+	}
+	return nil
+}
+
+func validatePersistentVolumeClaimYAML(content, defaultNS string) error {
+	pvc := &corev1.PersistentVolumeClaim{}
+	if err := yaml.Unmarshal([]byte(strings.TrimSpace(content)), pvc); err != nil {
+		return fmt.Errorf("解析 PersistentVolumeClaim 失败: %w", err)
+	}
+	if strings.TrimSpace(pvc.Name) == "" {
+		return fmt.Errorf("metadata.name 不能为空")
+	}
+	if strings.TrimSpace(pvc.Namespace) == "" && strings.TrimSpace(defaultNS) == "" {
 		return fmt.Errorf("namespace 不能为空")
 	}
 	return nil

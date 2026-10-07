@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
-	"github.com/infraboard/shipdeck/server/pkg/kube"
 	serviceinstance "github.com/infraboard/shipdeck/server/mdeploy/service_instance"
+	"github.com/infraboard/shipdeck/server/pkg/kube"
 
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
 )
@@ -64,6 +64,12 @@ func (i *ServiceInstanceServiceImpl) syncK8sPods(ctx context.Context, unit *depl
 				Ready:   pod.Ready,
 				Phase:   pod.Phase,
 				Message: podStatusMessage(pod),
+				// 启动时间 / 就绪时间来自 k8s 真值 ✓：
+				// `containerStatuses[].state.running.startedAt` 与 Pod Ready 条件的 `lastTransitionTime` ✓。
+				// 取不到（Pending / CrashLoopBackOff）时为 nil ✓，
+				// 由 `UpsertServiceInstance` 的合并规则保留既有值 ✓（别在这里清零 ✗）。
+				StartedAt: pod.StartedAt,
+				ReadyAt:   pod.ReadyAt,
 				Extras: map[string]string{
 					"source":            "k8s_sync",
 					"container_waiting": pod.ContainerWaiting,
@@ -142,13 +148,10 @@ func k8sWorkloadRef(unit *deployunit.DeployUnit) (ns, deployName, labelSelector 
 	if ns == "" {
 		ns = "default"
 	}
-	deployName = unit.Name
+	deployName = deployunit.WorkloadName(unit)
 	if unit.WorkloadSpec.KindSpec != nil {
 		if v, ok := unit.WorkloadSpec.KindSpec["label_selector"].(string); ok {
 			labelSelector = strings.TrimSpace(v)
-		}
-		if v, ok := unit.WorkloadSpec.KindSpec["deployment_name"].(string); ok && strings.TrimSpace(v) != "" {
-			deployName = strings.TrimSpace(v)
 		}
 	}
 	return ns, deployName, labelSelector

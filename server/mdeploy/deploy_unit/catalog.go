@@ -7,20 +7,20 @@ type CatalogOption = catalog.Option
 
 // DeployUnitCatalog 部署单元模块字典。
 type DeployUnitCatalog struct {
-	Statuses          []*CatalogOption       `json:"statuses" description:"状态枚举"`
-	Phases            []*CatalogOption       `json:"phases" description:"阶段枚举"`
-	CapacityClasses   []*CatalogOption       `json:"capacity_classes,omitempty" description:"容量档位选项"`
-	ReleaseShapes     []*CatalogOption       `json:"release_shapes,omitempty" description:"发布形态选项"`
-	SlotRoles         []*CatalogOption       `json:"slot_roles,omitempty" description:"槽位角色选项"`
-	TrafficProviders  []*CatalogOption       `json:"traffic_providers,omitempty" description:"流量组件选项"`
-	LastReleaseOutcomes []*CatalogOption     `json:"last_release_outcomes,omitempty" description:"这次发布结果"`
-	WorkloadHealths    []*CatalogOption     `json:"workload_healths,omitempty" description:"列表/摘要健康（由运行态推导，非 live 观测）"`
+	Statuses            []*CatalogOption `json:"statuses" description:"状态枚举"`
+	Phases              []*CatalogOption `json:"phases" description:"阶段枚举"`
+	CapacityClasses     []*CatalogOption `json:"capacity_classes,omitempty" description:"容量档位选项"`
+	ReleaseShapes       []*CatalogOption `json:"release_shapes,omitempty" description:"发布形态选项"`
+	SlotRoles           []*CatalogOption `json:"slot_roles,omitempty" description:"槽位角色选项"`
+	TrafficProviders    []*CatalogOption `json:"traffic_providers,omitempty" description:"流量组件选项"`
+	LastReleaseOutcomes []*CatalogOption `json:"last_release_outcomes,omitempty" description:"这次发布结果"`
+	WorkloadHealths     []*CatalogOption `json:"workload_healths,omitempty" description:"列表/摘要健康（由运行态推导，非 live 观测）"`
 	// RollbackSupport value = "platform/kind"；kind 为 * 表示该平台全部已适配形态。未列入 = 尚未适配回滚。
-	RollbackSupport   []*CatalogOption     `json:"rollback_support,omitempty" description:"已适配版本回滚的 platform/kind"`
-	LifecycleTooltip  string                 `json:"lifecycle_tooltip,omitempty" description:"生命周期提示"`
-	PhaseTooltip      string                 `json:"phase_tooltip,omitempty" description:"阶段提示文案"`
-	ReleaseTooltip    string                 `json:"release_tooltip,omitempty" description:"发布提示"`
-	Permissions       *DeployUnitPermissions `json:"permissions,omitempty" description:"权限码说明"`
+	RollbackSupport  []*CatalogOption       `json:"rollback_support,omitempty" description:"已适配版本回滚的 platform/kind"`
+	LifecycleTooltip string                 `json:"lifecycle_tooltip,omitempty" description:"生命周期提示"`
+	PhaseTooltip     string                 `json:"phase_tooltip,omitempty" description:"阶段提示文案"`
+	ReleaseTooltip   string                 `json:"release_tooltip,omitempty" description:"发布提示"`
+	Permissions      *DeployUnitPermissions `json:"permissions,omitempty" description:"权限码说明"`
 }
 
 type DeployUnitPermissions struct {
@@ -32,7 +32,7 @@ type DeployUnitPermissions struct {
 func DefaultDeployUnitCatalog() *DeployUnitCatalog {
 	capacityClasses, releaseShapes, slotRoles, trafficProviders := releaseCatalogOptions()
 	return &DeployUnitCatalog{
-		Statuses:         []*CatalogOption{
+		Statuses: []*CatalogOption{
 			catalog.Opt(string(UNIT_STATUS_ACTIVE), "启用",
 				catalog.Hint("管理态：允许运维与发布"),
 				catalog.Color("green"),

@@ -8,9 +8,9 @@ import (
 
 	"github.com/infraboard/shipdeck/server/cmdb/facility"
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
-	"github.com/infraboard/shipdeck/server/pkg/kube"
 	instanceops "github.com/infraboard/shipdeck/server/mdeploy/instance_ops"
 	serviceinstance "github.com/infraboard/shipdeck/server/mdeploy/service_instance"
+	"github.com/infraboard/shipdeck/server/pkg/kube"
 
 	"k8s.io/client-go/tools/remotecommand"
 )
@@ -48,17 +48,8 @@ func K8sNamespace(unit *deployunit.DeployUnit) string {
 	return ns
 }
 
-func DeploymentName(unit *deployunit.DeployUnit) string {
-	if unit == nil {
-		return ""
-	}
-	if unit.WorkloadSpec.KindSpec != nil {
-		if v, ok := unit.WorkloadSpec.KindSpec["deployment_name"].(string); ok && strings.TrimSpace(v) != "" {
-			return strings.TrimSpace(v)
-		}
-	}
-	return strings.TrimSpace(unit.Name)
-}
+// DeploymentName 保留为导出 API；命名不变量的唯一定义在 deployunit.WorkloadName。
+func DeploymentName(unit *deployunit.DeployUnit) string { return deployunit.WorkloadName(unit) }
 
 func PodRef(inst *serviceinstance.ServiceInstance, unit *deployunit.DeployUnit) (ns, pod, container string, err error) {
 	if inst == nil {

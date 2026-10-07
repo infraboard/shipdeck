@@ -74,3 +74,16 @@
 #   retention_success_min_days = 90
 #   retention_batch_size = 500
 #   retention_cron = "0 20 4 * * *"
+
+# 系统组件（内置组件的安装 / 升级 / 回滚 / 版本巡检 / 告警）
+#
+# 注意：这个节**必须存在** —— 框架只对"配置里出现过的对象"应用 env 标签，
+# 没有节时 SYSTEM_COMPONENT_* 环境变量会被静默忽略（真实踩到：
+# 巡检周期一直用默认 1h、告警 webhook 配了也不生效，日志里看不出任何异常）。
+[system_component]
+# 注意：框架的装载顺序是「先 env、后配置文件」—— 写在这里的值会**覆盖**环境变量。
+# 因此可调项默认注释掉：让 SYSTEM_COMPONENT_* 环境变量说了算；
+# 需要固定值时再取消注释。
+#   drift_inspect_interval = "1h"        # 或 SYSTEM_COMPONENT_DRIFT_INTERVAL
+#   notify_webhook = "https://..."       # 或 SYSTEM_COMPONENT_NOTIFY_WEBHOOK
+#   notify_token = "..."                 # 或 SYSTEM_COMPONENT_NOTIFY_TOKEN

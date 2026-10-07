@@ -152,6 +152,9 @@ type CreateGatewayRequest struct {
 	Note               string `json:"note" description:"备注"`
 	Version            string `json:"version" description:"版本"`
 	HealthcheckURL     string `json:"healthcheck_url" description:"健康检查 URL"`
+	// Labels 设施标签。系统组件安装用它记录「由哪个安装创建」（shipdeck.io/managed-by-install），
+	// 从而在重新安装时区分「平台管理的设施」与「人工接管过的设施」。
+	Labels map[string]string `json:"labels,omitempty" description:"标签"`
 }
 
 func (r *CreateGatewayRequest) Normalize() {
@@ -251,6 +254,9 @@ func (r *CreateGatewayRequest) ToFacility() *facility.CreateFacilityRequest {
 	req.Note = r.Note
 	req.Version = r.Version
 	req.HealthcheckURL = r.HealthcheckURL
+	if len(r.Labels) > 0 {
+		req.Labels = r.Labels
+	}
 	req.Criticality = facility.CRITICALITY_HIGH
 	return req
 }

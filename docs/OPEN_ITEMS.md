@@ -1,0 +1,153 @@
+# 未完成项统一设计（合并本会话全部遗留）
+
+> 目的：把散落在 `docs/PHASE_REVIEW.md`（240 小节）里的待办**合并成一套设计**，
+> 而不是继续按"撞到哪个修哪个"补 ✗。核心结论：
+> **绝大多数遗留其实是同一件事的实例 —— 平台认知与现实的漂移，缺一套统一对账基础设施。**
+
+---
+
+## 一、统一设计：对账（Reconcile）框架 —— 一个能力，四种实例，N 个遗留
+
+### 设计
+每种资源声明三件事，由**一个周期性循环**驱动（**不挂事件路径** ✗ —— 本会话两次踩到"挂在走不到的路径上" ✗）：
+
+| 组成部分 | 含义 | 反例（本会话真实教训） |
+|---|---|---|
+| **期望态** | 声明式目标（发布槽应为网关可达 / 密钥应有数据 / 组件应就绪） | — |
+| **观测器** | 怎么从**现实**读回实际态（k8s / 网关 / 存储 / 组件） | 只读平台记录 ⇒ "记录对、现实不对" ✗ |
+| **收敛器** | 差异怎么补，**必须幂等**（含收敛性回归用例 ✓） | 判据自相矛盾 ⇒ 反复修 ✗ |
+| **缺口报告** | 统一的"缺什么/为什么/点哪里修"，可告警、可展示 | 原因散落四处 ⇒ 用户连问三次 ✗ |
+
+### 本会话已用四种"各写一份"的实现证明了它必要 ✗
+副本数回写 · 系统组件装后对账 · 密钥完整性巡检 · 槽暴露自愈 ⇒ **收敛为一个框架的四个实例** ✓。
+
+---
+
+## 二、遗留清单（全部映射到上面的设计）
+
+### A. 对账框架的**直接实例**（P0，做了这些其余大半自动消失）
+| # | 遗留 | 现状 | 归类 |
+|---|---|---|---|
+| A1 | **统一对账框架**（本设计第一节） | 四处各写一份 ✗ | 框架本体 |
+| A2 | 发布槽**就绪度**（暴露可达 + `gateway_ref` + 灰度路由/上游 + 入口插件） | 记录层自愈已通 ✓，**集群/网关未纳入观测** ✗ | 实例① |
+| A3 | 会话级**就绪度看板**（发版单/全局） | 单会话诊断有 ✓（`gray_link`），**无总览** ✗ ⇒ 用户问"其他 4 个会不会也这样"只能靠我临时普查 ✗ | 缺口报告 |
+| A4 | **运维修复入口**（重新对账并修复） | 无 ✗ ⇒ 排障只能上 SQL ✗（我这次手改 14 个单元 ✗） | 收敛器入口 |
+| A5 | 创建槽时**落库 `gateway_ref`**（禁命名前缀推断 ✗） | 平台没写 ✗，我手工补的 ✗ | 期望态 |
+| A6 | ensure 的**触发路径**（周期 reconcile，不挂 ack/事件路径 ✗） | 挂在需"规则先 effective"的 ack 路径 ✗ | 驱动方式 |
+| A7 | `gray_link` 的**观测层接线**（I8 的托管标签/路由需实际读 APISIX ✗） | 判定层 I1~I8 ✓，观测只到记录层 ✗ | 观测器 |
+| A8 | **标准槽/blue-green 槽**的暴露是否也须 `node_port`（当前仍 `ingress` ✗） | 未定 ✗（api 能用 ⇒ 但理由未查清） | 期望态 |
+| A14 | **`demo-shop-web-prod-gray` / `demo-shop-web-test` 台账与集群脱节**：k8s 里 **0/1 available**（Pod `Insufficient memory` 长期 Pending），平台台账却是 `phase=running` ✗ | **用户决策：先不动，只记录** ✓（2026-10-07）；已确认两单元 `service_deploy` 记录数为 **0** ⇒ 从未走过平台部署入口 | 观测器 + 缺口报告 |
+
+| A18 | **系统组件 + 主机落点的两个既有缺口**（会话 2 只读发现 ✓，本轮**未改** ✗） | ① `AsEnv` 型配置（minio 的 `MINIO_ROOT_USER/PASSWORD`、mysql 的 `MYSQL_ROOT_PASSWORD`）在**主机落点**被当成**文件**写到 `config/env_<KEY>` 并挂到 `/env/<KEY>` ✗ ⇒ 容器拿不到环境变量 ✗（k8s 路径正确 ✓）；② `shipdeck-nats-127_0_0_1`（主机落点设施，`127.0.0.1:34230`）**一直连不通** ✗（本机没有该端口上的 NATS ✓，属上次主机安装的残留 ✓）。 | 组件目录 / 主机执行器 |
+
+> **A14 细节（会话 1 发现，只读证据 ✓）**：根因与"单副本走 RollingUpdate 起 surge 副本"**同一类** ✓
+> （`replicas=1` + `strategy=RollingUpdate` + 单节点内存 99% ✓）。会话 1 已把该规则收口到
+> `kube.ResolveDeploymentStrategyType` ✓ —— 但**既有卡住的 Pod 不会自愈** ✗：
+> 需要这两个单元各自**重新走一次平台部署**（之后单副本会落 `Recreate` ✓，控制器缩掉旧 RS 后 Pending 可调度 ✓）。
+> 之所以没做：它们是**用户正在看的演示对象** ✓（纪律第 2/3 条：不擅自折腾用户在用对象 ✗）。
+> ⚠️ 这条同时暴露一个**独立缺陷** ✓：`phase=running` 与"0 个 ready 副本"能长期并存 ✗
+> ⇒ 正是 A1~A4 要解决的"记录层自愈 ≠ 集群就绪" ✓，应把 **k8s 就绪度纳入观测** ✓。
+> （ID 取 A14：A9~A13 已被阶段 14/16 的追加项占用 ✓，不改旧编号 ✓）
+
+### B. 对账框架的**其它实例**（既有遗留，一并纳入）
+| # | 遗留 | 现状 |
+|---|---|---|
+| B1 | 系统组件 **host 路径**：reconcile 分支、漂移检测、设施状态对账 | 安装链路已验证 ✓，对账未接 ✗ |
+| B2 | 组件回滚语义（k8s 回滚版本 vs host 卸载）+ host 回滚须停用设施记录 | **用户决策待定** ✗ |
+| B3 | 组件对账周期**固定 2 分钟**（未做成配置项；组件多需错峰 ✗） | 未做 ✗ |
+| B4 | **受管 kubectl port-forward**（P2-D1，本机首选方案 ✗） | 至今未实现 ✗ |
+| B5 | 密钥完整性巡检：**事件是否落库**待核对（日志告警已生效 ✓） | 小项 ✗ |
+| B6 | 镜像仓库 kind（NATS/registry 已做，image-registry 未做 ✗） | 未做 ✗ |
+
+### C. 设计/产品未完（非对账类，需产品决策）
+| # | 遗留 | 现状 |
+|---|---|---|
+| C1 | **发版单级共享白名单**（用户明确要求："同一发版单默认用相同 Uid，便于全链路联调"） | 部分 ✓：已做"**建议值复用**"（同网关同 key ✓）；**未做**发版单级单一事实源 + 会话覆盖 ✗ |
+| C2 | **异步服务（worker）的灰度路径**：它没有 serving 路由 ✗（只有 `-pre-lane` ✗） | 灰度对 worker 是否适用/怎么走，**未定** ✗ |
+| C3 | 灰度标记的 **HMAC 签名**（S5-B：`tag_verify=hmac` + `verify_tag` 目前恒 false ✗） | 未做 ✗ |
+| C4 | **生产可信 CIDR** 配置（`SHIPDECK_INTERNAL_CIDRS` / pod·service CIDR ✗；dev 用 172.23.0.1 ✓） | 未做 ✗ |
+| C5 | 组件"**点一下安装**"入口（P2-E1，无 API/UI ✗） | 未做 ✗ |
+| C6 | P5-5 **控制台打磨** ✗ | 未做 ✗ |
+
+### D. 工程卫生（清理/门禁，不设计）
+| # | 遗留 |
+|---|---|
+| D1 | 残留资源：`demo-shop-api-prod--gray` 上游（无害，待删 ✗） |
+| D2 | 我插错位置的**死代码**（`admit_rule.go` 里早期注入 ✗）待清 |
+| D3 | **7 条密钥的值**（`kube_config`/`registry`×2/`tencent_*`/`devops_api_token`×2）**需用户提供** ✗ |
+| D4 | 平台既有测试失败（非本会话引入 ✗）：`TestValidateScaleOnlySkipsArtifact`、`gateway.admit.test.js` 收集失败、`server/client`、`server/flow/task/impl`（会话 1 结束再次全量复跑 ✓：失败集合与上表**完全一致** ✓，无新增 ✗）<br>⚠️ **会话 3 复跑补充（2026-10-07 11:29）**：`server/mdeploy/system_component/...` 当时**正在被另一个并行会话改** ✗（同工作树 ✓；`impl/config.go` mtime 11:27:39 → 11:30:49 持续变动 ✓；`impl/config_test.go` 调 `componentConfigBlockName(a,b)` 而定义已是 3 参 ⇒ 半成品重构 ✗），因此该包 3 个失败（`catalog_invariants_test.go`、`version_test.go`、`impl` 测试构建失败 ✗）+ `service_deploy` 的 `TestValidateScaleOnlySkipsArtifact` ✗ **不是会话 3 引入** ✓；会话 3 只动了 `service_instance` 与 `pkg/kube`（两包 `go test` 全绿 ✓，11:31 复核 ✓）<br>✅ **会话 2 收尾（2026-10-07 12:1x ✓）**：那个「并行会话」就是会话 2 自己 ✓；`server/mdeploy/system_component/...`（含 `impl`）**现已全部通过** ✓（`go test ./server/mdeploy/... ./server/flow/secret/...` ✓，仅剩本行第 1 条的 `TestValidateScaleOnlySkipsArtifact` ✗，与 `gateway.admit.test.js` / `server/client` / `server/flow/task/impl` 同属既有失败 ✓）。另：会话 2 顺带修掉一个**真实缺陷** ✓ —— `fileFormatFor` 把 `.conf` 猜成 nginx ✗，redis.conf / nats-server.conf 一旦触发块更新就会被 nginx 校验拒掉 ✗（详见 `HANDOVER.md` 会话 2 ✓） |
+| D5 | **DoD 门禁**：完成声明必须附端到端证据（本会话因此错了至少三次 ✗） |
+| D6 | 手工修复必须**立刻回写成代码/巡检**（否则必然复发 ✗） |
+| D7 | 前端 `npm run type-check` 在 HEAD 就失败 ✗（非会话 3 引入 ✓）：`src/main.ts(6,23) TS7016` —— `@/directives/perm` 是 `.js` 且无声明文件 ✗ ⇒ 给 `perm.js` 补 `.d.ts` 或调 `allowJs`/`checkJs` ✓（`vite build` ✓ 与 `oxlint` ✓ 都能过 ⇒ 这条卡的是门禁本身 ✗） |
+
+---
+
+## 三、执行顺序（合并后）
+
+1. **P0-A1/A2/A5/A6/A7**：抽出对账框架 + 第一个实例"发布槽就绪度"（含观测层与周期驱动、`gateway_ref` 落库）——
+   它直接消除"其余服务会不会踩坑"这类问题 ✓；
+2. **P0-A3/A4**：就绪度看板 + 一键修复入口（把本轮手工 SQL 全部产品化 ✓）；
+3. **P1-B1/B2/B3**：把系统组件纳入同一框架（含 host 对账与回滚语义，需你拍板 B2 ✓）；
+4. **P1-C1/C2**：发版单级共享白名单 + 异步服务灰度策略（产品决策 ✓）；
+5. **P2**：C3/C4/C5/C6 + D1/D2/D4/D5/D6（含门禁与卫生 ✓）；
+6. **D3** 需你提供密钥值（我无法推算 ✓）。
+
+## 四、判断
+- 遗留项**共 31 项**；其中 **A1~A8 + A14 + B1~B3（12 项）本质是同一个框架的实例** ✓
+  ⇒ 先做统一对账，能一次消掉三分之一以上，且**防住本轮这类"延迟、难关联、逐个踩"的故障** ✗；
+- 剩余 19 项分三类：**产品决策（6）**、**工程卫生（6）**、**需你提供输入（1）**、**既有失败（4）**、**框架外功能（2）**。
+
+### 追加（阶段 14 发现）
+| # | 项 | 说明 |
+|---|---|---|
+| A9 | **"显式 namespace 优先"应统一铺开** | 已在会话接口 ✓ 与部署单元接口（14 处 ✓）修好；其余模块（apprelease / gateway / deploy_config … ✗）大概率同样只取 token 空间 ✗ ⇒ 脚本/运维调用一律 404 ✗。应作为**统一规范**一次改完 ✓ |
+| A10 | 灰度槽暴露的**存量清理** | 7 个 prod 灰度槽里 **6 个**的 hosts 是从预发克隆来的 `pre.` 域名 ✗（入口显示已修 ✓，但**数据**仍是错的 ✗）⇒ 创建路径不应再克隆预发暴露 ✗ + 存量需清理 ✓ |
+
+### ⭐ 追加最高优先（阶段 16，用户指出的设计错误 ✓）
+| # | 项 | 说明 |
+|---|---|---|
+| **A11** | **暴露方式必须由「网关所在位置」决定** ✗→✓ | 网关在集群内（生产 ✓）⇒ 槽用 **ClusterIP + Service DNS** ✓；集群外（仅本机开发 ✗）⇒ 才用 NodePort ✓。当前代码**无条件要求外部可达** ✗ ⇒ 把 dev 权宜之计写成了平台规则 ✗ |
+| **A12** | `backend_ref` 生产形态应为 **Service DNS** ✓ | `host.docker.internal:<NodePort>` ✗ 只是 dev 产物；NodePort **会被重分配** ✗ ⇒ 端口过期 ⇒ **本轮所有 502 的根因** ✓。改用 `<svc>.<ns>:<port>` ✓ 后该类故障**整体消失** ✓ |
+| **A13** | 对账判据随之修正 | 实例①不能判"是否 node_port" ✗，应判"**从网关所在网络位置能否到达**" ✓ |
+
+### 网关迁移清单（阶段 17，用户指令 ✓）
+| # | 项 | 状态 |
+|---|---|---|
+| M1 | 集群内网关暴露（仅网关对外 ✓） | ✅ 完成（NodePort 32332/31508 ✓） |
+| M2 | 平台设施指向新网关 + 凭证更新 | ✅ 完成（已验证平台往新网关写路由 ✓） |
+| M3 | **backend_ref → Service DNS** ✓（根治端口漂移 ✗） | ⏳ 待做（最高优先 ✓） |
+| M4 | 槽 Service: NodePort → ClusterIP ✓ | ⏳ 待做 |
+| M5 | 集群内 DNS 可达性验证（探测 Pod，需干净重跑 ✓） | ⏳ 待做 |
+| M6 | **删除旧网关**（mdeploy-apisix / -prod / etcd ×2 ✓）+ 清理设施引用 | ⏳ 最后做（M3~M5 通过后 ✓） |
+
+### 迁移顺序更正（阶段 18 ✓，替换此前"必须先改 DNS"的说法 ✗）
+```
+① 新网关暴露 + 平台指向（✅ 已完成）
+② 逐服务「快速部署」⇒ 在新网关建路由（沿用 NodePort 地址即可 ✓ 集群内可达 ✓）⇒ 端到端验证
+③ 全部通过后再内部化：backend_ref → Service DNS + 槽 → ClusterIP
+④ 最后删旧网关（mdeploy-apisix / -prod / etcd ×2）+ 清理设施引用
+```
+
+### 追加（会话 3：实例时间列，2026-10-07 ✓ —— 顺手发现，均**只读证据** ✓）
+| # | 项 | 说明 |
+|---|---|---|
+| **A15** | 实例**「运行时长」对已退出实例算不准** ✗ | 已采集 `started_at`（含 terminated / lastState ✓）但**没有 `finished_at`** ✗ ⇒ 前端对非运行中的实例只能显示 `—` ✓。修法：模型加 `finished_at` + 采 `state.terminated.finishedAt` ✓ ⇒ 已退出实例可显示"运行了 1 天 13 时" ✓（同一处 `kube` 映射 + `times.go` 合并规则 ✓） |
+| **A16** | **白名单插件的回调用 token 是哈希占位** ✗ | 只读 `GET /apisix/admin/routes` ✓ 见 5 条 serving 路由的 `shipdeck-admit` 插件里 `token = "hashed:ee68939c52d8a5c4"` ✗（`hashed:` 是平台上 PAT 的**落库占位**前缀 ✓，见 `mcenter/token/hash.go` ✓）⇒ 数据面拿它做 Bearer **必然鉴权失败** ✗ ⇒ 名单永远停在未生效 ✗。**未查清的来源** ✗：`hashed:` 可能是当初把 DB 里的占位当成 env 值传进 `MDEPLOY_ADMIT_CALLBACK_TOKEN` ✗（`admitPluginConf` 是原样写进 APISIX 的 ✓）。修法：env 只放**真 PAT** ✓ + 启动时校验"非 `hashed:` 前缀" ✗（fail fast ✗），并把快照/ack 的鉴权失败**报进就绪度看板** ✓（并入 A2/A3 ✓） |
+| **A17** | 实例台账**只在同步/部署后刷新** ✗ | 打开实例页**不会**自动同步 ✓（有意 ✗：`SyncServiceInstances` 会顺带把 Desired 推回集群 ✓ ⇒ 挂到"打开页面"上有**改集群**的风险 ✗）。后果：用户看到的启动时间/状态可能停在上次同步 ✗（会话 3 实测：agent 单元台账 `pending` 而 Pod 早已 1/1 Running ✗）。修法：① 概览显示"最近同步于 …" ✓；② 把**只读采集**（不改副本）与**收敛**拆开 ✓ ⇒ 前者可安全自动跑 ✓（并入 A1/A2 ✓） |
+
+### 追加（会话 4：设施凭证改引用，2026-10-07 ✓ —— 顺带发现，均有真实证据 ✓）
+| # | 项 | 说明 |
+|---|---|---|
+| **A19** | **平台不建对象存储桶** ✗ ⇒ 预签名有效但 PUT 报 `NoSuchBucket` | 会话 4 实测 ✓：`POST /artifact/evidence/upload-url` 返回的 URL **签名有效** ✓（改坏签名才回 `SignatureDoesNotMatch` ✓），但 `PUT` 回 **`NoSuchBucket`（shipdeck-reports）** ✗ —— 说明"设施可用"与"桶就绪"是两件事 ✗。`grep` 全仓**没有**任何 EnsureBucket / `mc mb` ✓（只有 `dev/minio-compose.yml` 的 compose 初始化 ✓）⇒ 走**平台安装的 MinIO**（本环境 ✓）时桶永远是缺的 ✗，制品/证据上传**第一步就失败** ✗。修法：把"桶初始化"做成组件的**幂等初始化步骤** ✓（与 Vault unseal 同构 ✓，走平台 API ✗ 不要手工 `mc` ✗），并把"桶是否就绪"纳入 A1/A2 的**期望态** ✓ |
+| **A20** | **历史遗留的"设施自持密钥"副本未清** ✗ | `default` 空间仍有 6 个旧物化密钥 ✓（`shipdeck_minio_shipdeck_minio_admin_key` ✓ / `shipdeck_redis_…` ✓ / `shipdeck_mysql_…` ✓ / `shipdeck_nats_…` ✓ / `shipdeck_nats__admin_key` ✓ / `shipdeck_apisix_gateway_shipdeck_gateway_admin_key` ×2 ✓）。会话 4 后**登记不再产生新副本** ✓，重装某组件时它的旧副本才**变成孤儿** ✓（实测：minio 重装后 `0ac9b5fb-…` 已无人引用 ✓）。修法：① 逐组件重装把设施切到固定组件密钥 ✓（redis/mysql/nats 仍是旧副本 ✗）；② 用密钥接口的 **`/{id}/usage`** 确认无引用后删除 ✓（**不要**按名字猜着删 ✗） |
+| **A21** | 设施列表页原先**自带一份类型枚举** ✗（已修 ✓） | `FacilityListPage.vue` 原来硬编码 `KIND_LABELS` ✓ ⇒ 与 skill `backend-catalog` 冲突 ✗（后端加了 `agent`、前端不跟就会显示英文 kind ✗）。会话 4 已改为从 `GET /facility/catalog` 取 ✓（`utils/facility.js` ✓），并顺带让分组 Tab **按 catalog 顺序**排 ✓（推荐 → 可选 → 平台托管 → 其他 ✓）。**同类页面（`FacilityFormPage.vue` 之外）若还有自带枚举的，按同一处改** ✓ |
+
+### 追加（会话 5：Arco 2.58 `percent` 语义变更，2026-10-07 ✓ —— 页面实测 ✓）
+| # | 项 | 说明 |
+|---|---|---|
+| **A22** | **`a-progress` 的 `percent` 现在是 0~1 比例** ✗（已修 ✓），写 0~100 会放大 100 倍 ✗ | 环境详情「公共设施」Tab 的**建设完整度**显示成 **4400%** ✗（截图实测 ✓）。根因：`@arco-design/web-vue@2.58.0` 的 `progress/line.js` 是 `width = percent * 100%` ✓、`text = NP.times(percent, 100)` ✓、`status = percent >= 1 ? success` ✓ ⇒ **入参是分数** ✓；而 `EnvFacilityPanel.vue` 传的是 `ratio * 100` ✗（0.4444 → 44 → 4400% ✗），`EnvDeploySpecPanel.vue` 的导入进度条同样会显示 **10000%** ✗。已修：两处直接传 0~1 ✓，并用 `#text` 插槽取整（否则 4/9 会渲染成 `44.44444444444444%` ✗）。**全仓只有这两处 `<a-progress>`** ✓（已 `rg` 核对 ✓）；**后续新增进度条一律传分数** ✓，别再按 2.x 旧文档写 0~100 ✗ |
+
+### 追加（会话 5：注入 env 顺序不确定 ⇒ 无谓滚动，2026-10-07 ✓ —— 真实踩到 ✓）
+| # | 项 | 说明 |
+|---|---|---|
+| **A23** | **`mergeContainerEnv` 按 Go map 顺序追加 `ExtraEnv`** ✗ ⇒ 部署注入的 env 顺序随机 ⇒ **Pod 模板 hash 变化 ⇒ 每次部署都无谓滚动** ✗ | 位置：`server/pkg/kube/env_merge.go` 的 `for k, v := range extra` ✗（`extra` 是 `map[string]string` ✓）。会话 5 装 dev/test agent 时**各把单副本 Pod 重建一次** ✓（`Recreate` ✓，`generation 18→19` ✓）。证据：`shipdeck.io/config-digest` **始终** `3f334594…` ✓（四个 RS 的该注解**完全一致** ✓）、两份 Pod 模板**只差 env 顺序** ✓（`MDEPLOY_RELEASE_TAG` 末位 ⇄ 第三位 ✓）。修法：追加前对 key **排序** ✓（保持纯函数 ✓）+ 单测断言"同一 map 多次合并结果确定" ✓；顺带 `rg` 排查其它 `range map` 是否也影响**下发顺序** ✗。 |

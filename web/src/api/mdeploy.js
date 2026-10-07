@@ -117,6 +117,19 @@ const MDEPLOY_API = {
   ReleaseSessionCatalog: () => client.get('/api/devops-server/v1/release_session/catalog'),
   ReleaseSessionList: (params) => client.get('/api/devops-server/v1/release_session', { params }),
   ReleaseSessionDetail: (id) => client.get(`/api/devops-server/v1/release_session/${id}`),
+  // 灰度链路诊断（只读）：返回是否可测、阻塞项与排障提示。
+  // 空间显式传入：token 的当前空间可能与会话空间不同（排障时踩过）。
+  // 统一对账：就绪度总览（含启动自检 + 每条缺口带 session_id/next_action 可下钻）
+  ReconcileReadiness: () => client.get('/api/devops-server/v1/reconcile/readiness'),
+  // 一键修复：返回 outcomes（含**框架强制复核**的 verified —— 只有缺口真的减少才算成功）
+  ReconcileConverge: () =>
+    client.post('/api/devops-server/v1/reconcile/converge', {}, {
+      headers: { 'Content-Type': 'application/json' },
+    }),
+  ReleaseSessionGrayLink: (id, namespace) =>
+    client.get(`/api/devops-server/v1/release_session/${id}/gray_link`, {
+      params: namespace ? { namespace } : undefined,
+    }),
   CreateReleaseSession: (data) => client.post('/api/devops-server/v1/release_session', data),
   ReleaseSessionAction: (id, data, config) =>
     client.post(`/api/devops-server/v1/release_session/${id}/action`, data, config),
@@ -357,6 +370,24 @@ const MDEPLOY_API = {
     ),
   ApplicationReleaseCompleteRemediation: (rid) =>
     client.post(`/api/devops-server/v1/application_release/remediations/${rid}/complete`, {}),
+
+  // 系统组件（平台内置组件的安装 / 升级 / 回滚 / 版本漂移）
+  SystemComponentCatalog: (params) =>
+    client.get('/api/devops-server/v1/system_component', { params }),
+  SystemComponentInstalls: (params) =>
+    client.get('/api/devops-server/v1/system_component/installs', { params }),
+  // 安装/回滚是**长耗时**操作（含健康门禁轮询），必须显式放宽超时：
+  // 全局默认只有 5s，用默认值会在 5 秒后报超时而后端仍在继续执行。
+  InstallSystemComponent: (id, data) =>
+    client.post(`/api/devops-server/v1/system_component/${id}/install`, data || {}, {
+      timeout: 1800000,
+    }),
+  RollbackSystemComponent: (installId) =>
+    client.post(`/api/devops-server/v1/system_component/installs/${installId}/rollback`, {}, {
+      timeout: 1800000,
+    }),
+  SystemComponentDrift: () =>
+    client.get('/api/devops-server/v1/system_component/drift', { timeout: 30000 }),
 
   // 空间发版策略
   SpaceReleasePolicyDescribe: (params) =>

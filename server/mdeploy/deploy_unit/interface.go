@@ -69,7 +69,10 @@ type UpdateDeployUnitRequest struct {
 	Namespace    string `json:"-" form:"-"`
 	UpdateDeployUnitSpec
 	// 可选更新期望态 / 状态（不进 UpdateDeployUnitSpec 列嵌入，避免与创建 Spec 冲突）
-	WorkloadSpec    *WorkloadSpec    `json:"workload_spec,omitempty" description:"可选更新期望态 / 状态（不进 UpdateDeployUnitSpec 列嵌入，避免与创建 Spec 冲突）"`
+	WorkloadSpec *WorkloadSpec `json:"workload_spec,omitempty" description:"可选更新期望态 / 状态（不进 UpdateDeployUnitSpec 列嵌入，避免与创建 Spec 冲突）"`
+	// Target 投放目标（含 k8s 命名空间）：落点变更必须能更新，
+	// 否则"单元落点与清单不一致"这类修正对已存在的单元永远不生效（真实踩到）。
+	Target          *DeployTarget    `json:"target,omitempty" description:"投放目标"`
 	Exposure        *ExposureSpec    `json:"exposure,omitempty" description:"exposure"`
 	TrafficBinding  *TrafficBinding  `json:"traffic_binding,omitempty" description:"流量绑定"`
 	RegistryBinding *RegistryBinding `json:"registry_binding,omitempty" description:"注册中心绑定"`
@@ -132,10 +135,12 @@ func NewQueryDeployUnitRequest() *QueryDeployUnitRequest {
 
 type QueryDeployUnitRequest struct {
 	*request.PageRequest
-	Namespace     string         `json:"namespace" form:"namespace" description:"所属空间 code"`
-	Keywords      string         `json:"keywords" form:"keywords" description:"关键词"`
-	AppId         string         `json:"app_id" form:"app_id" description:"应用 Id"`
-	ServiceId     string         `json:"service_id" form:"service_id" description:"服务 Id"`
+	Namespace string `json:"namespace" form:"namespace" description:"所属空间 code"`
+	Keywords  string `json:"keywords" form:"keywords" description:"关键词"`
+	AppId     string `json:"app_id" form:"app_id" description:"应用 Id"`
+	ServiceId string `json:"service_id" form:"service_id" description:"服务 Id"`
+	// GatewayRef 按入口路由 id 匹配（traffic_binding.gateway_ref）。无泳道的正式入口靠它定位。
+	GatewayRef    string         `json:"gateway_ref" form:"gateway_ref" description:"入口路由 Id"`
 	EnvironmentId string         `json:"environment_id" form:"environment_id" description:"环境 Id"`
 	Platform      PLATFORM       `json:"platform" form:"platform" description:"平台"`
 	Kind          UNIT_KIND      `json:"kind" form:"kind" description:"类型/形态"`

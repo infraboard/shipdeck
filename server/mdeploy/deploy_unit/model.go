@@ -491,3 +491,14 @@ func DefaultInstanceModel(platform PLATFORM, kind UNIT_KIND) INSTANCE_MODEL {
 		return INSTANCE_MODEL_SINGLETON
 	}
 }
+
+// TrafficBindingGatewayRef 取流量绑定里的 gateway_ref（解析 APISIX 路由用）。
+//
+// 单独给一个访问器：调用方（诊断/自检）只需要这一个值，
+// 不应到处写 `if u.TrafficBinding != nil` 这种判空（真实事故里就是漏了它）。
+func (u *DeployUnit) TrafficBindingGatewayRef() string {
+	if u == nil || u.TrafficBinding == nil {
+		return ""
+	}
+	return u.TrafficBinding.GatewayRef
+}

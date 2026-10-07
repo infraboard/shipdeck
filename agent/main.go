@@ -23,6 +23,8 @@ import (
 	// 注册 TaskRunner
 	_ "github.com/infraboard/shipdeck/agent/tasks/debug_task"
 	_ "github.com/infraboard/shipdeck/agent/tasks/docker_runner"
+	// 集群内探测（集群任务执行架构 ✓，见 docs/CLUSTER_AGENT_ARCHITECTURE.md）
+	_ "github.com/infraboard/shipdeck/agent/tasks/probe_runner"
 )
 
 func main() {

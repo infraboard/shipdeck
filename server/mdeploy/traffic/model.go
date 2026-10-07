@@ -174,11 +174,11 @@ type RestoreServingPlan struct {
 }
 
 type RestoreServingRequest struct {
-	Namespace         string               `json:"namespace"`
-	ServiceId         string               `json:"service_id"`
-	EnvironmentId     string               `json:"environment_id"`
-	LaneId            string               `json:"lane_id,omitempty"`
-	BaselineSlotRole  deployunit.SLOT_ROLE `json:"baseline_slot_role,omitempty"`
+	Namespace        string               `json:"namespace"`
+	ServiceId        string               `json:"service_id"`
+	EnvironmentId    string               `json:"environment_id"`
+	LaneId           string               `json:"lane_id,omitempty"`
+	BaselineSlotRole deployunit.SLOT_ROLE `json:"baseline_slot_role,omitempty"`
 	// PreferSwitchToBaseline 灰度/蓝绿：multi_slot 上也切到基线槽，而不是金丝雀式 weight=0。
 	PreferSwitchToBaseline bool   `json:"prefer_switch_to_baseline,omitempty"`
 	ReleaseSessionId       string `json:"release_session_id,omitempty"`
@@ -345,6 +345,9 @@ type ObserveResult struct {
 
 // InstallAdmitPluginRequest 把白名单插件挂到这条泳道的入口路由上。
 type InstallAdmitPluginRequest struct {
+	// DeployUnitId 直接钉住入口单元。无泳道的正式入口（lane_id 为空、route id 来自 gateway_ref）必须用它，
+	// 否则按泳道解析不到节点，插件挂不上。
+	DeployUnitId  string         `json:"deploy_unit_id,omitempty"`
 	Namespace     string         `json:"namespace"`
 	ServiceId     string         `json:"service_id"`
 	EnvironmentId string         `json:"environment_id"`

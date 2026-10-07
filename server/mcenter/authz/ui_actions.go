@@ -35,6 +35,7 @@ func UIActionCatalog() []UIActionSpec {
 
 		// 资产中心
 		{Code: "ui.cmdb:env", RequiredPerm: permission.PermCmdbEnvRead, DisplayName: "环境管理", Group: "cmdb", Menu: true},
+		{Code: "ui.cmdb:facility", RequiredPerm: permission.PermCmdbFacilityRead, DisplayName: "公共设施", Group: "cmdb", Menu: true},
 		{Code: "ui.cmdb:resource", RequiredPerm: permission.PermCmdbResourceRead, DisplayName: "资源检索", Group: "cmdb", Menu: true},
 		{Code: "ui.cmdb:domain", RequiredPerm: permission.PermCmdbDomainRead, DisplayName: "域名管理", Group: "cmdb", Menu: true},
 		{Code: "ui.mdeploy:gateway", RequiredPerm: permission.PermMdeployGatewayRead, DisplayName: "网关管理", Group: "cmdb", Menu: true},

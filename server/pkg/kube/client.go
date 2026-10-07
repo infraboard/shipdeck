@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -174,20 +175,26 @@ func (c *Client) GetVersion(ctx context.Context) (*VersionInfo, error) {
 
 // Pod 精简字段（同步实例用）。
 type Pod struct {
-	Name              string
-	UID               string
-	Namespace         string
-	NodeName          string
-	Phase             string
-	Ready             bool
-	PodIP             string
-	Image             string
-	ContainerName     string
-	ContainerPort     int32
-	RestartCount      int
-	StatusMessage     string
-	ContainerWaiting  string
-	Labels            map[string]string
+	Name             string
+	UID              string
+	Namespace        string
+	NodeName         string
+	Phase            string
+	Ready            bool
+	PodIP            string
+	Image            string
+	ContainerName    string
+	ContainerPort    int32
+	RestartCount     int
+	StatusMessage    string
+	ContainerWaiting string
+	Labels           map[string]string
+	// StartedAt 容器「最近一次启动时刻」（`running` / `terminated` / `lastState` 依次取，
+	// 多容器取最早 ⇒ 见 `containerStartedAt`）。容器从没起来过（Pending / ContainerCreating）⇒ nil。
+	StartedAt *time.Time
+	// ReadyAt Pod Ready 条件 `lastTransitionTime`，**仅当条件为 True**（见 `podReadyAt`）。
+	// 从未就绪（Pending / NotReady）⇒ nil。
+	ReadyAt *time.Time
 }
 
 // ListPodsByDeployment 按 Deployment selector 列 Pod；失败则回退 labelSelector / app=<name>。
@@ -267,6 +274,12 @@ func mapPod(item *corev1.Pod) Pod {
 			containerPort = item.Spec.Containers[0].Ports[0].ContainerPort
 		}
 	}
+	// Pending / NotReady 的「卡在哪」全在异常条件里
+	//（如 PodScheduled=False 的 "0/1 nodes are available: 1 Insufficient memory"）✓。
+	// 没有这一步，实例列表的「说明」列只剩 "synced from kubernetes" ⇒ 用户看不出卡在哪 ✗。
+	if statusMessage == "" {
+		statusMessage = podBlockedMessage(item)
+	}
 	labels := item.Labels
 	if labels == nil {
 		labels = map[string]string{}
@@ -286,7 +299,82 @@ func mapPod(item *corev1.Pod) Pod {
 		StatusMessage:    statusMessage,
 		ContainerWaiting: waitingReason,
 		Labels:           labels,
+		StartedAt:        containerStartedAt(item),
+		ReadyAt:          podReadyAt(item),
 	}
+}
+
+// containerStartedAt 取容器「最近一次启动时刻」（多容器取最早 ⇒ 实例"起跑"时刻）。
+//
+// 三个真实来源，按优先级（都不满足 ⇒ nil）：
+//  1. `state.running.startedAt`       —— 容器正在运行 ⇒ 当前这次的启动时刻；
+//  2. `state.terminated.startedAt`    —— 已退出（Completed / Error）⇒ 最后一次运行的启动时刻；
+//  3. `lastState.terminated.startedAt` —— Waiting（CrashLoopBackOff / 重启中）⇒ 上一次运行的启动时刻。
+//
+// 只认第 1 条会把「已退出」和「反复重启」的实例都显示成"未启动" ✗（实例列表里明明有 Completed Pod）；
+// 三条都没有（Pending / ContainerCreating，容器从没起来过）⇒ 返回 nil ✓，
+// 由上层保留既有值、前端显示「未启动」⇒ 这才是真正的"卡在启动前" ✓。
+func containerStartedAt(item *corev1.Pod) *time.Time {
+	var earliest *time.Time
+	for i := range item.Status.ContainerStatuses {
+		t := containerStartTime(&item.Status.ContainerStatuses[i])
+		if t == nil {
+			continue
+		}
+		if earliest == nil || t.Before(*earliest) {
+			earliest = t
+		}
+	}
+	return earliest
+}
+
+func containerStartTime(cs *corev1.ContainerStatus) *time.Time {
+	if cs == nil {
+		return nil
+	}
+	if running := cs.State.Running; running != nil && !running.StartedAt.IsZero() {
+		t := running.StartedAt.Time
+		return &t
+	}
+	if terminated := cs.State.Terminated; terminated != nil && !terminated.StartedAt.IsZero() {
+		t := terminated.StartedAt.Time
+		return &t
+	}
+	if last := cs.LastTerminationState.Terminated; last != nil && !last.StartedAt.IsZero() {
+		t := last.StartedAt.Time
+		return &t
+	}
+	return nil
+}
+
+// podReadyAt 取 Pod Ready 条件的 `lastTransitionTime`；条件不为 True 时返回 nil。
+// k8s 只在**具备 Ready 条件**时给出该时间（Pending Pod 可能连条件都没有 ⇒ nil）。
+func podReadyAt(item *corev1.Pod) *time.Time {
+	for i := range item.Status.Conditions {
+		cond := item.Status.Conditions[i]
+		if cond.Type != corev1.PodReady || cond.Status != corev1.ConditionTrue || cond.LastTransitionTime.IsZero() {
+			continue
+		}
+		t := cond.LastTransitionTime.Time
+		return &t
+	}
+	return nil
+}
+
+// podBlockedMessage 取「卡在哪」：Pod 条件里第一条异常（status != True）的 message。
+// Pending（PodScheduled=False，如 Insufficient memory）与 NotReady（Ready=False）都会命中 ✓；
+// 条件全为 True（健康 Pod）时返回空串 ✓。
+func podBlockedMessage(item *corev1.Pod) string {
+	for i := range item.Status.Conditions {
+		cond := item.Status.Conditions[i]
+		if cond.Status == corev1.ConditionTrue {
+			continue
+		}
+		if msg := strings.TrimSpace(cond.Message); msg != "" {
+			return msg
+		}
+	}
+	return ""
 }
 
 // GetConfigMapOrSecretData 读取 CM/Secret data。

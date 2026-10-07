@@ -3,11 +3,12 @@ package deployunit
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 
+	awsmanifest "github.com/infraboard/shipdeck/server/pkg/aws"
 	"github.com/infraboard/shipdeck/server/pkg/kube"
 	vmmanifest "github.com/infraboard/shipdeck/server/pkg/vm"
-	awsmanifest "github.com/infraboard/shipdeck/server/pkg/aws"
 )
 
 // BuildWorkloadConfigResponse 从 DeployUnit 组装 GET 响应。
@@ -93,6 +94,40 @@ func extractManifests(unit *DeployUnit) map[string]string {
 		out[key] = yaml
 	}
 	return out
+}
+
+// DeclaredManifests 单元自己声明的清单（map[kind]yaml）。为空表示还没落过清单，交给模板生成。
+func DeclaredManifests(unit *DeployUnit) map[string]string {
+	return extractManifests(unit)
+}
+
+// DesiredKubeDocs 单元最终要下发的 K8s 文档：**单元自己声明的清单为准**，没有才用默认模板生成。
+// 与配置预览（RenderWorkloadConfig）保持同一优先级，避免「页面/配置里看到一套、部署又是另一套」。
+// 返回 kube 包可直接 apply 的类型，省掉中间一次转换。
+func DesiredKubeDocs(unit *DeployUnit) []kube.WorkloadManifestDoc {
+	if unit == nil || unit.Platform != PLATFORM_K8S {
+		return nil
+	}
+	manifests := extractManifests(unit)
+	if len(manifests) == 0 {
+		if !isK8sWorkloadKind(unit.Kind) {
+			return nil
+		}
+		manifests = defaultK8sManifests(unit)
+	}
+	keys := make([]string, 0, len(manifests))
+	for k := range manifests {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	docs := make([]kube.WorkloadManifestDoc, 0, len(keys))
+	for _, k := range keys {
+		if strings.TrimSpace(manifests[k]) == "" {
+			continue
+		}
+		docs = append(docs, kube.WorkloadManifestDoc{Kind: k, YAML: manifests[k]})
+	}
+	return docs
 }
 
 func workloadManifestKey(unit *DeployUnit) string {
@@ -465,14 +500,7 @@ func probePort(raw map[string]any, key string, def int) int {
 	return def
 }
 
-func workloadNameForUnit(unit *DeployUnit) string {
-	if unit.WorkloadSpec.KindSpec != nil {
-		if v, ok := unit.WorkloadSpec.KindSpec["deployment_name"].(string); ok && strings.TrimSpace(v) != "" {
-			return strings.TrimSpace(v)
-		}
-	}
-	return strings.TrimSpace(unit.Name)
-}
+func workloadNameForUnit(unit *DeployUnit) string { return WorkloadName(unit) }
 
 func deploymentNameForUnit(unit *DeployUnit) string {
 	return workloadNameForUnit(unit)
@@ -608,6 +636,10 @@ func ApplyWorkloadConfigToUnit(unit *DeployUnit, mode string, docs []WorkloadMan
 		}
 	}
 	unit.WorkloadSpec.KindSpec["manifests"] = manifests
+	// 部署名/容器名一律以清单为准（清单即真相）：执行器打补丁会改写 Pod 标签，
+	// 而清单内 Service 的 selector 用的正是该标签 —— 名字不一致就会出现
+	// 「部署成功、Pod Running、但 Service 选不到 Pod」的静默故障。
+	syncWorkloadNamesFromManifests(unit, manifests)
 	wKey := workloadManifestKey(unit)
 	if wl := manifests[wKey]; wl != "" {
 		unit.WorkloadSpec.KindSpec["manifest_yaml"] = wl
@@ -651,6 +683,34 @@ func syncFromStatefulSetYAML(unit *DeployUnit, yamlContent string) {
 			}
 		}
 	}
+}
+
+// syncWorkloadNamesFromManifests 从单元声明的清单里对齐 deployment_name / container_name。
+//
+// 只在能从清单里解析出工作负载时才覆盖；解析不出来就保持原值（不改变既有行为）。
+// 这样「平台认定的部署名」与「清单里的部署名」天然一致，实例观测也不会找错对象。
+func syncWorkloadNamesFromManifests(unit *DeployUnit, manifests map[string]string) {
+	if unit == nil || len(manifests) == 0 {
+		return
+	}
+	keys := make([]string, 0, len(manifests))
+	for k := range manifests {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	docs := make([]kube.WorkloadManifestDoc, 0, len(keys))
+	for _, k := range keys {
+		if strings.TrimSpace(manifests[k]) == "" {
+			continue
+		}
+		docs = append(docs, kube.WorkloadManifestDoc{Kind: k, YAML: manifests[k]})
+	}
+	name, container, err := kube.WorkloadName(docs)
+	if err != nil || strings.TrimSpace(name) == "" {
+		return
+	}
+	SetWorkloadName(unit, name)
+	SetWorkloadContainerName(unit, container)
 }
 
 func syncFromDeploymentYAML(unit *DeployUnit, yamlContent string) {

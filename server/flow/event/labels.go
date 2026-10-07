@@ -168,7 +168,12 @@ const (
 
 	TypeFacilityCreated = "facility.created"
 	TypeFacilityUpdated = "facility.updated"
-	TypeFacilityDeleted = "facility.deleted"
+
+	// 系统组件版本生命周期（安装 / 回滚 / 版本落后）
+	TypeSystemComponentInstalled = "system_component.installed"
+	TypeSystemComponentRollback  = "system_component.rollback"
+	TypeSystemComponentDrift     = "system_component.drift"
+	TypeFacilityDeleted          = "facility.deleted"
 
 	TypeDeployTemplateCreated = "deploy_template.created"
 	TypeDeployTemplateUpdated = "deploy_template.updated"
