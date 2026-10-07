@@ -79,20 +79,23 @@ apply 复用现有 k8s_runner（manifest 应用 ✓）
 > `AgentExecutor` 走 agent 探测 ✓、`WaitTaskResult` ✓、`cluster→agent` 解析 ✓、
 > 全局钩子**已删除** ✓ ⇒ `backend_probe` 现在**只**经 `clusterproxy.Get()` ✓）；
 > **v0 `kubeAPIExecutor` 未实现** ✗，且**决定不做** ✓（直接走 v1 agent 通道，避免维护两套 ✗）。
-> S3/S4 **已完成** ✓；**S5 代码侧完成 / 端到端待验收** ⏳（还差两件事：agent 的 `label.cluster_ref`
-> 未注入 ✗ + 网关 admin 通道失效 ✗ 见 `OPEN_ITEMS.md` **A25** ✓）；S6 **未开始** ✗。
+> S3/S4 **已完成** ✓；**S5 代码侧完成 / 端到端待验收** ⏳（`label.cluster_ref` 注入已补 ✓，见下 ✓；
+> 只剩 **A25**（网关 admin 通道 ✗ + 端到端实测 ✗））；S6 **未开始** ✗。
 >
-> ⚠️ **有一个前提仍未满足** ✗：`resolveAgentForCluster` 按 `label.cluster_ref = <k8s 设施 Id>` 找 agent ✓，
-> 但**目前没有任何地方写入该标签** ✗（agent 记录由 `POST /agent` 创建 ✓，组件安装不建它 ✓）
-> ⇒ 现状下集群内地址仍一律判"无法判定" ✓（**安全侧行为正确** ✓，但灰度切流会被拒 ✗）。
+> ✅ **`label.cluster_ref` 注入已落地（2026-10-07 ✓）**：`clusterproxy.BindAgentToCluster` ✓
+> （`server/pkg/clusterproxy/bind.go` ✓）由 `RegisterAgentFacility` 在**安装集群 agent 成功后**调用 ✓，
+> 幂等写入该环境的 agent 记录 ✓ —— **与 `Probe` 用同一个 `ResolveClusterID`** ✓（不各算一遍 ✗），
+> 身份取自 `shipdeck_agent_key.metadata.agent_id` ✓（与 agent 自己用的一致 ✓ ⇒ 不会绑错 ✓）。
+> ⇒ **"没有 agent 绑定该集群"这条原因已消除** ✓（是否真能探测通过，仍待端到端实测 ✓：`backend_ref=<svc>.<ns>:80` ✓，见 §9.3 ✓）。
+> ⚠️ 写入发生在**安装时** ✓ ⇒ **存量 agent 要重装一次** ✗（只读核实 ✓：`prod-cluster-agent` 现在 `label={}` ✓，见 `OPEN_ITEMS.md` **A26-存量** ✓）；重装安全 ✓（A23 已修 ⇒ Pod 不再无谓滚动 ✓）。
 
 | 步 | 内容 | 状态 | 验收标准 |
 |---|---|---|---|
 | **S1** | 新增 `server/pkg/clusterproxy` 接口 ✓ + `kubeAPIExecutor`（v0） | 接口 + `ClassifyAddress` + 注册表 + `AgentExecutor` ✅ / **v0 决定不做** ✓ | 单测：集群内地址由"集群视角"判定 ✓；平台不再用本机 TCP 判集群内地址 ✓ ✅ |
-| **S2** | `traffic/backend_probe.go` 改为走 `Executor.Probe` ✓ | ✅ **完成**（全局钩子已删 ✓；`ctx`/`RouteContext` 已贯穿 ✓；集群内地址经 `clusterproxy.Get().Probe` ✓） | **实测**：把某服务 `backend_ref` 改 Service DNS ✓ ⇒ 平台接受 ✓ ⇒ 灰度检查 200 ✓（**待** A25 + `cluster_ref` 后做 ✓）。⚠️ `reconcile/slot_readiness.go` 仍**自带**一份 `ProbeBackendTCP` ✗ ⇒ 属**同一职责的第二处** ✓，应并入本入口 ✓（记入 `OPEN_ITEMS.md` ✓） |
+| **S2** | `traffic/backend_probe.go` 改为走 `Executor.Probe` ✓ | ✅ **完成**（全局钩子已删 ✓；`ctx`/`RouteContext` 已贯穿 ✓；集群内地址经 `clusterproxy.Get().Probe` ✓） | **实测**：把某服务 `backend_ref` 改 Service DNS ✓ ⇒ 平台接受 ✓ ⇒ 灰度检查 200 ✓（**待** A25 后做 ✓；`cluster_ref` 已具备 ✓）。⚠️ `reconcile/slot_readiness.go` 仍**自带**一份 `ProbeBackendTCP` ✗ ⇒ 属**同一职责的第二处** ✓，应并入本入口 ✓（记入 `OPEN_ITEMS.md` ✓） |
 | **S3** | agent 加 `probe_runner` ✓（+ 显式导入 ✓） | ✅ 完成（`agent/main.go` 已显式导入 ✓） | agent 单测通过 ✓；本地起 agent 能返回探测结果 ✓ |
 | **S4** | agent 部署进集群（Deployment + SA + RBAC ✓） | ✅ 完成 ✓ | agent 外拨注册成功 ✓；平台侧按 cluster_id 可见 ✓ |
-| **S5** | `agentExecutor`（v1 ✓）替换 v0 ✓ | ⏳ **代码侧完成**（`AgentExecutor` + `WaitTaskResult` + `resolveAgentForCluster` ✓）/ 端到端待验收（缺 `cluster_ref` 注入 + **A25** ✓） | 断掉平台→集群直连 ✓ 后，探测/灰度仍通过 ✓✓ |
+| **S5** | `agentExecutor`（v1 ✓）替换 v0 ✓ | ⏳ **代码侧完成**（`AgentExecutor` + `WaitTaskResult` + `resolveAgentForCluster` ✓ + **`cluster_ref` 注入 ✓**）/ 端到端待验收（只剩 **A25** ✓） | 断掉平台→集群直连 ✓ 后，探测/灰度仍通过 ✓✓ |
 | **S6** | exec/observe/apply 全部收敛到该通道 ✓ | ⏳ **未开始**（`AgentExecutor.Exec/Apply/Observe` 现为 `ErrNotImplemented` ✓，明确报错不假装成功 ✓） | 平台代码中不再有直连 kube 调用 ✗（grep 验收 ✓） |
 
 ## 八、判定"架构是否真的升级了"（避免自我感觉良好 ✓）
@@ -128,7 +131,7 @@ apply 复用现有 k8s_runner（manifest 应用 ✓）
    `traffic` 不再出现第二个"集群内判定"入口 ✓。`ClusterInternalProber` **删除** ✓。
 2. **集群身份与解析**：
    - `clusterID` 采用**环境的 k8s 设施 Id**（`cmdb_facilities` `kind=k8s` ✓）—— 与"每环境一套 k8s"的既有模型一致 ✓（同一物理集群的多环境会落到同一 facility ✓，符合"每集群一个 agent" ✓）。
-   - agent→集群绑定写在 agent 的 `Label["cluster_ref"]` ✓（**安装集群 agent 时注入** ✓；`shipdeck-agent` 组件已能由环境推导 k8s 设施 ✓）。
+   - agent→集群绑定写在 agent 的 `Label["cluster_ref"]` ✓（**安装集群 agent 时注入** ✓ ✅ 已落地：`clusterproxy.BindAgentToCluster` ✓，见 §7 ✓）。
    - 解析 `clusterID → agent`：查 `devops_agents` 中 `label.cluster_ref=clusterID` 且**在线**的 agent ✓；无则按注册命名空间/`env_name` 回退 ✓，仍无 ⇒ 判定"不可用"（见 9.3-④ ✓）。
    - 探测调用点**已持有** `RouteContext.EnvironmentId` ✓ ⇒ `environment → k8s facility → clusterID` ✓。
 3. **同步探测**（复用**现有 task 通道** ✓，不新建基建 ✗）：
@@ -153,7 +156,7 @@ apply 复用现有 k8s_runner（manifest 应用 ✓）
 - ✅ **`grep -rn "ClusterInternalProber" server` 无匹配** ✓（入口已收敛 ✓；连注释里的字面量也已改写 ✓，避免日后误判 ✓）；集群内动作**只**经 `clusterproxy` ✓。
 - ✅ **单测**：Executor 注册/覆盖/复位 ✓；**超时=不可信**（不是不可达 ✓）✓；`Task→ProbeResult` 映射 ✓；探测任务带 `cluster_ref` 路由（namespace / ScheduleAgent / env_name ✓）✓。已做**变异验证** ✓。
 - ⏳ **真实实测**（待做 ✗）：`backend_ref = <svc>.<ns>:80` ✓ ⇒ 平台接受 ✓ ⇒ 带白名单头请求**命中灰度槽** ✓✓。
-  **前置**：① 修 **A25**（网关 admin 通道 ✓）；② 给集群 agent 注入 `label.cluster_ref = <k8s 设施 Id>` ✓（否则一律"无法判定" ⇒ 拒绝切流 ✓，见 §7 状态提示 ✓）。
+  **前置**：① 修 **A25**（网关 admin 通道 ✓）；② ~~给集群 agent 注入 `label.cluster_ref`~~ ✅ **已完成** ✓（`clusterproxy.BindAgentToCluster` ✓，见 §7 ✓）。
 
 ### 9.4 拍板结果（2026-10-07 ✓，会话 6 已按此实现 ✓）
 - `clusterID` 语义 ⇒ **k8s 设施 Id** ✓（`cmdb_facilities` `kind=kubernetes` ✓）——
@@ -161,7 +164,8 @@ apply 复用现有 k8s_runner（manifest 应用 ✓）
   解析唯一入口 `clusterproxy.ResolveClusterID` ✓（复用 `facility.PickK8sForEnvironment` ✓，不新造第二套 ✓）。
 - 同步等待 ⇒ **短轮询** ✓（`WaitTaskResult` 轮询 `DescribeTask` 到终态 ✓；轮询本体已抽成**可注入 describe** 的纯函数 ✓ ⇒ 无需 DB 即可单测 ✓）。若日后压测显示开销大，再评估结果总线订阅 ✓。
 - ✅ **A16 已修（代码侧 + 运维侧 ✓，2026-10-07）**：`hashed:` 占位已拒绝 ✓，5 条 serving 路由已用真 PAT 重挂 ✓。
-- ⚠️ **但仍有独立阻塞** ✗ ⇒ 见 `OPEN_ITEMS.md` **A25**（平台连网关 admin 的地址仍是失效的旧 NodePort ✗）
-  + **`label.cluster_ref` 无处注入** ✗（见本文 §7 状态提示 ✓）。
-  ⇒ 这两条不解决，本节的"真实实测"（`backend_ref=<svc>.<ns>:80` ⇒ 命中灰度槽 ✓）**过不了** ✗。
+- ⚠️ **但仍有独立阻塞** ✗ ⇒ 见 `OPEN_ITEMS.md` **A25**（平台连网关 admin 的地址仍是失效的旧 NodePort ✗）。
+- ✅ **`label.cluster_ref` 注入已完成** ✓（A26 ✓）：`clusterproxy.BindAgentToCluster` ✓ 由
+  `RegisterAgentFacility` 在安装成功后调用 ✓（幂等 ✓、只合并一个键 ✓、失败如实写进登记消息 ✓）；见 §7 ✓。
+  ⇒ 只剩 **A25** 一条前置 ⇒ 它的"真实实测"（`backend_ref=<svc>.<ns>:80` ⇒ 命中灰度槽 ✓）才能做 ✗。
 ```

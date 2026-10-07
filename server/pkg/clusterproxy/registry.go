@@ -45,4 +45,5 @@ var defaultExecutor Executor = &AgentExecutor{}
 func Reset() {
 	Register(nil)
 	ResolveClusterIDFunc = resolveClusterIDViaFacility
+	agentStoreForBind = defaultAgentStoreForBind
 }

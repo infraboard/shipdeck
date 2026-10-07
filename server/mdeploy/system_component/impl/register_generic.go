@@ -9,6 +9,7 @@ import (
 
 	"github.com/infraboard/shipdeck/server/cmdb/facility"
 	systemcomponent "github.com/infraboard/shipdeck/server/mdeploy/system_component"
+	"github.com/infraboard/shipdeck/server/pkg/clusterproxy"
 )
 
 // genericFacilitySpec 非网关类设施的登记参数。
@@ -345,7 +346,48 @@ func RegisterAgentFacility(ctx context.Context, installId string) (*RegisterResu
 	}
 
 	// 外拨组件：平台不探活（探不通不代表不能用 ✓）——登记成功 = 已被平台纳管 ✓
-	return RegisterGenericFacility(ctx, rec, comp, spec, nil)
+	out, err := RegisterGenericFacility(ctx, rec, comp, spec, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	// **A26**：把 agent 与**本环境的集群**绑定（`label.cluster_ref = <k8s 设施 Id>` ✓）。
+	//
+	// 与 Probe 同一个解析 ✓（`clusterproxy.ResolveClusterID` ✓），不在这里另算一遍 ✗。
+	// 失败**不推翻已完成的登记** ✓：设施确实登记好了 ✓，绑定问题如实写进登记消息 ✓
+	// （安装流程把 `RegisterMessage` 原样透出 ✓ ⇒ 用户看得到 ✓，不静默 ✗）。
+	bindNote, bindErr := clusterproxy.BindAgentToCluster(ctx, rec.EnvironmentId, cred.agentID())
+	appendRegisterNote(out, bindNote, bindErr)
+	return out, nil
+}
+
+// agentID 取凭证密钥 metadata 里的 agent 身份 ✓（唯一来源，见 BindAgentToCluster 注释 ✓）。
+func (c *componentCredential) agentID() string {
+	if c == nil || c.Metadata == nil {
+		return ""
+	}
+	return strings.TrimSpace(c.Metadata["agent_id"])
+}
+
+// appendRegisterNote 把一条附加说明并入登记结果 ✓（失败**不吞** ✓，但也不推翻登记 ✓）。
+//
+// 为什么不让调用方直接 return err ✓：设施已经建好并关联到安装记录 ✓，
+// 把整体判成"登记失败"会让 `FacilityId` 丢失 ✗（`install.go` 的 rerr 分支即如此 ✓）。
+func appendRegisterNote(out *RegisterResult, note string, err error) {
+	if out == nil {
+		return
+	}
+	switch {
+	case err != nil:
+		note = fmt.Sprintf("集群绑定未完成：%s", err.Error())
+	case strings.TrimSpace(note) == "":
+		return
+	}
+	if strings.TrimSpace(out.Message) == "" {
+		out.Message = note
+		return
+	}
+	out.Message = out.Message + "；" + note
 }
 
 func pathOr(v, def string) string {

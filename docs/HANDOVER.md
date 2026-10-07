@@ -294,14 +294,33 @@ CodeMirror 的 linter 原来拿**补位后的整篇文本**去校验 ✗（编�
 >    这条语义保证"不切流、也不撤路由" ✓，正是本轮 502 的教训 ✓）。
 > ✅ **③ `clusterID → agent` 已实现** ✓：`ResolveClusterID`（环境 → **k8s 设施 Id** ✓，复用
 >    `facility.PickK8sForEnvironment` ✓）+ `resolveAgentForCluster`（按 `label.cluster_ref` + 在线 ✓）。
-> ⚠️ **④ 两个仍缺的前提** ✗（**不解决则端到端验收过不了** ✗）：
->    a. **`label.cluster_ref` **无处注入** ✗**：agent 记录由 `POST /agent` 创建 ✓，组件安装**不建/不改**它 ✗
->       ⇒ 现状下"集群内地址"一律判**无法判定** ✓（**安全侧正确** ✓，但灰度切流会被拒 ✗）。
->       需给集群 agent 打上 `label.cluster_ref = <该环境 k8s 设施 Id>` ✓（`cmdb_facilities` `kind=kubernetes` ✓）。
+> ⚠️ **④ 剩余前提**（**不解决则端到端验收过不了** ✗）：
+>    a. ✅ **`label.cluster_ref` 注入已完成**（2026-10-07 ✓，= `OPEN_ITEMS.md` **A26** ✓）：
+>       新增 `clusterproxy.BindAgentToCluster` ✓（`server/pkg/clusterproxy/bind.go` ✓），
+>       由 `RegisterAgentFacility` 在**安装集群 agent 成功后**调用 ✓：
+>       集群身份走**与 `Probe` 同一个** `ResolveClusterID(环境)` ✓（不各算一遍 ✗）；
+>       agent 身份取 `shipdeck_agent_key.metadata.agent_id` ✓（与 agent 自己用的**同一处** ✓ ⇒ 不会绑错 ✓）；
+>       **幂等** ✓（已是目标值不写库 ✓）、**只合并一个键** ✓（`env`/`gateway` 等既有标签保留 ✓）；
+>       绑定失败**不推翻**已完成的设施登记 ✓，而是如实写进 `RegisterResult.Message` ✓（安装响应里可见 ✓）。
+>       ⇒ "没有 agent 绑定该集群"这条原因已消除 ✓（**仍未实测** ✓：随 A25 一起验收 ✓）。
+>       ⚠️ **存量 agent 要重装一次** ✗（只读核实 ✓，2026-10-07 14:3x）：`prod-cluster-agent`
+>       （`da1a24bc-…` ✓）当前 `label={}` ✓（三套 agent 都是会话 5 装的 ✓，早于 A26 ✓）
+>       ⇒ 端到端验收**之前**先对它跑一次 `POST /system_component/shipdeck-agent/install`
+>       （`namespace=system` ✓ + 该环境 `environment_id` ✓ + 同参数 ✓）⇒ 登记阶段幂等写入 ✓
+>       （A23 已修 ✓ ⇒ **Pod 不会再无谓滚动** ✓，重装安全 ✓）。见 `OPEN_ITEMS.md` **A26-存量** ✓。
+>       ⓘ 顺带核实 ✓：该 agent 记录**没有 `env` 标签** ✓ 也**不阻塞**探测 ✓（任务恒带 `ScheduleAgent` ✓
+>       ⇒ 走 `occupySpecified` ✓；`env_name` 为空时 `EnvPausedUntil(ns,"")` 直接返回 nil ✓）——
+>       且**不该**由绑定顺手写 `env` ✗（集群 agent 无唯一环境归属 ✓，见 **A28** ✓）。
 >    b. **网关 admin 通道失效** ✗（见 `OPEN_ITEMS.md` **A25** ✓）：平台写网关的地址仍是旧 NodePort `127.0.0.1:32332` ✗
 >       ⇒ 挂插件/灰度路由只能靠**临时 `kubectl port-forward`** ✓（不可复现 ✗）。会话 6 的端到端验收要求 admit 快照可拉 ✓
 >       ⇒ 必须先让平台**自己能**写/读网关 ✓（改设施地址为集群内 Service DNS ✓，或做受管 port-forward = **B4** ✓，二者收口为一 ✓）。
+>       ⇒ **这是会话 6 现在唯一的硬前置** ✗。
 > ⓘ v0 `kubeAPIExecutor` **决定不做** ✓（直接走 v1 agent 通道 ✓，避免维护两套 ✗，见架构文档 §7 ✓）。
+>
+> ✅ **测试基线已转绿（2026-10-07 14:2x ✓）**：`GOWORK=off go test -short -count=1 ./server/...` **零 FAIL** ✓。
+> 之前 4 项长期 red 已全部查清并修完 ✓（**其中 `server/flow/task/impl` 是会话 1–5 的真实回归** ✓ ——
+> `agent.Service` 加方法后测试桩没跟上 ⇒ **panic 把整包用例带走** ✗，该包的测试信号此前一直是废的 ✗）。
+> 细节见 `OPEN_ITEMS.md` **D4** ✓。⇒ 从现在起"测试红"可以当作**真信号**用 ✓（DoD/D5 的前提 ✓）。
 
 - **目标**：集群内可达性判定接到 **agent 的 probe 通道** ✓（**平台侧已完成** ✓：见上 ①②③ ✓）
 - **然后**：`backend_ref` 切成 `<svc>.<ns>:80` ✓（平台将**允许** ✓，因可达性由**集群内**判定 ✓）

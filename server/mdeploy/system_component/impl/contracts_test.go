@@ -203,7 +203,7 @@ func TestBuildFacilityUpdateRequestInheritsUntouchedFields(t *testing.T) {
 }
 
 // 组件声明了密钥时，登记/更新必须把设施指向**同一个密钥 Id** ✓
-//（轮换自动跟随 ✓、平台零明文 ✓）；但只在真的给了新引用时才覆盖，
+// （轮换自动跟随 ✓、平台零明文 ✓）；但只在真的给了新引用时才覆盖，
 // 不给就继承原值（避免误清空 ✗）。
 func TestBuildFacilityUpdateRequestOverridesCredentialWhenProvided(t *testing.T) {
 	comp, _ := systemcomponent.Describe(systemcomponent.ComponentApisixGateway)
