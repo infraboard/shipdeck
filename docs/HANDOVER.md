@@ -386,6 +386,15 @@ CodeMirror 的 linter 原来拿**补位后的整篇文本**去校验 ✗（编�
 1. **审批不再是外部阻塞** ✓：`mcenter/executionapproval/api/api.go` 有 `POST /execution_approval/{id}/approve` ✓（`PermMcenterServiceAccountManage` ✓）与 `POST /{id}/claim` ✓（**发起人本人**领票 ✓，本轮 PAT 即发起人 ✓）⇒ 拿 `X-Execution-Approval: {id}:{ticket}` **重放同一 body** 即可走真切流 ✓。**但**按上一条"另注"：灰度验收**不依赖** `switch` ✓，别为了它去动线上权重 ✗。
 2. **平台进程的存活方式与本文档的告诫不符** ✗（只读核实 ✓）：当前 `:8080` 的父进程是**一条仍在的 harness shell**（`ppid=24565`，命令行含 `… | tee /tmp/sd.log` ✓），**不是** `/tmp/shipdeck_daemon.py` 的 `setsid` 守护 ✓（文档要求 `ppid=1` ✓）。已存活约 20 分钟 ✓，但**只要该 shell 被回收，平台就会静默消失** ✗ ⇒ 会话 6（要连续部署/探测）**开跑前建议改用 `python3 /tmp/shipdeck_daemon.py` 重启一次** ✓（注意它会 `O_TRUNC` `/tmp/sd.log` ✗ ⇒ 需要留证的日志先另存 ✓；重启后隧道会由平台对账重建 ✓，A25 已验证 ✓）。
 
+**✅ 上述两件事已按用户决定执行完毕（2026-10-07 16:3x–16:4x ✓）**
+1. **提交** ✓（3 个提交，代码与文档分开放，便于回退 ✓）：`11d4418` fix(A31) ✓、`e119053` test(agent) D8/D11 ✓、`5e3bd9f` docs ✓ —— 提交前复跑 ✓ `./server/...` **85 包全绿** ✓、`./agent/...` **6 包全绿** ✓（此前 agent 侧三包红 ✗ ⇒ 见 `OPEN_ITEMS.md` D8/D11 ✓）。仍**未推送** ✗（D10 由用户决定 ✓）。
+2. **重启为守护进程** ✓：旧日志另存 `/tmp/sd.log.before-restart-1637` ✓（守护脚本会 `O_TRUNC` ✗）⇒ `go build ./server` ✓ → `rm -f /tmp/shipdeck-server && cp` ✓（**先 rm 再 cp** ✓，见"环境坑 2" ✓）→ `python3 /tmp/shipdeck_daemon.py` ✓；核对 **`ppid=1`** ✓、二进制与当前代码 **md5 一致** ✓（`c7c1e243…` ✓）。
+3. **重启后实测（会话 6 前置的最后一格 ✓）**：`:29180/:29080/:29091` 全部 LISTEN ✓、`managed port-forward established` **6** 次 ✓、`local address conflict` **0** ✓、APISIX 插件已在正常 `admit/ack`（200 ✓）；`POST /gateway/aaf32467…/probe` ⇒ `connected=true`「3.18.0」✓；`prod-cluster-agent` `ONLINE` ✓ `label.cluster_ref=k8s:127.0.0.1:6443` ✓；`drift total=0` ✓。
+4. **重启后 A31 现网复验** ✓（`POST /tasks` 同构探测 ✓，任务 `0e242ed1-…` ✓）：`已下发` → `运行中` → `失败` ✓；`status_extras.dispatch_trace` 有 `confirm`/`dispatch` 两跳且 `agent_id=da1a24bc…` ✓；失败原因 `TCP 探测失败：dial tcp 10.99.99.99:9999: i/o timeout` ✓（**集群内视角** ✓）；**占槽 `agent:running:da1a24bc…` 运行期 `1` → 结束后 `0`** ✓（泄漏不复现 ✓）；`schedule_agent`/`scheduled_agent` 均 `da1a24bc…` ✓（A31 ② 的修复生效 ✓）。
+   ⚠️ 顺带修正一个**描述性事实** ✓：任务 JSON 里的字段名是 **`schedule_agent`**（spec 原样）与 **`scheduled_agent`**（平台调度事实 ✓），**没有** `scheduled_agent_id` ✗ —— 之前 review 时用 `.scheduled_agent_id` 取值拿到 `null` 是**字段名写错** ✗，不是事实丢失 ✓（勿据此误判 A31 ② 未生效 ✗）。
+   ⇒ 该任务作为**留样**保留 ✓（不删 ✓，便于对照 ✓）。
+
+
 - **目标**：集群内可达性判定接到 **agent 的 probe 通道** ✓（**平台侧已完成** ✓：见上 ①②③ ✓）
 - **然后**：`backend_ref` 切成 `<svc>.<ns>:80` ✓（平台将**允许** ✓，因可达性由**集群内**判定 ✓）
   ⇒ 灰度请求**落灰度槽** ✓✓（用户最终目标 ✓）。
