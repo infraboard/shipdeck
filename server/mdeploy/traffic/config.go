@@ -1,9 +1,11 @@
 package traffic
 
 import (
+	"fmt"
 	"os"
 	"strings"
 
+	"github.com/infraboard/shipdeck/server/mcenter/token"
 	"github.com/infraboard/mcube/v2/ioc"
 )
 
@@ -68,7 +70,21 @@ func (c *Config) Init() error {
 		c.Apisix.NodeWeightTotal = 100
 	}
 	applyAdmitCallbackEnv(&c.Apisix)
+	// A16 fail-fast ✓：数据面回调令牌必须是**明文 PAT**。
+	// 若误把数据库的落库占位（`hashed:` 前缀）当 env 传入 ✗，数据面按它做 Bearer 必然鉴权失败 ✗
+	// ⇒ 白名单**永远停在未生效**且不报错 ✗（真实踩到 ✓）。这里**启动即拒绝** ✓（宁可起不来，不要静默失效 ✗）。
+	if IsHashedAdmitCallbackToken(c.Apisix.AdmitCallbackToken) {
+		return fmt.Errorf("MDEPLOY_ADMIT_CALLBACK_TOKEN 是 hashed: 落库占位（不是可用的明文 PAT）：数据面无法鉴权拉取白名单快照，白名单会永远停在未生效。请改填**明文 PAT**（见 docs/OPEN_ITEMS.md A16）")
+	}
 	return nil
+}
+
+// IsHashedAdmitCallbackToken 数据面回调令牌是否是 `hashed:` 落库占位（A16）。
+//
+// 前缀的唯一事实源在 `mcenter/token` ✓（`IsHashedAccessTokenPlaceholder` ✓），
+// 这里只做薄封装，避免在 traffic 里再抄一份前缀字面量 ✗。
+func IsHashedAdmitCallbackToken(tok string) bool {
+	return token.IsHashedAccessTokenPlaceholder(strings.TrimSpace(tok))
 }
 
 // applyAdmitCallbackEnv 读文档里的两个环境变量。

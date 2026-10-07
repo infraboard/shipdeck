@@ -74,14 +74,18 @@ apply 复用现有 k8s_runner（manifest 应用 ✓）
 ```
 
 ## 七、实施步骤（每步独立可验收 ✓）
-| 步 | 内容 | 验收标准 |
-|---|---|---|
-| **S1** ✓ | 新增 `server/pkg/clusterproxy` 接口 ✓ + `kubeAPIExecutor`（v0 ✓） | 单测：集群内地址由"集群视角"判定 ✓；平台不再用本机 TCP 判集群内地址 ✓ |
-| **S2** ✓ | `traffic/backend_probe.go` 改为走 `Executor.Probe` ✓ | **实测**：把某服务 `backend_ref` 改 Service DNS ✓ ⇒ 平台接受 ✓ ⇒ 灰度检查 200 ✓✓ |
-| **S3** ✓ | agent 加 `probe_runner` ✓（+ 显式导入 ✓） | agent 单测通过 ✓；本地起 agent 能返回探测结果 ✓ |
-| **S4** ✓ | agent 部署进集群（Deployment + SA + RBAC ✓） | agent 外拨注册成功 ✓；平台侧按 cluster_id 可见 ✓ |
-| **S5** ✓ | `agentExecutor`（v1 ✓）替换 v0 ✓ | 断掉平台→集群直连 ✓ 后，探测/灰度仍通过 ✓✓ |
-| **S6** ✓ | exec/observe/apply 全部收敛到该通道 ✓ | 平台代码中不再有直连 kube 调用 ✗（grep 验收 ✓） |
+> ⚠️ **状态（2026-10-07 review 修正 ✓，勿把"设计"当"完成" ✗）**：
+> S1/S2 **部分**（接口 + 地址分类已落地 ✓，但 **v0 `kubeAPIExecutor` 未实现** ✗，且 `backend_probe` 走的是**全局钩子** `ClusterInternalProber` 而非 `Executor.Probe` ✗）；
+> S3/S4 **已完成** ✓；S5/S6 **未开始** ✗（即交接文档 `HANDOVER.md` 的"会话 6" ✓）。
+
+| 步 | 内容 | 状态 | 验收标准 |
+|---|---|---|---|
+| **S1** | 新增 `server/pkg/clusterproxy` 接口 ✓ + `kubeAPIExecutor`（v0 ✓） | 接口 + `ClassifyAddress` ✅ / **v0 未实现** ✗ | 单测：集群内地址由"集群视角"判定 ✓；平台不再用本机 TCP 判集群内地址 ✓ |
+| **S2** | `traffic/backend_probe.go` 改为走 `Executor.Probe` ✓ | **部分** ✓（已按 `ClassifyAddress` 决定"谁判定" ✓；但走的是全局钩子 `ClusterInternalProber` ✗，未接 `Executor.Probe` ✗） | **实测**：把某服务 `backend_ref` 改 Service DNS ✓ ⇒ 平台接受 ✓ ⇒ 灰度检查 200 ✓✓ |
+| **S3** | agent 加 `probe_runner` ✓（+ 显式导入 ✓） | ✅ 完成（`agent/main.go` 已显式导入 ✓） | agent 单测通过 ✓；本地起 agent 能返回探测结果 ✓ |
+| **S4** | agent 部署进集群（Deployment + SA + RBAC ✓） | ✅ 完成 ✓ | agent 外拨注册成功 ✓；平台侧按 cluster_id 可见 ✓ |
+| **S5** | `agentExecutor`（v1 ✓）替换 v0 ✓ | ⏳ **未开始**（= 会话 6 ✓） | 断掉平台→集群直连 ✓ 后，探测/灰度仍通过 ✓✓ |
+| **S6** | exec/observe/apply 全部收敛到该通道 ✓ | ⏳ **未开始** | 平台代码中不再有直连 kube 调用 ✗（grep 验收 ✓） |
 
 ## 八、判定"架构是否真的升级了"（避免自我感觉良好 ✓）
 ```
@@ -89,4 +93,56 @@ apply 复用现有 k8s_runner（manifest 应用 ✓）
 ② 新增集群：是否**只装 agent** ✓（平台零改动 ✓）
 ③ 探测类结论：是否**全部来自集群内视角** ✓（平台不再代替集群下结论 ✗）
 ④ 灰度验证：backend_ref 是否为 **Service DNS** ✓ 且灰度请求**落到灰度槽** ✓✓
+
+---
+
+## 九、平台侧接缝收敛设计（2026-10-07 review 追加，会话 6 的**前置决策** ✓）
+
+> 背景：会话 1–5 之后，`clusterproxy.Executor` 与 `traffic.ClusterInternalProber` **并存** ✗。
+> 本节的目的是把"集群内动作"收敛成**唯一入口** ✓，并补齐"同步探测 + 集群→agent 解析"两处缺口 ✓。
+
+### 9.1 现状（3 个问题，均有代码证据 ✓）
+1. **双表示** ✗：`server/pkg/clusterproxy/executor.go` 的 `Executor` 接口及其 `Target/ProbeResult/…` **全仓零引用** ✗（grep 无匹配 ✓）；
+   真正在用的是 `server/mdeploy/traffic/backend_probe.go` 的**全局变量** `var ClusterInternalProber func(addr string) error` ✗，且**从未被赋值** ✓。
+   ⇒ 违反"一职责一入口" ✓，也与本文 §三"所有集群内动作都走 `Executor`"矛盾 ✗。
+2. **无同步 RPC** ✗：`dispatch.Dispatch` 只等**写 ack** ✓；执行结果走 `MSG_TYPE_TASK_RESULT` **异步落库** ✓（`server/flow/agent/handlers/task.go` ✓）。
+   而 `ClusterInternalProber(addr) error` 是**同步**、无 `ctx/clusterID/timeout` ✗。
+3. **无集群身份** ✗：`devops_agents`（`server/flow/agent/model.go` ✓）只有 `namespace/label(env)/feature/metadata` ✗，**没有 cluster 列** ✗；
+   `Executor.Probe(ctx, clusterID, …)` 无从解析到 agent ✗。
+
+### 9.2 决策（唯一入口 = `clusterproxy.Executor` ✓）
+1. **接缝收敛** ✓：`backend_probe` 不再引用全局变量，改为调用 `clusterproxy` 的注入点（`Register(Executor)` / `Get()` ✓）；
+   `traffic` 不再出现第二个"集群内判定"入口 ✓。`ClusterInternalProber` **删除** ✓。
+2. **集群身份与解析**：
+   - `clusterID` 采用**环境的 k8s 设施 Id**（`cmdb_facilities` `kind=k8s` ✓）—— 与"每环境一套 k8s"的既有模型一致 ✓（同一物理集群的多环境会落到同一 facility ✓，符合"每集群一个 agent" ✓）。
+   - agent→集群绑定写在 agent 的 `Label["cluster_ref"]` ✓（**安装集群 agent 时注入** ✓；`shipdeck-agent` 组件已能由环境推导 k8s 设施 ✓）。
+   - 解析 `clusterID → agent`：查 `devops_agents` 中 `label.cluster_ref=clusterID` 且**在线**的 agent ✓；无则按注册命名空间/`env_name` 回退 ✓，仍无 ⇒ 判定"不可用"（见 9.3-④ ✓）。
+   - 探测调用点**已持有** `RouteContext.EnvironmentId` ✓ ⇒ `environment → k8s facility → clusterID` ✓。
+3. **同步探测**（复用**现有 task 通道** ✓，不新建基建 ✗）：
+   ```
+   AgentExecutor.Probe(ctx, clusterID, target):
+     agent := resolveAgentForCluster(ctx, clusterID)      // 9.2-2
+     task  := buildProbeTask(agent, target)               // Name="probe"，input_params={address,protocol,path}
+     out   := agentSvc.RunTask(ctx, task)                 // 复用 occupy/dispatch ✓
+     res   := WaitTaskResult(ctx, out.Id, timeout)        // ← 新增：同步等待原语（先短轮询 DescribeTask ✓）
+     return mapToProbeResult(res)                         // Reachable/Reason/Viewpoint="cluster"/Detail
+   ```
+   - `WaitTaskResult` **先做短轮询**（`task.DescribeTask` 到终态 ✓，简单、无新基建 ✓）；若压测发现轮询开销大，再评估换结果总线订阅 ✓。
+4. **错误语义（与 `backend_probe` 对齐 ✓，这是本轮 502 的教训 ✓）**：
+   | 情形 | 结论 | 上层动作 |
+   |---|---|---|
+   | Executor 返回"可达" ✓ | verified ✓ | 允许切流 ✓ |
+   | Executor 返回"不可达" ✓ | verified ✓ | 拒绝切流 ✓（安全 ✓） |
+   | 无在线 agent / 超时 / 通道不可用 ✗ | **不可信**（`ErrUnverifiable` ✓） | **保持现状** ✓（**不切流、也不撤路由** ✓） |
+   | 地址是集群外 ✓ | 平台本机判定 ✓ | 同现状 ✓ |
+
+### 9.3 验收（会话 6 用 ✓）
+- `grep -rn "ClusterInternalProber" server` **无匹配** ✓（入口已收敛 ✓）；集群内动作**只**经 `clusterproxy` ✓。
+- 单测：Executor 注入 ✓；**超时=不可信**（不是不可达 ✓）；`ExecutionResult→ProbeResult` 映射 ✓。
+- 真实实测：`backend_ref = <svc>.<ns>:80` ✓ ⇒ 平台接受 ✓ ⇒ 带白名单头请求**命中灰度槽** ✓✓。
+
+### 9.4 仍待拍板（会话 6 开工前）
+- `clusterID` 语义：**环境 Id** vs **k8s 设施 Id**（多环境共集群时的粒度差异 ✓）。
+- 同步等待：**短轮询** vs **结果总线订阅**（默认短轮询 ✓）。
+- ⚠️ 另有一处**独立阻塞** ✗（见 `OPEN_ITEMS.md` **A16** ✓）：白名单插件回调用 token 若为 `hashed:` 占位 ⇒ 数据面拉快照**鉴权失败** ✗ ⇒ 上面第 3 条实测**过不了** ✗ ⇒ 必须先修 A16 ✓。
 ```

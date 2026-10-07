@@ -39,6 +39,11 @@ func (i *GatewayServiceImpl) mountAdmitPlugins(ctx context.Context, gatewayID, n
 	if base == "" {
 		return "已发起同步，但还没有配置数据面回调地址，插件无法拉取快照。状态会停在未生效"
 	}
+	// A16 ✓：绝不用 `hashed:` 落库占位去挂插件 —— 数据面按它做 Bearer 必然鉴权失败 ✗，
+	// 白名单会静默停在未生效 ✗。这里在**挂载前**拒绝，并给出可操作的补救 ✓。
+	if traffic.IsHashedAdmitCallbackToken(traffic.GetConfig().Apisix.AdmitCallbackToken) {
+		return "已发起同步，但数据面回调令牌是 hashed: 落库占位（不是明文 PAT），插件无法鉴权拉取快照，状态会停在未生效。请在 MDEPLOY_ADMIT_CALLBACK_TOKEN 填**明文 PAT**（见 OPEN_ITEMS A16）"
+	}
 	var cfg gateway.AdmitConfig
 	_ = datasource.DBFromCtx(ctx).Where("gateway_id = ?", gatewayID).First(&cfg).Error
 	var problems []string

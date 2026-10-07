@@ -277,16 +277,27 @@ CodeMirror 的 linter 原来拿**补位后的整篇文本**去校验 ✗（编�
 - `GET /system_component/drift` **total=0** ✓。
 - 全程只用平台 API ✓、kubectl 只读 ✓（`get` + `exec … wget /healthz` ✓）。
 
-#### ⚠️ 顺带踩到并记录的既有缺陷（**未修** ✗，见 `OPEN_ITEMS.md` **A23** ✓）
+#### ⚠️ 顺带踩到并记录的既有缺陷（**已于 2026-10-07 13:16–13:18 修复** ✓，见 `OPEN_ITEMS.md` **A23** ✓）
 - **每次部署 agent 都会把单副本 Pod 重建一次** ✗（Recreate ✓）：dev 安装 → Pod 换一次 ✓、test 安装 → 再换一次 ✓（`generation 18→19` ✓）。
 - 真因**不是配置变化** ✓（`shipdeck.io/config-digest` 始终 `3f334594…` ✓，四个 RS 的该注解**完全相同** ✓）：是 `mergeContainerEnv`（`pkg/kube/env_merge.go` ✓）按 **Go map 顺序**追加 `ExtraEnv` ✗ ⇒ `MDEPLOY_RELEASE_TAG` 等注入 env 顺序随机 ⇒ **Pod 模板 hash 变化 ⇒ 无谓滚动** ✗。
 - 实测两 RS 的 Pod 模板**只差 env 顺序** ✓（一份 `…HTTP_PORT, MDEPLOY_RELEASE_TAG, MDEPLOY_SLOT_ROLE…` ✓／另一份 `…HTTP_PORT, MDEPLOY_SLOT_ROLE, …, MDEPLOY_RELEASE_TAG` ✓）。
-- 与本次目标无关 ✗ ⇒ **未动**（改了会再触发一次全平台工作负载滚动 ✗）；**建议单独一轮修** ✓（追加前对 key 排序 + 单测 ✓）。
+- ✅ **已修**（2026-10-07 13:16–13:18，写本文档之后）：`mergeContainerEnv` 追加前对 key `sort.Strings` ✓（新增用例 `server/pkg/kube/env_merge_test.go` 的 `TestMergeContainerEnvDeterministic` ✓）。⚠️ 代价：该改动生效后**会再触发一次全平台工作负载滚动** ✓（与本文档上面的提醒一致 ✓）；本环境所有单副本组件下一次部署起 Pod 模板才稳定 ✓。
 - 另一个既有事实 ✓（**未动** ✗）：agent 的 `ClusterRole`/`ClusterRoleBinding` 是**集群级、固定名**（`shipdeck-agent` ✓）⇒ 真要让 dev/test/prod 在**同一集群**各跑一套**独立** agent（不同命名空间 ✓），RBAC 会互相抢占 ✗ ⇒ 本环境只能共用**一个**集群 agent ✓（与"每集群一个 agent"的架构一致 ✓）。多集群时应是**每集群一个 agent** ✓，而非"每环境一个 ✗"。
 
 ### 会话 6：**S5 灰度链路**（最终目标）
+> ⚠️ **开工前必读（2026-10-07 review 修正，勿照字面当"接口已就绪" ✓）**：
+> ① `clusterproxy.Executor` 接口及其 `Target/ProbeResult/…` **目前零引用（死接口）** ✗；
+>    真正在用的接缝是 `server/mdeploy/traffic/backend_probe.go` 的**全局变量** `var ClusterInternalProber func(addr string) error` ✗，且**从未被赋值** ✓。
+>    ⇒ 直接接这个全局变量会形成"Executor 接口 + 全局 func"**两条并行路径** ✗（违反一职责一入口 ✓）。
+>    **建议**：实现 `agentExecutor` 满足 `clusterproxy.Executor` ✓，让 `backend_probe` 依赖**注入的 Executor** ✓，全局变量退役 ✓。
+> ② **缺同步 probe RPC** ✗：现有 `dispatch.Dispatch` 只等**写 ack**（`dispatcher.go` ✓），执行结果走 `MSG_TYPE_TASK_RESULT` **异步落库** ✗（`handlers/task.go` ✓）；
+>    而 `ClusterInternalProber(addr) error` 是**同步**、无 `ctx/clusterID/timeout` ✗。需新建"建任务→下发→按 task_id 等结果（带超时）"的关联机制 ✓。
+>    **超时必须判"无法判定"** ✓（不是"不可达" ✗ —— 否则又会误撤可用路由，即本轮 502 的老病 ✓）。
+> ③ **`clusterID → agent` 映射缺失** ✗：`Executor.Probe(ctx, clusterID, …)` 有 clusterID ✓，但 agent 注册表按 `namespace/env` 索引 ✗，没有"集群→agent"的解析 ✓。
+> ④ v0 `kubeAPIExecutor` **未实现** ✗（架构文档 §7 曾标 S1 ✓，实际只有接口 + `ClassifyAddress` ✓）。
+
 - **目标**：把 `clusterproxy.ClusterInternalProber` 接到 **agent 的 probe 通道** ✓
-  （agent 侧 `probe_runner` 已就绪 ✓，平台侧接口已就绪 ✓，中间缺**任务下发+结果回传** ✓）。
+  （agent 侧 `probe_runner` 已就绪 ✓，平台侧接缝**部分就绪** ✓，中间缺**任务下发+结果回传** ✓）。
 - **然后**：`backend_ref` 切成 `<svc>.<ns>:80` ✓（平台将**允许** ✓，因可达性由**集群内**判定 ✓）
   ⇒ 灰度请求**落灰度槽** ✓✓（用户最终目标 ✓）。
 - **验收**：带白名单头请求经网关 → 命中**灰度槽** Pod ✓；`local-apisix-prod` 为所用网关 ✓。
@@ -330,6 +341,16 @@ CodeMirror 的 linter 原来拿**补位后的整篇文本**去校验 ✗（编�
   cd <repo> && rm -f /tmp/shipdeck-server && cp /tmp/shipdeck-server.new /tmp/shipdeck-server
                 ⚠️ **必须先 rm**（2026-10-07 实测 ✓）：就地 `cp` 覆盖**正在运行过的**二进制，
                 内核下次 exec 会直接 **SIGKILL**（`Killed: 9`、日志全空 ✗，极易误判成"代码崩了"✗）。
+  - ⚠️ **另一坑（2026-10-07 13:2x 实测 ✓）：不要用 Agent 的 Shell 工具 `nohup … &` 起 server** ✗
+    —— 该工具在**单条命令结束时回收子进程组** ✗ ⇒ server 起来 10~30s 后**静默消失** ✗
+    （日志无 panic ✓、无 shutdown ✓、`lsof :8080` 直接空 ✓，极易误判成"代码崩了/OOM"✗；我因此白重启两次 ✗）。
+    **必须脱离进程组** ✓：`os.setsid()` + 双 fork ⇒ 见 `/tmp/shipdeck_daemon.py` ✓，
+    用 `python3 /tmp/shipdeck_daemon.py` ✓ 启动；核对 `ps -o pid,ppid -p <pid>` 应为 **`ppid=1`** ✓（实测 ✓）。
+  - ⚠️ **只读接口的正确路径**（本轮实测 ✓，别猜 ✗）：组件目录是 **`GET /system_component`** ✓
+    （**不是** `/system_component/catalog` ✗ ⇒ 会 500「未知系统组件 "catalog"」✗）；
+    `GET /system_component/drift` ✓（**能**用 ✓，实测 `total=0` ✓）；`GET /system_component/installs?namespace=system` ✓；
+    设施查询**必须带** `environment_id` ✓（否则 400「environment_id is required」✗），
+    再加 `kind=agent` ✓ 即可按环境各查到 1 条 ✓（dev/test 在 `default` ✓、prod 在 `system` ✓）。
   lsof -ti :8080 -sTCP:LISTEN | xargs kill; sleep 2
   MDEPLOY_ADMIT_CALLBACK_BASE="http://host.docker.internal:8080/api/devops-server/v1" \
   MDEPLOY_ADMIT_CALLBACK_TOKEN="$(cat /tmp/shipdeck-admin-token)" \
