@@ -18,6 +18,12 @@ import (
 
 type p1AgentStub struct {
 	ioc.ObjectImpl
+	// 嵌入接口 ✓：`agent.Service` 的方法集**还在演进** ✓，逐个人肉实现会变成
+	// "接口加一个方法 ⇒ 另一个包的单测**整体 panic**" ✗
+	//（真实踩到：会话 1–5 给 `agent.Service` 加了 `CachePrune` / `WorkspaceGC` ✓，
+	// 本桩没跟上 ⇒ 整个包的用例被 panic 带走 ✗，缺陷淹在噪声里 ✗）。
+	// 未显式覆盖的方法**被调用时**才 nil panic ✓ —— 失败依旧响亮 ✓，不会静默通过 ✗。
+	agent.Service
 	runErr     error
 	cancelErr  error
 	cancels    int

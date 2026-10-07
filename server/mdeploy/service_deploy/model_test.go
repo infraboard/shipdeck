@@ -44,6 +44,9 @@ func TestLatestImageArtifactIDSkipsScaleOnly(t *testing.T) {
 
 func TestValidateScaleOnlySkipsArtifact(t *testing.T) {
 	spec := servicedeploy.NewCreateServiceDeploySpec()
+	// 空间由 API 从 Token 注入 ✓（`validate:"required"` ✓）：单测要补齐这个前置，
+	// 否则校验先卡在 namespace 上 ✗，测不到"仅扩缩容不要求制品"这条规则 ✓。
+	spec.Namespace = "system"
 	spec.DeployUnitId = "unit-1"
 	spec.Strategy = servicedeploy.STRATEGY_ROLLING
 	spec.ScaleOnly = true
