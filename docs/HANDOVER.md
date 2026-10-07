@@ -335,6 +335,57 @@ CodeMirror 的 linter 原来拿**补位后的整篇文本**去校验 ✗（编�
 > `agent.Service` 加方法后测试桩没跟上 ⇒ **panic 把整包用例带走** ✗，该包的测试信号此前一直是废的 ✗）。
 > 细节见 `OPEN_ITEMS.md` **D4** ✓。⇒ 从现在起"测试红"可以当作**真信号**用 ✓（DoD/D5 的前提 ✓）。
 
+#### ⚠️ 会话 6 开跑前 review 又发现并修掉一个 **P0**（2026-10-07 15:4x–16:0x ✓，**必须知道** ✓）
+
+> 上面 ⓐⓑⓒ 三条前置全绿 ✓，但**真实链路**仍"第 4 次探测就被拒" ✗ ⇒ 端到端验收根本走不到 ✓。
+> 根因**不在** clusterproxy 的判定逻辑 ✗，而在**下发入口**与**平台事实归属** ✓（三条不变式见
+> `CLUSTER_AGENT_ARCHITECTURE.md` **§9.5** ✓；完整证据见 `OPEN_ITEMS.md` **A31** ✓）：
+
+| # | 现象 | 根因 ✓ | 修法（已落地 ✓） |
+|---|---|---|---|
+| ① | 任务停在「等待处理」✗ | `clusterproxy.Probe` 直调**内层** `agent.Service.RunTask` ✗ ⇒ 不 `MarkScheduling`、不落占槽态 | 改走平台入口 **`task.GetService().RunTask`** ✓；守门用例 `clusterproxy/entry_guard_test.go` ✓（内层只允许出现在 `flow/task/impl/task.go` ✓） |
+| ② | `scheduled_agent` 被抹空 ✗ | `ApplyReportedTaskStatus` 是 `t.TaskStatus = reported` **整体覆盖** ✓，而 agent 上报体**不含** `scheduled_agent` ✗ ⇒ `releaseOccupancy` 取不到 agentID ⇒ **不 DECR** ✗ | `flow/task/status_extras.go` 的 `restoreSchedulingFacts()` ✓（上报自带才尊重 ✓，否则回填 ✓）；用例 `TestApplyReportedKeepsSchedulingFacts` ✓ |
+| ③ | 泄漏**永久**化 ✗ | 看门狗 `RepairOccupancyAll` 用 `LiveIDs()`（只扫 `agent:idx:*`）✗，而集群 agent `env==""` **永不入索引** ✓（**A28** ✓）⇒ 无人校正 ✗ | 改用 **`presence.ListSessions`** ✓ + 纯函数 `occupancyRepairPlan` ✓（**占槽账本 ∪ 已连接会话** ✓） |
+
+> **实测 ✓**（平台 API + Redis 只读 ✓）：重启（新二进制）⇒ 泄漏的 `running=2` **被一次扫平到 0** ✓；
+> `POST /tasks`（与 `buildProbeTask` 同构 ✓：`name=probe` ✓ / `schedule_agent=prod-cluster-agent` ✓ /
+> 假服务名 `sd-probe-stub.system.svc:8080` ✗）**6 连发** ⇒ 每次 `已下发 → 失败` ✓
+> （失败原因 `lookup …: no such host` ✓ = **集群内视角** ✓）、`scheduled_agent` ✓ `scheduled_confirmed=True` ✓
+> **未被抹掉** ✓、`running` **峰值 0** ✓（**未再出现 `SCHEDULE_OCCUPANCY_FULL`** ✓）；
+> 3 次慢探（不可达 ClusterIP `10.99.99.99:9999` ⇒ `i/o timeout` ✓）⇒ 20ms 采样到 `running` **0→1→0** ✓✓。
+> 回归：`go test -count=1 ./server/...` ⇒ **85 包全绿** ✓。
+>
+> **⚠️ 仍差一步才叫"端到端"（知情 ✓）**：真正经 **`POST /traffic/switch`** 触发走不通 ✗ —— 它**受执行审批管辖** ✓
+> （`mcenter/token/middleware/approval.go` ✓）。本轮建了 **pending 审批 `id=154`** ✓ 但**未批准** ✓
+> ⇒ 请求被 202 拦下 ✓、**权重一字未改** ✓（`observe` 前后一致 ✓）。
+> ⇒ **要么先批准**（批准后带 `X-Execution-Approval: 154:<ticket>` ✓ 重放同一 body ✓），
+> **要么**直接按上面的"同构探测任务"实测口径验收 ✓（同一个 `task.Service.RunTask` 入口 ✓）。
+> 另注 ✓：`switch` **不能**把 `to_slot_role` 指向 `gray`/`pre_release` ✓（`AssertServingSwitchTarget` ✓）
+> ⇒ "集群内地址 ⇒ 命中灰度槽"的验收路径**不是** `switch` ✓，别把它写成阻塞项 ✗。
+
+#### ✅ 会话 6「开跑前二次 review」（2026-10-07 16:1x ✓，只读复核 + 复跑用例 ✓）
+
+**前置状态实测复核（全部通过 ✓，可据此直接开工 ✓）**
+
+| 检查 | 实测证据 ✓ |
+|---|---|
+| 测试基线 | `go test -short -count=1 ./server/...` ⇒ **85 ok / 0 FAIL** ✓（复跑 ✓）；`clusterproxy` / `flow/task` / `flow/task/impl` / `flow/agent/impl` 单包全绿 ✓ |
+| A31 三条修复在**代码里**（不只看文档 ✓） | `agent_executor.go:142` = `task.GetService().RunTask` ✓；`entry_guard_test.go` ✓；`status_extras.go` 的 `restoreSchedulingFacts` ✓；`ops.go` 用 `ListSessions` + `occupancyRepairPlan` ✓ |
+| 平台进程 | `:8080` 监听 ✓（PID 24592）；`:29180`（admin）/`:29080`（数据面）/`:29091`（指标）**全部 LISTEN** ✓；`grep -c 'local address conflict' /tmp/sd.log` = **0** ✓ |
+| 网关（prod 设施 `aaf32467…`） | `POST /gateway/{id}/probe` ⇒ `connected=true`「3.18.0」✓；`GET /{id}/admit/snapshot` ⇒ `generation=5` 有内容 ✓；日志里 admit `ack` **200** ✓（数据面插件在正常回调 ⇒ A16 的 token 是真值 ✓） |
+| 集群 agent | `prod-cluster-agent`（`da1a24bc…`）`ONLINE` ✓ `label.cluster_ref=k8s:127.0.0.1:6443` ✓；Pod `5cc6d76994-vvvt7` `1/1` ✓ `restarts=0` ✓ `/healthz=SERVING` ✓ `strategy=Recreate` ✓ `gen=25 observed=25` ✓ |
+| agent 镜像 = 当前源码 | 镜像 `127.0.0.1:5001/shipdeck-agent:dev`（`15:24:09` ✓ **晚于** `agent/connect/task_result.go` 15:23 ✓）+ Pod `imageID` 摘要**与本地 `RepoDigests` 完全一致** ✓ ⇒ 线上跑的就是"会回报任务结果"的那份代码 ✓ |
+| `drift` | `GET /system_component/drift` ⇒ **total=0** ✓；`GET /system_component` ⇒ 7 个组件 ✓ |
+
+**本轮新发现（已写入 `OPEN_ITEMS.md` ✓，其中 D10 是**开工前必须做** ✗）**
+- **D10（最高风险 ✗）**：**A31 的 P0 修复还没提交** ✓ —— 15 个待提交文件里含**全部**修复（含 `agent/connect/*` ✓）+ 文档；`main` 领先 `origin/main` **8 个提交未推** ✗ ⇒ **唯一的修复副本只在工作树 + `/tmp/shipdeck-server`** ✗。⇒ **先提交，再开会话 6** ✓。
+- **D8** ✅**已修（16:2x ✓）**：`agent` 侧测试基线此前**三包红** ✗（`agent/tasks` / `agent/script` panic + `agent/client` 序列化失败 ✗），根因是 `agent/test.Setup()` 找不到配置就**静默 return** ✗ ⇒ `e.log` 为 nil ⇒ 空指针**带走整包信号** ✗（与 D4② 同类 ✓）。现已修到 **`./agent/...` 6 包全绿** ✓，并且**联调路径真通** ✓（`SHIPDECK_TEST_AGENT_URL=…` 时 `agent/client` 真打到本机 agent 跑通 ✓）。详见 `OPEN_ITEMS.md` **D8/D11** ✓。
+- **D9**：残留物盘点 ✓ —— ① 15:21 的任务 `05caf651…` **卡在「等待处理」** ✗（A31 根因①的遗留样本 ✓，不占槽 ✓）；② **5 张** pending 审批 `150~154`（此前只记了 `154` ✗）⇒ **可自助取票** ✓（`POST /execution_approval/{id}/approve` + `/{id}/claim` ✓，见下 ✓）；③ 16:05 的 10 个 `probe` 任务全终态 ✓；④ 每小时失败的 `docker_runner` 待查 ✗。
+
+**⚠️ 两条"知情项"（会影响会话 6 的做法 ✓）**
+1. **审批不再是外部阻塞** ✓：`mcenter/executionapproval/api/api.go` 有 `POST /execution_approval/{id}/approve` ✓（`PermMcenterServiceAccountManage` ✓）与 `POST /{id}/claim` ✓（**发起人本人**领票 ✓，本轮 PAT 即发起人 ✓）⇒ 拿 `X-Execution-Approval: {id}:{ticket}` **重放同一 body** 即可走真切流 ✓。**但**按上一条"另注"：灰度验收**不依赖** `switch` ✓，别为了它去动线上权重 ✗。
+2. **平台进程的存活方式与本文档的告诫不符** ✗（只读核实 ✓）：当前 `:8080` 的父进程是**一条仍在的 harness shell**（`ppid=24565`，命令行含 `… | tee /tmp/sd.log` ✓），**不是** `/tmp/shipdeck_daemon.py` 的 `setsid` 守护 ✓（文档要求 `ppid=1` ✓）。已存活约 20 分钟 ✓，但**只要该 shell 被回收，平台就会静默消失** ✗ ⇒ 会话 6（要连续部署/探测）**开跑前建议改用 `python3 /tmp/shipdeck_daemon.py` 重启一次** ✓（注意它会 `O_TRUNC` `/tmp/sd.log` ✗ ⇒ 需要留证的日志先另存 ✓；重启后隧道会由平台对账重建 ✓，A25 已验证 ✓）。
+
 - **目标**：集群内可达性判定接到 **agent 的 probe 通道** ✓（**平台侧已完成** ✓：见上 ①②③ ✓）
 - **然后**：`backend_ref` 切成 `<svc>.<ns>:80` ✓（平台将**允许** ✓，因可达性由**集群内**判定 ✓）
   ⇒ 灰度请求**落灰度槽** ✓✓（用户最终目标 ✓）。

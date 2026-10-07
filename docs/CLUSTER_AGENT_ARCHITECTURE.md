@@ -158,10 +158,12 @@ apply 复用现有 k8s_runner（manifest 应用 ✓）
    AgentExecutor.Probe(ctx, clusterID, target):
      agent := resolveAgentForCluster(ctx, clusterID)      // 9.2-2
      task  := buildProbeTask(agent, target)               // Name="probe"，input_params={address,protocol,path}
-     out   := agentSvc.RunTask(ctx, task)                 // 复用 occupy/dispatch ✓
+     out   := taskSvc.RunTask(ctx, task)                  // ⚠️ 必须走**平台入口**（见 §9.5 ✓）；勿用内层 agentSvc.RunTask ✗
      res   := WaitTaskResult(ctx, out.Id, timeout)        // ← 新增：同步等待原语（先短轮询 DescribeTask ✓）
      return mapToProbeResult(res)                         // Reachable/Reason/Viewpoint="cluster"/Detail
    ```
+   > ⚠️ **本节代码草图原文写的是 `agentSvc.RunTask` ✗ —— 那正是 2026-10-07 占槽泄漏事故的成因 ✓**
+   > （详见 §9.5 ✓ 与 `OPEN_ITEMS.md` **A31** ✓）。已按实际实现改正为 `taskSvc.RunTask` ✓。
    - `WaitTaskResult` **先做短轮询**（`task.DescribeTask` 到终态 ✓，简单、无新基建 ✓）；若压测发现轮询开销大，再评估换结果总线订阅 ✓。
 4. **错误语义（与 `backend_probe` 对齐 ✓，这是本轮 502 的教训 ✓）**：
    | 情形 | 结论 | 上层动作 |
@@ -201,4 +203,57 @@ apply 复用现有 k8s_runner（manifest 应用 ✓）
   `RegisterAgentFacility` 在安装成功后调用 ✓（幂等 ✓、只合并一个键 ✓、失败如实写进登记消息 ✓）；见 §7 ✓。
   ⇒ 前置**已全部消除** ✓（A25 ✓ / A26 ✓ / A29 ✓）⇒ 剩 **A26-存量**（重装一次集群 agent，让存量记录拿到标签 ✓）
   + **端到端实测**（`backend_ref=<svc>.<ns>:80` ⇒ 命中灰度槽 ✓）。
+
+### 9.5 下发入口与占槽不变式（2026-10-07 实测修复 ✓，会话 6 前置 ✓）
+
+> 来源：会话 6 开跑前的 review ✓ —— 在 §9.3 的三条前置全绿之后，**真实链路**仍第 4 次探测即被拒 ✗。
+> 事故与修法的完整证据在 `OPEN_ITEMS.md` **A31** ✓；本节只固化**两条不变式** ✓（让下一个人不会再犯 ✓）。
+
+**不变式 ①：集群内动作的任务，必须由平台入口下发 ✓**
+
+- 唯一正确入口：`task.GetService().RunTask` ✓（= `POST /tasks` 走的那个 ✓）。
+- **禁止** `agent.GetService().RunTask` ✗：内层只做"选人 + 占槽 + 推送" ✓，**不推进任务状态** ✗
+  ⇒ `CheckpointDispatch` 会把任务落成**「等待处理」** ✗ ⇒ 结果回来时
+  `releaseOccupancy(prev=「等待处理」)` 判"**本来就不占槽**" ⇒ **直接 return（不 DECR）** ✗
+  ⇒ `agent:running:<id>` **只增不减** ✗ ⇒ 该 agent 从第 `max_running+1` 次起恒被
+  `SCHEDULE_OCCUPANCY_FULL` 拒 ✗ ⇒ 上层只能拿到"无法判定" ✗（**只能人工 `repair_occupancy`** ✗）。
+- 守门用例 ✓：`server/pkg/clusterproxy/entry_guard_test.go` ✓ ——
+  "内层 `agent.GetService().RunTask` **只允许**出现在 `server/flow/task/impl/task.go`" ✓
+  ⇒ 再有人从别处直调内层 ⇒ **用例红** ✓（不靠口头约定 ✓）。
+
+**不变式 ②：平台持有的调度事实，不被上报值覆盖 ✓**
+
+- agent 上报的 `TaskStatus` **不含** `scheduled_agent` ✓（它本就不该知道 agent 是谁 ✓）
+  ⇒ 若 `ApplyReportedTaskStatus` 做 `t.TaskStatus = reported` **整体覆盖** ✗
+  ⇒ `GetScheduledAgentId()` 变空 ✗ ⇒ `releaseOccupancy` 取不到 agentID ⇒ **还不了槽** ✗。
+- 修法 ✓：`server/flow/task/status_extras.go` 的 `schedulingFacts()` / `restoreSchedulingFacts()` ✓ ——
+  **上报值自带调度信息时才尊重它** ✓，否则回填 `ScheduledAt` / `ScheduledAgentId` / `ScheduledConfirmTTL` /
+  `ScheduledConfirmed` ✓。用例 `TestApplyReportedKeepsSchedulingFacts` ✓。
+- 归属 ✓：修在**覆盖点**（"平台事实不被上报值覆盖"是**这一处**的职责 ✓），**不是**让每个调用方各自记着 ✗。
+
+**不变式 ③：占槽校正必须覆盖"未入索引"的 agent ✓**
+
+- `presence.luaPut` **不索引** `env==""` 的 agent ✓（**A28** ✓，不是缺陷 ✓）⇒ 集群 agent 不在 `agent:idx:*` 里 ✓
+  ⇒ 看门狗若用 `presence.LiveIDs()` ✗ 就**永远扫不到它** ⇒ 泄漏**从"分钟级自愈"变成"永久"** ✗。
+- 修法 ✓：`RepairOccupancyAll` 用 **`presence.ListSessions(ctx,"")`** ✓ + 纯函数
+  `occupancyRepairPlan(counts, sessionIDs)` ✓（**占槽账本 ∪ 已连接会话** ✓）。
+- 实测 ✓：换新二进制重启 ⇒ 泄漏的 `running=2` **被一次扫平到 0** ✓。
+
+**实测复核（2026-10-07 15:5x–16:0x ✓，平台 API + Redis 只读 ✓）**
+
+| 步骤 | 结果 |
+|---|---|
+| 重启（新二进制）+ 看门狗 | `agent:running:da1a24bc…` **2 → 0** ✓（不变式 ③ ✓） |
+| `POST /tasks` 6 连发（`name=probe` ✓ / `schedule_agent` 钉 `prod-cluster-agent` ✓ / 假服务名 `sd-probe-stub.system.svc:8080` ✗） | 每次 `已下发` → `失败` ✓，失败原因 `lookup …: no such host` ✓（**集群内视角** ✓）；`scheduled_agent` ✓ `scheduled_confirmed=True` ✓ **未被抹掉** ✓（不变式 ② ✓）；`agent:running` **峰值 0** ✓ **未再出现 `SCHEDULE_OCCUPANCY_FULL`** ✓（不变式 ① ✓） |
+| 3 次慢探（不可达 ClusterIP `10.99.99.99:9999` ⇒ `i/o timeout` ✓），20ms 采样 | `agent:running` 每次 **0 → 1 → 0** ✓✓（**升 ✓ 降 ✓ 都实测到** ✓） |
+| 回归 | `go test -count=1 ./server/...` ⇒ **85 包全绿** ✓ |
+
+**⚠️ 仍未闭环的一步（诚实记录 ✓）**：`Probe` 的**外层包装**（`buildProbeTask` → `WaitTaskResult` →
+`probeResultFromTask` ✓）本轮是**单测** ✓ + **同构任务实测** ✓（同一 `task.Service.RunTask` 入口 ✓）；
+真正"经 **`POST /traffic/switch`** 触发"走不通 ✗ —— 该接口**受执行审批管辖** ✓
+（`mcenter/token/middleware/approval.go` ✓）：本轮建了 **pending 审批 `id=154`** ✓ 但**未批准** ✓
+⇒ 请求被 202 拦下 ✓、**权重一字未改** ✓（`observe` 前后一致 ✓）。
+⇒ 会话 6 要走真切流，**先批准** ✓（批准后带 `X-Execution-Approval: 154:<ticket>` ✓ 重放同一 body ✓）。
+另：`switch` **不能**把 `to_slot_role` 指向 `gray`/`pre_release` ✓（`AssertServingSwitchTarget` ✓）
+⇒ "集群内地址 ⇒ 命中灰度槽"的验收路径**不是** `switch` ✓，别把它写成阻塞项 ✗。
 ```
