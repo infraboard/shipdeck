@@ -1,0 +1,201 @@
+package clusterproxy
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/infraboard/shipdeck/server/cmdb/facility"
+	"github.com/infraboard/shipdeck/server/flow/agent"
+	"github.com/infraboard/shipdeck/server/flow/task"
+)
+
+// ErrUnverifiable 表示"平台无法从自身位置判定"（≠ 不可达 ✓）。
+//
+// 这是本轮 502 的教训 ✓：把"无法判定"当成"可达"放行 ✗ 会破坏安全属性；
+// 当成"不可达" ✗ 会让平台凭自己的网卡误杀集群内地址（真实误撤过一条能用的灰度路由 ✗）。
+// ⇒ 上层必须**不改变现状** ✓（不切流、也不撤路由 ✓）。
+var ErrUnverifiable = errors.New("无法从平台侧判定集群内地址（需由集群内 agent 执行 ✓）")
+
+// ErrNotImplemented 能力尚未接入（exec / apply / observe 属会话 6 的 S6 范围 ✓）。
+//
+// 明确报错 ✓，不静默假装成功 ✗（否则调用方会以为"观测过了" ✗）。
+var ErrNotImplemented = errors.New("clusterproxy: exec/apply/observe 尚未接入（会话 6 S6 范围）")
+
+// LabelClusterRef agent 与集群的绑定标签键 ✓。
+//
+// 落在 `devops_agents.label`（JSON 列 ✓，模型无独立 cluster 列 ✓，见 §9.2）。
+// 值 = **环境的 k8s 设施 Id**（`cmdb_facilities` `kind=kubernetes` ✓）——
+// 与"每集群一个 agent"的架构一致 ✓（多环境共集群 ⇒ 同一 facility ⇒ 同一 agent ✓）。
+const LabelClusterRef = "cluster_ref"
+
+// ProbeTaskName 与 agent 侧 `agent/tasks/probe_runner` 注册名一致 ✓（勿改单边 ✗）。
+const ProbeTaskName = "probe"
+
+const (
+	// probeTaskTimeout 下发给 agent 的探测任务超时（秒 ✓）。
+	probeTaskTimeout = 5
+	// probeWaitTimeout 平台侧同步等待结果的上限 ✓。
+	probeWaitTimeout = 8 * time.Second
+	// probePollInterval 轮询 DescribeTask 的间隔（先短轮询 ✓，见 §9.2-3）。
+	probePollInterval = 150 * time.Millisecond
+)
+
+// AgentExecutor 通过**集群内 agent**执行集群内动作（v1 ✓，会话 6 S5 的落地 ✓）。
+//
+// 时钟/解析均**按调用时**取 ioc 服务 ✓ ⇒ 构造零副作用 ✓（便于单测替换 ✓）。
+type AgentExecutor struct{}
+
+var _ Executor = (*AgentExecutor)(nil)
+
+// ResolveClusterID 环境 → **集群身份**（k8s 设施 Id ✓）。
+//
+// 这是"环境 → 集群"的**唯一**解析入口 ✓（复用既有 `facility.PickK8sForEnvironment` ✓，
+// 不新造第二套 ✓）。调用点已持有 `RouteContext.EnvironmentId` ✓。
+//
+// 实现体见 `ResolveClusterIDFunc` ✓（暴露为变量**仅为单测注入** ✓ ——
+// 生产只有一处实现 ✓，不构成"两个入口" ✗）。
+func ResolveClusterID(ctx context.Context, environmentID string) (string, error) {
+	return ResolveClusterIDFunc(ctx, environmentID)
+}
+
+// ResolveClusterIDFunc 解析实现（默认真查设施 ✓；单测可替换以脱离 DB ✓）。
+var ResolveClusterIDFunc = resolveClusterIDViaFacility
+
+func resolveClusterIDViaFacility(ctx context.Context, environmentID string) (string, error) {
+	environmentID = strings.TrimSpace(environmentID)
+	if environmentID == "" {
+		return "", fmt.Errorf("environment_id 为空，无法解析集群身份")
+	}
+	fac, err := facility.PickK8sForEnvironment(ctx, environmentID, "", "")
+	if err != nil {
+		return "", err
+	}
+	if fac == nil || strings.TrimSpace(fac.Id) == "" {
+		return "", fmt.Errorf("环境 %s 未解析到 k8s 设施", environmentID)
+	}
+	return fac.Id, nil
+}
+
+// resolveAgentForCluster 找**绑定该集群且在线的** agent（`label.cluster_ref = clusterID` ✓）。
+//
+// QueryAgent 会为每条结果 overlay 会话状态 ✓ ⇒ `Status` 即"是否在线" ✓，
+// 因此这里**不需要**再单独查 presence ✓。
+func resolveAgentForCluster(ctx context.Context, clusterID string) (*agent.Agent, error) {
+	clusterID = strings.TrimSpace(clusterID)
+	if clusterID == "" {
+		return nil, fmt.Errorf("cluster_id 为空")
+	}
+	req := agent.NewQueryAgentRequest()
+	req.PageSize = 50
+	req.SetEnabled(true)
+	req.SetLable(LabelClusterRef, clusterID)
+	set, err := agent.GetService().QueryAgent(ctx, req)
+	if err != nil {
+		return nil, fmt.Errorf("查询集群 %s 的 agent 失败: %w", clusterID, err)
+	}
+	if set == nil || len(set.Items) == 0 {
+		return nil, fmt.Errorf("集群 %s 没有绑定 agent（需在 agent 的 label.%s 写该集群的 k8s 设施 Id ✓）", clusterID, LabelClusterRef)
+	}
+	for _, ag := range set.Items {
+		if ag != nil && ag.Status == agent.STATUS_ONLINE {
+			return ag, nil
+		}
+	}
+	return nil, fmt.Errorf("集群 %s 的 agent 均不在线（共 %d 个）", clusterID, len(set.Items))
+}
+
+// Probe 由**集群内视角**判定地址可达性 ✓。
+//
+// 失败语义（与 `traffic/backend_probe.go` 对齐 ✓，勿改 ✗）：
+//   - 无在线 agent / 下发失败 / 超时 / 通道不可用 ⇒ 返回 `ErrUnverifiable` ✓（**不可信**，上层保持现状 ✓）；
+//   - 探到不通 ⇒ `Reachable=false` + `Reason` ✓（**可信的不可达** ✓）；
+//   - 探通 ⇒ `Reachable=true` ✓。
+func (e *AgentExecutor) Probe(ctx context.Context, clusterID string, t Target) (*ProbeResult, error) {
+	addr := strings.TrimSpace(t.Address)
+	if addr == "" {
+		return nil, fmt.Errorf("探测地址为空")
+	}
+
+	ag, err := resolveAgentForCluster(ctx, clusterID)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrUnverifiable, err)
+	}
+
+	taskIns := buildProbeTask(ag, t)
+	dispatched, err := agent.GetService().RunTask(ctx, taskIns)
+	if err != nil {
+		return nil, fmt.Errorf("%w: 下发探测任务失败: %v", ErrUnverifiable, err)
+	}
+	if dispatched == nil || strings.TrimSpace(dispatched.Id) == "" {
+		return nil, fmt.Errorf("%w: 探测任务未返回任务 Id", ErrUnverifiable)
+	}
+
+	done, err := WaitTaskResult(ctx, dispatched.Id, probeWaitTimeout)
+	if err != nil {
+		return nil, err
+	}
+	return probeResultFromTask(done, addr), nil
+}
+
+// buildProbeTask 组装探测任务（复用**现有** task 通道 ✓，不新建基建 ✗）。
+//
+// 三处必填的来由（都是既有约定 ✓，勿省 ✗）：
+//   - Namespace：agent 所在空间 ⇒ 否则 `occupySpecified` 判"不属于当前空间" ✗；
+//   - ScheduleAgent：钉到解析出的 agent ✓（否则会被调度到别的集群 ✗）；
+//   - AgentLable[env_name]：`TaskSpec.Validate` 要求非空 ✓，且用于环境暂停判定 ✓。
+func buildProbeTask(ag *agent.Agent, t Target) *task.Task {
+	spec := task.NewTaskSpec()
+	spec.Name = ProbeTaskName
+	spec.Namespace = ag.Namespace
+	spec.Description = fmt.Sprintf("集群内探测 %s", strings.TrimSpace(t.Address))
+	spec.ScheduleAgent = ag.Id
+	spec.TimeoutSecond = probeTaskTimeout
+	spec.InputParams = map[string]string{"address": strings.TrimSpace(t.Address)}
+	if p := strings.TrimSpace(t.Protocol); p != "" {
+		spec.InputParams["protocol"] = p
+	}
+	if p := strings.TrimSpace(t.Path); p != "" {
+		spec.InputParams["path"] = p
+	}
+	spec.AgentLable = map[string]string{"env_name": strings.TrimSpace(ag.Label["env"])}
+	spec.Label = map[string]string{"source": "clusterproxy_probe"}
+	return task.NewTask(spec)
+}
+
+// probeResultFromTask 把任务终态映射为探测结论（纯函数 ✓，可单测 ✓）。
+func probeResultFromTask(done *task.Task, addr string) *ProbeResult {
+	out := &ProbeResult{
+		Viewpoint: "cluster", // **结论来自集群内** ✓ —— 排查"谁在观测"时看这个 ✓
+		Detail:    fmt.Sprintf("agent probe %s", addr),
+	}
+	if done == nil {
+		out.Reason = "探测任务无结果"
+		return out
+	}
+	status := done.Status // Task 内嵌 TaskStatus ⇒ Status/Message 均为提升字段 ✓
+	out.Reachable = status == task.STATUS_SUCCESS || status == task.STATUS_SKIP
+	if out.Reachable {
+		return out
+	}
+	out.Reason = strings.TrimSpace(done.Message)
+	if out.Reason == "" {
+		out.Reason = fmt.Sprintf("集群内探测失败（%s）", status)
+	}
+	return out
+}
+
+// Exec / Apply / Observe 属会话 6 的 S6 范围（尚未接入 ⇒ 明确报错 ✓，不假装成功 ✗）。
+func (e *AgentExecutor) Exec(context.Context, string, ExecRequest) (*ExecResult, error) {
+	return nil, ErrNotImplemented
+}
+
+func (e *AgentExecutor) Apply(context.Context, string, []byte) (*ApplyResult, error) {
+	return nil, ErrNotImplemented
+}
+
+func (e *AgentExecutor) Observe(context.Context, string, string, Ref) (*Observed, error) {
+	return nil, ErrNotImplemented
+}

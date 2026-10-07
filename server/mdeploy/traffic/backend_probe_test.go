@@ -1,6 +1,7 @@
 package traffic_test
 
 import (
+	"context"
 	"net"
 	"strings"
 	"testing"
@@ -41,10 +42,10 @@ func TestAssertWeightedBackendsReachable(t *testing.T) {
 		},
 	}
 
-	if err := traffic.AssertWeightedBackendsReachable(route, map[string]int{"blue": 100, "green": 0}); err != nil {
+	if err := traffic.AssertWeightedBackendsReachable(context.Background(), route, map[string]int{"blue": 100, "green": 0}); err != nil {
 		t.Fatalf("live blue should pass: %v", err)
 	}
-	if err := traffic.AssertWeightedBackendsReachable(route, map[string]int{"blue": 0, "green": 100}); err == nil {
+	if err := traffic.AssertWeightedBackendsReachable(context.Background(), route, map[string]int{"blue": 0, "green": 100}); err == nil {
 		t.Fatal("dead green with weight should fail")
 	} else if !strings.Contains(err.Error(), "不可达") {
 		t.Fatalf("want 不可达, got %v", err)

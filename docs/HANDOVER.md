@@ -21,7 +21,7 @@
 
 ## 二、任务拆成 6 个会话（每个可独立做完并验收 ✓）
 
-> **进度**：会话 1 **已完成** ✓（2026-10-07）；会话 2 **已完成** ✓（2026-10-07 12:1x，有实测证据 ✓）；会话 3 **已完成** ✓（2026-10-07，有实测证据 ✓）；会话 4 **已完成** ✓（2026-10-07 12:3x–12:4x，有实测证据 ✓）；会话 5 **已完成** ✓（2026-10-07 13:10–13:12，有实测证据 ✓）；⑥ 未开始 ✗。
+> **进度**：会话 1 **已完成** ✓（2026-10-07）；会话 2 **已完成** ✓（2026-10-07 12:1x，有实测证据 ✓）；会话 3 **已完成** ✓（2026-10-07，有实测证据 ✓）；会话 4 **已完成** ✓（2026-10-07 12:3x–12:4x，有实测证据 ✓）；会话 5 **已完成** ✓（2026-10-07 13:10–13:12，有实测证据 ✓）；⑥ **前置已落地** ✓（2026-10-07：§9 `Executor` 接缝 ✓ 代码 + 单测 + 变异验证 ✓；**端到端待 A25/A26** ✗）。
 
 ### 会话 1：**收口两套清单 apply** → 单副本 Recreate 生效 ✓ **已完成（2026-10-07 11:06，有实测证据 ✓）**
 - **背景**：`pkg/kube/manifest_apply.go` 与 `pkg/kube/deployment.go` 是**两套并行实现** ✗；
@@ -285,23 +285,29 @@ CodeMirror 的 linter 原来拿**补位后的整篇文本**去校验 ✗（编�
 - 另一个既有事实 ✓（**未动** ✗）：agent 的 `ClusterRole`/`ClusterRoleBinding` 是**集群级、固定名**（`shipdeck-agent` ✓）⇒ 真要让 dev/test/prod 在**同一集群**各跑一套**独立** agent（不同命名空间 ✓），RBAC 会互相抢占 ✗ ⇒ 本环境只能共用**一个**集群 agent ✓（与"每集群一个 agent"的架构一致 ✓）。多集群时应是**每集群一个 agent** ✓，而非"每环境一个 ✗"。
 
 ### 会话 6：**S5 灰度链路**（最终目标）
-> ⚠️ **开工前必读（2026-10-07 review 修正，勿照字面当"接口已就绪" ✓）**：
-> ① `clusterproxy.Executor` 接口及其 `Target/ProbeResult/…` **目前零引用（死接口）** ✗；
->    真正在用的接缝是 `server/mdeploy/traffic/backend_probe.go` 的**全局变量** `var ClusterInternalProber func(addr string) error` ✗，且**从未被赋值** ✓。
->    ⇒ 直接接这个全局变量会形成"Executor 接口 + 全局 func"**两条并行路径** ✗（违反一职责一入口 ✓）。
->    **建议**：实现 `agentExecutor` 满足 `clusterproxy.Executor` ✓，让 `backend_probe` 依赖**注入的 Executor** ✓，全局变量退役 ✓。
-> ② **缺同步 probe RPC** ✗：现有 `dispatch.Dispatch` 只等**写 ack**（`dispatcher.go` ✓），执行结果走 `MSG_TYPE_TASK_RESULT` **异步落库** ✗（`handlers/task.go` ✓）；
->    而 `ClusterInternalProber(addr) error` 是**同步**、无 `ctx/clusterID/timeout` ✗。需新建"建任务→下发→按 task_id 等结果（带超时）"的关联机制 ✓。
->    **超时必须判"无法判定"** ✓（不是"不可达" ✗ —— 否则又会误撤可用路由，即本轮 502 的老病 ✓）。
-> ③ **`clusterID → agent` 映射缺失** ✗：`Executor.Probe(ctx, clusterID, …)` 有 clusterID ✓，但 agent 注册表按 `namespace/env` 索引 ✗，没有"集群→agent"的解析 ✓。
-> ④ v0 `kubeAPIExecutor` **未实现** ✗（架构文档 §7 曾标 S1 ✓，实际只有接口 + `ClassifyAddress` ✓）。
+> ⚠️ **前置已就绪 / 剩余阻塞（2026-10-07 二次 review ✓ —— ①②③ 已实现 ✓，别再照旧文重复做 ✗）**：
+> ✅ **① 接缝收敛已完成** ✓：`clusterproxy` 新增 `registry.go`（`Register/Get/Reset` ✓）、`agent_executor.go`
+>    （`AgentExecutor` ✓）、`wait.go`（`WaitTaskResult` ✓）；`traffic/backend_probe.go` 已改走
+>    `clusterproxy.Get()` ✓，**全局钩子已删除** ✓（`grep "ClusterInternalProber" server` 无匹配 ✓）。
+> ✅ **② 同步 probe 已实现** ✓：`WaitTaskResult(ctx, taskID, timeout)` 短轮询 `DescribeTask` 到终态 ✓；
+>    **超时/无 agent/查询失败/ctx 取消 ⇒ `ErrUnverifiable`** ✓（**不是**"不可达" ✗，见单测 ✓ ——
+>    这条语义保证"不切流、也不撤路由" ✓，正是本轮 502 的教训 ✓）。
+> ✅ **③ `clusterID → agent` 已实现** ✓：`ResolveClusterID`（环境 → **k8s 设施 Id** ✓，复用
+>    `facility.PickK8sForEnvironment` ✓）+ `resolveAgentForCluster`（按 `label.cluster_ref` + 在线 ✓）。
+> ⚠️ **④ 两个仍缺的前提** ✗（**不解决则端到端验收过不了** ✗）：
+>    a. **`label.cluster_ref` **无处注入** ✗**：agent 记录由 `POST /agent` 创建 ✓，组件安装**不建/不改**它 ✗
+>       ⇒ 现状下"集群内地址"一律判**无法判定** ✓（**安全侧正确** ✓，但灰度切流会被拒 ✗）。
+>       需给集群 agent 打上 `label.cluster_ref = <该环境 k8s 设施 Id>` ✓（`cmdb_facilities` `kind=kubernetes` ✓）。
+>    b. **网关 admin 通道失效** ✗（见 `OPEN_ITEMS.md` **A25** ✓）：平台写网关的地址仍是旧 NodePort `127.0.0.1:32332` ✗
+>       ⇒ 挂插件/灰度路由只能靠**临时 `kubectl port-forward`** ✓（不可复现 ✗）。会话 6 的端到端验收要求 admit 快照可拉 ✓
+>       ⇒ 必须先让平台**自己能**写/读网关 ✓（改设施地址为集群内 Service DNS ✓，或做受管 port-forward = **B4** ✓，二者收口为一 ✓）。
+> ⓘ v0 `kubeAPIExecutor` **决定不做** ✓（直接走 v1 agent 通道 ✓，避免维护两套 ✗，见架构文档 §7 ✓）。
 
-- **目标**：把 `clusterproxy.ClusterInternalProber` 接到 **agent 的 probe 通道** ✓
-  （agent 侧 `probe_runner` 已就绪 ✓，平台侧接缝**部分就绪** ✓，中间缺**任务下发+结果回传** ✓）。
+- **目标**：集群内可达性判定接到 **agent 的 probe 通道** ✓（**平台侧已完成** ✓：见上 ①②③ ✓）
 - **然后**：`backend_ref` 切成 `<svc>.<ns>:80` ✓（平台将**允许** ✓，因可达性由**集群内**判定 ✓）
   ⇒ 灰度请求**落灰度槽** ✓✓（用户最终目标 ✓）。
 - **验收**：带白名单头请求经网关 → 命中**灰度槽** Pod ✓；`local-apisix-prod` 为所用网关 ✓。
-- **背景文档**：`docs/CLUSTER_AGENT_ARCHITECTURE.md`、`docs/MULTI_CLUSTER_AGENT_DESIGN.md` ✓。
+- **背景文档**：`docs/CLUSTER_AGENT_ARCHITECTURE.md`（§7 状态 + §9 接缝 ✓）、`docs/MULTI_CLUSTER_AGENT_DESIGN.md` ✓。
 
 ## 三、环境与操作要点（新会话直接可用 ✓）
 

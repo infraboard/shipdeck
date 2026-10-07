@@ -46,7 +46,7 @@ func (a APISIXAdapter) SwitchBlueGreen(ctx context.Context, route *RouteContext,
 			weights[role] = 0
 		}
 	}
-	if err := AssertWeightedBackendsReachable(route, weights); err != nil {
+	if err := AssertWeightedBackendsReachable(ctx, route, weights); err != nil {
 		return err
 	}
 	return a.patchServingNodes(ctx, cli, route, weights)
@@ -60,7 +60,7 @@ func (a APISIXAdapter) SetWeights(ctx context.Context, route *RouteContext, weig
 	if err := a.ensureServing(ctx, cli, route); err != nil {
 		return err
 	}
-	if err := AssertWeightedBackendsReachable(route, weights); err != nil {
+	if err := AssertWeightedBackendsReachable(ctx, route, weights); err != nil {
 		return err
 	}
 	return a.patchServingNodes(ctx, cli, route, weights)
@@ -109,7 +109,7 @@ func (a APISIXAdapter) SelectReleaseTagSlot(ctx context.Context, route *RouteCon
 		// **按视角判定** ✓（S2b）：集群内地址必须由集群内视角回答 ✓
 		// 上轮我漏了这处 ⇒ 它**直接用平台本机 TCP 判** ✗ ⇒ 误判不可达 ⇒ **撤掉灰度路由** ✗
 		//（本会话真实故障 ✓：把 backend_ref 改成 Service DNS 后路由被撤 ✓）
-		err, verified := probeBackend(addr, backendProbeTimeout)
+		err, verified := probeBackend(ctx, route, addr, backendProbeTimeout)
 		switch {
 		case err == nil: // 通过 ✓
 		case !verified:

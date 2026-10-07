@@ -74,18 +74,26 @@ apply 复用现有 k8s_runner（manifest 应用 ✓）
 ```
 
 ## 七、实施步骤（每步独立可验收 ✓）
-> ⚠️ **状态（2026-10-07 review 修正 ✓，勿把"设计"当"完成" ✗）**：
-> S1/S2 **部分**（接口 + 地址分类已落地 ✓，但 **v0 `kubeAPIExecutor` 未实现** ✗，且 `backend_probe` 走的是**全局钩子** `ClusterInternalProber` 而非 `Executor.Probe` ✗）；
-> S3/S4 **已完成** ✓；S5/S6 **未开始** ✗（即交接文档 `HANDOVER.md` 的"会话 6" ✓）。
+> ⚠️ **状态（2026-10-07 二次 review 修正 ✓，勿把"设计"当"完成" ✗）**：
+> S1/S2 **代码侧已完成** ✓（接口 ✓ + 地址分类 ✓ + §9 接缝收敛 ✓：`clusterproxy.Register/Get` ✓、
+> `AgentExecutor` 走 agent 探测 ✓、`WaitTaskResult` ✓、`cluster→agent` 解析 ✓、
+> 全局钩子**已删除** ✓ ⇒ `backend_probe` 现在**只**经 `clusterproxy.Get()` ✓）；
+> **v0 `kubeAPIExecutor` 未实现** ✗，且**决定不做** ✓（直接走 v1 agent 通道，避免维护两套 ✗）。
+> S3/S4 **已完成** ✓；**S5 代码侧完成 / 端到端待验收** ⏳（还差两件事：agent 的 `label.cluster_ref`
+> 未注入 ✗ + 网关 admin 通道失效 ✗ 见 `OPEN_ITEMS.md` **A25** ✓）；S6 **未开始** ✗。
+>
+> ⚠️ **有一个前提仍未满足** ✗：`resolveAgentForCluster` 按 `label.cluster_ref = <k8s 设施 Id>` 找 agent ✓，
+> 但**目前没有任何地方写入该标签** ✗（agent 记录由 `POST /agent` 创建 ✓，组件安装不建它 ✓）
+> ⇒ 现状下集群内地址仍一律判"无法判定" ✓（**安全侧行为正确** ✓，但灰度切流会被拒 ✗）。
 
 | 步 | 内容 | 状态 | 验收标准 |
 |---|---|---|---|
-| **S1** | 新增 `server/pkg/clusterproxy` 接口 ✓ + `kubeAPIExecutor`（v0 ✓） | 接口 + `ClassifyAddress` ✅ / **v0 未实现** ✗ | 单测：集群内地址由"集群视角"判定 ✓；平台不再用本机 TCP 判集群内地址 ✓ |
-| **S2** | `traffic/backend_probe.go` 改为走 `Executor.Probe` ✓ | **部分** ✓（已按 `ClassifyAddress` 决定"谁判定" ✓；但走的是全局钩子 `ClusterInternalProber` ✗，未接 `Executor.Probe` ✗） | **实测**：把某服务 `backend_ref` 改 Service DNS ✓ ⇒ 平台接受 ✓ ⇒ 灰度检查 200 ✓✓ |
+| **S1** | 新增 `server/pkg/clusterproxy` 接口 ✓ + `kubeAPIExecutor`（v0） | 接口 + `ClassifyAddress` + 注册表 + `AgentExecutor` ✅ / **v0 决定不做** ✓ | 单测：集群内地址由"集群视角"判定 ✓；平台不再用本机 TCP 判集群内地址 ✓ ✅ |
+| **S2** | `traffic/backend_probe.go` 改为走 `Executor.Probe` ✓ | ✅ **完成**（全局钩子已删 ✓；`ctx`/`RouteContext` 已贯穿 ✓；集群内地址经 `clusterproxy.Get().Probe` ✓） | **实测**：把某服务 `backend_ref` 改 Service DNS ✓ ⇒ 平台接受 ✓ ⇒ 灰度检查 200 ✓（**待** A25 + `cluster_ref` 后做 ✓）。⚠️ `reconcile/slot_readiness.go` 仍**自带**一份 `ProbeBackendTCP` ✗ ⇒ 属**同一职责的第二处** ✓，应并入本入口 ✓（记入 `OPEN_ITEMS.md` ✓） |
 | **S3** | agent 加 `probe_runner` ✓（+ 显式导入 ✓） | ✅ 完成（`agent/main.go` 已显式导入 ✓） | agent 单测通过 ✓；本地起 agent 能返回探测结果 ✓ |
 | **S4** | agent 部署进集群（Deployment + SA + RBAC ✓） | ✅ 完成 ✓ | agent 外拨注册成功 ✓；平台侧按 cluster_id 可见 ✓ |
-| **S5** | `agentExecutor`（v1 ✓）替换 v0 ✓ | ⏳ **未开始**（= 会话 6 ✓） | 断掉平台→集群直连 ✓ 后，探测/灰度仍通过 ✓✓ |
-| **S6** | exec/observe/apply 全部收敛到该通道 ✓ | ⏳ **未开始** | 平台代码中不再有直连 kube 调用 ✗（grep 验收 ✓） |
+| **S5** | `agentExecutor`（v1 ✓）替换 v0 ✓ | ⏳ **代码侧完成**（`AgentExecutor` + `WaitTaskResult` + `resolveAgentForCluster` ✓）/ 端到端待验收（缺 `cluster_ref` 注入 + **A25** ✓） | 断掉平台→集群直连 ✓ 后，探测/灰度仍通过 ✓✓ |
+| **S6** | exec/observe/apply 全部收敛到该通道 ✓ | ⏳ **未开始**（`AgentExecutor.Exec/Apply/Observe` 现为 `ErrNotImplemented` ✓，明确报错不假装成功 ✓） | 平台代码中不再有直连 kube 调用 ✗（grep 验收 ✓） |
 
 ## 八、判定"架构是否真的升级了"（避免自我感觉良好 ✓）
 ```
@@ -102,6 +110,11 @@ apply 复用现有 k8s_runner（manifest 应用 ✓）
 > 本节的目的是把"集群内动作"收敛成**唯一入口** ✓，并补齐"同步探测 + 集群→agent 解析"两处缺口 ✓。
 
 ### 9.1 现状（3 个问题，均有代码证据 ✓）
+> ✅ **已按 9.2 落地（2026-10-07 ✓）**：下列 3 条是**动手前**的现状 ✓，保留以记录根因（勿当成"还没做" ✗）。
+> 落地证据：`server/pkg/clusterproxy/{registry,agent_executor,wait}.go` ✓；
+> `traffic/backend_probe.go` 已改走 `clusterproxy.Get()` ✓；两处全局钩子已删 ✓；
+> 单测 `clusterproxy` + `traffic` 全绿 ✓，并做过**变异验证** ✓（把"不可信"改回"可信" ⇒ 用例确实失败 ✓）。
+
 1. **双表示** ✗：`server/pkg/clusterproxy/executor.go` 的 `Executor` 接口及其 `Target/ProbeResult/…` **全仓零引用** ✗（grep 无匹配 ✓）；
    真正在用的是 `server/mdeploy/traffic/backend_probe.go` 的**全局变量** `var ClusterInternalProber func(addr string) error` ✗，且**从未被赋值** ✓。
    ⇒ 违反"一职责一入口" ✓，也与本文 §三"所有集群内动作都走 `Executor`"矛盾 ✗。
@@ -137,12 +150,18 @@ apply 复用现有 k8s_runner（manifest 应用 ✓）
    | 地址是集群外 ✓ | 平台本机判定 ✓ | 同现状 ✓ |
 
 ### 9.3 验收（会话 6 用 ✓）
-- `grep -rn "ClusterInternalProber" server` **无匹配** ✓（入口已收敛 ✓）；集群内动作**只**经 `clusterproxy` ✓。
-- 单测：Executor 注入 ✓；**超时=不可信**（不是不可达 ✓）；`ExecutionResult→ProbeResult` 映射 ✓。
-- 真实实测：`backend_ref = <svc>.<ns>:80` ✓ ⇒ 平台接受 ✓ ⇒ 带白名单头请求**命中灰度槽** ✓✓。
+- ✅ **`grep -rn "ClusterInternalProber" server` 无匹配** ✓（入口已收敛 ✓；连注释里的字面量也已改写 ✓，避免日后误判 ✓）；集群内动作**只**经 `clusterproxy` ✓。
+- ✅ **单测**：Executor 注册/覆盖/复位 ✓；**超时=不可信**（不是不可达 ✓）✓；`Task→ProbeResult` 映射 ✓；探测任务带 `cluster_ref` 路由（namespace / ScheduleAgent / env_name ✓）✓。已做**变异验证** ✓。
+- ⏳ **真实实测**（待做 ✗）：`backend_ref = <svc>.<ns>:80` ✓ ⇒ 平台接受 ✓ ⇒ 带白名单头请求**命中灰度槽** ✓✓。
+  **前置**：① 修 **A25**（网关 admin 通道 ✓）；② 给集群 agent 注入 `label.cluster_ref = <k8s 设施 Id>` ✓（否则一律"无法判定" ⇒ 拒绝切流 ✓，见 §7 状态提示 ✓）。
 
-### 9.4 仍待拍板（会话 6 开工前）
-- `clusterID` 语义：**环境 Id** vs **k8s 设施 Id**（多环境共集群时的粒度差异 ✓）。
-- 同步等待：**短轮询** vs **结果总线订阅**（默认短轮询 ✓）。
-- ⚠️ 另有一处**独立阻塞** ✗（见 `OPEN_ITEMS.md` **A16** ✓）：白名单插件回调用 token 若为 `hashed:` 占位 ⇒ 数据面拉快照**鉴权失败** ✗ ⇒ 上面第 3 条实测**过不了** ✗ ⇒ 必须先修 A16 ✓。
+### 9.4 拍板结果（2026-10-07 ✓，会话 6 已按此实现 ✓）
+- `clusterID` 语义 ⇒ **k8s 设施 Id** ✓（`cmdb_facilities` `kind=kubernetes` ✓）——
+  与"每集群一个 agent"一致 ✓（多环境共集群 ⇒ 同一 facility ⇒ 同一 agent ✓）。
+  解析唯一入口 `clusterproxy.ResolveClusterID` ✓（复用 `facility.PickK8sForEnvironment` ✓，不新造第二套 ✓）。
+- 同步等待 ⇒ **短轮询** ✓（`WaitTaskResult` 轮询 `DescribeTask` 到终态 ✓；轮询本体已抽成**可注入 describe** 的纯函数 ✓ ⇒ 无需 DB 即可单测 ✓）。若日后压测显示开销大，再评估结果总线订阅 ✓。
+- ✅ **A16 已修（代码侧 + 运维侧 ✓，2026-10-07）**：`hashed:` 占位已拒绝 ✓，5 条 serving 路由已用真 PAT 重挂 ✓。
+- ⚠️ **但仍有独立阻塞** ✗ ⇒ 见 `OPEN_ITEMS.md` **A25**（平台连网关 admin 的地址仍是失效的旧 NodePort ✗）
+  + **`label.cluster_ref` 无处注入** ✗（见本文 §7 状态提示 ✓）。
+  ⇒ 这两条不解决，本节的"真实实测"（`backend_ref=<svc>.<ns>:80` ⇒ 命中灰度槽 ✓）**过不了** ✗。
 ```

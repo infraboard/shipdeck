@@ -9,6 +9,7 @@ import (
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 	"github.com/infraboard/shipdeck/server/mdeploy/traffic"
 	"github.com/infraboard/shipdeck/server/pkg/apisix"
+	"github.com/infraboard/shipdeck/server/pkg/clusterproxy"
 )
 
 func stubBackendProbeOK(t *testing.T) {
@@ -16,6 +17,53 @@ func stubBackendProbeOK(t *testing.T) {
 	old := traffic.ProbeBackendTCP
 	traffic.ProbeBackendTCP = func(string, time.Duration) error { return nil }
 	t.Cleanup(func() { traffic.ProbeBackendTCP = old })
+	// 集群内地址不再走平台本机 TCP ✓ ⇒ 需要桩住 clusterproxy ✓（否则会去查设施/agent。
+	stubClusterProbeOK(t)
+}
+
+// stubClusterProbeOK 桩住"集群内判定"的唯一入口 ✓（= 旧 ProbeBackendTCP 桩的等价物 ✓）。
+func stubClusterProbeOK(t *testing.T) {
+	t.Helper()
+	clusterproxy.Register(reachableClusterExecutor{})
+	clusterproxy.ResolveClusterIDFunc = func(context.Context, string) (string, error) { return "cluster-1", nil }
+	t.Cleanup(func() { clusterproxy.Reset() })
+}
+
+type reachableClusterExecutor struct{}
+
+func (reachableClusterExecutor) Probe(context.Context, string, clusterproxy.Target) (*clusterproxy.ProbeResult, error) {
+	return &clusterproxy.ProbeResult{Reachable: true, Viewpoint: "cluster"}, nil
+}
+
+func (reachableClusterExecutor) Exec(context.Context, string, clusterproxy.ExecRequest) (*clusterproxy.ExecResult, error) {
+	return nil, clusterproxy.ErrNotImplemented
+}
+
+func (reachableClusterExecutor) Apply(context.Context, string, []byte) (*clusterproxy.ApplyResult, error) {
+	return nil, clusterproxy.ErrNotImplemented
+}
+
+func (reachableClusterExecutor) Observe(context.Context, string, string, clusterproxy.Ref) (*clusterproxy.Observed, error) {
+	return nil, clusterproxy.ErrNotImplemented
+}
+
+// unverifiableClusterExecutor 模拟"平台无权下结论"✓（无在线 agent / 超时 / 通道不可用 ✓）。
+type unverifiableClusterExecutor struct{}
+
+func (unverifiableClusterExecutor) Probe(context.Context, string, clusterproxy.Target) (*clusterproxy.ProbeResult, error) {
+	return nil, clusterproxy.ErrUnverifiable
+}
+
+func (unverifiableClusterExecutor) Exec(context.Context, string, clusterproxy.ExecRequest) (*clusterproxy.ExecResult, error) {
+	return nil, clusterproxy.ErrNotImplemented
+}
+
+func (unverifiableClusterExecutor) Apply(context.Context, string, []byte) (*clusterproxy.ApplyResult, error) {
+	return nil, clusterproxy.ErrNotImplemented
+}
+
+func (unverifiableClusterExecutor) Observe(context.Context, string, string, clusterproxy.Ref) (*clusterproxy.Observed, error) {
+	return nil, clusterproxy.ErrNotImplemented
 }
 
 type fakeAdmin struct {
@@ -416,9 +464,7 @@ func TestAPISIXAdapter_ApplyWhitelistAndRelease(t *testing.T) {
 }
 
 func TestSelectReleaseTagSlotLeavesServingWhenUnreachable(t *testing.T) {
-	old := traffic.ProbeBackendTCP
-	traffic.ProbeBackendTCP = func(string, time.Duration) error { return context.DeadlineExceeded }
-	t.Cleanup(func() { traffic.ProbeBackendTCP = old })
+	ctx := context.Background()
 	fake := newFakeAdmin()
 	ad := traffic.APISIXAdapter{Client: fake}
 	units := sampleLaneUnits()
@@ -433,15 +479,29 @@ func TestSelectReleaseTagSlotLeavesServingWhenUnreachable(t *testing.T) {
 		},
 	})
 	route := traffic.BuildRouteContext("ns", "svc-1", "env", "lane-1", units)
-	if err := ad.SelectReleaseTagSlot(context.Background(), route, "rel-1"); err == nil {
-		t.Fatal("unreachable slot should stay on the current line")
+
+	// ① 先让灰度路由**真的建起来** ✓（否则"不撤已有路由"无从谈起 ✗）。
+	clusterproxy.Register(reachableClusterExecutor{})
+	clusterproxy.ResolveClusterIDFunc = func(context.Context, string) (string, error) { return "cluster-1", nil }
+	t.Cleanup(func() { clusterproxy.Reset() })
+	if err := ad.SelectReleaseTagSlot(ctx, route, "rel-1"); err != nil {
+		t.Fatal(err)
 	}
-	// 语义变更（阶段 22 ✓，刻意为之）：**无法判定/不可达时不再删除已有灰度路由** ✗→✓。
-	// 理由：删掉一条本来能用的路由，本身就是"破坏现状" ✗（本会话真实故障：平台用自己的网卡
-	// 判集群内地址 ⇒ 误撤灰度路由 ⇒ 线上灰度直接断掉 ✗）。
-	// 正确语义：**拒绝切流（安全 ✓）+ 不破坏已有资源（稳妥 ✓）**。
-	if _, err := fake.GetRoute(context.Background(), "lane-1--gray"); err == nil {
-		t.Fatal("gray route 不应被删除（拒绝切流即可，不破坏现状 ✓）")
+	if _, err := fake.GetRoute(ctx, "lane-1--gray"); err != nil {
+		t.Fatalf("灰度路由应已建立：%v", err)
+	}
+
+	// ② 通道变成"平台无权下结论" ⇒ 必须 **拒绝切流 + 不破坏现状** ✓。
+	clusterproxy.Register(unverifiableClusterExecutor{})
+	if err := ad.SelectReleaseTagSlot(ctx, route, "rel-1"); err == nil {
+		t.Fatal("unverifiable slot should stay on the current line")
+	}
+	// 本会话真实故障：平台用自己的网卡判集群内地址 ⇒ 误撤了一条能用的灰度路由 ✗。
+	if _, err := fake.GetRoute(ctx, "lane-1--gray"); err != nil {
+		t.Fatalf("灰度路由**不应**被删除（拒绝切流即可，不破坏现状 ✓）：%v", err)
+	}
+	if _, err := fake.GetUpstream(ctx, "lane-1--gray"); err != nil {
+		t.Fatalf("灰度 upstream**不应**被删除：%v", err)
 	}
 }
 

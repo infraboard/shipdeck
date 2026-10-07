@@ -1,7 +1,7 @@
 package traffic
 
 import (
-	"errors"
+	"context"
 	"fmt"
 	"net"
 	"strings"
@@ -16,7 +16,9 @@ const backendProbeTimeout = 2 * time.Second
 
 // AssertWeightedBackendsReachable 对权重 >0 的槽探测 backend_ref。
 // 避免「账本 Ready/权重都对、网关实际 502」：本地 port-forward 断开、上游 Service 无 Endpoints 时会在此失败。
-func AssertWeightedBackendsReachable(route *RouteContext, weights map[string]int) error {
+//
+// 观测者按**地址形态**选择 ✓：集群外 ⇒ 平台本机 ✓；集群内 ⇒ **集群内视角**（`clusterproxy` ✓）。
+func AssertWeightedBackendsReachable(ctx context.Context, route *RouteContext, weights map[string]int) error {
 	if route == nil || weights == nil {
 		return nil
 	}
@@ -43,7 +45,7 @@ func AssertWeightedBackendsReachable(route *RouteContext, weights map[string]int
 			continue
 		}
 		for _, addr := range addrs {
-			err, verified := probeBackend(addr, backendProbeTimeout)
+			err, verified := probeBackend(ctx, route, addr, backendProbeTimeout)
 			switch {
 			case err == nil: // 通过 ✓
 			case !verified:
@@ -60,7 +62,7 @@ func AssertWeightedBackendsReachable(route *RouteContext, weights map[string]int
 		// 安全优先 ✓：无法判定 ⇒ 拒绝切换（而不是放行 ✗），并说明**怎么办** ✓
 		return exception.NewBadRequest(
 			"存在无法从平台侧判定的集群内地址（%s）：平台在集群外，无权重下结论 ✗。"+
-				"请先接入**集群内执行者**（clusterproxy.ClusterInternalProber ✓，见 docs/CLUSTER_AGENT_ARCHITECTURE.md ✓）再切换",
+				"请先接入**集群内执行者**（`clusterproxy` ✓，见 docs/CLUSTER_AGENT_ARCHITECTURE.md §9 ✓）再切换",
 			strings.Join(unverified, "、"))
 	}
 	if len(failed) == 0 {
@@ -112,26 +114,17 @@ func probeBackendTCP(addr string, timeout time.Duration) error {
 	return ProbeBackendTCP(addr, timeout)
 }
 
-// ClusterInternalProber 集群内地址的判定者（**必须由集群内视角**回答 ✓）。
-//
-// 未接线时语义是"**无法判定**" ⇒ 返回 ErrUnverifiable ✓，上层据此**不当作不可达** ✗
-// （宁可让网关在运行期以 502 暴露 ✓，也不要平台凭自己的网卡误杀集群内地址 ✗✓）。
-var ClusterInternalProber func(addr string) error
-
-// ErrUnverifiable 表示"平台无法从自身位置判定"（≠ 不可达 ✓）。
-var ErrUnverifiable = errors.New("无法从平台侧判定集群内地址（需由集群内 agent 执行 ✓）")
-
 // probeBackend 按**地址形态**选择观测者，并返回"结论是否可信" ✓。
 //
 // 返回 (err, verified)：
 //
 //	err == nil            ⇒ 可达 ✓
-//	err != nil && verified  ⇒ **可信的不可达** ✓（外部地址由平台判定 ✓ / 集群内地址由已接入的集群内执行者判定 ✓）
-//	err != nil && !verified ⇒ **平台无法判定** ✗（集群内地址 + 尚未接入集群内执行者 ✓）
+//	err != nil && verified  ⇒ **可信的不可达** ✓（外部地址由平台判定 ✓ / 集群内由集群内执行者判定 ✓）
+//	err != nil && !verified ⇒ **平台无法判定** ✗（集群内地址 + 无在线 agent / 超时 / 通道不可用 ✓）
 //	     ⇒ 上层必须**不改变现状** ✓（既不切流 ✗ 也不撤路由 ✗✓）——
 //	       本会话故障的两面：a) 平台用自己的网卡判集群内地址 ⇒ 误撤路由 ✗；
 //	                         b) 把"无法判定"当"可达"放行 ⇒ 破坏"不可达不切流"的安全属性 ✗。
-func probeBackend(addr string, timeout time.Duration) (error, bool) {
+func probeBackend(ctx context.Context, route *RouteContext, addr string, timeout time.Duration) (error, bool) {
 	kind, err := clusterproxy.ClassifyAddress(addr)
 	if err != nil {
 		return err, false
@@ -139,9 +132,43 @@ func probeBackend(addr string, timeout time.Duration) (error, bool) {
 	if kind == clusterproxy.AddressExternal {
 		return ProbeBackendTCP(addr, timeout), true // 平台本机可判 ✓
 	}
-	if ClusterInternalProber != nil {
-		return ClusterInternalProber(addr), true // 由集群内执行者判定 ✓（可信 ✓）
+	// 集群内地址 ⇒ **必须**由集群内视角判定 ✓（平台用自己的网卡判必然误判 ✗）
+	return probeViaClusterExecutor(ctx, route, addr)
+}
+
+// probeViaClusterExecutor 走 `clusterproxy` 的**唯一入口** ✓（不再有第二个"集群内判定"入口 ✗）。
+//
+// 收敛说明（见 §9 ✓）：此前这里读的是一个**全局函数变量**（"集群内判定者" ✗，**已删除** ✓）
+// —— 它从未被赋值 ⇒ 恒 nil ⇒ 所有集群内地址都"无法判定" ✗。
+// 现在改为 `clusterproxy.Get()` ✓（内置 `AgentExecutor` ✓，单测可 `Register` 替换 ✓）。
+func probeViaClusterExecutor(ctx context.Context, route *RouteContext, addr string) (error, bool) {
+	ex := clusterproxy.Get()
+	if ex == nil {
+		return clusterproxy.ErrUnverifiable, false
 	}
-	// 未接入 ⇒ 平台**无权**对集群内地址下结论 ✗ ⇒ 结论不可信 ✓（上层据此保持现状 ✓）
-	return ProbeBackendTCP(addr, timeout), false
+	environmentID := ""
+	if route != nil {
+		environmentID = route.EnvironmentId
+	}
+	clusterID, err := clusterproxy.ResolveClusterID(ctx, environmentID)
+	if err != nil {
+		// 解析不到集群身份 ⇒ 平台**无权下结论** ✗（≠ 不可达 ✗）
+		return fmt.Errorf("%w: %v", clusterproxy.ErrUnverifiable, err), false
+	}
+	res, err := ex.Probe(ctx, clusterID, clusterproxy.Target{Address: addr})
+	if err != nil {
+		// 无在线 agent / 超时 / 通道不可用 ⇒ **不可信** ✓（上层保持现状 ✓）
+		return err, false
+	}
+	if res == nil {
+		return clusterproxy.ErrUnverifiable, false
+	}
+	if res.Reachable {
+		return nil, true
+	}
+	reason := strings.TrimSpace(res.Reason)
+	if reason == "" {
+		reason = "集群内探测不通"
+	}
+	return fmt.Errorf("%s（%s）", reason, res.Viewpoint), true
 }
