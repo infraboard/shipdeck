@@ -55,7 +55,7 @@ func (e *ScriptExcutor) writeReap(taskID string, pgid int, workDir string) {
 	}
 	if err := os.MkdirAll(e.reapDir(), 0755); err != nil {
 		if e.log != nil {
-			e.log.Warn().Err(err).Msg("创建 reap 目录失败")
+			e.logger().Warn().Err(err).Msg("创建 reap 目录失败")
 		}
 		return
 	}
@@ -65,7 +65,7 @@ func (e *ScriptExcutor) writeReap(taskID string, pgid int, workDir string) {
 		return
 	}
 	if err := os.WriteFile(e.reapPath(taskID), data, 0644); err != nil && e.log != nil {
-		e.log.Warn().Err(err).Str("task_id", taskID).Msg("写入 reap 账本失败")
+		e.logger().Warn().Err(err).Str("task_id", taskID).Msg("写入 reap 账本失败")
 	}
 }
 
@@ -84,7 +84,7 @@ func (e *ScriptExcutor) ReapOnStart() {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if !os.IsNotExist(err) && e.log != nil {
-			e.log.Warn().Err(err).Str("dir", dir).Msg("读取 reap 目录失败")
+			e.logger().Warn().Err(err).Str("dir", dir).Msg("读取 reap 目录失败")
 		}
 	} else {
 		for _, ent := range entries {
@@ -115,7 +115,7 @@ func (e *ScriptExcutor) reapFile(path string) {
 	}
 	_ = os.Remove(path)
 	if e.log != nil {
-		e.log.Info().Str("task_id", rec.TaskID).Int("pgid", rec.PGID).Msg("启动收尸：已清理残留进程")
+		e.logger().Info().Str("task_id", rec.TaskID).Int("pgid", rec.PGID).Msg("启动收尸：已清理残留进程")
 	}
 }
 

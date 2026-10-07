@@ -75,6 +75,21 @@ func (e *ScriptExcutor) Name() string {
 	return APP_NAME
 }
 
+// logger 返回**永远非 nil** 的日志器 ✓。
+//
+// 为什么需要 ✓（2026-10-07 真实踩到 ✗）：`e.log` 只在 `Init()` 里赋值 ✓，
+// 而 `Init()` 由 IOC 容器在"加载配置"时调用 ✓ ⇒ 若某条路径（如早期的单测）
+// **没有走 IOC 完整初始化** ✗，`e.log` 就是 nil ✗ ⇒ 第一次 `e.logger().Info()`
+// 直接 **空指针 panic** ✗，还会把整个测试包的信号一起带走 ✗。
+// 用 nop logger 兜底 ⇒ **失败依旧响亮**（返回真实错误 ✓），但不会再因"日志器没准备好"崩 ✗。
+func (e *ScriptExcutor) logger() *zerolog.Logger {
+	if e.log != nil {
+		return e.log
+	}
+	nop := zerolog.Nop()
+	return &nop
+}
+
 // ExecuteScript 执行脚本的核心方法，接受一个 ExecuteScriptRequest 请求，返回一个 ExecutionResult 结果
 func (e *ScriptExcutor) ExecuteScript(ctx context.Context, in *ExecuteScriptRequest) (*ExecutionResult, error) {
 	// 确保工作目录前缀, 避免脚本执行在不安全的目录下, 同时也方便清理执行结果
@@ -85,19 +100,19 @@ func (e *ScriptExcutor) ExecuteScript(ctx context.Context, in *ExecuteScriptRequ
 
 	// 确保工作目录存在
 	if err := e.ensureWorkDir(in.workDir); err != nil {
-		e.log.Error().Str("task_id", in.metadata.ID).Str("work_dir", in.workDir).Err(err).Msg("创建工作目录失败")
+		e.logger().Error().Str("task_id", in.metadata.ID).Str("work_dir", in.workDir).Err(err).Msg("创建工作目录失败")
 		return nil, err
 	}
 	// 确保共享目录存在
 	if err := e.ensureSharedDir(in.sharedDir); err != nil {
-		e.log.Error().Str("task_id", in.metadata.ID).Str("shared_dir", in.sharedDir).Err(err).Msg("创建共享目录失败")
+		e.logger().Error().Str("task_id", in.metadata.ID).Str("shared_dir", in.sharedDir).Err(err).Msg("创建共享目录失败")
 		return nil, err
 	}
 
 	// 确保输出文件存在
 	outputFile := filepath.Join(in.workDir, in.outputFile)
 	if err := e.ensureOutputFile(outputFile); err != nil {
-		e.log.Error().Str("task_id", in.metadata.ID).Str("output_file", outputFile).Err(err).Msg("创建输出文件失败")
+		e.logger().Error().Str("task_id", in.metadata.ID).Str("output_file", outputFile).Err(err).Msg("创建输出文件失败")
 		return nil, err
 	}
 
@@ -120,20 +135,20 @@ func (e *ScriptExcutor) ExecuteScript(ctx context.Context, in *ExecuteScriptRequ
 	}
 
 	// zerolog 的用法
-	e.log.Info().Str("task_id", in.metadata.ID).Str("script_path", in.ScriptPath).Msg("准备执行脚本")
+	e.logger().Info().Str("task_id", in.metadata.ID).Str("script_path", in.ScriptPath).Msg("准备执行脚本")
 
 	// 脚本路径消毒
 	scriptPath := e.WithPrefixScripPath(in.ScriptPath)
 	fullScriptPath, err := e.sanitizeScriptPath(scriptPath)
 	if err != nil {
-		e.log.Error().Str("task_id", in.metadata.ID).Str("script_path", scriptPath).Err(err).Msg("脚本路径验证失败")
+		e.logger().Error().Str("task_id", in.metadata.ID).Str("script_path", scriptPath).Err(err).Msg("脚本路径验证失败")
 		return nil, err
 	}
-	e.log.Info().Str("task_id", in.metadata.ID).Str("full_script_path", fullScriptPath).Msg("脚本路径验证成功")
+	e.logger().Info().Str("task_id", in.metadata.ID).Str("full_script_path", fullScriptPath).Msg("脚本路径验证成功")
 
 	// 校验脚本完整性
 	if err := e.integrityManager.VerifyScript(fullScriptPath); err != nil {
-		e.log.Error().Str("task_id", in.metadata.ID).Str("script_path", fullScriptPath).Err(err).Msg("脚本完整性校验失败")
+		e.logger().Error().Str("task_id", in.metadata.ID).Str("script_path", fullScriptPath).Err(err).Msg("脚本完整性校验失败")
 		return nil, fmt.Errorf("脚本完整性校验失败: %v", err)
 	}
 
@@ -142,18 +157,18 @@ func (e *ScriptExcutor) ExecuteScript(ctx context.Context, in *ExecuteScriptRequ
 	shellArgs = append(shellArgs, in.Args...)
 	shellCommand := strings.Join(shellArgs, " ")
 
-	e.log.Info().Str("task_id", in.metadata.ID).Str("command", shellCommand).Msg("脚本执行命令")
+	e.logger().Info().Str("task_id", in.metadata.ID).Str("command", shellCommand).Msg("脚本执行命令")
 
 	// 注入标准变量
 	if err := e.InjectEnv(in); err != nil {
-		e.log.Error().Str("task_id", in.metadata.ID).Err(err).Msg("注入脚本环境失败")
+		e.logger().Error().Str("task_id", in.metadata.ID).Err(err).Msg("注入脚本环境失败")
 		return nil, err
 	}
 
 	// 对象存储 workspace：执行前拉取
 	if absShared, absErr := filepath.Abs(in.sharedDir); absErr == nil && strings.TrimSpace(absShared) != "" {
 		if pullErr := MaybePullObjectWorkspace(absShared, in.envVars); pullErr != nil {
-			e.log.Error().Str("task_id", in.metadata.ID).Err(pullErr).Msg("对象存储 workspace 拉取失败")
+			e.logger().Error().Str("task_id", in.metadata.ID).Err(pullErr).Msg("对象存储 workspace 拉取失败")
 			return nil, pullErr
 		}
 	}
@@ -162,7 +177,7 @@ func (e *ScriptExcutor) ExecuteScript(ctx context.Context, in *ExecuteScriptRequ
 	execCtx, cancel := context.WithCancel(ctx)
 	if in.timeout > 0 {
 		execCtx, cancel = context.WithTimeout(ctx, in.timeout)
-		e.log.Info().Str("task_id", in.metadata.ID).Dur("timeout", in.timeout).Msg("设置脚本执行超时时间")
+		e.logger().Info().Str("task_id", in.metadata.ID).Dur("timeout", in.timeout).Msg("设置脚本执行超时时间")
 	}
 	in.execCancel = cancel
 	defer cancel()
@@ -198,9 +213,9 @@ func (e *ScriptExcutor) ExecuteScript(ctx context.Context, in *ExecuteScriptRequ
 	// 脚本执行生成调试脚本（避免被脚本内部的 git clone 等操作清空）
 	if in.isDebugScriptEnabled() {
 		if debugScriptPath, writeErr := in.WriteDebugScript(fullScriptPath, in.Args); writeErr != nil {
-			e.log.Warn().Str("task_id", in.metadata.ID).Err(writeErr).Msg("生成调试脚本失败")
+			e.logger().Warn().Str("task_id", in.metadata.ID).Err(writeErr).Msg("生成调试脚本失败")
 		} else if debugScriptPath != "" {
-			e.log.Info().Str("task_id", in.metadata.ID).Str("debug_script", debugScriptPath).Msg("已生成调试脚本，可进入工作目录执行 ./debug.sh 进行调试")
+			e.logger().Info().Str("task_id", in.metadata.ID).Str("debug_script", debugScriptPath).Msg("已生成调试脚本，可进入工作目录执行 ./debug.sh 进行调试")
 		}
 	}
 
@@ -225,7 +240,7 @@ func (e *ScriptExcutor) ExecuteScript(ctx context.Context, in *ExecuteScriptRequ
 	// 获取日志写入器
 	logWriter, err := in.getLogWriter()
 	if err != nil {
-		e.log.Error().Str("task_id", taskId).Err(err).Msg("创建日志写入器失败")
+		e.logger().Error().Str("task_id", taskId).Err(err).Msg("创建日志写入器失败")
 		return nil, err
 	}
 	defer func() {
@@ -250,9 +265,9 @@ func (e *ScriptExcutor) ExecuteScript(ctx context.Context, in *ExecuteScriptRequ
 	fmt.Fprint(logWriter, "\n")
 
 	// 执行命令
-	e.log.Info().Str("task_id", taskId).Msg("开始执行命令")
+	e.logger().Info().Str("task_id", taskId).Msg("开始执行命令")
 	if err := in.cmd.Start(); err != nil {
-		e.log.Error().Str("task_id", taskId).Err(err).Msg("启动命令失败")
+		e.logger().Error().Str("task_id", taskId).Err(err).Msg("启动命令失败")
 		return nil, err
 	}
 	if in.cmd.Process != nil {
@@ -280,9 +295,9 @@ func (e *ScriptExcutor) ExecuteScript(ctx context.Context, in *ExecuteScriptRequ
 			}
 		}
 		if in.cmd.ProcessState != nil && in.cmd.ProcessState.ExitCode() == -1 {
-			e.log.Error().Str("task_id", taskId).Dur("duration", duration).Dur("timeout", in.timeout).Err(err).Msg("命令执行超时")
+			e.logger().Error().Str("task_id", taskId).Dur("duration", duration).Dur("timeout", in.timeout).Err(err).Msg("命令执行超时")
 		} else {
-			e.log.Error().Str("task_id", taskId).Dur("duration", duration).Err(err).Msg("命令执行失败")
+			e.logger().Error().Str("task_id", taskId).Dur("duration", duration).Err(err).Msg("命令执行失败")
 		}
 
 		// 错误信息
@@ -293,7 +308,7 @@ func (e *ScriptExcutor) ExecuteScript(ctx context.Context, in *ExecuteScriptRequ
 			result.ExitCode = -1
 		}
 	} else {
-		e.log.Info().Str("task_id", taskId).Dur("duration", duration).Msg("命令执行成功")
+		e.logger().Info().Str("task_id", taskId).Dur("duration", duration).Msg("命令执行成功")
 		result.ExitCode = 0
 	}
 
@@ -303,7 +318,7 @@ func (e *ScriptExcutor) ExecuteScript(ctx context.Context, in *ExecuteScriptRequ
 	if result.Success || result.Deferred {
 		if absShared, absErr := filepath.Abs(in.sharedDir); absErr == nil && strings.TrimSpace(absShared) != "" {
 			if pushErr := MaybePushObjectWorkspace(absShared, in.envVars); pushErr != nil {
-				e.log.Error().Str("task_id", taskId).Err(pushErr).Msg("对象存储 workspace 推送失败")
+				e.logger().Error().Str("task_id", taskId).Err(pushErr).Msg("对象存储 workspace 推送失败")
 				if result.Success {
 					result.Success = false
 					result.Error = pushErr.Error()
@@ -318,15 +333,15 @@ func (e *ScriptExcutor) ExecuteScript(ctx context.Context, in *ExecuteScriptRequ
 	// 解析脚本输出参数（无论成功或失败都收集）
 	if outputParams, parseErr := ParseOutputParams(outputFile); parseErr == nil && len(outputParams) > 0 {
 		result.OutputParams = outputParams
-		e.log.Info().Str("task_id", taskId).Bool("success", result.Success).Int("param_count", len(outputParams)).Msg("成功解析脚本输出参数")
+		e.logger().Info().Str("task_id", taskId).Bool("success", result.Success).Int("param_count", len(outputParams)).Msg("成功解析脚本输出参数")
 	} else if parseErr != nil && !os.IsNotExist(parseErr) {
-		e.log.Warn().Str("task_id", taskId).Str("output_file", outputFile).Err(parseErr).Msg("解析输出参数文件失败")
+		e.logger().Warn().Str("task_id", taskId).Str("output_file", outputFile).Err(parseErr).Msg("解析输出参数文件失败")
 	}
 
 	// 保存执行结果(无论成功或失败都保存结果，方便后续查询和调试)
-	e.log.Debug().Str("task_id", taskId).Str("result_file", in.GetResultFilePath()).Msg("准备保存执行结果")
+	e.logger().Debug().Str("task_id", taskId).Str("result_file", in.GetResultFilePath()).Msg("准备保存执行结果")
 	if saveErr := in.saveResult(result); saveErr != nil {
-		e.log.Error().Str("task_id", taskId).Err(saveErr).Msg("保存执行结果失败")
+		e.logger().Error().Str("task_id", taskId).Err(saveErr).Msg("保存执行结果失败")
 	}
 
 	// 记录执行结束

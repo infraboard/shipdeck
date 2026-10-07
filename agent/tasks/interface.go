@@ -61,8 +61,13 @@ type RunTaskRequest struct {
 	// 元数据
 	Tags map[string]string `json:"tags"`
 
-	// 运行过程中的日志
-	TaskLogCallBack TaskLogCallBack `json:"task_log_call_back"`
+	// 运行过程中的日志回调
+	//
+	// ⚠️ **必须 `json:"-"`** ✓（2026-10-07 修 ✗→✓）：它是**进程内回调**，永远不参与传输 ✗。
+	// 带 json tag 会让任何"把请求序列化"的路径直接失败 ✗ ——
+	// 实测 `agent/client` 的 `RunTask` 报 `json: unsupported type: tasks.TaskLogCallBack` ✗，
+	// 该失败长期被 `agent/tasks` 的 nil 日志器 panic 掩盖 ✗（见 OPEN_ITEMS D8 ✓）。
+	TaskLogCallBack TaskLogCallBack `json:"-"`
 }
 
 type TaskLogCallBack func(log string)

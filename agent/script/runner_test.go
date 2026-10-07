@@ -10,7 +10,10 @@ import (
 
 func TestScriptExcutor_ExecuteScript(t *testing.T) {
 	// 直接使用单元测试的上下文, 方便取消
-	req := script.NewExecuteScriptRequest("task_debug.sh", []string{})
+	// 用**仓库里真实存在**的脚本 ✓（`agent/shells/debug_task.sh` ✓）——
+	// 此前写的是不存在的 `task_debug.sh` ✗，而该包的失败长期被"日志器为 nil ⇒ panic"掩盖 ✗
+	//（见 `agent/test/setup.go` 与 OPEN_ITEMS D8 ✓）。
+	req := script.NewExecuteScriptRequest("debug_task.sh", []string{})
 	req.SetWorkDir("task-02")
 	req.SetTimeout(30 * time.Second)
 	req.SetDebugScript(true)
