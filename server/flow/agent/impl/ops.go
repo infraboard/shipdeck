@@ -225,26 +225,24 @@ func (i *AgentServiceImpl) RepairOccupancyAll(ctx context.Context) ([]*agent.Rep
 	if err != nil {
 		return nil, err
 	}
-	ids, err := i.presence.LiveIDs(ctx, "")
+	// 用 session 扫描（不是 idx 集合 ✗）：`env` 为空的 agent（集群 agent ✓）不进 idx，
+	// 用 LiveIDs 会**永远漏掉它** ⇒ 占槽漂移无法自愈 ✗（见 occupancyRepairPlan 注释 ✓）。
+	sessions, err := i.presence.ListSessions(ctx, "")
 	if err != nil {
 		return nil, err
 	}
-	seen := make(map[string]struct{}, len(counts)+len(ids))
-	out := make([]*agent.RepairOccupancyResult, 0, len(counts)+len(ids))
-	for id, n := range counts {
-		seen[id] = struct{}{}
-		row, err := i.repairOccupancyTo(ctx, id, n)
-		if err != nil {
-			i.log.Warn().Str("agent_id", id).Err(err).Msg("RepairOccupancy 失败")
+	sessionIDs := make([]string, 0, len(sessions))
+	for _, s := range sessions {
+		if s == nil {
 			continue
 		}
-		out = append(out, row)
+		sessionIDs = append(sessionIDs, s.AgentID)
 	}
-	for _, id := range ids {
-		if _, ok := seen[id]; ok {
-			continue
-		}
-		row, err := i.repairOccupancyTo(ctx, id, 0)
+	plan := occupancyRepairPlan(counts, sessionIDs)
+
+	out := make([]*agent.RepairOccupancyResult, 0, len(plan))
+	for id, n := range plan {
+		row, err := i.repairOccupancyTo(ctx, id, n)
 		if err != nil {
 			i.log.Warn().Str("agent_id", id).Err(err).Msg("RepairOccupancy 失败")
 			continue

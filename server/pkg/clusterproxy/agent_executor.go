@@ -133,7 +133,13 @@ func (e *AgentExecutor) Probe(ctx context.Context, clusterID string, t Target) (
 	}
 
 	taskIns := buildProbeTask(ag, t)
-	dispatched, err := agent.GetService().RunTask(ctx, taskIns)
+	// 下发**必须**走平台任务入口 `task.Service.RunTask` ✓（唯一入口 ✓，与 crontab / asset_sync /
+	// pipeline / apprelease 等 6 处调用方一致 ✓）——**不要**改成内层
+	// `agent.Service.RunTask` ✗（真实故障 ✓，2026-10-07）：内层不推进状态 ⇒ `CheckpointDispatch`
+	// 把任务落成「等待处理」✗ ⇒ 结果回来时 `releaseOccupancy(prev=等待处理)` 判「本来就不占槽」
+	// ⇒ Redis 占槽**只增不减** ✗ ⇒ 第 4 次探测起恒被 `SCHEDULE_OCCUPANCY_FULL` 拒 ✗
+	// ⇒ 上层只拿到 ErrUnverifiable ⇒ 切流被拒 ✗（守门用例见 `entry_guard_test.go` ✓）。
+	dispatched, err := task.GetService().RunTask(ctx, taskIns)
 	if err != nil {
 		return nil, fmt.Errorf("%w: 下发探测任务失败: %v", ErrUnverifiable, err)
 	}

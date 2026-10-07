@@ -28,12 +28,25 @@ type p1AgentStub struct {
 	cancelErr  error
 	cancels    int
 	lastCancel *agent.CancelTaskRequest
+	// echoRunTask=true 时按"下发成功"返回入参任务 ✓（模拟真实 agent.Service 的下发 ✓，
+	// 供"探测任务不泄漏占槽"这类**成功路径**用例使用 ✓）。
+	echoRunTask bool
 }
 
 func (s *p1AgentStub) Name() string { return agent.APP_NAME }
 
-func (s *p1AgentStub) RunTask(context.Context, *task.Task) (*task.Task, error) {
-	return nil, s.runErr
+func (s *p1AgentStub) RunTask(_ context.Context, in *task.Task) (*task.Task, error) {
+	if s.runErr != nil {
+		return nil, s.runErr
+	}
+	if s.echoRunTask {
+		// 与真实 `dispatchToAgent` 对齐 ✓：下发即**标记已调度**（写 scheduled_agent + 起确认 TTL ✓），
+		// 否则任务没有 `scheduled_agent` ⇒ 结果回来时 `releaseOccupancy` 找不到 agent 而不还槽 ✗
+		//（这是真实链路里由 agent 服务完成的一步 ✓，桩不能省 ✗）。
+		in.MarkScheduled(in.ScheduleAgent)
+		return in, nil
+	}
+	return nil, nil
 }
 func (s *p1AgentStub) CancelTask(_ context.Context, in *agent.CancelTaskRequest) error {
 	s.cancels++
@@ -100,6 +113,7 @@ func p1UseAgent(t *testing.T, runErr error) *p1AgentStub {
 	p1Agent.cancelErr = nil
 	p1Agent.cancels = 0
 	p1Agent.lastCancel = nil
+	p1Agent.echoRunTask = false
 	return p1Agent
 }
 

@@ -197,10 +197,6 @@ func (c *Client) completeTaskRun(requestID string, req *task.Task) {
 			ExitCode: 1,
 			Error:    err.Error(),
 			Success:  false,
-			Metadata: &script.CommandMetadata{
-				RefTask: req.Id,
-				Tags:    map[string]string{"task_id": req.Id},
-			},
 		}
 	} else if result != nil && err != nil {
 		if !result.Deferred && !result.ManualGate && !result.Skipped {
@@ -218,19 +214,11 @@ func (c *Client) completeTaskRun(requestID string, req *task.Task) {
 				Int("exit_code", result.ExitCode).
 				Msg("非 0 退出但属平台保留语义，按 result 标志上报")
 		}
-		if result.Metadata == nil {
-			result.Metadata = &script.CommandMetadata{}
-		}
-		if result.Metadata.Tags == nil {
-			result.Metadata.Tags = map[string]string{}
-		}
-		if result.Metadata.GetTagValue("task_id") == "" {
-			result.Metadata.Tags["task_id"] = req.Id
-		}
-		if strings.TrimSpace(result.Metadata.RefTask) == "" {
-			result.Metadata.RefTask = req.Id
-		}
 	}
+
+	// 收口（唯一一处）：结果必须能关联回任务，否则平台会丢弃结果、任务永挂起 ✗
+	//（probe 等**手写结果**的 runner 曾在成功路径漏 task_id ⇒ 同步等待恒超时 ✗，见 ensureResultTaskID ✓）
+	ensureResultTaskID(result, req.Id)
 
 	out, sendErr := agent.NewTaskResultMessage(uuid.New(), result)
 	if sendErr != nil {

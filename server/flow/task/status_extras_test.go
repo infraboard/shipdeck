@@ -103,3 +103,40 @@ func TestResetForRerunKeepsFirstWaitingAt(t *testing.T) {
 		t.Fatal("clear should drop first_waiting_at")
 	}
 }
+
+// TestApplyReportedKeepsSchedulingFacts 回归：Agent 上报结果不得抹掉平台调度事实。
+// 真实代价（见 docs/OPEN_ITEMS.md · 占槽泄漏）：agent 上报的 TaskStatus 不含
+// ScheduledAgentId 等平台字段，整结构体覆盖曾把 ScheduledAgentId 抹成空 ⇒
+// releaseOccupancy 拿不到 agentID 直接 return ⇒ DecrRunning 永不执行 ⇒ 探测几次后
+// SCHEDULE_OCCUPANCY_FULL。
+func TestApplyReportedKeepsSchedulingFacts(t *testing.T) {
+	tk := NewTask(NewTaskSpec())
+	tk.InitEmbeddedFields()
+	tk.MarkScheduled("agent-a")
+	tk.ConfirmScheduled()
+	if tk.GetScheduledAgentId() != "agent-a" {
+		t.Fatalf("precondition: scheduled_agent_id=%q", tk.GetScheduledAgentId())
+	}
+
+	// Agent 侧上报：只有业务字段，没有平台调度字段
+	reported := *NewTaskStatus()
+	reported.Status = STATUS_SUCCESS
+	reported.StatusExtras = map[string]string{"exit": "0"}
+	tk.ApplyReportedTaskStatus(reported)
+
+	if got := tk.GetScheduledAgentId(); got != "agent-a" {
+		t.Fatalf("scheduled_agent_id wiped by agent report: %q", got)
+	}
+	if got := tk.ScheduledConfirmTTL; got <= 0 {
+		t.Fatalf("scheduled_confirm_ttl wiped: %d", got)
+	}
+	if !tk.IsScheduleConfirmed() {
+		t.Fatal("scheduled_confirmed wiped by agent report")
+	}
+	if tk.ScheduledAt == nil {
+		t.Fatal("scheduled_at wiped by agent report")
+	}
+	if tk.StatusExtras["exit"] != "0" {
+		t.Fatal("agent extras lost")
+	}
+}
