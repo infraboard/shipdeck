@@ -9,8 +9,6 @@ import (
 
 func trim(s string) string { return strings.TrimSpace(s) }
 
-func normalizeEnum(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
-
 // ValidateAPISIXBackendRef 要求非空 host:port（可逗号分隔），禁止 URL。
 func ValidateAPISIXBackendRef(ref string) error {
 	ref = strings.TrimSpace(ref)
@@ -118,7 +116,8 @@ func ValidSlotRoleForShape(shape RELEASE_SHAPE, role SLOT_ROLE) bool {
 	case SHAPE_BLUE_GREEN:
 		return role == SLOT_BLUE || role == SLOT_GREEN
 	case SHAPE_MULTI_SLOT:
-		return isMultiSlotRole(role)
+		// 语义化：金丝雀用 stable/canary；灰度滚动用 slot_a/slot_b 这类对等槽。
+		return isMultiSlotRole(role) || role == SLOT_STABLE || role == SLOT_CANARY
 	case SHAPE_PRE_RELEASE:
 		return role == SLOT_PRE_RELEASE
 	case SHAPE_GRAY:
@@ -170,17 +169,53 @@ func ValidateReleaseProfile(spec *CreateDeployUnitSpec) error {
 		spec.IntendedSessionType = "gray"
 	}
 	if spec.ReleaseShape == SHAPE_MULTI_SLOT {
-		switch strings.ToLower(strings.TrimSpace(spec.IntendedSessionType)) {
-		case "canary":
-			spec.IntendedSessionType = "canary"
-		case "gray":
-			return exception.NewBadRequest("multi_slot 请用 intended_session_type=canary；灰度档案请用 release_shape=gray（勿把 gray 写成金丝雀）")
-		default:
-			return exception.NewBadRequest("intended_session_type must be canary for multi_slot")
+		if err := normalizeMultiSlotIntent(spec); err != nil {
+			return err
 		}
 	}
 	if err := ValidateExposureForShape(spec.ReleaseShape, spec.Exposure); err != nil {
 		return err
+	}
+	return nil
+}
+
+// normalizeMultiSlotIntent 归一 multi_slot 的正式方式，并校验槽位角色与之匹配（语义化、无歧义）。
+//
+// 规则：
+//   - 已声明 canary（金丝雀）/ slot_rollout（灰度滚动）：原样保留；
+//   - 空：按槽位角色反推（stable/canary ⇒ 金丝雀；否则默认灰度滚动）；
+//   - gray：明确拒绝 —— 这是**阶段**「灰度白名单验证」，不是正式方式，须用 release_shape=gray；
+//   - 其它：报错。
+func normalizeMultiSlotIntent(spec *CreateDeployUnitSpec) error {
+	switch normalizeEnum(spec.IntendedSessionType) {
+	case "canary", "slot_rollout":
+		spec.IntendedSessionType = normalizeEnum(spec.IntendedSessionType)
+	case "":
+		if IsMultiSlotCanaryRoles(spec.SlotRole) {
+			spec.IntendedSessionType = "canary"
+		} else {
+			spec.IntendedSessionType = "slot_rollout"
+		}
+	case "gray":
+		return exception.NewBadRequest(
+			"intended_session_type=gray 是发布**阶段**的「灰度白名单验证」，不是正式方式。" +
+				"multi_slot 的正式方式请选 slot_rollout（灰度滚动，A/B 对等双槽）或 canary（金丝雀，主版本池 + 验证槽）；" +
+				"阶段灰度白名单验证请用 release_shape=gray")
+	default:
+		return exception.NewBadRequest("multi_slot 的 intended_session_type 只支持 slot_rollout（灰度滚动）或 canary（金丝雀）")
+	}
+
+	switch spec.IntendedSessionType {
+	case "canary":
+		if !IsMultiSlotCanaryRoles(spec.SlotRole) {
+			return exception.NewBadRequest(
+				"金丝雀 multi_slot 的槽位角色须为 stable（主版本池）或 canary（金丝雀验证槽），当前 slot_role=%s", spec.SlotRole)
+		}
+	default: // slot_rollout
+		if !isMultiSlotRole(spec.SlotRole) {
+			return exception.NewBadRequest(
+				"灰度滚动 multi_slot 的槽位角色须为 slot_a/slot_b 这类对等槽，当前 slot_role=%s", spec.SlotRole)
+		}
 	}
 	return nil
 }

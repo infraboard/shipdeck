@@ -125,7 +125,7 @@ func (i *ApplicationReleaseServiceImpl) InitStagePreRelease(ctx context.Context,
 		}
 		serving := deployunit.PickServingUnit(units)
 		if serving == nil {
-			servingItem.Error = "没有正式槽。请先到部署单元向导建正式槽，再初始化预发和灰度"
+			servingItem.Error = "没有正式槽。请先到部署单元向导建正式槽，再初始化预发和灰度白名单验证槽"
 			appendItem(servingItem)
 			continue
 		}

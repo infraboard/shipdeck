@@ -66,6 +66,8 @@ func (i *ReleaseSessionServiceImpl) RollbackReleaseSession(
 	}
 
 	operator := strings.TrimSpace(in.Operator)
+	// 回滚也是"关闭"的一种 ⇒ 同样把验证类资源收干净（幂等：办结时已回收过就是 no-op）。
+	i.reclaimSessionResources(ctx, sess, operator, "rollback")
 	if err := i.runPostCompleteRollback(ctx, sess, operator); err != nil {
 		sess.Status = releasesession.SESSION_STATUS_ROLLBACK_FAILED
 		sess.Message = err.Error()
@@ -113,6 +115,7 @@ func (i *ReleaseSessionServiceImpl) runPostCompleteRollback(
 	needsTraffic := needsAbortTrafficRestore(sess) ||
 		sess.SessionType == releasesession.SESSION_CANARY ||
 		sess.SessionType == releasesession.SESSION_BLUE_GREEN ||
+		sess.SessionType == releasesession.SESSION_SLOT_ROLLOUT ||
 		sess.SessionType == releasesession.SESSION_GRAY
 	if needsTraffic {
 		if err := i.restoreServingOnAbort(ctx, sess, operator, "rollback"); err != nil {
@@ -607,6 +610,7 @@ func (i *ReleaseSessionServiceImpl) applyRollbackGate(ctx context.Context, sess 
 		trafficOnlyOK := needsAbortTrafficRestore(sess) ||
 			sess.SessionType == releasesession.SESSION_CANARY ||
 			sess.SessionType == releasesession.SESSION_BLUE_GREEN ||
+			sess.SessionType == releasesession.SESSION_SLOT_ROLLOUT ||
 			sess.SessionType == releasesession.SESSION_GRAY
 		if !trafficOnlyOK {
 			sess.RollbackBlockReason = "本场未记录开场基线，请用发版单回上一版或单元页"

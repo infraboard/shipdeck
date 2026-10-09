@@ -145,7 +145,7 @@ func EvaluateGrayLink(in GrayLinkInput) []GrayLinkFinding {
 				if strings.TrimSpace(r.MatchTag) != tag {
 					out = append(out, GrayLinkFinding{
 						Issue: GRAY_ISSUE_TAG_MISMATCH, Service: svc, Fatal: true,
-						Detail: fmt.Sprintf("灰度路由 %s 匹配的标记是 %q，不是发版单统一标记 %q", r.Id, r.MatchTag, tag),
+						Detail: fmt.Sprintf("灰度白名单路由 %s 匹配的标记是 %q，不是发版单统一标记 %q", r.Id, r.MatchTag, tag),
 					})
 				}
 				continue
@@ -162,7 +162,7 @@ func EvaluateGrayLink(in GrayLinkInput) []GrayLinkFinding {
 		if grayRoutes == 0 {
 			out = append(out, GrayLinkFinding{
 				Issue: GRAY_ISSUE_MISSING_GRAY_ROUTE, Service: svc, Fatal: true,
-				Detail: fmt.Sprintf("服务 %s 没有灰度路由：即使命中白名单也无处分流", svc),
+				Detail: fmt.Sprintf("服务 %s 没有灰度白名单路由：即使命中白名单也无处分流", svc),
 			})
 		}
 	}
@@ -172,7 +172,7 @@ func EvaluateGrayLink(in GrayLinkInput) []GrayLinkFinding {
 		if r.IsGray && !r.ManagedByMdeploy {
 			out = append(out, GrayLinkFinding{
 				Issue: GRAY_ISSUE_MISSING_MANAGED_LABELS, Service: strings.TrimSpace(r.Service), Fatal: true,
-				Detail: fmt.Sprintf("灰度路由 %s 缺少平台托管标签：平台会判定它「不属于 mdeploy」而拒绝使用（这条资源不是平台建的）", r.Id),
+				Detail: fmt.Sprintf("灰度白名单路由 %s 缺少平台托管标签：平台会判定它「不属于 mdeploy」而拒绝使用（这条资源不是平台建的）", r.Id),
 			})
 		}
 	}
@@ -192,7 +192,7 @@ func EvaluateGrayLink(in GrayLinkInput) []GrayLinkFinding {
 		}
 		detail := fmt.Sprintf("灰度槽「%s」对网关不可达（Service 类型 %s）", strings.TrimSpace(slot.Service), strings.TrimSpace(slot.Kind))
 		if in.GatewayOutsideCluster {
-			detail += "：网关在集群外，ClusterIP 不可达 ⇒ 平台建不出灰度上游与 `-gray` 路由，灰度测试必然 502"
+			detail += "：网关在集群外，ClusterIP 不可达 ⇒ 平台建不出灰度白名单上游与 `-gray` 路由，灰度白名单测试必然 502"
 		} else {
 			detail += "：请检查槽的暴露方式与网络策略"
 		}
@@ -232,7 +232,7 @@ func EvaluateGrayLink(in GrayLinkInput) []GrayLinkFinding {
 
 func expectedText(allowed bool) string {
 	if allowed {
-		return "本阶段属预期，不影响灰度自测结论"
+		return "本阶段属预期，不影响灰度白名单链路结论"
 	}
 	return "本阶段不允许，属故障"
 }

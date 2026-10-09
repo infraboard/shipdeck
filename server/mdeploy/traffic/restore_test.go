@@ -13,7 +13,7 @@ func TestPlanRestoreServing_CanaryPromoteZero(t *testing.T) {
 			CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{
 				LaneId:              "lane-api",
 				ReleaseShape:        deployunit.SHAPE_MULTI_SLOT,
-				SlotRole:            deployunit.SLOT_A,
+				SlotRole:            deployunit.SLOT_STABLE,
 				CapacityClass:       deployunit.CAPACITY_STANDARD,
 				IntendedSessionType: "canary",
 			},
@@ -22,15 +22,15 @@ func TestPlanRestoreServing_CanaryPromoteZero(t *testing.T) {
 			CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{
 				LaneId:              "lane-api",
 				ReleaseShape:        deployunit.SHAPE_MULTI_SLOT,
-				SlotRole:            deployunit.SLOT_B,
+				SlotRole:            deployunit.SLOT_CANARY,
 				CapacityClass:       deployunit.CAPACITY_STANDARD,
 				IntendedSessionType: "canary",
 			},
 		},
 	}
-	plan := traffic.PlanRestoreServing(units, deployunit.SLOT_B, false)
+	plan := traffic.PlanRestoreServing(units, deployunit.SLOT_CANARY, false)
 	if plan.Kind != traffic.RestorePromoteZero || plan.LaneId != "lane-api" {
-		t.Fatalf("canary must promote 0 even if baseline is slot_b: %+v", plan)
+		t.Fatalf("canary must promote 0 even if baseline is canary slot: %+v", plan)
 	}
 }
 

@@ -227,14 +227,21 @@ export function resolveReleaseSessionNextStep({ session, deployRows, operational
   })
   if (common) return rewritePhaseAdvance(common, session)
 
+  // 阶段推进被后端挡下（本环境其他服务还没做完 / 必选验证没齐）时，**不要再**渲染
+  // 本阶段那一步的引导 ✗ —— 用户已经做完了，再显示"灰度第 2 步：配置白名单/完成灰度"
+  // 只会让他反复点同一个按钮，并得出"灰度流程走不通"的结论 ✗（实测如此 ✓）。
+  // 这里改成如实说"在等谁、等几个" ✓，并给一个能自己确认进度的动作 ✓。
+  const blocked = resolveBlockedNextStep(session)
+  if (blocked) return blocked
+
   const phase = String(session.release_phase || '').trim().toLowerCase()
   const type = String(session.session_type || '').trim()
   if (phase === 'formal' && !isFormalMode(type)) {
     return {
       type: 'info',
-      title: '正式方式未开',
+      title: '待定正式方式',
       description:
-        '回到发版单，在这一服务行点「选择正式方式」。方式按部署单元档案写入，选定后不再改。多个服务可以在正式阶段走全链路。',
+        '发布方式是由部署单元档案在开会话时就定下的：能定型的话早已写入，不会走到这里。走到这里说明档案本身不明确（例如只声明了灰度白名单验证槽、未声明放量方式），需要在这一服务行点「选择正式方式」显式选一次。',
     }
   }
 
@@ -253,6 +260,9 @@ export function resolveReleaseSessionNextStep({ session, deployRows, operational
 
   if (phase === 'gray') return rewritePhaseAdvance(resolveGrayNextStep(ctx), session)
   if (resolvedType === 'canary') return rewritePhaseAdvance(resolveCanaryNextStep(ctx), session)
+  if (resolvedType === 'slot_rollout') {
+    return rewritePhaseAdvance(resolveSlotRolloutNextStep(ctx), session)
+  }
   if (resolvedType === 'blue_green') return rewritePhaseAdvance(resolveBlueGreenNextStep(ctx), session)
   if (resolvedType === 'sequential') return rewritePhaseAdvance(resolveSequentialNextStep(ctx), session)
   return rewritePhaseAdvance(resolveDirectNextStep(ctx), session)
@@ -263,10 +273,42 @@ function isFormalMode(type) {
   return value !== '' && value !== 'gray'
 }
 
+/**
+ * 阶段推进被挡（`progress.block_reason`）时的「下一步」。
+ *
+ * 灰度的完成定义是"候选已验证"，但**能不能进下一阶段**还要看本环境其他服务与必选验证
+ * 有没有齐（`phaseWaveReady`）。所以"点完完成灰度却还停在灰度"是**设计如此**，不是失败 ——
+ * 界面的责任是把这件事讲清楚：在等谁、等几个、自己能干什么。
+ *
+ * 真实踩到 ✓：会话实际卡在"等待其他服务完成灰度（0/7）"，但那条原因被灰度槽清理的例行
+ * 提示盖掉了 ⇒ 页面上只显示"灰度规则已删除"，用户反复点「完成灰度」并认为流程坏了 ✗。
+ */
+function resolveBlockedNextStep(session) {
+  const reason = String(session?.progress?.block_reason || '').trim()
+  if (!reason) return null
+  const phaseName = sessionPhaseName(session?.release_phase) || '当前阶段'
+  const nextName = sessionPhaseName(nextRequiredPhase(session))
+  const waitingOthers = reason.includes('等待')
+  return {
+    type: 'warning',
+    title: waitingOthers ? `${phaseName}已完成，等本环境其他服务` : `${phaseName}还不能进入下一步`,
+    description: waitingOthers
+      ? `${reason}。本场已完成${phaseName}，是**同一发版单的其他服务**还没结束这个阶段；` +
+        `${nextName ? `全体结束${phaseName}后平台会一起进入${nextName}，` : ''}` +
+        `本场不需要重复操作，也不要标「发布失败」。刷新或稍后回来即可看到进度。`
+      : `${reason}。请先处理上面的原因；本场不需要重复点「完成${phaseName}」。`,
+    primaryLabel: '刷新状态',
+    primaryAction: 'sync_live',
+    secondaryLabel: '查看部署单元',
+    secondaryAction: 'tab_units',
+  }
+}
+
 function sessionPhaseName(phase) {
   const key = String(phase || '').trim().toLowerCase()
   if (key === 'pre') return '预发'
-  if (key === 'gray') return '灰度'
+  // 「gray」是发布**阶段**：灰度白名单验证（与正式方式「灰度滚动」slot_rollout 区分）
+  if (key === 'gray') return '灰度白名单验证'
   if (key === 'formal') return '正式'
   return ''
 }
@@ -296,10 +338,10 @@ function rewritePhaseAdvance(guide, session) {
     if (String(session?.release_phase || '').toLowerCase() === 'gray' && next === 'formal') {
       // 灰度的出口：明确"本阶段结束"，并把**正式阶段**怎么发讲清楚
       // （这是"下一步会发什么"的提示，而不是本阶段的步骤）
-      out.title = '灰度完成，进入正式'
-      out.primaryLabel = '完成灰度'
+      out.title = '灰度白名单验证完成，进入正式'
+      out.primaryLabel = '完成灰度白名单验证'
       out.description =
-        '灰度的完成定义是「候选已验证」—— 本阶段到此结束，灰度不改全量流量。' +
+        '灰度白名单验证的完成定义是「候选已验证」—— 本阶段到此结束，不切主流量。' +
         '进入正式后按蓝绿方式发布（候选进空闲槽 → 切流 → 验证 → 全量 → 关闭旧槽，保留回滚窗口），具体步骤见「正式」阶段引导。'
     } else {
       out.description = `${currentName}结束后进入${nextName}。其他服务或这一步的必选验证没齐时，会话会停在${currentName}等待。`
@@ -471,8 +513,8 @@ function resolveCanaryNextStep(ctx) {
   const stable = findUnitByRoles(units, ['slot_a', 'stable'])
   const weight = Number(session.progress?.canary_weight ?? 0)
   const verified = Boolean(session.progress?.verified)
-  const canaryName = unitLabel(canary, 'slot_b（金丝雀）')
-  const stableName = unitLabel(stable, 'slot_a（主版本）')
+  const canaryName = unitLabel(canary, 'canary（金丝雀验证槽）')
+  const stableName = unitLabel(stable, 'stable（主版本池）')
 
   const canaryOnTarget =
     unitHasTarget(canary) || hasDeploySuccessOn(deploys, canary?.id)
@@ -505,7 +547,7 @@ function resolveCanaryNextStep(ctx) {
         {
           type: 'info',
           title: '金丝雀第 1 步：部署金丝雀槽',
-          description: '请打开部署单元，把本场目标版本部署到 slot_b（金丝雀）。主版本槽先不动。',
+          description: '请打开部署单元，把本场目标版本部署到 canary（金丝雀验证槽）。主版本池槽先不动。',
           primaryLabel: '查看部署单元',
           primaryAction: 'tab_units',
         },
@@ -639,6 +681,160 @@ function resolveCanaryNextStep(ctx) {
       },
       CANARY_STEPS,
       weight > 0 ? (stableOnTarget ? 3 : 2) : stableOnTarget ? 4 : 1,
+    ),
+  )
+}
+
+/**
+ * 灰度（A/B 双槽交替，slot_rollout）的步骤。
+ *
+ * 与金丝雀的区别：金丝雀先把**少部分**流量打给新槽抽检，再升主槽、权重回 0；
+ * 灰度是另一槽先起**完整新版本**并验活，人控权重 0%→100%，旧槽随后缩到 0 退场。
+ *
+ * 与蓝绿分批的区别：蓝绿人控副本 +N/-N，权重跟就绪自动走；灰度人控权重百分比，
+ * 副本一次起满，旧槽是「缩到 0 退场」而不是「-N 分批」。
+ */
+const SLOT_ROLLOUT_STEPS = ['新槽部署完整版本', '权重放量到 100%', '旧槽缩到 0', '确认验证', '发布成功']
+
+function resolveSlotRolloutNextStep(ctx) {
+  const { session, actions, deploys, hasSessionSuccess, extras } = ctx
+  const units = extras.laneUnits || []
+  const verified = Boolean(session.progress?.verified)
+  const activeRole = String(session.progress?.active_slot_role || '').trim()
+  const baselinePrimary = String(session.progress?.baseline_primary_slot_role || '').trim()
+  const weight = Number(session.progress?.canary_weight ?? 0)
+  const { primary, opposite } = pickBlueGreenSides(units, baselinePrimary, activeRole)
+  // 开场主侧 = 旧版本槽；对侧 = 新版本槽。
+  const oldName = unitLabel(primary, '旧版本槽')
+  const newName = unitLabel(opposite, '新版本槽')
+
+  const newOnTarget = unitHasTarget(opposite) || hasDeploySuccessOn(deploys, opposite?.id)
+  const oldReadyN = Number(primary?.ready_replicas)
+  const oldReady = Number.isFinite(oldReadyN) ? oldReadyN : 0
+  const oldDesiredN = Number(primary?.desired_replicas)
+  const oldDesired = Number.isFinite(oldDesiredN) ? oldDesiredN : 0
+  const oldRetired = oldReady <= 0 && oldDesired <= 0
+
+  // 1) 新槽还没起本场完整版本：先 deploy.roll
+  if (actions.includes('deploy.roll') && opposite && !newOnTarget) {
+    return withExitOptions(
+      withSteps(
+        {
+          type: 'info',
+          title: '灰度第 1 步：新槽部署完整版本',
+          description: `先把本场目标版本完整部署到「${newName}」并扩容到目标副本。旧版本槽「${oldName}」继续承全部流量，此时权重仍是 0%。`,
+          primaryLabel: '部署新槽',
+          primaryAction: 'redeploy_unit',
+          unitId: opposite.id,
+          secondaryLabel: '查看部署单元',
+          secondaryAction: 'tab_units',
+        },
+        SLOT_ROLLOUT_STEPS,
+        0,
+      ),
+      { includeCancel: true },
+    )
+  }
+
+  if (actions.includes('deploy.roll') && !opposite && !hasSessionSuccess) {
+    return withExitOptions(
+      withSteps(
+        {
+          type: 'info',
+          title: '灰度第 1 步：新槽部署完整版本',
+          description: '请打开部署单元，把本场目标版本完整部署到空闲槽（对内另一个槽）。旧槽先不动，权重保持 0%。',
+          primaryLabel: '查看部署单元',
+          primaryAction: 'tab_units',
+        },
+        SLOT_ROLLOUT_STEPS,
+        0,
+      ),
+      { includeCancel: true },
+    )
+  }
+
+  // 2) 新槽已就绪、权重未到 100%：逐步放量
+  if (weight < 100 && actions.includes('promote_weight')) {
+    return withExitOptions(
+      withSteps(
+        {
+          type: 'info',
+          title: '灰度第 2 步：权重放量到 100%',
+          description: `「${newName}」已就绪。按 0%→25%→50%→100% 逐级把权重放给新槽，每步观察错误率与延迟。当前新槽权重 ${weight}%。`,
+          primaryLabel: '继续放量',
+          primaryAction: 'promote_weight',
+          secondaryLabel: '查看部署单元',
+          secondaryAction: 'tab_units',
+        },
+        SLOT_ROLLOUT_STEPS,
+        1,
+      ),
+    )
+  }
+
+  // 3) 权重已 100%，旧槽还没退场：缩到 0
+  const canScale = actions.includes('deploy.scale') || actions.includes('deploy.roll')
+  if (weight >= 100 && primary && !oldRetired && canScale) {
+    return withExitOptions(
+      withSteps(
+        {
+          type: 'info',
+          title: '灰度第 3 步：旧槽缩到 0',
+          description: `新槽「${newName}」已承接全量（100%）。把旧版本槽「${oldName}」副本缩到 0 退场；只改副本、不换镜像。`,
+          primaryLabel: '缩旧槽到 0',
+          primaryAction: 'redeploy_unit',
+          unitId: primary.id,
+          blueGreenBatch: 'shrink_primary',
+          secondaryLabel: '查看部署单元',
+          secondaryAction: 'tab_units',
+        },
+        SLOT_ROLLOUT_STEPS,
+        2,
+      ),
+    )
+  }
+
+  // 4) 新旧切换完成：确认验证
+  if (actions.includes('ack_verify') && !verified && weight >= 100) {
+    return withExitOptions(
+      withSteps(
+        {
+          type: 'info',
+          title: '灰度第 4 步：确认验证',
+          description: `旧槽已缩到 0，流量已全部由「${newName}」承接。确认运行正常后点「确认验证」，再标发布成功。`,
+          primaryLabel: '确认验证',
+          primaryAction: 'ack_verify',
+          secondaryLabel: '查看部署记录',
+          secondaryAction: 'tab_deploys',
+        },
+        SLOT_ROLLOUT_STEPS,
+        3,
+      ),
+    )
+  }
+
+  if (verified && weight >= 100) {
+    return completeGuide(session, {
+      steps: SLOT_ROLLOUT_STEPS,
+      currentStep: 4,
+      title: '灰度第 5 步：发布成功',
+      description: fromReleaseSession(session)
+        ? '新版本已承接全量、旧槽已退场。可以把本场标为发布成功并结束；结束后回发版单继续。'
+        : '新版本已承接全量、旧槽已退场。可以把本场标为发布成功并结束。',
+    })
+  }
+
+  return withExitOptions(
+    withSteps(
+      {
+        type: 'info',
+        title: '灰度（A/B 双槽）进行中',
+        description: `节奏：新槽「${newName}」起完整版本 → 权重 0%→100% → 旧槽「${oldName}」缩到 0 → 确认验证。当前新槽权重 ${weight}%。`,
+        primaryLabel: '查看部署单元',
+        primaryAction: 'tab_units',
+      },
+      SLOT_ROLLOUT_STEPS,
+      weight >= 100 ? 2 : newOnTarget ? 1 : 0,
     ),
   )
 }
@@ -897,7 +1093,7 @@ function resolveBlueGreenNextStep(ctx) {
 //
 // 真实缺陷：这里曾混入「部署主版本 / 切流量观察 / 主版本完成 / 发布成功」，
 // 于是灰度阶段的引导里出现了正式阶段的操作，用户直接在界面上指出。
-const GRAY_STEPS_TRACK = ['部署灰度候选', '配置白名单', '确认验证', '灰度完成']
+const GRAY_STEPS_TRACK = ['部署灰度候选', '配置白名单', '确认验证', '灰度白名单验证完成']
 
 function resolveGrayNextStep(ctx) {
   const { session, actions, deploys, hasSessionSuccess, extras } = ctx
@@ -927,7 +1123,7 @@ function resolveGrayNextStep(ctx) {
           type: 'info',
           title: '灰度第 1 步：部署候选槽',
           description: `先把本场目标版本部署到「${grayName}」（会话自动创建的临时槽）。标准 A/B 槽先不动；部署后再配白名单。`,
-          primaryLabel: '部署灰度槽',
+          primaryLabel: '部署灰度白名单验证槽',
           primaryAction: 'redeploy_unit',
           unitId: gray.id,
           secondaryLabel: '查看部署单元',
@@ -947,7 +1143,7 @@ function resolveGrayNextStep(ctx) {
           type: 'info',
           title: '灰度第 1 步：部署候选槽',
           description:
-            '请打开部署单元，把本场目标版本部署到临时灰度槽；若尚未出现灰度槽，可刷新页面后重试。',
+            '请打开部署单元，把本场目标版本部署到临时灰度白名单验证槽；若尚未出现灰度白名单验证槽，可刷新页面后重试。',
           primaryLabel: '查看部署单元',
           primaryAction: 'tab_units',
         },
@@ -968,9 +1164,9 @@ function resolveGrayNextStep(ctx) {
     return completeGuide(session, {
       steps,
       currentStep: 3,
-      title: '灰度完成，进入正式',
+      title: '灰度白名单验证完成，进入正式',
       description:
-        '灰度的完成定义是「候选已验证」—— 本阶段到此结束，灰度不改全量流量。' +
+        '灰度白名单验证的完成定义是「候选已验证」—— 本阶段到此结束，不切主流量。' +
         '正式发布按蓝绿（候选进空闲槽 → 切流 → 验证 → 全量 → 关闭旧槽，保留回滚窗口）在「正式」阶段进行，具体步骤见该阶段引导。',
     })
   }
@@ -1038,9 +1234,9 @@ function resolveGrayNextStep(ctx) {
     withSteps(
       {
         type: 'info',
-        title: '灰度阶段进行中',
+        title: '灰度白名单验证阶段进行中',
         description:
-          '本阶段步骤：部署灰度候选 → 白名单 → 确认验证 → 灰度完成。' +
+          '本阶段步骤：部署灰度候选 → 白名单 → 确认验证 → 灰度白名单验证完成。' +
           '灰度只验证候选、不改全量流量；正式发布（蓝绿）在「正式」阶段进行。',
         primaryLabel: '查看部署单元',
         primaryAction: 'tab_units',

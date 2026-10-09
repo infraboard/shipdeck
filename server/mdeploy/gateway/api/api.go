@@ -107,6 +107,17 @@ func (h *GatewayRestfulApiHandler) Init() error {
 		Writes(GatewayBindingSet{}).
 		Returns(200, "OK", GatewayBindingSet{}))
 
+	ws.Route(ws.GET("/{id}/usage").To(h.DescribeGatewayUsage).
+		Doc("网关引用态势（退役 / 删除前先查引用）").
+		Notes("只读。返回显式引用 + 隐式依赖该网关的部署单元明细，以及是否可安全删除（引用数为 0）与不可删除的原因。删除接口用的就是同一判据。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployGatewayRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("id", "网关 Id")).
+		Writes(gateway.GatewayUsage{}).
+		Returns(200, "OK", gateway.GatewayUsage{}))
+
 	ws.Route(ws.GET("/{id}/metrics").To(h.GetMetrics).
 		Doc("网关指标（Prometheus QPS / APISIX scrape 累计）").
 		Notes("网关指标（Prometheus QPS / APISIX scrape 累计）。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").
@@ -117,6 +128,31 @@ func (h *GatewayRestfulApiHandler) Init() error {
 		Param(restful.PathParameter("id", "网关 Id")).
 		Writes(gateway.GatewayMetrics{}).
 		Returns(200, "OK", gateway.GatewayMetrics{}))
+
+	ws.Route(ws.POST("/{id}/reconcile").To(h.ReconcileDataPlane).
+		Doc("数据面对账（按账本重渲染正式 / 预发路由与上游）").
+		Notes("幂等、非破坏：保留已调好的节点权重，只把数据面拉到与账本一致（增删差异节点、补建缺失的上游/路由）。"+
+			"不改权重 / 准入 / 灰度；逐条泳道独立，一条失败不阻断其它。用于「账本已收敛、数据面未跟上」的收敛场景。"+
+			"需鉴权并具备网关管理权限。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployGatewayManage)).
+		Param(restful.PathParameter("id", "网关 Id")).
+		Reads(gateway.DataPlaneReconcileRequest{}).
+		Writes(gateway.DataPlaneReconcileResult{}).
+		Returns(200, "OK", gateway.DataPlaneReconcileResult{}))
+
+	ws.Route(ws.POST("/{id}/prune").To(h.PruneOrphans).
+		Doc("清理真孤儿路由 / 上游").
+		Notes("只删「纳管 + 账本左连不上 + 不在账本可推出的在用路由集合里」的对象；带 mdeploy 纳管标记是前提。"+
+			"dry_run 缺省 true（只出清单），必须显式传 false 才真删。需鉴权并具备网关管理权限。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployGatewayManage)).
+		Param(restful.PathParameter("id", "网关 Id")).
+		Reads(gateway.PruneOrphansRequest{}).
+		Writes(gateway.PruneOrphansResult{}).
+		Returns(200, "OK", gateway.PruneOrphansResult{}))
 
 	ws.Route(ws.POST("/{id}/probe").To(h.ProbeGatewayByID).
 		Doc("探测已登记网关").

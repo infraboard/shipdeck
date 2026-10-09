@@ -141,6 +141,12 @@ func TestPublishReady(t *testing.T) {
 	if err := FormalPublishReady("gray", 0, "slot_b"); err != nil {
 		t.Fatal(err)
 	}
+	if err := FormalPublishReady("slot_rollout", 40, ""); err == nil {
+		t.Fatal("slot_rollout must reach 100% before finishing")
+	}
+	if err := FormalPublishReady("slot_rollout", 100, ""); err != nil {
+		t.Fatal(err)
+	}
 	if err := GrayPublishReady(false); err == nil {
 		t.Fatal("gray needs the whitelist")
 	}

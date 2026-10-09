@@ -33,7 +33,9 @@ func ContinueAfterPhase(phases []string, current string) string {
 	}
 }
 
-// RejectStandaloneGray 灰度只作为会话阶段出现，不能当成一种发布方式单独新建。
+// RejectStandaloneGray 「灰度白名单验证」（SESSION_GRAY）是发版策略打开的会话**阶段**，不能当成发布方式单独新建。
+//
+// 注意与 SESSION_SLOT_ROLLOUT（发布方式「灰度滚动」= A/B 对等双槽交叉放量）区分：后者可以单独新建。
 func RejectStandaloneGray(sessionType SESSION_TYPE, releasePhase string) error {
 	if sessionType != SESSION_GRAY {
 		return nil
@@ -41,7 +43,7 @@ func RejectStandaloneGray(sessionType SESSION_TYPE, releasePhase string) error {
 	if strings.EqualFold(strings.TrimSpace(releasePhase), "gray") {
 		return nil
 	}
-	return exception.NewBadRequest("灰度是会话阶段，不能单独新建。请在发版单里按策略走灰度阶段")
+	return exception.NewBadRequest("「灰度白名单验证」是发版策略里的会话阶段，不能单独新建。要 A/B 对等双槽交叉放量请在发布方式里选「灰度滚动」")
 }
 
 // PreSlotReady 预发结束线：本场已有成功部署，或预发槽上已经是本场制品。
@@ -75,6 +77,19 @@ func FormalModeChosen(formalType string) bool {
 		return true
 	}
 }
+
+// 会话提示文案集中定义：写入（applyNextPhase）与读时自愈（补正式方式）各写一份字符串会漂移 ✗。
+const (
+	// MessageFormalModeUnset 进入正式却还没定正式方式。档案能定型时不会再出现（会被自愈改写）。
+	MessageFormalModeUnset = "已进入正式。正式方式还未选择"
+	// MessageFormalModeChosen 正式方式已定。
+	MessageFormalModeChosen = "已选择正式方式"
+	// MessageEnteredFormal 正常进入正式。
+	MessageEnteredFormal = "已进入正式"
+	// PhaseHintVerified 确认验证后的阶段提示：确认验证动作与「灰度已切流直接办结」共用一份文案 ✓
+	// （各写一份字符串必然漂移 ✗——办结行的提示会与其它已办结会话显示不一致）。
+	PhaseHintVerified = "验证已通过"
+)
 
 // PhaseSessionType 阶段对应的执行类型。正式阶段用开执行时记下的正式方式。
 func PhaseSessionType(phase, formalType string) SESSION_TYPE {

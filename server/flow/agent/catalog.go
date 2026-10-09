@@ -39,6 +39,7 @@ func DefaultAgentCatalog() *AgentCatalog {
 			catalog.Opt(CodeAgentDraining, "Agent 排空中", catalog.Desc("Select 跳过 draining 会话")),
 			catalog.Opt(CodeGWDraining, "Gateway 排空中", catalog.Desc("拒新注册；已有连接仍可写出")),
 			catalog.Opt(CodeConfirmTimeout, "确认超时", catalog.Desc("已下发未 Confirm 且未 Dump 附着；禁止改派")),
+			catalog.Opt(CodeTaskExecTimeout, "执行超时兜底回收", catalog.Desc("已确认占槽超过该任务 timeout_second 仍未回写终态；按 start_at/scheduled_at 兜底回收释放槽位")),
 			catalog.Opt(CodeAgentOfflineActive, "Agent 离线回收", catalog.Desc("running 且 grace 内未重连")),
 			catalog.Opt(CodeAgentExecLost, "执行已丢失", catalog.Desc("已重连但 Dump 不含该 task，立刻回收")),
 			catalog.Opt(CodeAgentDeleted, "档案已删除", catalog.Desc("名下占槽立刻回收，不可再附着")),

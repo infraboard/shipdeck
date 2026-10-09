@@ -35,7 +35,7 @@ func NormalizeReleasePhases(raw []string, hotfix bool) ([]string, error) {
 		case RELEASE_PHASE_PRE, RELEASE_PHASE_GRAY, RELEASE_PHASE_FORMAL:
 			seen[key] = struct{}{}
 		default:
-			return nil, exception.NewBadRequest("发布阶段只能是预发、灰度或正式")
+			return nil, exception.NewBadRequest("发布阶段只能是预发、灰度白名单验证或正式")
 		}
 	}
 	out := make([]string, 0, 3)
@@ -236,7 +236,7 @@ func ClosedReleaseRemediationError(status RELEASE_STATUS) error {
 }
 
 // FormalPublishReady 正式阶段的办结线：直发即可；金丝雀要求权重已收回主槽（0%）；
-// 蓝绿和灰度档案要已经切到主流量槽。
+// 蓝绿和灰度档案要已经切到主流量槽；灰度（A/B 双槽，slot_rollout）要求新槽已放量到 100%。
 // 灰度阶段的办结不走这里，只看白名单。灰度会话出现在正式阶段时，办结线是主流量已切走。
 //
 // 金丝雀说明：行业常见是「少部分流量验证 → 升主版本槽 → 权重调回 0%」。
@@ -253,6 +253,15 @@ func FormalPublishReady(sessionType string, weight int, activeSlot string) error
 	case "blue_green", "gray":
 		if strings.TrimSpace(activeSlot) == "" {
 			return exception.NewBadRequest("正式阶段主流量槽未就绪。蓝绿请先把主侧缩到 0（副本驱动权重会切到对侧），或纠偏切流后再办结")
+		}
+	case "slot_rollout":
+		// 灰度滚动（A/B 对等双槽交替）：另一槽上完整新版本，权重 0% → 100% 后收掉旧槽。
+		// 办结线是新版本槽已吃满流量（权重 100%）。
+		if weight < 100 {
+			return exception.NewBadRequest(
+				"灰度滚动还在放量（候选槽当前权重 %d%%）。请先把候选槽权重放到 100%%（旧槽随后缩到 0），再发布成功",
+				weight,
+			)
 		}
 	}
 	return nil
@@ -427,7 +436,7 @@ func PhaseLabel(phase string) string {
 	case RELEASE_PHASE_PRE:
 		return "预发"
 	case RELEASE_PHASE_GRAY:
-		return "灰度"
+		return "灰度白名单验证"
 	default:
 		return "正式"
 	}

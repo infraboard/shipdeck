@@ -52,10 +52,10 @@
     <div class="form-grid release-profile-readonly">
       <a-form-item
         label="容量类型"
-        tooltip="标准集群承接主流量；验证集群用于预发/灰度，不接生产主流量。"
+        tooltip="标准集群承接主流量；验证集群用于预发/灰度白名单验证，不接生产主流量。"
       >
         <a-input :model-value="capacityClassLabel" disabled />
-        <template #extra>{{ capacityClassHint || '标准集群承接主流量；验证集群用于预发/灰度，不接主流量。' }}</template>
+        <template #extra>{{ capacityClassHint || '标准集群承接主流量；验证集群用于预发/灰度白名单验证，不接主流量。' }}</template>
       </a-form-item>
       <a-form-item
         label="发布形态"

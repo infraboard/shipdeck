@@ -26,11 +26,15 @@ func (i *DeployUnitServiceImpl) SetDesiredReplicas(ctx context.Context, in *depl
 	}
 	prev := ins.DesiredReplicas
 	deployunit.ApplyDesiredReplicasToSpec(ins, in.Replicas)
-	if ins.ReadyReplicas != in.Replicas {
-		ins.Phase = deployunit.PHASE_DEPLOYING
+	// 相位由纯函数决定 ✓（缩到 0 ⇒ 已停止 ✓；见 `ScaleNextPhase` ✓）。
+	next := deployunit.ScaleNextPhase(ins.Phase, ins.ReadyReplicas, in.Replicas)
+	switch {
+	case next == deployunit.PHASE_DEPLOYING:
+		ins.Phase = next
 		ins.PhaseMessage = deployunit.ScalePhaseMessage(in.Replicas)
-	} else if ins.Phase == deployunit.PHASE_STOPPED {
-		ins.Phase = deployunit.PHASE_RUNNING
+	case next != ins.Phase:
+		ins.Phase = next
+		// 换相位时清掉上一次的调整说明 ✓（否则会留着"正在调整副本至 0"✗）。
 		ins.PhaseMessage = ""
 	}
 	now := time.Now()

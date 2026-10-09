@@ -40,8 +40,58 @@ func TestPauseEnvBlocksUntilExpiry(t *testing.T) {
 	}
 }
 
-func TestWaitIndexFIFO(t *testing.T) {
+// TestParseWaitKeyAllowsEmptyEnv 钉死 F2 的键解析 ✓：集群 agent 无环境归属 ✓，
+// 其排队键 `agent:wait:<ns>:` 的 env 段**必须允许为空** ✓。
+// 旧实现把空 env 当非法键 ✗ ⇒ `ListWaitQueues` 看不见这类队列 ✗ ⇒ 看门狗永远唤不醒它们 ✗（A37 ✓）。
+func TestParseWaitKeyAllowsEmptyEnv(t *testing.T) {
+	cases := []struct {
+		key     string
+		ns, env string
+		ok      bool
+	}{
+		{"agent:wait:system:", "system", "", true},
+		{"agent:wait:ns:dev", "ns", "dev", true},
+		{"agent:wait:default:prod", "default", "prod", true},
+		{"agent:wait::dev", "", "", false},
+		{"agent:wait:", "", "", false},
+		{"agent:wait:ns", "", "", false},
+		{"agent:session:x", "", "", false},
+	}
+	for _, tc := range cases {
+		ns, env, ok := parseWaitKey(tc.key)
+		if ok != tc.ok || ns != tc.ns || env != tc.env {
+			t.Fatalf("%s: got (%q,%q,%v) want (%q,%q,%v)", tc.key, ns, env, ok, tc.ns, tc.env, tc.ok)
+		}
+	}
+}
+
+// TestListWaitQueuesSeesEnvlessQueue env 为空的队列必须出现在看门狗的对账清单里 ✓（A37 的另一半成因 ✓）。
+func TestListWaitQueuesSeesEnvlessQueue(t *testing.T) {
 	st, _ := testStore(t, 90)
+	ctx := context.Background()
+	if err := st.WaitPush(ctx, "system", "", "t1", time.UnixMilli(1000)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.WaitPush(ctx, "ns", "dev", "t2", time.UnixMilli(1000)); err != nil {
+		t.Fatal(err)
+	}
+	queues, err := st.ListWaitQueues(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, q := range queues {
+		seen[q.Namespace+"\x00"+q.Env] = true
+	}
+	if !seen["system\x00"] {
+		t.Fatalf("env 为空的队列必须可见，got %+v", queues)
+	}
+	if !seen["ns\x00dev"] {
+		t.Fatalf("普通队列必须可见，got %+v", queues)
+	}
+}
+
+func TestWaitIndexFIFO(t *testing.T) {	st, _ := testStore(t, 90)
 	ctx := context.Background()
 	t0 := time.UnixMilli(1000)
 	t1 := time.UnixMilli(2000)

@@ -294,6 +294,9 @@ func buildHTTPCallTask(ag *agent.Agent, req HTTPRequest) *task.Task {
 		"method":  method,
 		"headers": req.Headers,
 		"body":    req.Body,
+		// Host 覆写必须**单独传** ✓（塞 headers 会被 Go 的 net/http 静默丢掉 ✗，
+		// 见 HTTPRequest.Host ✓）—— 网关按 Host 染色，丢了就等于测错泳道 ✗。
+		"host": strings.TrimSpace(req.Host),
 	})
 
 	spec := task.NewTaskSpec()

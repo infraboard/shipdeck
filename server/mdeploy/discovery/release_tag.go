@@ -97,7 +97,8 @@ func shouldCarryReleaseTag(sess *releasesession.ReleaseSession, unit *deployunit
 	}
 	switch sess.SessionType {
 	case releasesession.SESSION_CANARY:
-		return unit.SlotRole == deployunit.SLOT_B
+		// 金丝雀验证槽（语义化角色）才带 release tag；主版本池 stable 不带。
+		return unit.SlotRole == deployunit.SLOT_CANARY
 	case releasesession.SESSION_GRAY:
 		if uid := strings.TrimSpace(sess.Progress.EphemeralGrayUnitId); uid != "" && uid == unit.Id {
 			return true

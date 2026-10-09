@@ -1118,15 +1118,15 @@
                               <div class="release-guide-pop-title">验证轨是什么？</div>
                               <p class="release-guide-pop-desc">
                                 上面的环境管版本往哪走（开发 → 测试 → 生产）。
-                                进了某个环境后，发布会话还可能走 <strong>预发 → 灰度 → 正式</strong>。
-                                验证轨跟<strong>当前这一步</strong>绑定：上面是预发，下面就是该环境的预发验证轨；灰度、正式同理。过关不算到下一步。
+                                进了某个环境后，发布会话还可能走 <strong>预发 → 灰度白名单验证 → 正式</strong>。
+                                验证轨跟<strong>当前这一步</strong>绑定：上面是预发，下面就是该环境的预发验证轨；灰度白名单验证、正式同理。过关不算到下一步。
                               </p>
 
                               <div class="release-guide-pop-divider" />
                               <div class="release-guide-now-label">和发布的关系</div>
                               <p class="release-guide-pop-desc">
                                 它<strong>不是</strong>多开一条环境，也不会替代「去发布」。
-                                预发、灰度的必选没过，会话不能进入下一步；正式的必选没过，不能进入下一环境。
+                                预发、灰度白名单验证的必选没过，会话不能进入下一步；正式的必选没过，不能进入下一环境。
                               </p>
 
                               <div class="release-guide-concepts" style="margin-top: 12px">
@@ -1161,6 +1161,7 @@
                       </div>
                       <span class="stage-tracks-hint muted">{{ stageTracksHint(record) }}</span>
                       </div>
+                    <div class="stage-tracks-actions">
                       <PermAction
                         v-if="canConfigureTracks(record)"
                         code="mdeploy.release:write"
@@ -1175,6 +1176,16 @@
                           </a-button>
                         </template>
                       </PermAction>
+                      <!-- 历次运行：库里的运行是**追加**记录（失败也留），详情只带「每主体最新一条 ✓」。
+                           只在真的被折叠过时给入口，点开才取（惰性 ✓）。 -->
+                      <a-button
+                        v-if="stageTracksFolded(record)"
+                        type="text"
+                        @click="openTrackHistory(record)"
+                      >
+                        历次运行
+                      </a-button>
+                    </div>
                     </div>
                     <div v-if="displayTracksOf(record).length" class="stage-tracks-metrics" aria-label="验证轨概览">
                       <div class="stage-tracks-metric is-highlight">
@@ -1199,7 +1210,16 @@
                         </div>
                       </div>
                     </div>
-                    <div v-if="!displayTracksOf(record).length" class="stage-tracks-empty is-muted">
+                    <div v-if="stageTracksLoading(record)" class="stage-tracks-empty is-muted">
+                      正在读这一步的验证轨…
+                    </div>
+                    <div v-else-if="!stageTracksLoaded(record)" class="stage-tracks-empty is-muted">
+                      这一步的验证轨还没读出来。
+                      <a-button type="text" size="mini" @click="ensureStageTracks(record.stage_key)">
+                        重试
+                      </a-button>
+                    </div>
+                    <div v-else-if="!displayTracksOf(record).length" class="stage-tracks-empty is-muted">
                       {{ stageTracksEmpty(record) }}
                     </div>
                     <div v-else class="stage-track-table-wrap detail-block">
@@ -1494,7 +1514,7 @@
     >
       <p class="tracks-modal-hint">
         <template v-if="tracksModal.multi">
-          预发、灰度、正式各自一份检查，互不算过关。成员表走到哪一步，环境卡只展示那一步。正式必选挡住进入下一环境；预发、灰度必选挡住进入下一会话阶段。
+          预发、灰度白名单验证、正式各自一份检查，互不算过关。成员表走到哪一步，环境卡只展示那一步。正式必选挡住进入下一环境；预发、灰度白名单验证必选挡住进入下一会话阶段。
         </template>
         <template v-else>
           为当前这一步勾选质量检查。标成「必选」的项通过或跳过后，才能点「通过并推进」进入下一环境。
@@ -1558,6 +1578,73 @@
         @cancel="tracksModal.visible = false"
         @ok="saveTracksModal"
       />
+    </a-modal>
+
+    <!-- 历次运行：只读回看。库里的运行是追加记录（含作废轮次 ✓），详情首屏只带每主体最新一条。 -->
+    <a-modal
+      v-model:visible="trackHistory.visible"
+      :title="`${trackHistory.stageLabel} · 历次运行`"
+      :footer="false"
+      unmount-on-close
+      :width="720"
+      @cancel="trackHistory.visible = false"
+    >
+      <p class="tracks-modal-hint">
+        这是<strong>追加记录</strong>，失败的也留着。带「已作废」的运行是换了制品后的上一轮，只供回看，不参与办结。
+      </p>
+      <a-spin :loading="trackHistory.loading" style="display: block">
+        <div v-if="!trackHistory.loading && !trackHistoryGroups.length" class="stage-tracks-empty is-muted">
+          还没有运行记录。
+        </div>
+        <div
+          v-for="group in trackHistoryGroups"
+          :key="group.key"
+          class="track-history-group"
+        >
+          <div class="track-history-group-title">
+            {{ group.label }}
+            <span class="is-muted"> · {{ group.runs.length }} 次</span>
+          </div>
+          <table class="stage-track-table">
+            <thead>
+              <tr>
+                <th class="col-name">服务</th>
+                <th class="col-status">结果</th>
+                <th class="col-when">时间</th>
+                <th class="col-process">运行日志</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="run in group.runs" :key="run.id">
+                <td class="col-name">
+                  {{ run.service_label }}
+                  <a-tag v-if="run.superseded" size="small" color="gray">已作废</a-tag>
+                </td>
+                <td class="col-status">
+                  <a-tag size="small" :color="applicationReleaseTrackStatusColor(run.status)">
+                    {{ applicationReleaseTrackStatusLabel(run.status) }}
+                  </a-tag>
+                </td>
+                <td class="col-when">
+                  <div v-if="run.finished_at">{{ formatTime(run.finished_at) }}</div>
+                  <span v-else class="is-muted">—</span>
+                  <div v-if="run.note" class="is-muted svc-sub">{{ run.note }}</div>
+                </td>
+                <td class="col-process">
+                  <router-link
+                    v-if="run.pipeline_task_id"
+                    class="track-log-link"
+                    :to="trackLogTo(run.pipeline_task_id)"
+                  >
+                    运行日志
+                  </router-link>
+                  <span v-else class="is-muted">—</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </a-spin>
     </a-modal>
 
     <a-modal
@@ -1982,6 +2069,7 @@ import {
   applicationReleaseTrackStatusLabel,
   APPRELEASE_REASON_NO_AVAILABLE_ARTIFACT,
   applicationReleaseOpenBlockReason,
+  applicationReleaseCdScope,
   ensureApplicationReleaseCatalog,
   getApiExceptionPayload,
   phaseDeployTagColor,
@@ -1990,6 +2078,7 @@ import {
 } from '@/utils/applicationRelease'
 import { ensureReleaseProgramCatalog } from '@/utils/releaseProgram'
 import {
+  RELEASE_SESSION_TYPE_OPTIONS,
   ensureReleaseSessionCatalog,
   releaseSessionPhaseHintLabel,
   releaseSessionStatusColor,
@@ -2019,17 +2108,17 @@ const FIELD_TIPS = {
   remark: '可选说明；热修未填事故单号时，备注也可作为原因审计依据。',
   admission:
     '部分环境要求审批通过后才能「去发布」。待审时可在本页点「准入通过」，或去右上角「准入待办」。',
-  artifact: '制品 = 这次要发的构建版本。只在路径第一个环境、且该环境是待开始或就绪时选定，打回就绪后可以再选。用表头「用最新制品」或服务行「换制品」，只改绑定不发布。正在发布时不能中途换。后面的环境只能晋升同源 digest。「已到本环境」= 绑定与上一阶段同源。「预发部署 / 灰度部署 / 正式部署」= 本环境 required_phases 对应槽是否已是本单制品；开发、测试默认只有正式。回上一版观察期才显示「已回基线 / 仍为本发版」。基线只用于回上一版。',
+  artifact: '制品 = 这次要发的构建版本。只在路径第一个环境、且该环境是待开始或就绪时选定，打回就绪后可以再选。用表头「用最新制品」或服务行「换制品」，只改绑定不发布。正在发布时不能中途换。后面的环境只能晋升同源 digest。「已到本环境」= 绑定与上一阶段同源。「预发部署 / 灰度白名单验证部署 / 正式部署」= 本环境 required_phases 对应槽是否已是本单制品；开发、测试默认只有正式。回上一版观察期才显示「已回基线 / 仍为本发版」。基线只用于回上一版。',
   servingUnit: '本环境正式槽部署单元。接流 = 当前承接主流量；旁路 = 同泳道另一侧。用来对账回滚后流量是否回到基线槽。',
   baseline: '基线 = 发版前线上版本快照。列上展示记下的制品 Id（可点进详情）、tag 与 digest。点「记回滚点」记下现状，出问题可按基线回退。',
   execution: '发布状态：会话办结，或绑定制品已在集群接流（已对齐/免发），都算本环境发完。已对齐时不必再发；配置变了可在更多里「强制再发」。回上一版观察期显示「已回滚」；办结后回到正向态，可再去发布。',
   rollout:
-    '正式方式。预发、灰度还没走完时不在这里选全链路。进入正式后，多个服务可以走全链路；各自发布仍在服务行。调权重和切流在发布会话。',
-  memberSessionType: '发布类型只表示正式方式：直发、金丝雀、蓝绿或逐台。还没选时写未开。预发和灰度是会话里的阶段，不写在这一列。全链路成员旁边再标「全链路」。',
+    '正式方式。预发、灰度白名单验证还没走完时不在这里选全链路。进入正式后，多个服务可以走全链路；各自发布仍在服务行。调权重和切流在发布会话。',
+  memberSessionType: '发布类型只表示正式方式：直发、灰度滚动、金丝雀、蓝绿或逐台。方式在开会话时就按部署单元档案定下来，预发/灰度白名单验证阶段也照实显示。预发和灰度白名单验证本身是会话里的阶段，不写在这一列。全链路成员旁边再标「全链路」。',
   gate: '质量门禁是制品能不能进环境，不是发布有没有办结。',
   execMode:
     '单服务：只发某一个服务。全链路：多个服务在正式阶段共用泳道一起发（金丝雀或蓝绿）。',
-  sessionType: '正式方式。进入正式后按部署单元档案写入。预发固定直发；灰度是会话阶段，不在这里选。',
+  sessionType: '正式方式。进入正式后按部署单元档案写入。预发固定直发；灰度白名单验证是发布阶段（临时验证槽），不在这里选。',
   laneId: '全链路时各服务 DeployUnit 必须落在同一泳道。可从部署单元详情复制泳道 ID。',
   entryService: '全链路入口服务（流量先进来的那个）。不选则默认第一个已绑定服务。',
   promote:
@@ -2062,6 +2151,12 @@ const detail = ref(null)
 const executions = ref([])
 const memberExecutions = ref([])
 const admissions = ref([])
+// 验证轨按需加载（惰性 ✓）：详情只带**焦点阶段**的验证轨，其余阶段切过去时才取。
+// 判据都来自响应的 `tracks_stage_key` / `tracks_folded`（后端回显实际生效值 ✓），不在前端猜。
+const loadedTrackStages = ref([])
+const trackStageLoading = ref('')
+const trackFoldedStages = ref({})
+const trackHistory = ref({ visible: false, loading: false, stageKey: '', stageLabel: '', tracks: [] })
 const remediation = ref(null)
 const envNameMap = ref(new Map())
 const envTypeMap = ref(new Map())
@@ -2091,7 +2186,7 @@ const execModal = reactive({
   need_session_pick: false,
 })
 
-const EXEC_FORMAL_TYPE_VALUES = ['direct', 'canary', 'blue_green', 'sequential']
+const EXEC_FORMAL_TYPE_VALUES = ['direct', 'slot_rollout', 'canary', 'blue_green', 'sequential']
 const execFormalTypeOptions = computed(() =>
   EXEC_FORMAL_TYPE_VALUES.map((value) => ({
     value,
@@ -2235,6 +2330,100 @@ watch(selectedStageKey, (key) => {
   if (desired) query.stage = desired
   else delete query.stage
   router.replace({ query })
+})
+
+/** 焦点阶段（显式选中的，否则看 URL，再否则空 — 交给后端回落 current_stage_key）。 */
+const focusStageKey = () => String(selectedStageKey.value || route.query.stage || '').trim()
+
+const stageTracksLoaded = (stage) =>
+  loadedTrackStages.value.includes(String(stage?.stage_key || '').trim())
+
+const stageTracksFolded = (stage) =>
+  !!trackFoldedStages.value[String(stage?.stage_key || '').trim()]
+
+const stageTracksLoading = (stage) =>
+  !!trackStageLoading.value && trackStageLoading.value === String(stage?.stage_key || '').trim()
+
+// ensureStageTracks 切焦点时才补这一阶段的验证轨（惰性 ✓）。
+// 走**折叠**形状（默认，与详情同一套规则 ✓），不把完整运行历史白传 ✗。
+const ensureStageTracks = async (stageKey) => {
+  const key = String(stageKey || '').trim()
+  const id = detail.value?.id
+  if (!key || !id || loadedTrackStages.value.includes(key)) return
+  trackStageLoading.value = key
+  try {
+    const res = await API.mdeploy.ApplicationReleaseStageTrackHistory(id, key)
+    const stage = (detail.value?.stages || []).find((s) => s.stage_key === key)
+    if (!stage) return
+    stage.tracks = Array.isArray(res?.tracks) ? res.tracks : []
+    // 老单的验证轨还挂在已废弃的 phases[].tracks 上，一并回填（新单为空 ✓），
+    // 否则「先完成预发」这类判断会因为只补了 tracks 而失据 ✗。
+    if (Array.isArray(res?.phases) && Array.isArray(stage.phases)) stage.phases = res.phases
+    loadedTrackStages.value = [...loadedTrackStages.value.filter((k) => k !== key), key]
+    trackFoldedStages.value = { ...trackFoldedStages.value, [key]: !!res?.folded }
+  } catch (e) {
+    Message.error(e?.message || '读取该阶段验证轨失败')
+  } finally {
+    if (trackStageLoading.value === key) trackStageLoading.value = ''
+  }
+}
+
+watch(selectedStageKey, (key) => {
+  if (!key) return
+  void ensureStageTracks(key)
+})
+
+// 历次运行：**点击时才取**完整追加记录（含作废轮次 ✓ —— 详情只带每主体最新一条）。
+const openTrackHistory = async (stage) => {
+  const id = detail.value?.id
+  const key = String(stage?.stage_key || '').trim()
+  if (!id || !key) return
+  trackHistory.value = {
+    visible: true,
+    loading: true,
+    stageKey: key,
+    stageLabel: envLabel(stage?.environment_id || key),
+    tracks: [],
+  }
+  try {
+    const res = await API.mdeploy.ApplicationReleaseStageTrackHistory(id, key, {
+      include_history: true,
+    })
+    if (trackHistory.value.stageKey !== key) return
+    trackHistory.value.tracks = Array.isArray(res?.tracks) ? res.tracks : []
+  } catch (e) {
+    Message.error(e?.message || '读取运行历史失败')
+  } finally {
+    if (trackHistory.value.stageKey === key) trackHistory.value.loading = false
+  }
+}
+
+/** 历史弹窗的行：按轨分组，组内**新→旧**（追加记录的最后一条就是最近一次 ✓）。 */
+const trackHistoryGroups = computed(() => {
+  const tracks = trackHistory.value.tracks || []
+  return tracks
+    .map((track) => {
+      const runs = [...(track.runs || [])].reverse()
+      return {
+        key: `${trackPurpose(track)}-${track.track_key}`,
+        label: track.label || applicationReleaseTrackKeyLabel(track.track_key),
+        purpose: trackPurpose(track),
+        runs: runs.map((run, index) => ({
+          id: run.pipeline_task_id || `${track.track_key}-${index}`,
+          subject: run.subject || '',
+          // 套件主体可能是**服务**，也可能是**应用**（平台级套件）⇒ 先认服务名，再认本单应用名，
+          // 都认不出才回落短码（不要把一个已知的应用名显示成裸 id ✗）。
+          service_label: trackSubjectLabel(run.subject),
+          status: run.status || '',
+          note: run.note || '',
+          superseded: !!run.superseded,
+          started_at: run.started_at || '',
+          finished_at: run.finished_at || '',
+          pipeline_task_id: run.pipeline_task_id || '',
+        })),
+      }
+    })
+    .filter((group) => group.runs.length)
 })
 
 const serviceDetailTo = (row) => {
@@ -2519,10 +2708,10 @@ const stageTracksHint = (stage) => {
   const env = envLabel(stage?.environment_id || stage?.stage_key)
   const phase = currentReleasePhase(stage)
   if (phase === 'pre') {
-    return `只看「${env}」预发这一步。预发默认不预填检查；结束靠预发槽就绪。若加了必选，没通过就不能进入灰度。`
+    return `只看「${env}」预发这一步。预发默认不预填检查；结束靠预发槽就绪。若加了必选，没通过就不能进入灰度白名单验证。`
   }
   if (phase === 'gray') {
-    return `只看「${env}」灰度这一步。灰度必选没通过，不能进入正式。`
+    return `只看「${env}」灰度白名单验证这一步。灰度白名单验证必选没通过，不能进入正式。`
   }
   if (stageHasEarlyPhases(stage)) {
     return `只看「${env}」正式这一步。正式必选没通过，不能进入下一环境。`
@@ -2537,7 +2726,7 @@ const stageTracksEmpty = (stage) => {
     return '预发默认不配检查项。这一步过关看预发槽是否就绪。需要留下证据，再点「添加验证轨」。'
   }
   if (phase === 'gray') {
-    return '灰度通常会预填端到端。还没有时可以添加。必选没通过，不能进入正式。'
+    return '灰度白名单验证通常会预填端到端。还没有时可以添加。必选没通过，不能进入正式。'
   }
   if (kind === 'test' || kind === 'integration') {
     return '还没有配置。测试/联调可按服务配置自动带出端到端、接口、集成、压测、安全等项。必选没通过，就不能进入下一环境。'
@@ -2571,7 +2760,7 @@ const requiredSlotKinds = (stage) => {
 const initSlotsActionLabel = (stage) => {
   const kinds = requiredSlotKinds(stage)
   if (kinds.includes('pre') && kinds.includes('gray')) return '初始化发布槽'
-  if (kinds.includes('gray')) return '初始化灰度槽'
+  if (kinds.includes('gray')) return '初始化灰度白名单验证槽'
   return '初始化预发'
 }
 
@@ -2581,7 +2770,7 @@ const humanizeMemberBlock = (reason) => {
     return '这个服务还没有独立预发槽。点「初始化发布槽」，按当前接流的正式槽克隆。A/B、蓝绿是正式槽。'
   }
   if (/灰度槽|gray/.test(text)) {
-    return '这个服务还没有灰度槽。点「初始化发布槽」，按当前接流的正式槽克隆 1 个。'
+    return '这个服务还没有灰度白名单验证槽。点「初始化发布槽」，按当前接流的正式槽克隆 1 个。'
   }
   return text
 }
@@ -2638,8 +2827,8 @@ const stageJourneyHint = (stage) => {
   if (!stageHasEarlyPhases(stage)) return ''
   const env = envLabel(stage.environment_id || stage.stage_key)
   return pathLastStage(stage)
-    ? `${env}这一站：预发 → 灰度 → 正式 → 验证 → 关单`
-    : `${env}这一站：预发 → 灰度 → 正式 → 验证 → 通过并推进`
+    ? `${env}这一站：预发 → 灰度白名单验证 → 正式 → 验证 → 关单`
+    : `${env}这一站：预发 → 灰度白名单验证 → 正式 → 验证 → 通过并推进`
 }
 
 const passActionLabel = (stage) => (pathLastStage(stage) ? '通过' : '通过并推进')
@@ -2668,13 +2857,13 @@ const missingReleaseSlotGuide = (stage, env) => {
   const kinds = requiredSlotKinds(stage)
   const path = []
   if (kinds.includes('pre')) path.push('预发')
-  if (kinds.includes('gray')) path.push('灰度')
+  if (kinds.includes('gray')) path.push('灰度白名单验证')
   path.push('正式')
   const label = initSlotsActionLabel(stage)
   return {
     alertType: 'warning',
     title: `先给「${env}」补齐会话要用的槽`,
-    desc: `本环境要走 ${path.join(' → ')}。点一次按正式槽克隆缺的预发和灰度；正式槽已经有就沿用。还差 ${missing.length} 个服务。`,
+    desc: `本环境要走 ${path.join(' → ')}。点一次按正式槽克隆缺的预发和灰度白名单验证槽；正式槽已经有就沿用。还差 ${missing.length} 个服务。`,
     hint: '槽齐了的服务可以先「去发布」。打开页面不会自动建槽。',
     cta: {
       kind: 'init_pre_release',
@@ -2735,12 +2924,12 @@ const productionWaveGuide = (stage, env) => {
   }
   if (phase === 'gray') {
     return {
-      title: `做「${env}」灰度`,
-      desc: '在会话里写白名单，打已经初始化好的灰度槽。这一步不切主流量。',
+      title: `做「${env}」灰度白名单验证`,
+      desc: '在会话里写白名单，打已经初始化好的灰度白名单验证槽。这一步不切主流量。',
       steps: [
         journey,
-        openSessions.length ? '未办结的服务点「看会话」继续灰度' : '在服务行点「去发布」或「看会话」进入灰度',
-        blocking.length ? `灰度必选轨在「${stageTracksTitle(stage)}」` : '灰度结束后进入正式，再选发布方式',
+        openSessions.length ? '未办结的服务点「看会话」继续灰度白名单验证' : '在服务行点「去发布」或「看会话」进入灰度白名单验证',
+        blocking.length ? `灰度白名单验证必选轨在「${stageTracksTitle(stage)}」` : '灰度白名单验证结束后进入正式：发布方式在开会话时就按部署单元档案定下了',
       ],
       hint: '',
       cta: { kind: 'focus_services', label: openSessions.length ? '去未办结的会话' : '去成员进度' },
@@ -2752,7 +2941,7 @@ const productionWaveGuide = (stage, env) => {
   if (needFormalType) {
     return {
       title: `为「${env}」选择正式方式`,
-      desc: '预发和灰度已经走过。正式阶段要选直发、金丝雀、蓝绿或逐台；多个服务也可走全链路。',
+      desc: '部署单元档案本身不明确（例如只声明了灰度白名单验证槽、未声明放量方式），需要显式选一次：直发、灰度滚动、金丝雀、蓝绿或逐台；多个服务也可走全链路。',
       steps: [journey, '在服务行点「选择正式方式」', '切主流量直到会话办结', last ? '回到本页点「验证」，再「通过」后关单' : '回到本页点「验证」→「通过并推进」'],
       hint: '',
       cta: { kind: 'focus_services', label: '去选正式方式' },
@@ -2797,7 +2986,7 @@ const purposeNotReady = (row, purpose) => {
   const label = applicationReleasePhaseLabel(purpose)
   if (current !== purpose) return `还有服务没到${label}，验证先不跑`
   if (purpose === 'pre' && !(Number(row.phase_deploy_count) > 0)) return '预发槽还没就绪，验证先不跑'
-  if (purpose === 'gray' && !row.whitelist_applied) return '规则还没生效，或灰度槽入口不可达。灰度验证先不跑'
+  if (purpose === 'gray' && !row.whitelist_applied) return '规则还没生效，或灰度白名单验证槽入口不可达。灰度白名单验证先不跑'
   if (purpose === 'formal' && !row.live_aligned && row.session_status !== 'completed') {
     return '主流量还不是本场版本，正式验证先不跑'
   }
@@ -2919,12 +3108,10 @@ const stageServiceRows = (stage) => {
         ? exec.program_session_type
         : (exec?.session_type || ''))
       : ''
-    const phaseNow = String(exec?.release_phase || '').toLowerCase()
-    const formalFace =
-      phaseNow === 'formal' ||
-      (exec?.finished_phases || []).some((item) => String(item).toLowerCase() === 'formal')
+    // 发布类型 = 正式方式，由部署单元档案在开会话那一刻就定了（后端 formal_session_type）。
+    // 所以只要有本轮会话就展示，不再等 current phase 到正式（那正是"已进入正式。正式方式还未选择"的来源）。
     const formalSessionType =
-      currentRound && formalFace
+      currentRound
         ? ((exec?.program_id && exec?.program_session_type)
           ? exec.program_session_type
           : (exec?.formal_session_type || ''))
@@ -3149,6 +3336,9 @@ const serviceRowActionPlan = (stage, row) => {
         (stage?.execution_ref?.release_program_id && !(stage.phases || []).length
           ? '这一环境已走全链路，不能再单独去发布'
           : '') ||
+        // 就绪还没到手时**不能当成"可发布"** ✓：先禁用并说明原因 ✓，
+        // 而不是拿 undefined 去算阻断（那会静默放行 ✗）。
+        (cdLoading.value ? '正在核对环境就绪，稍后重试' : '') ||
         applicationReleaseOpenBlockReason(readinessFor(row.service_id, stage.environment_id)) ||
         stageOpBlockReason(stage, 'open'),
       run: () => openExecModal(stage, row.service_id, reopenBusy || postRb ? { force: true } : {}),
@@ -3211,21 +3401,30 @@ const canOpenServiceExecution = (stage, row) => {
   )
 }
 
+// cdRows 是**跨服务×环境的就绪聚合**（cd-readiness，实测 ~2-3s ✓）：它只用来算「去发布」这类
+// 动作的阻断原因 ✓，不是首屏内容 ⇒ 不挡首屏 ✓，也不跟着 4s 轮询重复拉 ✓。
+// cdLoading 期间的语义是「还不知道」✓：动作先按"核对中"禁用 ✓，而不是误判成可点 ✓。
 const cdRows = ref([])
+const cdLoading = ref(false)
+const cdLoadedAt = ref(0)
+const cdLoadedApp = ref('')
+// CD 就绪变化只由部署/会话动作驱动 ✓，所以轮询侧最多每 30s 复核一次 ✓（动作后的非 quiet 重载一定会拉 ✓）。
+const CD_POLL_MS = 30000
+
+const cdPollDue = (appId) =>
+  cdLoadedApp.value !== appId || Date.now() - cdLoadedAt.value > CD_POLL_MS
 
 const readinessFor = (serviceId, envId) =>
   (cdRows.value || []).find(
     (r) => r.service_id === serviceId && r.environment_id === envId,
   )
 
+// 正式方式中文名以 catalog 为唯一来源（含 slot_rollout=灰度滚动、gray=灰度白名单验证），
+// 认不出/还没加载时才退回「档案形态」，不再本地维护一份类型枚举。
 const rolloutLabelOf = (types) => {
-  const t = (types || [])[0]
-  if (t === 'canary') return '金丝雀'
-  if (t === 'gray') return '灰度'
-  if (t === 'blue_green') return '蓝绿'
-  if (t === 'direct') return '直发'
-  if (t === 'sequential') return '逐台'
-  return '档案形态'
+  const t = String((types || [])[0] || '').trim()
+  const hit = RELEASE_SESSION_TYPE_OPTIONS.find((opt) => opt.value === t)
+  return hit?.label || '档案形态'
 }
 
 const execConfirmSentence = computed(() => {
@@ -3297,6 +3496,15 @@ const tracksModalTitle = computed(() => {
 })
 const serviceLabel = (id) => serviceNameMap.value.get(id) || shortId(id)
 
+/** 验证轨主体名：服务 → 应用（平台级套件）→ 短码。 */
+const trackSubjectLabel = (subject) => {
+  const id = String(subject || '').trim()
+  if (!id) return '本应用'
+  if (serviceNameMap.value.get(id)) return serviceNameMap.value.get(id)
+  if (detail.value?.application_id === id) return appLabel.value || shortId(id)
+  return shortId(id)
+}
+
 const admissionColor = (v) => {
   switch (v) {
     case 'passed':
@@ -3341,7 +3549,7 @@ const unsetRolloutText = (stage) => {
   if (ph === 'pre') return '未开。预发只走直发，请在下方服务行点「去发布」。'
   if (ph === 'gray') return '未开。灰度打候选，不切主流量。请在下方服务行各自发布。'
   if (fullLinkBeforeFormal(stage)) {
-    return '未开。先在服务行去发布。预发和灰度在同一条会话里走完，正式阶段再选方式；全链路也留到正式。'
+    return '未开。先在服务行去发布。预发和灰度在同一条会话里走完，发布方式开会话时就按部署单元档案定下；全链路留到正式。'
   }
   const kind = envTypeOf(stage)
   if (kind === 'dev') return '未开。开发环境通常各自发布，请在下方服务行点「去发布」。'
@@ -4231,6 +4439,9 @@ const stageInactiveReason = (stage) => {
 const stageCdOpenBlock = (stage) => {
   const members = detail.value?.members || []
   if (!stage || !members.length) return ''
+  // 就绪还没到手时**不能当成"都能发"** ✓：这是首屏要不要禁用主按钮的依据 ✓，
+  // 拿 undefined 去算会静默放行 ✗（真实踩到：cd-readiness 是 2-3s 的慢接口 ✓）。
+  if (cdLoading.value) return '正在核对环境就绪，稍后重试'
   const reasons = members
     .map((m) => applicationReleaseOpenBlockReason(readinessFor(m.service_id, stage.environment_id)))
     .filter(Boolean)
@@ -4277,10 +4488,10 @@ const stageOpBlockReason = (stage, op) => {
       if (op === 'open_full_link' && (currentReleasePhase(stage) === 'pre' || currentReleasePhase(stage) === 'gray')) {
         return currentReleasePhase(stage) === 'pre'
           ? '预发只走直发，不走开全链路'
-          : '灰度不走开全链路。全链路只在正式阶段'
+          : '灰度白名单验证不走开全链路。全链路只在正式阶段'
       }
       if (op === 'open_full_link' && fullLinkBeforeFormal(stage)) {
-        return '全链路只在正式阶段。请先在各自会话里走完预发和灰度'
+        return '全链路只在正式阶段。请先在各自会话里走完预发和灰度白名单验证'
       }
       if (stage.admission === 'pending') return '准入审批通过后才能去发布'
       if (stage.admission === 'failed') return '准入已驳回，请重新申请或调整'
@@ -4675,7 +4886,7 @@ const nextStepGuideRaw = computed(() => {
       return {
         title: `开始把服务发到「${env}」`,
         desc: beforeFormal
-          ? '版本已就绪。在服务行点「去发布」。预发和灰度走完后，正式阶段再选方式；多个服务一起走全链路也留到正式。'
+          ? '版本已就绪。在服务行点「去发布」。预发和灰度在同一条会话里走完；发布方式开会话时就按部署单元档案定下，多个服务一起走全链路留到正式。'
           : '版本已就绪。各自发布在服务行点「去发布」；多个服务一起走时，在「发布方式」点「走全链路」。',
         hint: '',
         cta: {
@@ -4972,7 +5183,9 @@ const closedTicketGuide = (d) => {
     unitId,
     blockReason: unitId
       ? ''
-      : '本单没有记下部署单元，请从成员服务进入会话后再打开单元',
+      : cdLoading.value
+        ? '正在核对部署单元，稍后重试'
+        : '本单没有记下部署单元，请从成员服务进入会话后再打开单元',
   }
   const remCta = closedRemediationCta()
 
@@ -5418,6 +5631,13 @@ const loadRemediation = async (rel) => {
 
 const applyRelease = (data) => {
   detail.value = data
+  // 验证轨按需加载：**每次换响应都重置** ✓ —— 服务端只带 `tracks_stage_key` 那一个阶段的
+  // 验证轨，其余阶段的 tracks 是空的 ⇒ 本地标记必须跟着回到「只有它已加载」，
+  // 否则切回旧阶段会渲染上一次合并进来的旧数据 ✗。
+  const tracksStage = String(data?.tracks_stage_key || '').trim()
+  loadedTrackStages.value = tracksStage ? [tracksStage] : []
+  trackFoldedStages.value = tracksStage ? { [tracksStage]: !!data?.tracks_folded } : {}
+  trackStageLoading.value = ''
   if (Array.isArray(data?.executions)) {
     executions.value = data.executions
   }
@@ -5435,15 +5655,24 @@ const loadCdReadiness = async (rel) => {
   const appId = rel?.application_id || detail.value?.application_id
   if (!appId) {
     cdRows.value = []
+    cdLoading.value = false
     return
   }
+  cdLoading.value = true
   try {
+    // 按需范围：只问本单「成员服务 × 阶段环境」✓（全量既慢又大 ✗）。
+    const scope = applicationReleaseCdScope(rel)
     const resp = await API.mdeploy.ApplicationReleaseCDReadiness({
       application_id: appId,
+      ...scope,
     })
     cdRows.value = resp?.items || []
+    cdLoadedApp.value = appId
+    cdLoadedAt.value = Date.now()
   } catch {
     cdRows.value = []
+  } finally {
+    cdLoading.value = false
   }
 }
 
@@ -5453,11 +5682,21 @@ const loadDetail = async (options = {}) => {
   const quiet = options.quiet === true
   if (!quiet) loading.value = true
   try {
-    const data = await API.mdeploy.ApplicationReleaseDetail(id)
+    // 焦点阶段决定**只有哪个阶段**带验证轨（非焦点阶段切过去时才按需取 ✓）：
+    // 实测非焦点阶段的运行历史单阶段就 174.8KB，而模板只渲染焦点阶段 ✗。
+    const data = await API.mdeploy.ApplicationReleaseDetail(id, {
+      stage_key: focusStageKey() || undefined,
+    })
     applyRelease(data)
-    await Promise.all([loadNameMaps(data), loadRemediation(data), loadCdReadiness(data)])
+    // 名称映射（环境/应用/服务名）是**装饰性二级数据** ✓：不再挡首屏 ✗ ——
+    // 先用 id 短码渲染，名称到了再补齐 ✓（此前为几个标签多等 2~3 个**串行**请求 ✗）。
+    void loadNameMaps(data)
+    await loadRemediation(data)
     applyRemediationFocus()
     syncOpenTrackReport()
+    // 就绪聚合**不挡首屏** ✓：详情到了就渲染 ✓，就绪随后补齐 ✓（填的是动作阻断原因 ✓）。
+    const appId = data?.application_id || ''
+    if (!quiet || cdPollDue(appId)) void loadCdReadiness(data)
   } catch (e) {
     if (!quiet) {
       detail.value = null
@@ -5852,18 +6091,15 @@ const openExecModal = (stage, serviceId, opts = {}) => {
   execModal.need_session_pick = false
   execModal.session_type = ''
   if (activePh === 'gray') {
-    execModal.rollout_label = '灰度阶段'
+    execModal.rollout_label = '灰度白名单验证阶段'
   } else if (activePh === 'pre') {
     execModal.rollout_label = '直发到预发槽'
     execModal.session_type = 'direct'
   } else if (ambiguous || allowed.length !== 1) {
     execModal.need_session_pick = true
-    if (envTypeOf(stage) !== 'prod') {
-      execModal.session_type = 'direct'
-      execModal.rollout_label = releaseSessionTypeLabel('direct')
-    } else {
-      execModal.rollout_label = '请选择正式方式'
-    }
+    // 无法 1:1 定型（如 A/B 双槽）：给默认值让用户可改选，默认取后端第一个（多槽为「灰度」）。
+    execModal.session_type = allowed[0] || 'direct'
+    execModal.rollout_label = releaseSessionTypeLabel(execModal.session_type)
   } else {
     execModal.session_type = allowed[0]
     execModal.rollout_label = rolloutLabelOf(allowed)
@@ -6587,6 +6823,14 @@ onUnmounted(() => {
   gap: 4px;
   min-width: 0;
 }
+/* 头部右侧动作区：配置验证轨 + 历次运行，同一排右对齐（别让 space-between 把它们拆开 ✗）。 */
+.stage-tracks-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: none;
+}
 .stage-tracks-title-row {
   display: inline-flex;
   align-items: center;
@@ -6642,6 +6886,20 @@ onUnmounted(() => {
 .stage-tracks-empty {
   font-size: 12px;
   line-height: 1.5;
+}
+/* 历次运行（只读回看）：按轨分组，组内新→旧。 */
+.track-history-group + .track-history-group {
+  margin-top: 16px;
+}
+.track-history-group-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-1);
+  margin-bottom: 6px;
+}
+.track-history-group .stage-track-table {
+  border: 1px solid var(--color-border-2);
+  background: var(--color-bg-1);
 }
 .stage-track-table-wrap {
   overflow-x: auto;

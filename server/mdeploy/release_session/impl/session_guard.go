@@ -17,6 +17,7 @@ func (i *ReleaseSessionServiceImpl) assertCanCompleteSession(ctx context.Context
 	if sess == nil {
 		return exception.NewBadRequest("session is required")
 	}
+	rows := make([]*servicedeploy.ServiceDeploy, 0, len(sess.Progress.DeployIds))
 	for _, id := range sess.Progress.DeployIds {
 		id = strings.TrimSpace(id)
 		if id == "" {
@@ -26,12 +27,19 @@ func (i *ReleaseSessionServiceImpl) assertCanCompleteSession(ctx context.Context
 			ServiceDeployId: id,
 			Namespace:       sess.Namespace,
 		})
-		if err != nil {
+		if err != nil || dep == nil {
 			continue
 		}
-		if dep.Status == servicedeploy.DEPLOY_STATUS_FAILED {
-			return exception.NewBadRequest("存在失败的部署记录，请先重试部署，或标记发布会话为失败")
-		}
+		rows = append(rows, dep)
+	}
+	// 只认"该单元的最新一条记录是否仍是失败态"：
+	// 重试并成功之后，历史那条失败记录已被取代，不能再把会话永久钉死（详见 BlockingFailedDeploys）。
+	if blockers := servicedeploy.BlockingFailedDeploys(rows); len(blockers) > 0 {
+		blocker := blockers[0]
+		return exception.NewBadRequest(
+			"部署单元「%s」的最新部署仍是失败态：%s。请重试部署把它拉起来（重试成功后这条历史失败记录不再阻塞办结）；确实不再发布才标记发布会话为失败",
+			i.deployUnitLabel(ctx, sess.Namespace, blocker.DeployUnitId), failedDeployReason(blocker),
+		)
 	}
 	if sess.SessionType == releasesession.SESSION_BLUE_GREEN {
 		if err := i.assertBlueGreenMigrationReady(ctx, sess); err != nil {
@@ -39,6 +47,31 @@ func (i *ReleaseSessionServiceImpl) assertCanCompleteSession(ctx context.Context
 		}
 	}
 	return nil
+}
+
+// deployUnitLabel 报错要报"人能认的名字"，而不是 UUID 或空字符串（否则用户不知道去重试哪个单元）。
+func (i *ReleaseSessionServiceImpl) deployUnitLabel(ctx context.Context, namespace, unitID string) string {
+	unitID = strings.TrimSpace(unitID)
+	if unitID == "" {
+		return "（未知单元）"
+	}
+	desc := deployunit.NewDescribeDeployUnitRequest(unitID)
+	desc.Namespace = namespace
+	unit, err := deployunit.GetService().DescribeDeployUnit(ctx, desc)
+	if err != nil || unit == nil || strings.TrimSpace(unit.Name) == "" {
+		return unitID
+	}
+	return unit.Name
+}
+
+func failedDeployReason(dep *servicedeploy.ServiceDeploy) string {
+	if dep == nil {
+		return "部署未成功"
+	}
+	if msg := strings.TrimSpace(dep.Message); msg != "" {
+		return msg
+	}
+	return "部署未成功"
 }
 
 func (i *ReleaseSessionServiceImpl) assertPrePhaseReady(ctx context.Context, sess *releasesession.ReleaseSession) error {

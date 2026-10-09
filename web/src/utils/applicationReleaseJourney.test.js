@@ -22,7 +22,7 @@ describe('resolveReleaseEnvJourney', () => {
       wavePhase: 'pre',
       stageStatus: 'ready',
     })
-    expect(j.steps).toEqual(['初始化槽', '预发', '灰度', '正式切流', '验证', '通过后关单'])
+    expect(j.steps).toEqual(['初始化槽', '预发', '灰度白名单验证', '正式切流', '验证', '通过后关单'])
     expect(j.currentStep).toBe(0)
   })
 
@@ -36,7 +36,7 @@ describe('resolveReleaseEnvJourney', () => {
       wavePhase: 'gray',
       stageStatus: 'releasing',
     })
-    expect(j.steps[j.currentStep]).toBe('灰度')
+    expect(j.steps[j.currentStep]).toBe('灰度白名单验证')
   })
 
   it('test path uses 验证轨 and 晋升 when not last', () => {

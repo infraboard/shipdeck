@@ -221,7 +221,9 @@ export function buildDeployUnitCreatePayload(form, scope) {
     release_shape: form.release_shape || 'single',
     slot_role: form.slot_role || 'stable',
     intended_session_type:
-      form.release_shape === 'multi_slot' ? 'canary' : undefined,
+      form.release_shape === 'multi_slot'
+        ? String(form.intended_session_type || '').trim() || undefined
+        : undefined,
     lane_id: releaseNeedsLane(form.release_shape) ? String(form.lane_id || '').trim() : undefined,
     traffic_binding,
     registry_binding,
@@ -238,8 +240,8 @@ export function validateDeployUnitCreatePayload(payload, { placementMode, platfo
   if (releaseNeedsLane(payload.release_shape) && !payload.lane_id) return '请填写泳道 ID'
   if (payload.release_shape === 'multi_slot') {
     const intended = String(payload.intended_session_type || '').trim()
-    if (intended !== 'canary') {
-      return '双槽单元正式方式为金丝雀（灰度是发版单阶段，不在单元上选）'
+    if (!['canary', 'slot_rollout'].includes(intended)) {
+      return '双槽单元须声明正式方式：金丝雀（stable + canary）或灰度滚动（slot_a + slot_b）'
     }
   }
   const provider = payload.traffic_binding?.provider || 'apisix'

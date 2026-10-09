@@ -63,6 +63,34 @@ func TestCallSendsMethodHeaderBody(t *testing.T) {
 	}
 }
 
+func TestCallOverridesHost(t *testing.T) {
+	// 网关按 Host 染色分发路由（预发/灰度泳道 ✓）⇒ 覆写必须**真的生效** ✓。
+	// 真实坑：把 Host 塞进 Headers 会被 net/http 静默丢掉 ✗ ⇒ 探活打到默认路由 ✗
+	//（表现为"测了别的泳道还返回 200"✗，比报错更难查 ✗）。
+	var gotHost, gotHeaderHost string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotHost = r.Host
+		gotHeaderHost = r.Header.Get("Host")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+
+	_, err := Call(context.Background(), &CallRequest{
+		URL:     srv.URL + "/payments/version",
+		Host:    "pre.demo-payment-prod-slot-b.local",
+		Headers: map[string]string{"X-Gray-Uid": "u10001"},
+	}, 3*time.Second)
+	if err != nil {
+		t.Fatalf("调用失败：%v", err)
+	}
+	if gotHost != "pre.demo-payment-prod-slot-b.local" {
+		t.Fatalf("Host 覆写未生效，服务端看到 %q", gotHost)
+	}
+	if gotHeaderHost != "" {
+		t.Fatalf("Host 只该走 req.Host（Header 里的 Host 会被忽略 ✗），实际 Header 里还有 %q", gotHeaderHost)
+	}
+}
+
 func TestCallTransportFailureIsError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	url := srv.URL

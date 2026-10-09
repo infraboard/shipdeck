@@ -198,6 +198,18 @@ func (i *InstanceOpsServiceImpl) ExecuteUnitAction(ctx context.Context, in *inst
 		}
 		msg = "已释放目标侧工作负载，部署单元记录保留"
 	} else if in.Action == instanceops.ActionStop {
+		// 「停止」必须**连期望态一起落库** ✓，否则紧随其后的「同步运行态」会按单元里的旧期望
+		// （replicas>0）把集群 Deployment **立刻拉回** ✗（`reconcileK8sDesiredReplicas` ✓）。
+		// 真实代价 ✓：dev 单元执行「停止」后 10s 内被重新拉起 ✗ ⇒ 「先缩容腾内存再部署」永远失败 ✗。
+		// 与「调整副本」走**同一个**写期望入口 ✓（`SetDesiredReplicas` ✓），不新开第二个接口 ✗。
+		if _, persistErr := i.deployUnit.SetDesiredReplicas(ctx, &deployunit.SetDesiredReplicasRequest{
+			DeployUnitId: unit.Id,
+			Namespace:    unit.Namespace,
+			Replicas:     0,
+			UpdateBy:     in.Operator,
+		}); persistErr != nil {
+			return nil, exception.NewInternalServerError("已缩容集群副本，但写入期望态失败: %s", persistErr.Error())
+		}
 		_, _ = i.serviceInstance.SyncServiceInstances(ctx, &serviceinstance.SyncServiceInstancesRequest{
 			DeployUnitId: unit.Id,
 			Namespace:    unit.Namespace,

@@ -20,12 +20,12 @@ import (
 func (i *AgentServiceImpl) RunTask(ctx context.Context, in *task.Task) (*task.Task, error) {
 	i.log.Debug().Str("task_id", in.Id).Msg("运行任务")
 
-	if n, err := task.GetService().ReclaimOrphanRunningTasks(ctx); err != nil {
-		i.log.Warn().Err(err).Msg("回收卡死运行中任务失败，继续调度")
-	} else if n > 0 {
-		i.log.Info().Int("reclaimed", n).Msg("已回收卡死运行中任务")
-		in.LogInfo(fmt.Sprintf("已回收 %d 个卡死的运行中任务", n))
-	}
+	// 注意：这里**不再**顺手跑 `ReclaimOrphanRunningTasks` ✓。
+	// 该职责的唯一入口是看门狗（`@every 1m` ✓）；放在下发热点路径上有两个真实代价 ✗：
+	//   1) 每次下发做一次全表扫描 ✗（性能）；
+	//   2) `log_upload_done_at` 之后、结果帧到达之前是**必然存在的窗口** ✓，
+	//      在这里回收会把**正在正常执行的任务判死** ✗（A37 的"结果丢失"根因 ✓，
+	//      详见 task.ReclaimOrphanRunningTasks 注释与 orphanReclaimGrace ✓）。
 
 	if specified := strings.TrimSpace(in.ScheduleAgent); specified != "" {
 		ag, err := i.occupySpecified(ctx, in, specified)

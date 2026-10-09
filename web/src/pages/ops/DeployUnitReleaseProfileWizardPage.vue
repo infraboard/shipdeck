@@ -75,7 +75,7 @@
                   {{
                     siblingCompleteMode
                       ? '已从详情/列表带入，无需更改。'
-                      : '选发布方式：直发 / 蓝绿 / 金丝雀 / 灰度档案 / 逐台。灰度与金丝雀分型，不互相改写。'
+                      : '选正式发布方式：直发 / 蓝绿分批 / 金丝雀 / 灰度滚动 / 逐台；「灰度白名单验证」是发布阶段（临时验证槽，不接主流量），单独选。各方式分型，不互相改写。'
                   }}
                 </p>
               </div>
@@ -442,20 +442,38 @@ const sharedSlotNodeFields = computed(() => {
         },
       ]
       break
-    case 'canary':
+    case 'slot_rollout':
       fields = [
         {
           role: 'slot_a',
-          label: 'slot_a 节点（stable）',
+          label: 'slot_a 节点',
           placeholder: '如 10.0.1.21:8080',
-          tooltip: '主版本池 APISIX upstream 节点',
+          tooltip: '对等槽 A 的 APISIX upstream 节点',
           extra,
         },
         {
           role: 'slot_b',
-          label: 'slot_b 节点（canary）',
+          label: 'slot_b 节点',
           placeholder: '如 10.0.1.22:8080',
-          tooltip: '金丝雀池 APISIX upstream 节点',
+          tooltip: '对等槽 B 的 APISIX upstream 节点',
+          extra,
+        },
+      ]
+      break
+    case 'canary':
+      fields = [
+        {
+          role: 'stable',
+          label: 'stable 节点（主版本池）',
+          placeholder: '如 10.0.1.21:8080',
+          tooltip: '主版本池 stable 的 APISIX upstream 节点',
+          extra,
+        },
+        {
+          role: 'canary',
+          label: 'canary 节点（金丝雀验证槽）',
+          placeholder: '如 10.0.1.22:8080',
+          tooltip: '金丝雀验证槽 canary 的 APISIX upstream 节点',
           extra,
         },
       ]

@@ -129,7 +129,7 @@ Upstream.nodes 的 key 来自各槽 `traffic_binding.backend_ref`（`host:port`�
 |----------|---------------------|
 | 蓝绿初始 / 暗启动 | 活跃槽各节点 weight=1（或 100），对侧 0 |
 | `switch_traffic` → green | green=100（或 1），blue=0 |
-| `promote_weight` w% | slot_b 节点均分 w，slot_a 均分 100-w（同槽多节点时槽内均分） |
+| `promote_weight` w% | 金丝雀：`canary` 节点均分 w，`stable` 均分 100-w；灰度滚动：候选（新）槽均分 w，另一槽均分 100-w（同槽多节点时槽内均分） |
 
 Route：
 
@@ -193,11 +193,20 @@ APISIX 先匹配路由，再跑插件。白名单插件在 rewrite 里才盖上 
 
 第一期 **不**从 `ServiceInstance` 自动灌节点列表；节点以 `backend_ref` 为准（推荐每槽 **稳定可达** 的 Service / NodePort / LB；槽内再 LB 到 Pod）。权重同步只改 Upstream 各槽合计权重。
 
-**硬约束（防「发完 502」）**：`SetWeights` / `switch_traffic` 写入前会 TCP 探测权重 >0 的 `backend_ref`。不可达则 **拒绝写权重** 并返回明确错误，避免账本 Ready/权重看似成功、入口实际 Bad Gateway。
+**硬约束（防「发完 502」）**：`SetWeights` / `switch_traffic` 写入前会探测权重 >0 的 `backend_ref`。不可达则 **拒绝写权重** 并返回明确错误，避免账本 Ready/权重看似成功、入口实际 Bad Gateway。
 
-本地演示若把 `backend_ref` 配成 `host.docker.internal:<kubectl port-forward>`：转发进程随 Pod/缩容断开后必 502——这不是蓝绿门禁 bug，而是 **backend_ref 不是稳定入口**。生产 / 长期演示请改用集群内 Service DNS（网关同集群）或 NodePort/LB。
+**`backend_ref` 该写什么 = 唯一判据「网关在哪」** ✓（见 [`docs/CLUSTER_AGENT_ARCHITECTURE.md`](../../../docs/CLUSTER_AGENT_ARCHITECTURE.md) §10 ✓）：
 
-**本仓库本地（Docker APISIX + Docker Desktop k8s）推荐 NodePort**：网关在 compose 容器里解析不了 `*.svc.cluster.local`，把各槽 Service 改成 NodePort，`backend_ref=host.docker.internal:<nodePort>`。一键脚本：[`server/scripts/demo-backend-nodeport.sh`](../../scripts/demo-backend-nodeport.sh)（patch svc + 更新部署单元；无需再对业务槽 port-forward）。
+| 网关位置 | `backend_ref` | 槽 Service |
+|---|---|---|
+| **集群内（生产常态 ✓）** | `<svc>.<ns>.svc:<port>` ✓ | **ClusterIP** ✓（业务零 NodePort ✓） |
+| 集群外（仅遗留/本机开发 ✗） | 该环境**已在用**的可达写法（NodePort / `host.docker.internal:<nodePort>` ✗） | node_port / load_balancer |
+
+> ⚠️ **不要**把本地形态写成规则 ✗（本仓库真实踩过 ✗）：网关在 compose 容器里解析不了 `*.svc.cluster.local` ✗
+> ⇒ 那时只能退化成 `host.docker.internal:<NodePort>` ✓；但 NodePort **会被重分配** ✗ ⇒ 端口过期 ⇒ 502 ✗，
+> 而且"平台在集群外用自己的网卡判集群内地址"会误判不可达 ✗。
+> 把网关**装进环境集群**、业务回到 ClusterIP 之后，这一整类故障**整体消失** ✓。
+> 相关脚本 `demo-backend-nodeport.sh` / `apisix-k8s-up.sh` 属**遗留形态**的工具 ✓，新环境不要再用 ✗。
 
 平台进程在宿主机上探测 `host.docker.internal` 时，这个名字经常解析不了，端口转发实际听在 `127.0.0.1`。探测失败会再试同一端口的 `127.0.0.1`，写给网关的地址仍是 `host.docker.internal`。已有 Upstream 只去掉账本里已经没有的节点，并保留其余节点的权重。留下一个解析失败的旧节点时，APISIX 会在每次请求里解析全部节点，DNS 失败会把这次请求拖到客户端超时。
 
@@ -273,7 +282,7 @@ type Adapter interface {
 
 ### 6.2 权重算法
 
-输入：`BuildWeightSplit` 已有（canary：slot_a=100-w，slot_b=w；蓝绿：inactive=w 的旧逻辑 **不再用于 APISIX 蓝绿**）。
+输入：`BuildWeightSplit` 已有（金丝雀：`stable`=100-w，`canary`=w；灰度滚动：候选槽=w，另一对等槽=100-w；蓝绿：inactive=w 的旧逻辑 **不再用于 APISIX 蓝绿**）。
 
 APISIX 蓝绿 `SwitchBlueGreen`：**忽略 w**，to 槽所有节点=100（或 1），其余槽=0。  
 金丝雀只用 `SetWeights` + `BuildWeightSplit`。

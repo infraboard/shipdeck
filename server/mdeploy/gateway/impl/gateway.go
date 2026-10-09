@@ -15,6 +15,7 @@ import (
 	"github.com/infraboard/shipdeck/server/mdeploy/gateway"
 	"github.com/infraboard/shipdeck/server/pkg/apisix"
 	"github.com/infraboard/shipdeck/server/pkg/gatewayclient"
+	"github.com/infraboard/shipdeck/server/pkg/reqcache"
 
 	"github.com/infraboard/mcube/v2/exception"
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
@@ -29,6 +30,13 @@ func (i *GatewayServiceImpl) QueryGateway(ctx context.Context, in *gateway.Query
 	if err := in.Validate(); err != nil {
 		return nil, err
 	}
+	// 读请求内同一「过滤条件 + 分页」只查一次 ✓（发版单详情/就绪核算会反复问同一环境的入口 ✗）。
+	return reqcache.Memo(ctx, queryGatewayCacheKey(in), func() (*types.Set[*gateway.Gateway], error) {
+		return i.queryGateway(ctx, in)
+	})
+}
+
+func (i *GatewayServiceImpl) queryGateway(ctx context.Context, in *gateway.QueryGatewayRequest) (*types.Set[*gateway.Gateway], error) {
 	if strings.TrimSpace(in.EnvironmentId) != "" {
 		return i.queryGatewayByEnvironment(ctx, in)
 	}
@@ -208,6 +216,12 @@ func (i *GatewayServiceImpl) CreateGateway(ctx context.Context, in *gateway.Crea
 	if err := in.Validate(); err != nil {
 		return nil, err
 	}
+	// 对外入口必须与该环境的网关归属一致 ✓（§10.0 ✓）：被接入环境**不许**登记环境内地址 ✗
+	// （那是"能点、点了没反应"的入口 ✗，见 A43 ✓）。判据收口在 `gateway.EntryProblemForEnv` ✓。
+	// 手工登记**没有**"声明暴露方式"这个输入 ⇒ 只走地址判据 ✓（`declaredClusterIP=false` ✓）。
+	if reason := gateway.EntryProblemForEnv(ctx, in.EnvironmentId, in.DataplaneURL, false); reason != "" {
+		return nil, exception.NewBadRequest("%s", reason)
+	}
 	fac, err := facility.GetService().CreateFacility(ctx, in.ToFacility())
 	if err != nil {
 		return nil, err
@@ -226,6 +240,10 @@ func (i *GatewayServiceImpl) UpdateGateway(ctx context.Context, in *gateway.Upda
 	fac, err := i.requireGateway(ctx, in.FacilityId, in.Namespace)
 	if err != nil {
 		return nil, err
+	}
+	// 同上（§10.0 ✓）：只在**这次要改对外入口**时校验 ✓，局部更新（改名/换分享模式等）不受影响 ✓。
+	if reason := gateway.EntryProblemForEnv(ctx, fac.EnvironmentId, in.DataplaneURL, false); reason != "" {
+		return nil, exception.NewBadRequest("%s", reason)
 	}
 	req := facility.NewUpdateFacilityRequest(fac.Id)
 	req.Namespace = in.Namespace
@@ -289,20 +307,13 @@ func (i *GatewayServiceImpl) DeleteGateway(ctx context.Context, id, operator, vi
 	if err != nil {
 		return nil, err
 	}
-	bindings, err := i.bindingsOf(ctx, fac)
+	// 拦截判据与 `GET /{id}/usage` **同源** ✓（一个概念一个判据 ✓，不两边各写一遍 ✗）。
+	usage, err := i.gatewayUsage(ctx, fac)
 	if err != nil {
 		return nil, err
 	}
-	explicit, implicit := 0, 0
-	for _, b := range bindings {
-		if b.Explicit {
-			explicit++
-		} else {
-			implicit++
-		}
-	}
-	if msg := gateway.DeleteBlockMessage(explicit, implicit); msg != "" {
-		return nil, exception.NewBadRequest("%s", msg)
+	if usage.BlockMessage != "" {
+		return nil, exception.NewBadRequest("%s", usage.BlockMessage)
 	}
 	req := facility.NewDeleteFacilityRequest(fac.Id)
 	req.Operator = operator
@@ -465,7 +476,9 @@ func (i *GatewayServiceImpl) ListRoutes(ctx context.Context, id, viewerNS string
 	if probe != nil && !probe.Connected {
 		return []gateway.GatewayRoute{}, probe, nil
 	}
-	units, _ := i.envUnits(ctx, fac.EnvironmentId)
+	// ⚠️ 孤儿判据用**全局**单元视图 ✓：同一物理 APISIX 会被多环境各登记一条网关记录 ✓，
+	// 只按本环境建索引会把**别的环境的生产路由**整批误判成孤儿 ✗（详见 `globalUnits` ✓）。
+	units, _ := i.globalUnits(ctx)
 	refs := make([]gateway.LiveUnitRef, 0, len(units))
 	for _, u := range units {
 		if u == nil {
@@ -625,6 +638,44 @@ func (i *GatewayServiceImpl) ListBindings(ctx context.Context, id, viewerNS stri
 	return i.bindingsOf(ctx, fac)
 }
 
+// DescribeGatewayUsage 引用态势（`APISIX_K8S_MIGRATION.md` §5.1 ✓）：退役 / 删除前先查引用 ✓。
+//
+// **一职责一入口** ✓：与 `DeleteGateway` 的拦截共用 `gatewayUsage` ✓ —— 删不掉的原因
+// 必须能在删之前**先看到** ✓（这正是退役遗留网关缺的那一步 ✗）。
+func (i *GatewayServiceImpl) DescribeGatewayUsage(ctx context.Context, id, viewerNS string) (*gateway.GatewayUsage, error) {
+	fac, err := i.requireGateway(ctx, id, viewerNS)
+	if err != nil {
+		return nil, err
+	}
+	return i.gatewayUsage(ctx, fac)
+}
+
+// gatewayUsage 引用统计的唯一实现（`DeleteGateway` 与 `DescribeGatewayUsage` 共用 ✓）。
+func (i *GatewayServiceImpl) gatewayUsage(ctx context.Context, fac *facility.Facility) (*gateway.GatewayUsage, error) {
+	bindings, err := i.bindingsOf(ctx, fac)
+	if err != nil {
+		return nil, err
+	}
+	out := &gateway.GatewayUsage{
+		GatewayId:     fac.Id,
+		EnvironmentId: fac.EnvironmentId,
+		Name:          fac.Name,
+		ShareMode:     string(fac.EffectiveShareMode()),
+		Units:         bindings,
+	}
+	for _, b := range bindings {
+		if b.Explicit {
+			out.ExplicitCount++
+		} else {
+			out.ImplicitCount++
+		}
+	}
+	out.TotalCount = len(bindings)
+	out.BlockMessage = gateway.DeleteBlockMessage(out.ExplicitCount, out.ImplicitCount)
+	out.Deletable = out.BlockMessage == ""
+	return out, nil
+}
+
 func (i *GatewayServiceImpl) GetMetrics(ctx context.Context, id, viewerNS string) (*gateway.GatewayMetrics, error) {
 	fac, err := i.requireGateway(ctx, id, viewerNS)
 	if err != nil {
@@ -686,12 +737,29 @@ func (i *GatewayServiceImpl) observe(ctx context.Context, fac *facility.Facility
 }
 
 func (i *GatewayServiceImpl) envUnits(ctx context.Context, environmentID string) ([]*deployunit.DeployUnit, error) {
+	q := deployunit.NewQueryDeployUnitRequest()
+	q.EnvironmentId = strings.TrimSpace(environmentID)
+	return i.pageUnits(ctx, q)
+}
+
+// globalUnits 全平台部署单元（不分环境）。
+//
+// **孤儿判据必须用它** ✓，不能只查"本环境" ✗ —— 一套物理 APISIX 会被**多个环境**各登记
+// 一条网关设施记录 ✓（Admin 地址相同 ✓，实测 env `10f9599f` / `bc37fdfb` / `d3f3358d`
+// 三条记录指向同一实例 ✓）。若按本环境建索引 ✗，别的环境的**生产路由**会被整批误判成孤儿 ✗
+//（实测：env `10f9599f` 的记录上 13 条 demo 生产路由全被判孤儿 ✗，
+// 一旦按它清理就会**删掉别的环境的线上入口** ✗）。
+//
+// 代价（可接受 ✓）：清理 / 展示路由前多一次分页全表查；这是管理面读，不是热路径 ✓。
+func (i *GatewayServiceImpl) globalUnits(ctx context.Context) ([]*deployunit.DeployUnit, error) {
+	return i.pageUnits(ctx, deployunit.NewQueryDeployUnitRequest())
+}
+
+func (i *GatewayServiceImpl) pageUnits(ctx context.Context, q *deployunit.QueryDeployUnitRequest) ([]*deployunit.DeployUnit, error) {
 	const pageSize = 200
 	page := uint64(1)
 	out := make([]*deployunit.DeployUnit, 0)
 	for {
-		q := deployunit.NewQueryDeployUnitRequest()
-		q.EnvironmentId = strings.TrimSpace(environmentID)
 		q.PageNumber = page
 		q.PageSize = pageSize
 		set, err := deployunit.GetService().QueryDeployUnit(ctx, q)

@@ -224,7 +224,7 @@ func orderedReleasePhases(raw []string) ([]string, error) {
 		case "pre", "gray", "formal":
 			seen[key] = struct{}{}
 		default:
-			return nil, exception.NewBadRequest("发布阶段只能是预发、灰度或正式")
+			return nil, exception.NewBadRequest("发布阶段只能是预发、灰度白名单验证或正式")
 		}
 	}
 	out := make([]string, 0, 3)

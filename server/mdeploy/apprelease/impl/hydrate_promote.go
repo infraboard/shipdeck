@@ -13,6 +13,7 @@ import (
 	releaseprogram "github.com/infraboard/shipdeck/server/mdeploy/release_program"
 	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"
 	servicedeploy "github.com/infraboard/shipdeck/server/mdeploy/service_deploy"
+	"github.com/infraboard/shipdeck/server/pkg/reqcache"
 
 	"github.com/infraboard/mcube/v2/exception"
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
@@ -49,6 +50,12 @@ func (i *ApplicationReleaseServiceImpl) DescribeApplicationRelease(ctx context.C
 	if err := in.Validate(); err != nil {
 		return nil, exception.NewBadRequest("参数校验错误: %s", err)
 	}
+	// 读请求打开请求级缓存 ✓：同一 (服务,环境) 的部署单元 / 同一单元的线上部署 /
+	// 同一环境的活跃会话 / 同一制品描述，整个请求只查一次 ✓（实测详情 2.3k SQL ▸ 重复查询占大头 ✗）。
+	ctx = withAppreleaseReadCache(ctx)
+	// 同一原则收口到「跨包只读查询」✓：环境 / 设施 / 健康检查探针 / 部署单元 / 会话 / 部署
+	// 这些按 id 或过滤条件完全相同的查询，一次请求内只查一次 ✓（详见 server/pkg/reqcache）。
+	ctx = reqcache.Open(ctx)
 	rel, err := i.getById(ctx, in.ApplicationReleaseId, in.Namespace)
 	if err != nil {
 		return nil, err
@@ -58,7 +65,17 @@ func (i *ApplicationReleaseServiceImpl) DescribeApplicationRelease(ctx context.C
 			rel = saved
 		}
 	}
-	return i.hydrateDetail(ctx, rel), nil
+	// 验证轨读投影（唯一应用点 ✓）：只把**焦点阶段**的验证轨放进响应，
+	// 且每条轨只留「每个主体最新一条未作废运行」✓ —— 实测这一步把响应里
+	// stages[].tracks 从 174.8KB（非焦点阶段白传 ✗）压到按需，详见 apprelease.ProjectTrackReads。
+	return apprelease.ApplyTrackReadProjection(i.hydrateDetail(ctx, rel), in.StageKey), nil
+}
+
+// detailResponse 详情响应的**唯一收口** ✓：水合 + 验证轨读投影。
+// 写路径不带焦点阶段 ⇒ 回落发版单自己的 `current_stage_key`（= 前端默认焦点 ✓）。
+// 读路径（DescribeApplicationRelease）显式传 `stage_key`，走 ApplyTrackReadProjection 同名入口 ✓。
+func (i *ApplicationReleaseServiceImpl) detailResponse(ctx context.Context, rel *apprelease.ApplicationRelease) *apprelease.ApplicationReleaseDetail {
+	return apprelease.ApplyTrackReadProjection(i.hydrateDetail(ctx, rel), "")
 }
 
 func (i *ApplicationReleaseServiceImpl) hydrateDetail(ctx context.Context, rel *apprelease.ApplicationRelease) *apprelease.ApplicationReleaseDetail {
@@ -187,7 +204,7 @@ func (i *ApplicationReleaseServiceImpl) hydrateDetail(ctx context.Context, rel *
 	// 绑定未挂会话时，把本单（或无主）进行中的会话补到成员行，避免「未开」却撞泳道锁
 	activeByStage := map[string][]*releasesession.ReleaseSession{}
 	for _, st := range rel.Stages {
-		items, err := listActiveSessionsForEnv(ctx, rel.Namespace, st.EnvironmentId)
+		items, err := listActiveSessionsForEnvCached(ctx, rel.Namespace, st.EnvironmentId)
 		if err != nil || len(items) == 0 {
 			continue
 		}
@@ -247,13 +264,9 @@ func (i *ApplicationReleaseServiceImpl) fillBindingGit(ctx context.Context, rel 
 	if len(ids) == 0 {
 		return
 	}
-	artSvc := artifact.GetService()
 	byID := map[string]apprelease.ArtifactGit{}
 	for id := range ids {
-		art, err := artSvc.DescribeArtifact(ctx, &artifact.DescribeArtifactRequest{
-			ArtifactId: id,
-			Namespace:  rel.Namespace,
-		})
+		art, err := describeArtifactCached(ctx, rel.Namespace, id)
 		if err != nil || art == nil {
 			continue
 		}
@@ -269,7 +282,6 @@ func (i *ApplicationReleaseServiceImpl) fillBindingLive(ctx context.Context, rel
 	}
 	duSvc := deployunit.GetService()
 	sdSvc := servicedeploy.GetService()
-	cache := map[string]string{}
 	for si := range rel.Stages {
 		envID := strings.TrimSpace(rel.Stages[si].EnvironmentId)
 		for bi := range rel.Stages[si].Bindings {
@@ -278,14 +290,7 @@ func (i *ApplicationReleaseServiceImpl) fillBindingLive(ctx context.Context, rel
 			if sid == "" || envID == "" {
 				continue
 			}
-			key := sid + "\n" + envID
-			if live, ok := cache[key]; ok {
-				b.LiveArtifactId = live
-				continue
-			}
-			live := liveArtifactID(ctx, duSvc, sdSvc, rel.Namespace, sid, envID)
-			cache[key] = live
-			b.LiveArtifactId = live
+			b.LiveArtifactId = liveArtifactID(ctx, duSvc, sdSvc, rel.Namespace, sid, envID)
 		}
 	}
 }
@@ -325,12 +330,9 @@ func loadArtifactLineageViews(ctx context.Context, namespace string, ids map[str
 	if len(ids) == 0 {
 		return out
 	}
-	artSvc := artifact.GetService()
 	for id := range ids {
-		art, err := artSvc.DescribeArtifact(ctx, &artifact.DescribeArtifactRequest{
-			ArtifactId: id,
-			Namespace:  namespace,
-		})
+		// 走请求级缓存：与 fillBindingGit 共享同一份制品描述 ✓（读请求内不重复查 ✗）。
+		art, err := describeArtifactCached(ctx, namespace, id)
 		if err != nil || art == nil {
 			out[id] = apprelease.ArtifactLineageView{Id: id}
 			continue
@@ -423,7 +425,7 @@ func liveArtifactID(ctx context.Context, duSvc deployunit.Service, sdSvc service
 	if err != nil || len(units) == 0 {
 		return ""
 	}
-	return liveArtifactOfUnit(ctx, namespace, deployunit.PickTrafficUnit(units), sdSvc)
+	return liveArtifactOfUnitCached(ctx, namespace, deployunit.PickTrafficUnit(units), sdSvc)
 }
 
 func liveArtifactOfUnit(ctx context.Context, namespace string, unit *deployunit.DeployUnit, sdSvc servicedeploy.Service) string {
@@ -509,18 +511,6 @@ func (i *ApplicationReleaseServiceImpl) fillMemberServingUnits(
 		units   []*deployunit.DeployUnit
 	}
 	cache := map[string]memberUnits{}
-	liveCache := map[string]string{}
-	liveOf := func(u *deployunit.DeployUnit) string {
-		if u == nil {
-			return ""
-		}
-		if v, ok := liveCache[u.Id]; ok {
-			return v
-		}
-		v := liveArtifactOfUnit(ctx, rel.Namespace, u, sdSvc)
-		liveCache[u.Id] = v
-		return v
-	}
 	for vi := range views {
 		v := &views[vi]
 		envID := envByStage[v.StageKey]
@@ -572,7 +562,7 @@ func (i *ApplicationReleaseServiceImpl) fillMemberServingUnits(
 			}
 			slotPresent[phase] = unit != nil
 			if unit != nil {
-				liveByPhase[phase] = liveOf(unit)
+				liveByPhase[phase] = liveArtifactOfUnitCached(ctx, rel.Namespace, unit, sdSvc)
 			}
 		}
 		v.PhaseDeploys = apprelease.PhaseDeployStates(
@@ -837,7 +827,7 @@ func (i *ApplicationReleaseServiceImpl) requestLogicalPromote(
 			"mode":             apprelease.PROMOTE_MODE_LOGICAL,
 		},
 	)
-	return i.hydrateDetail(ctx, rel), nil
+	return i.detailResponse(ctx, rel), nil
 }
 
 func ensurePromotedFrom(ctx context.Context, art *artifact.AppArtifact, fromID string) error {
@@ -959,7 +949,7 @@ func (i *ApplicationReleaseServiceImpl) requestPhysicalPromote(
 			"mode":                     apprelease.PROMOTE_MODE_PHYSICAL,
 		},
 	)
-	return i.hydrateDetail(ctx, rel), nil
+	return i.detailResponse(ctx, rel), nil
 }
 
 func (i *ApplicationReleaseServiceImpl) listRemediationsForRelease(

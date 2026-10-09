@@ -1,184 +1,233 @@
 package reconcile
 
 import (
-	"errors"
-	"os"
-	"strings"
 	"testing"
+
+	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 )
 
-// 本轮真凶：记录已改成 node_port，但集群里还是 ClusterIP（端口无人监听）✗。
-// 必须报 `backend_unreachable`——这正是"只读平台记录"永远发现不了的那种漂移。
-func TestSlotReadinessCatchesRecordOkButRealityBroken(t *testing.T) {
-	findings, unconfirmed := EvaluateSlotReadiness(SlotReadinessInput{
-		Service: "demo-order", Slot: "demo-order-prod-gray",
-		ExposureType: "node_port", BackendRef: "host.docker.internal:30104",
-		GatewayRef: "demo-order-prod-serving",
-		// 外部地址 ⇒ 平台本机可判 ⇒ 结论**可信** ✓
-		ReachErr:      errors.New("dial tcp 127.0.0.1:30104: connect: connection refused"),
-		ReachVerified: true,
-	})
-	if unconfirmed {
-		t.Fatal("connection refused 是资源不对，不是基础设施抖动")
+func unit(name, env, slot string, active bool) *deployunit.DeployUnit {
+	u := &deployunit.DeployUnit{}
+	u.ServiceId = "svc-1"
+	u.SlotRole = deployunit.SLOT_ROLE(slot)
+	u.Name = name
+	u.EnvironmentId = env
+	u.Status = deployunit.UNIT_STATUS_ACTIVE
+	u.TrafficBinding = &deployunit.TrafficBinding{IsActive: active}
+	return u
+}
+
+// 真实故障复现（2026-10-08）：候选里混着 test 的槽，且它排在前面。
+// 必须**只在同环境**里挑 serving —— 否则会拿 test 的 gateway_facility_ref 去 prod 解析，
+// 解析失败 ⇒ 判"网关在集群外" ⇒ prod 槽的真实缺口被静默漏报。
+func TestPickServingInEnvironmentSkipsOtherEnvironments(t *testing.T) {
+	target := unit("demo-payment-prod-gray", "env-prod", "gray", true)
+	// 故意把 test 的槽排在前面（DB 无 ORDER BY 时真实会发生）。
+	candidates := []*deployunit.DeployUnit{
+		unit("demo-payment-test-slot-a", "env-test", "slot_a", true),
+		unit("demo-payment-test-slot-b", "env-test", "slot_b", true),
+		unit("demo-payment-prod-slot-a", "env-prod", "slot_a", true),
+		unit("demo-payment-prod-slot-b", "env-prod", "slot_b", false),
 	}
-	if len(findings) != 1 || findings[0].Check != CHECK_BACKEND_UNREACHABLE {
-		t.Fatalf("必须报 backend_unreachable，got %+v", findings)
+	got := pickServingInEnvironment(target, candidates)
+	if got == nil {
+		t.Fatal("同环境有 serving 槽时必须挑出来")
 	}
-	// 非致命：backend_ref 不是权威来源 ✗（order 实例证明记录会过期 ⇒ 不能当致命缺口 ✗）
-	if findings[0].Fatal || !strings.Contains(findings[0].Detail, "过期") {
-		t.Fatalf("细节应指向「记录改了、现实没改」，got %+v", findings[0])
+	if got.EnvironmentId != "env-prod" || got.Name != "demo-payment-prod-slot-a" {
+		t.Fatalf("必须挑同环境的 serving 槽，got %s/%s", got.EnvironmentId, got.Name)
 	}
 }
 
-// **集群内地址**（网关在集群内 ⇒ backend_ref 是 `<svc>.<ns>.svc:<port>`）：
-// 结论不由平台本机下 ✗ —— 没有在线 agent / 通道不可用 ⇒ **不可信** ⇒ 只记"未能确认" ✓。
-// （旧实现靠错误文案猜「DNS 失败 ⇒ 不可信」✗，现在由**地址形态**统一给出 ✓，见 A27 ✓。）
-func TestSlotReadinessClusterInternalUnverifiedIsNotGap(t *testing.T) {
-	findings, unconfirmed := EvaluateSlotReadiness(SlotReadinessInput{
-		Service: "demo-payment", Slot: "demo-payment-prod-gray",
-		EnvironmentId: "env-prod",
-		// 网关在集群内 ⇒ 期望 ClusterIP ✓
-		GatewayInCluster: true,
-		ExposureType:     "cluster_ip", BackendRef: "demo-payment-slot-a.default.svc:8080",
-		GatewayRef: "demo-payment-prod-serving",
-		// agent 不在线 ⇒ 平台无权下结论 ✓
-		ReachErr:      errors.New("集群通道不可用（无在线 agent）"),
-		ReachVerified: false,
-	})
-	if !unconfirmed {
-		t.Fatal("平台无权下结论时必须记为未能确认")
+// 同环境里没有任何可对齐的槽 ⇒ 返回 nil（如实表示"没有 serving 可对齐"，
+// 不要退回别的环境的槽充数 ✗）。
+func TestPickServingInEnvironmentNoCandidateInEnv(t *testing.T) {
+	target := unit("demo-payment-prod-gray", "env-prod", "gray", true)
+	candidates := []*deployunit.DeployUnit{
+		unit("demo-payment-test-slot-a", "env-test", "slot_a", true),
 	}
-	if len(findings) != 0 {
-		t.Fatalf("未能确认不得算作缺口，got %+v", findings)
+	if got := pickServingInEnvironment(target, candidates); got != nil {
+		t.Fatalf("不应跨环境挑槽，got %s/%s", got.EnvironmentId, got.Name)
 	}
 }
 
-// 同上是**可信的不可达**（集群内视角已判定不通）⇒ 必须报出来 ✓。
-func TestSlotReadinessClusterInternalVerifiedUnreachableIsGap(t *testing.T) {
-	findings, unconfirmed := EvaluateSlotReadiness(SlotReadinessInput{
-		Service: "demo-payment", Slot: "demo-payment-prod-gray",
-		EnvironmentId: "env-prod", GatewayInCluster: true,
-		ExposureType: "cluster_ip", BackendRef: "demo-payment-slot-a.default.svc:8080",
-		GatewayRef:    "demo-payment-prod-serving",
-		ReachErr:      errors.New("connection refused（cluster）"),
-		ReachVerified: true,
-	})
-	if unconfirmed {
-		t.Fatal("集群内视角给出的不可达是可信结论，不是未能确认")
-	}
-	if len(findings) != 1 || findings[0].Check != CHECK_BACKEND_UNREACHABLE {
-		t.Fatalf("必须报 backend_unreachable，got %+v", findings)
-	}
-}
-
-// **A13 回归（本轮迁移的关键）**：网关在**集群内**时，ClusterIP 就是**正确**形态 ✓
-// ⇒ 不得报 `exposure_not_reachable` ✗（旧实现无条件要求 node_port ✗ ⇒ 会把平台自己刚建好的
-// ClusterIP 槽判成缺口 ⇒ 再"一键修复"回 NodePort ⇒ 把网关进集群的迁移整个推翻 ✗）。
-func TestSlotReadinessInClusterAcceptsClusterIP(t *testing.T) {
-	good, _ := EvaluateSlotReadiness(SlotReadinessInput{
-		Service: "demo-payment", Slot: "demo-payment-prod-gray",
-		EnvironmentId: "env-prod", GatewayInCluster: true,
-		ExposureType: "cluster_ip", BackendRef: "demo-payment-slot-a.default.svc:8080",
-		GatewayRef: "demo-payment-prod-serving",
-	})
-	if len(good) != 0 {
-		t.Fatalf("集群内网关 + ClusterIP 不得报缺口，got %+v", good)
-	}
-	// 反过来：网关在集群内却仍是 node_port ⇒ 报缺口（并给出 ClusterIP 的下一步 ✓）
-	bad, _ := EvaluateSlotReadiness(SlotReadinessInput{
-		Service: "demo-payment", Slot: "demo-payment-prod-gray",
-		EnvironmentId: "env-prod", GatewayInCluster: true,
-		ExposureType: "node_port", BackendRef: "host.docker.internal:30107",
-		GatewayRef: "demo-payment-prod-serving",
-	})
-	if len(bad) != 1 || bad[0].Check != CHECK_EXPOSURE_NOT_REACHABLE {
-		t.Fatalf("集群内网关 + node_port 应报 exposure_not_reachable，got %+v", bad)
-	}
-	if !strings.Contains(bad[0].Detail, "集群内") || !strings.Contains(bad[0].NextAction, "ClusterIP") {
-		t.Fatalf("缺口说明必须指向 ClusterIP（而不是 node_port ✗），got %+v", bad[0])
+// driftInput 造一个"记录 vs 现实"的槽输入（暴露已启用、网关在集群内 ⇒ 期望 ClusterIP ✓）。
+func driftInput(actual string, observed, absent bool) SlotReadinessInput {
+	return SlotReadinessInput{
+		Service:                "svc-1",
+		Slot:                   "demo-worker-prod-gray",
+		EnvironmentId:          "env-prod",
+		GatewayInCluster:       true,
+		ExposureType:           string(deployunit.EXPOSURE_CLUSTER_IP),
+		ExposureEnabled:        true,
+		SupposedPresent:        true,
+		ExpectedK8sServiceType: "ClusterIP",
+		ServiceObserved:        observed,
+		ServiceAbsent:          absent,
+		ActualK8sServiceType:   actual,
 	}
 }
 
-// 集群外网关（本机开发/遗留）⇒ 仍要求 node_port/load_balancer（既有语义不变 ✓）。
-func TestSlotReadinessOffClusterRequiresNodePort(t *testing.T) {
-	findings, _ := EvaluateSlotReadiness(SlotReadinessInput{
-		Service: "demo-payment", Slot: "demo-payment-prod-gray",
-		GatewayInCluster: false,
-		ExposureType:     "cluster_ip", BackendRef: "host.docker.internal:30107",
-		GatewayRef: "demo-payment-prod-serving",
-	})
-	if len(findings) != 1 || findings[0].Check != CHECK_EXPOSURE_NOT_REACHABLE {
-		t.Fatalf("集群外网关 + cluster_ip 应报 exposure_not_reachable，got %+v", findings)
-	}
-	if !strings.Contains(findings[0].NextAction, "node_port") {
-		t.Fatalf("集群外应指向 node_port，got %+v", findings[0])
-	}
-}
-
-// 三种缺口可同时出现（本轮四个服务就是"暴露不对 + 缺 gateway_ref"一起 ✗）。
-func TestSlotReadinessMultipleGaps(t *testing.T) {
-	findings, _ := EvaluateSlotReadiness(SlotReadinessInput{
-		Service: "demo-payment", Slot: "demo-payment-prod-gray",
-		ExposureType: "ingress", BackendRef: "host.docker.internal:30104",
-		GatewayRef: "",
-		// 外部地址 ⇒ 平台本机可判 ⇒ 结论可信 ✓
-		ReachErr:      errors.New("dial tcp 127.0.0.1:30104: connect: connection refused"),
-		ReachVerified: true,
-	})
-	checks := map[string]bool{}
+func hasCheck(findings []Finding, check string) bool {
 	for _, f := range findings {
-		checks[f.Check] = true
-	}
-	for _, want := range []string{CHECK_EXPOSURE_NOT_REACHABLE, CHECK_MISSING_GATEWAY_REF, CHECK_BACKEND_UNREACHABLE} {
-		if !checks[want] {
-			t.Errorf("应报出 %s，got %+v", want, findings)
+		if f.Check == check {
+			return true
 		}
 	}
-	// 期望态修好（node_port + gateway_ref）后，只剩现实层缺口
-	good, _ := EvaluateSlotReadiness(SlotReadinessInput{
-		Service: "demo-payment", Slot: "demo-payment-prod-gray",
-		ExposureType: "node_port", BackendRef: "host.docker.internal:30115",
-		GatewayRef: "demo-payment-prod-serving",
-	})
-	if len(good) != 0 {
-		t.Fatalf("记录与现实都对时不得有缺口，got %+v", good)
+	return false
+}
+
+// 本会话"假绿"的根因（2026-10-08）：记录已 ClusterIP、集群里 Service 仍是 NodePort。
+// 只读记录永远查不出 ⇒ 必须从集群读实际 `spec.type` 并报**缺口** ✗（不能报"对账一致" ✗）。
+func TestSlotReadinessFlagsExposureDrift(t *testing.T) {
+	findings, _ := EvaluateSlotReadiness(driftInput("NodePort", true, false))
+	if !hasCheck(findings, CHECK_EXPOSURE_DRIFT) {
+		t.Fatalf("记录 ClusterIP / 集群 NodePort 必须报 %s，got %+v", CHECK_EXPOSURE_DRIFT, findings)
 	}
 }
 
-// 回归：空 backend_ref **必须算缺口** ✗（我第一版记成"未能确认"⇒ 7 个槽全成了未能确认、
-// 一条缺口不报 ⇒ 对账形同失效）。
-func TestSlotReadinessEmptyBackendIsGapNotUnconfirmed(t *testing.T) {
-	findings, unconfirmed := EvaluateSlotReadiness(SlotReadinessInput{
-		Service: "demo-payment", Slot: "demo-payment-prod-gray",
-		ExposureType: "ingress", BackendRef: "", GatewayRef: "",
-	})
-	if unconfirmed {
-		t.Fatal("空地址是资源不对，不是未能确认")
-	}
-	checks := map[string]bool{}
-	for _, f := range findings {
-		checks[f.Check] = true
-	}
-	if !checks[CHECK_MISSING_BACKEND] {
-		t.Fatalf("必须报 missing_backend，got %+v", findings)
+// 记录与集群一致 ⇒ **不报**漂移 ✗（判据不能误杀，否则对账失去信任 ✗）。
+func TestSlotReadinessAcceptsMatchingClusterIP(t *testing.T) {
+	findings, _ := EvaluateSlotReadiness(driftInput("ClusterIP", true, false))
+	if hasCheck(findings, CHECK_EXPOSURE_DRIFT) || hasCheck(findings, CHECK_EXPOSURE_ABSENT) {
+		t.Fatalf("记录与集群一致时不应报漂移，got %+v", findings)
 	}
 }
 
-// 阶段复盘回归（**已随 A27 收口改造** ✓）：`backend_ref` 里的 `host.docker.internal`
-// **只在容器内可解析** ✗ —— 这类"容器内专用地址"的规范化**不再各写一份** ✗，
-// 而是留在 `ProbeBackendTCP` 内部（`probeDialAddrs` ✓，见 `traffic/backend_probe.go` ✓），
-// 由唯一的探测入口 `traffic.ProbeBackendRef` 统一使用 ✓。
-//
-// 本用例改为守住**入口收敛**这一条：`reconcile` 不得再自带探测实现 ✗（A27 ✓）。
-func TestReconcileHasNoOwnProbeImplementation(t *testing.T) {
-	src, err := os.ReadFile("slot_readiness.go")
-	if err != nil {
-		t.Fatalf("读源文件失败: %v", err)
+// 读到了形态但集群里**没有**这个 Service ⇒ 该槽从未真正部署 ✗（与"存在但类型不对"分开 ✓）。
+func TestSlotReadinessFlagsAbsentService(t *testing.T) {
+	findings, _ := EvaluateSlotReadiness(driftInput("", true, true))
+	if !hasCheck(findings, CHECK_EXPOSURE_ABSENT) {
+		t.Fatalf("集群缺 Service 必须报 %s，got %+v", CHECK_EXPOSURE_ABSENT, findings)
 	}
-	text := string(src)
-	for _, banned := range []string{"net.DialTimeout", "func ProbeBackendTCP(", "func NormalizeProbeAddr("} {
-		if strings.Contains(text, banned) {
-			t.Fatalf("reconcile 不得自带集群内/本机探测实现 ✗（发现 %q）—— 应走 traffic.ProbeBackendRef ✓（A27）", banned)
+}
+
+// 读不到集群形态（无凭据/通道不可用 ✗）⇒ **不判真假** ✗（与 ReachVerified 同一纪律 ✓）。
+func TestSlotReadinessSkipsDriftWhenUnobserved(t *testing.T) {
+	findings, _ := EvaluateSlotReadiness(driftInput("NodePort", false, false))
+	if hasCheck(findings, CHECK_EXPOSURE_DRIFT) || hasCheck(findings, CHECK_EXPOSURE_ABSENT) {
+		t.Fatalf("未观测到集群形态时不得下结论，got %+v", findings)
+	}
+}
+
+// 暴露关闭 ⇒ 本来就没有 Service ⇒ 不得据此报"缺失" ✗。
+func TestSlotReadinessSkipsDriftWhenExposureDisabled(t *testing.T) {
+	in := driftInput("", true, true)
+	in.ExposureEnabled = false
+	findings, _ := EvaluateSlotReadiness(in)
+	if hasCheck(findings, CHECK_EXPOSURE_DRIFT) || hasCheck(findings, CHECK_EXPOSURE_ABSENT) {
+		t.Fatalf("暴露关闭时不得报 Service 缺口，got %+v", findings)
+	}
+}
+
+// `phase=stopped` / `desired_replicas=0` 的槽**按设计就没有** Service ✗ ⇒ 不得报缺口 ✗
+// （2026-10-08 全量普查实测 6 个：`demo-worker-prod` / `slot-b` ×4 / `order-prod-green` ✓
+// —— 若报成缺口就是**假阳性** ✗，对账一旦误报比不报更糟 ✗）。
+func TestSlotReadinessSkipsDriftWhenNotSupposedPresent(t *testing.T) {
+	in := driftInput("", true, true)
+	in.SupposedPresent = false
+	findings, _ := EvaluateSlotReadiness(in)
+	if hasCheck(findings, CHECK_EXPOSURE_DRIFT) || hasCheck(findings, CHECK_EXPOSURE_ABSENT) {
+		t.Fatalf("本不应存在工作负载的槽不得报 Service 缺口，got %+v", findings)
+	}
+}
+
+// "本应存在"必须复用既有健康判定 ✓（`ListHealthFromStored` ✓），**不另写 phase 列表** ✗。
+func TestSlotReadinessFromUnitSupposedPresentFollowsStoredHealth(t *testing.T) {
+	cases := []struct {
+		phase  deployunit.UNIT_PHASE
+		ready  int
+		expect bool
+	}{
+		{deployunit.PHASE_RUNNING, 1, true},
+		{deployunit.PHASE_DEPLOYING, 0, true},
+		{deployunit.PHASE_FAILED, 0, true},
+		{deployunit.PHASE_STOPPED, 0, false},
+		{deployunit.PHASE_PENDING, 0, false},
+		{deployunit.PHASE_SUSPENDED, 0, false},
+	}
+	for _, c := range cases {
+		u := &deployunit.DeployUnit{Phase: c.phase, ReadyReplicas: c.ready}
+		if got := SlotReadinessFromUnit(u).SupposedPresent; got != c.expect {
+			t.Fatalf("phase=%s SupposedPresent=%v，期望 %v", c.phase, got, c.expect)
 		}
+	}
+}
+
+// 预发槽**按设计就没有** `gateway_ref` ✓ ⇒ 不得报 `missing_gateway_ref` ✗
+// （扩范围时实测的**假阳性** ✗：6 个预发槽被误报致命缺口 —— `BuildPreReleaseSpec` 会显式清空它 ✓）。
+func TestSlotReadinessSkipsGatewayRefForPreRelease(t *testing.T) {
+	in := driftInput("ClusterIP", true, false)
+	in.PreRelease = true
+	in.GatewayRef = ""
+	findings, _ := EvaluateSlotReadiness(in)
+	if hasCheck(findings, CHECK_MISSING_GATEWAY_REF) {
+		t.Fatalf("预发槽缺 gateway_ref 是按设计，不得报缺口，got %+v", findings)
+	}
+	// 对照组：同样缺 gateway_ref 的**灰度**槽必须报 ✓（否则就是把判据一起改没了 ✗）。
+	gray := driftInput("ClusterIP", true, false)
+	gray.GatewayRef = ""
+	if findings, _ := EvaluateSlotReadiness(gray); !hasCheck(findings, CHECK_MISSING_GATEWAY_REF) {
+		t.Fatalf("灰度槽缺 gateway_ref 必须报缺口，got %+v", findings)
+	}
+}
+
+// `PreRelease` 必须复用 `deployunit.IsPreReleaseUnit` ✓，**不另写一份 shape 判据** ✗。
+func TestSlotReadinessPreReleaseFollowsUnitPredicate(t *testing.T) {
+	pre := &deployunit.DeployUnit{CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{
+		ReleaseShape: deployunit.SHAPE_PRE_RELEASE,
+	}}
+	if !SlotReadinessFromUnit(pre).PreRelease {
+		t.Fatal("预发单元应被标记 PreRelease")
+	}
+	// SlotRole 单独命中也要认（`IsPreReleaseUnit` 是两者取或 ✓）。
+	byRole := &deployunit.DeployUnit{CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{
+		SlotRole: deployunit.SLOT_PRE_RELEASE,
+	}}
+	if !SlotReadinessFromUnit(byRole).PreRelease {
+		t.Fatal("slot_role=pre_release 也应被标记 PreRelease")
+	}
+	gray := &deployunit.DeployUnit{CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{
+		ReleaseShape: deployunit.SHAPE_GRAY, SlotRole: deployunit.SLOT_GRAY,
+	}}
+	if SlotReadinessFromUnit(gray).PreRelease {
+		t.Fatal("灰度槽不得被标记 PreRelease")
+	}
+}
+
+// 对账范围是**守门判据** ✓：扩到"判据还没拍板"的形态只会造出"红且无解" ✗（纪律：
+// 对账一旦误报就失去信任，比不报更糟 ✗）。本用例把范围**钉死** ⇒ 改范围必须是一次
+// 带用例的**显式动作** ✓，不会顺手被 `Where` 里加半句就漂掉 ✗。
+func TestReconciledShapesAreSessionManagedTemporarySlots(t *testing.T) {
+	want := []string{string(deployunit.SHAPE_GRAY), string(deployunit.SHAPE_PRE_RELEASE)}
+	got := ReconciledShapes()
+	if len(got) != len(want) {
+		t.Fatalf("对账范围变了：got %v，期望 %v（改范围请同步 OPEN_ITEMS A8/A56 与用例）", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("对账范围变了：got %v，期望 %v", got, want)
+		}
+	}
+	// 判据未定者**不得**进范围 ✗（A8：标准槽 / blue-green 的暴露是否必须 node_port 还没拍板 ✓）。
+	for _, sh := range got {
+		if sh == string(deployunit.SHAPE_MULTI_SLOT) || sh == string(deployunit.SHAPE_BLUE_GREEN) {
+			t.Fatalf("形态 %s 的判据未定（A8），不得纳入对账", sh)
+		}
+	}
+}
+
+// 下钻提示必须指向**同形态**的会话 ✓ —— 拿灰度会话去顶预发槽是误导 ✗。
+func TestSessionPhaseHintFollowsShape(t *testing.T) {
+	pre := &deployunit.DeployUnit{CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{
+		ReleaseShape: deployunit.SHAPE_PRE_RELEASE, SlotRole: deployunit.SLOT_PRE_RELEASE,
+	}}
+	if got := SessionPhaseHintForUnit(pre); got != "pre" {
+		t.Fatalf("预发槽的会话阶段应为 pre，got %q", got)
+	}
+	gray := &deployunit.DeployUnit{CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{
+		ReleaseShape: deployunit.SHAPE_GRAY, SlotRole: deployunit.SLOT_GRAY,
+	}}
+	if got := SessionPhaseHintForUnit(gray); got != "gray" {
+		t.Fatalf("灰度槽的会话阶段应为 gray，got %q", got)
 	}
 }

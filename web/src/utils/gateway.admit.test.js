@@ -1,3 +1,5 @@
+// 见 src/test/storageShim.ts：必须先于其它 import 求值（模块顶层用到 localStorage）。
+import '@/test/storageShim'
 import { describe, expect, it } from 'vitest'
 import { admitRuleSyncState } from './gateway'
 

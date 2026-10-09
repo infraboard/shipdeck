@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/infraboard/shipdeck/server/flow/agent"
-	"github.com/infraboard/shipdeck/server/flow/agent/presence"
 	"github.com/infraboard/shipdeck/server/flow/pipeline"
 	"github.com/infraboard/shipdeck/server/flow/task"
 	"github.com/infraboard/shipdeck/server/flow/watchdog"
@@ -179,16 +178,17 @@ func (i *WatchdogServiceImpl) RunOnce(ctx context.Context) error {
 	if _, err := agent.GetService().RepairOccupancyAll(ctx); err != nil {
 		i.log.Warn().Err(err).Msg("RepairOccupancyAll failed")
 	}
-	if qs, err := presence.GetService().ListWaitQueues(ctx); err != nil {
-		i.log.Warn().Err(err).Msg("ListWaitQueues failed")
-	} else {
-		for _, q := range qs {
-			if k, werr := task.GetService().WakeQueued(ctx, q.Namespace, q.Env, 1); werr != nil {
-				i.log.Warn().Str("namespace", q.Namespace).Str("env", q.Env).Err(werr).Msg("watchdog WakeQueued failed")
-			} else if k > 0 {
-				i.log.Info().Str("namespace", q.Namespace).Str("env", q.Env).Int("woken", k).Msg("watchdog woke wait queue")
-			}
-		}
+	// 兜底回收（修复 Dump/看门狗 → 释放槽位）之后必须**主动唤队** ✓：
+	// 否则等待中的任务拿不到这次"空位"，只能等 queue_deadline（1h ✗）——A37 的真实体感 ✗。
+	if n, err := task.GetService().ReindexStrandedQueuedTasks(ctx, i.ReconcilePipelineBatch); err != nil {
+		i.log.Warn().Err(err).Msg("ReindexStrandedQueuedTasks failed")
+	} else if n > 0 {
+		i.log.Info().Int("count", n).Msg("stranded queued tasks reindexed")
+	}
+	if n, err := task.GetService().DrainWaitQueues(ctx, 50); err != nil {
+		i.log.Warn().Err(err).Msg("DrainWaitQueues failed")
+	} else if n > 0 {
+		i.log.Info().Int("count", n).Msg("wait queues drained")
 	}
 	return nil
 }

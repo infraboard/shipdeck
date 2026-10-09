@@ -2,6 +2,7 @@ package impl
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -169,6 +170,8 @@ func (i *TaskServiceImpl) reclaimOccupying(ctx context.Context, t *task.Task, co
 		msg = "Agent 离线超时，占槽回收"
 	case agent.CodeConfirmTimeout:
 		msg = "已下发未确认且未附着"
+	case agent.CodeTaskExecTimeout:
+		msg = fmt.Sprintf("已确认占槽超过 timeout_second=%d 秒仍未回写终态，兜底回收释放槽位", t.TimeoutSecond)
 	}
 	t.AppendDispatchHop(task.DispatchHop{Hop: agent.HopReclaim, Code: code, AgentID: t.GetScheduledAgentId()})
 	t.FailedCode(code, "%s", msg)

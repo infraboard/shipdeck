@@ -171,6 +171,14 @@ L1  → L2                    唯一上行入口（帧）
 
 实现：`UPDATE … WHERE id=? AND status=<from>`（或 Redis Lua）。`RowsAffected=0` 视为竞争，重读，不重放 INCR。
 
+**单调性（第 4 条，2026-10-07 补 ✓，A37 F4 ✓）**：**非终态写入不得覆盖终态**。Task 的状态写入**只有一个收口**
+（`task/impl.persistTaskUpdateMergingExtras` ✓，`persistRunTask` / `UpdateTaskStatus` 全走它 ✓）——
+凡写入的状态**非终态**（`!Status.IsComplete()` ✓），SQL 必须带 `AND (status IS NULL OR status NOT IN (<CompleteStatuses>))` ✓。
+为什么必须有（真实代价 ✓）：下发落库（`已下发`）与结果回写（`成功`）由**不同 goroutine** 并发写同一行 ✓，
+`http_call` 这类 2ms 级任务会让**结果先落地** ✓ ⇒ 迟到下发若覆盖终态 ✗，随后带守卫的 Confirm 看到 `已下发` 就**合法**推进成 `运行中` ✗
+⇒ 任务被"复活"并**永久占槽**，账本里却留着结果（表现为「任务结果回写缺失」✗、队列锁死 ✗）。
+终态集合**只准**用 `task.CompleteStatuses()` ✓（`IsComplete()` 同一份定义 ✓，禁止第二处枚举 ✗）。
+
 ### 4.1 哪些机、存在哪
 
 | 机 | 对象 | 存哪 | 终态 |

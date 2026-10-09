@@ -215,7 +215,7 @@
                     <template v-if="editForm.deployVerify.length">
                       <a-divider orientation="left">发布验证</a-divider>
                       <p class="rule-hint">
-                        只在生产环境生效。认测试或集成环境里、正式阶段公网入口的成功证据。预发和灰度不算，压测数字不当成容量。
+                        只在生产环境生效。认测试或集成环境里、正式阶段公网入口的成功证据。预发和灰度白名单验证不算，压测数字不当成容量。
                       </p>
                       <p v-if="!verifyCatalogReady" class="rule-hint">当前接口还不能保存这些选项。重新编译服务后再勾选。</p>
                       <div

@@ -104,6 +104,27 @@ func GatewayVersionPath(routeURI string) string {
 // SelectGatewayCheck 选出一次「经网关、且只会命中本服务路由」的 URL。
 // 优先平台约定 /<service>/version；其次是被路由覆盖的节点探测路径；否则用业务访问地址。
 func SelectGatewayCheck(accessURL, routeURI, probePath string) (target string, viaProbe bool) {
+	return SelectGatewayCheckWithHost(accessURL, routeURI, probePath, "")
+}
+
+// isCatchAllRouteURI 整站入口路由（`/*` / `*` / `/`）。
+func isCatchAllRouteURI(routeURI string) bool {
+	switch normalizeRouteURI(routeURI) {
+	case "", "/*", "*", "/":
+		return true
+	default:
+		return false
+	}
+}
+
+// SelectGatewayCheckWithHost 同上，但额外知道这次**会不会带 `Host`** ✓。
+//
+// 为什么必须知道 ✓：根路由 `/*`（整站入口）下，平台约定会退化成**裸 `/version`** ✗，
+// 而同一网关上别的服务常常**正好**占着 `/version`（实测 `demo-shop-api-prod-serving` 就是 ✗）
+// ⇒ 请求落到**别人**的路由上、而且**照样回 200** ✓ —— 典型的**假绿** ✗（比报错更难发现 ✗，见 A49 ✓）。
+// 带 Host 时路由已被域名隔离 ✓，`/version` 无歧义 ✓；**不带 Host** 时才有这个撞车 ✗
+// ⇒ 此时改打**访问地址本身（`/`）** ✓：它同样只落本单元那条路由 ✓，撞不上别人 ✓。
+func SelectGatewayCheckWithHost(accessURL, routeURI, probePath, host string) (target string, viaProbe bool) {
 	accessURL = strings.TrimSpace(accessURL)
 	if accessURL == "" {
 		return "", false
@@ -111,6 +132,9 @@ func SelectGatewayCheck(accessURL, routeURI, probePath string) (target string, v
 	origin := requestOrigin(accessURL)
 	if origin == "" {
 		return accessURL, false
+	}
+	if isCatchAllRouteURI(routeURI) && strings.TrimSpace(host) == "" {
+		return origin + "/", true
 	}
 	if vp := GatewayVersionPath(routeURI); vp != "" && routeCovers(routeURI, vp) {
 		return origin + vp, true
@@ -210,6 +234,10 @@ type GatewayCheckCall struct {
 	HeaderValue string
 	Method      string
 	Body        string
+	// Client 传输方式由**调用方按网关地址形态**决定 ✓（见 `clusterproxy.HTTPClientFor` ✓）：
+	// 集群内网关（`<svc>.<ns>` ✓）⇒ 经集群 agent ✓；其余 ⇒ 平台本机直连 ✓。
+	// 空 ⇒ 本机直连 ✓（单测/集群外网关 ✓）。
+	Client *http.Client
 }
 
 // PrepareGatewayCheckCall 校验可选的白名单头和报文。不改权重，也不代写 x-release-tag。
@@ -268,6 +296,39 @@ func forbiddenCheckHeader(name string) bool {
 	}
 }
 
+// GatewayCheckHost 连通测试要带的 `Host` ✓。
+//
+// 灰度槽的入口是**共享入口**（网关正式入口 + 服务路径 ✓），靠**灰度头**命中本泳道路由 ✓，
+// 不靠该槽自己的域名 ✓；而灰度槽的 `hosts` 常是从预发槽**克隆**来的 ✗
+//（实测 7 个灰度槽里 6 个带 `pre.` ✗）⇒ 带上它反而会命中**预发验证路由** ✗
+// ⇒ 测的是另一条泳道、而且**可能照样返回 200** ✓（比报错更难发现 ✗，见 A46 ✓）。
+//
+// **但不是所有灰度槽的 host 都是克隆来的** ✓（真实踩到 ✓）：`demo-shop-web-prod-gray` 的
+// `hosts` 就是它**自己**的域名 `demo-shop-web-prod.local` ✓，而它在网关上的灰度路由
+// `demo-shop-web-prod--gray` **本来就按这个 Host 建** ✓ ⇒ 不带 Host 就打不到它 ✗，
+// 反而命中别的服务的 `/version` 并回 200 ✗（假绿 ✗，见 A49 ✓）。
+// ⇒ 只**屏蔽真正的预发克隆**（`pre.` 前缀 ✓），其余照带本槽域名 ✓。
+func GatewayCheckHost(unit *DeployUnit, acc *AccessView) string {
+	if acc == nil {
+		return ""
+	}
+	host := strings.TrimSpace(acc.Host)
+	if !IsGrayUnit(unit) {
+		return host
+	}
+	if isPreReleaseCloneHost(host) {
+		return ""
+	}
+	return host
+}
+
+// isPreReleaseCloneHost 是不是"从预发槽克隆来的域名" ✓。
+// 平台预发域名统一带 `pre.` 前缀 ✓（实测 `pre.devops-server.local` /
+// `pre.demo-payment-prod-slot-b.local` / `pre.demo-shop-web-prod.local` 一律如此 ✓）。
+func isPreReleaseCloneHost(host string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(host)), "pre.")
+}
+
 // ExecuteGatewayCheck 对数据面发 GET。2xx 视为网关已到达该服务。
 func ExecuteGatewayCheck(ctx context.Context, rawURL, hostHeader string, viaProbe bool) GatewayCheckResult {
 	return ExecuteGatewayCheckCall(ctx, GatewayCheckCall{URL: rawURL, Host: hostHeader, ViaProbe: viaProbe})
@@ -315,8 +376,14 @@ func ExecuteGatewayCheckCall(ctx context.Context, call GatewayCheckCall) Gateway
 	if prepared.Body != "" {
 		out.RequestText += prepared.Body + "\n"
 	}
+	// 传输按调用方给的选择 ✓（集群内网关必须走集群 agent ✓，否则平台本机解析不了 `.svc` ✗
+	// ⇒ 会误报"网关入口不可达" ✗，见 A43/A45 ✓）。
+	client := prepared.Client
+	if client == nil {
+		client = gatewayCheckHTTPClient
+	}
 	start := time.Now()
-	resp, err := gatewayCheckHTTPClient.Do(req)
+	resp, err := client.Do(req)
 	out.LatencyMs = time.Since(start).Milliseconds()
 	if err != nil {
 		out.Message = "网关入口不可达"
@@ -342,10 +409,23 @@ func ExecuteGatewayCheckCall(ctx context.Context, call GatewayCheckCall) Gateway
 		} else {
 			out.Message += "（请检查本单元 backend_ref 是否仍监听）"
 		}
+	case resp.StatusCode == http.StatusNotFound && isGatewayRouteMiss(body):
+		// **网关自己回 404**（路由没命中 ✗）不是"服务返回 404" ✗：两者排查面完全不同 ✗
+		// ⇒ 直说"这条路径没命中任何路由" ✓，用户才不会去翻应用日志 ✓（见 A49 ✓）。
+		out.Message = "这条路径在网关上**没有命中任何路由**：本单元可能还没发布到网关，或它的路由是按 Host 生效的（普通连通测试不带该域名）。"
+		out.Note = "网关回的是「" + gatewayRouteMissSignature + "」，即请求没进到任何上游。"
 	default:
 		out.Message = fmt.Sprintf("请求已进入该路由，服务返回 HTTP %d", resp.StatusCode)
 	}
 	return out
+}
+
+// gatewayRouteMissSignature APISIX 判定"没有路由匹配"时的固定报文 ✓（数据面自己的话 ✓）。
+const gatewayRouteMissSignature = "404 Route Not Found"
+
+// isGatewayRouteMiss 报文是不是网关的"没命中路由"✗（不是应用层的 404 ✓）。
+func isGatewayRouteMiss(body []byte) bool {
+	return strings.Contains(string(body), gatewayRouteMissSignature)
 }
 
 // AnnotateGatewayCheck 预发/灰度打到公网正式路由时，把 502 说清楚。
@@ -363,7 +443,39 @@ func AnnotateGatewayCheck(unit *DeployUnit, out *GatewayCheckResult) {
 			out.Note = "预发测试打的是预发 Host 对应的 Route，不是正式主流量。"
 		}
 	case IsGrayUnit(unit):
-		out.Message = "灰度不切主流量。这次若打到正式入口，上游仍是正式槽。正式槽不可达时会 502；灰度要等白名单路由指向灰度槽的 backend_ref。"
+		// **别让灰度替正式槽背锅** ✗（真实误判 ✓）：不带准入头时打的就是**共享入口的主路由** ✓
+		// ⇒ 上游是**正式槽** ✗；正式槽没部署 / backend_ref 已失效时**必然** 5xx ✗，
+		// 而这与"灰度单元本身可不可达"**无关** ✓ ⇒ 报文必须说清楚，并指向正确的验证方式 ✓。
+		//
+		// 2026-10-08 现场补充 ✓：网关搬进集群后记录会被收敛成 Service DNS ✓ ⇒
+		// 正式槽**连 Service 都还没建**时数据面回 **503**（解析不到上游 ✗），
+		// 与"上游存在但实例全挂"的 **502** 是**两回事** ✗ ⇒ 报文按状态码分开说 ✓，
+		// 否则用户会把"槽没部署"错读成"灰度坏了/网关坏了" ✗。
+		out.Message = "这次打的是共享入口的主路由（上游=正式槽）：" + upstream5xxCause(out.StatusCode) +
+			"这不代表灰度单元本身不可达；验证灰度自身请用「带头发测试」，让网关按准入头把请求交给灰度槽。"
+		if strings.TrimSpace(out.Note) == "" {
+			out.Note = "灰度不切主流量：普通连通测试只到主路由（正式槽），带准入头才落到灰度槽。"
+		}
+	default:
+		// 正式入口（稳定槽/单槽）自己 5xx ✓：这就是"入口没有活上游" ✓ —— 直说 ✓，
+		// 并给出与 check 结果对应的排查面 ✓（未部署 / 副本 0 / Service 无后端 ✗）。
+		out.Message = "本单元是正式入口的上游，" + upstream5xxCause(out.StatusCode) +
+			"（常见：该槽还没部署、副本被缩到 0、或 Service 没有就绪后端）"
+		if strings.TrimSpace(out.Note) == "" {
+			out.Note = "在集群内网关下，平台记录会指向 Service DNS；地址解析不到就是该槽的 Service 尚未建立。"
+		}
+	}
+}
+
+// upstream5xxCause 把数据面 5xx 说成人话 ✓（判据只用状态码 ✓，不猜实现 ✗）。
+func upstream5xxCause(code int) string {
+	switch code {
+	case http.StatusServiceUnavailable:
+		return "记录里的上游地址在集群里**解析不到** ⇒ 目标槽的 Service / 后端还不存在（503）⇒ 需要把该槽部署起来（或修正 backend_ref）。"
+	case http.StatusGatewayTimeout:
+		return "上游**超时**（504）⇒ 目标槽没有及时响应。"
+	default:
+		return "上游**连不上或没有活实例**（502）⇒ 目标槽未部署 / 实例全挂 / 端口不对。"
 	}
 }
 
@@ -490,8 +602,21 @@ func responseUnavailable(err error) string {
 	case errors.Is(err, syscall.ECONNREFUSED):
 		return "（未收到 HTTP 响应：连接被拒绝）\n"
 	default:
+		// **必须带上底层原因** ✓（DNS 解析不了 `.svc` / 集群 agent 通道不通 ✗ 的排查全靠它 ✓；
+		// 只说"连接失败"会把"平台本机解析不了集群内域名"这类真因藏起来 ✗，见 A43 ✓）。
+		if msg := strings.TrimSpace(errString(err)); msg != "" {
+			return fmt.Sprintf("（未收到 HTTP 响应：连接失败：%s）\n", msg)
+		}
 		return "（未收到 HTTP 响应：连接失败）\n"
 	}
+}
+
+// errString 取错误文本（err 可能为 nil ✓：非 nil error 的 Error() 必安全 ✓）。
+func errString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
 }
 
 func normalizeRouteURI(raw string) string {

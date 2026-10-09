@@ -31,6 +31,9 @@ func ComputeAvailableActions(sess *ReleaseSession) []SESSION_ACTION {
 		}
 	case SESSION_CANARY:
 		out = append(out, ACTION_PROMOTE_WEIGHT)
+	case SESSION_SLOT_ROLLOUT:
+		// 灰度（A/B 双槽交替）：放量到 100% + 收旧槽。
+		out = append(out, ACTION_PROMOTE_WEIGHT, ACTION_DEPLOY_SCALE)
 	case SESSION_SEQUENTIAL:
 		out = append(out, ACTION_DEPLOY_CONTINUE_BATCH)
 	default:

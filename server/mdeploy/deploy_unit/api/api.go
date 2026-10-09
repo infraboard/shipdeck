@@ -156,6 +156,20 @@ func (h *DeployUnitRestfulApiHandler) Init() error {
 		Writes(servicedeploy.ServiceDeploy{}).
 		Returns(200, "OK", servicedeploy.ServiceDeploy{}))
 
+	ws.Route(ws.POST("/{id}/redeploy").To(h.RedeployDeployUnit).
+		Doc("重新下发期望态（重建工作负载 + Service）").
+		Notes("把本单元**当前期望态**重新下发一遍：重建工作负载与 Service，**不换制品、不动会话、不改容量**。"+
+			"用于修「记录已收敛、集群未跟上」的形态漂移（如 Service 仍是 NodePort）。"+
+			"版本推进请走发布会话的 deploy.roll。需 mdeploy.deploy:write；只过变更窗口。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployDeployWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("id", "部署单元 Id")).
+		Reads(servicedeploy.RedeployDeployUnitRequest{}).
+		Writes(servicedeploy.ServiceDeploy{}).
+		Returns(200, "OK", servicedeploy.ServiceDeploy{}))
+
 	ws.Route(ws.GET("/{id}").To(h.DescribeDeployUnit).
 		Doc("部署单元详情").
 		Notes("部署单元详情。路径参数见 Path；部分字段可能按 Query 展开装配。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").
@@ -166,6 +180,19 @@ func (h *DeployUnitRestfulApiHandler) Init() error {
 		Param(restful.PathParameter("id", "部署单元 Id")).
 		Writes(deployunit.DeployUnit{}).
 		Returns(200, "OK", deployunit.DeployUnit{}))
+
+	ws.Route(ws.POST("/migrate_gateway").To(h.MigrateServiceGateway).
+		Doc("批量迁移部署单元的网关设施").
+		Notes("把「服务 × 环境」下的部署单元**成组**迁到目标网关设施：一次改完整组暴露方式 + backend_ref + gateway_facility_ref。"+
+			"判据是**目标设施**的网关位置（集群内 ⇒ ClusterIP + Service DNS）。"+
+			"响应回仍需**重新部署**的单元 —— 暴露方式变了，Service 必须重建才会丢掉 NodePort。需 deploy:write。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployDeployWrite)).
+		Metadata(middleware.OpenAPI(true)).
+		Reads(deployunit.MigrateServiceGatewayRequest{}).
+		Writes(deployunit.GatewayMigrationPlan{}).
+		Returns(200, "OK", deployunit.GatewayMigrationPlan{}))
 
 	ws.Route(ws.POST("").To(h.CreateDeployUnit).
 		Doc("创建部署单元").

@@ -8,13 +8,13 @@ import (
 func TestAddProcessEventDedupesByKey(t *testing.T) {
 	var progress SessionProgress
 	at := time.Date(2026, 10, 1, 19, 0, 0, 0, time.UTC)
-	if !progress.AddProcessEvent("ack_verify:gray", "确认验证 · 灰度", "灰度验证已通过", at) {
+	if !progress.AddProcessEvent("ack_verify:gray", "确认验证 · 灰度白名单验证", "灰度白名单验证已通过", at) {
 		t.Fatal("first event should be recorded")
 	}
-	if progress.AddProcessEvent("ack_verify:gray", "确认验证 · 灰度", "再次", at) {
+	if progress.AddProcessEvent("ack_verify:gray", "确认验证 · 灰度白名单验证", "再次", at) {
 		t.Fatal("same key should not be recorded twice")
 	}
-	if len(progress.ProcessEvents) != 1 || progress.ProcessEvents[0].Detail != "灰度验证已通过" {
+	if len(progress.ProcessEvents) != 1 || progress.ProcessEvents[0].Detail != "灰度白名单验证已通过" {
 		t.Fatalf("events %+v", progress.ProcessEvents)
 	}
 }

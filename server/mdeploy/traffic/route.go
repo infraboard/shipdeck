@@ -82,6 +82,13 @@ func BuildRouteContext(namespace, serviceID, envID, laneID string, units []*depl
 			}
 		}
 	}
+	if rc.GatewayRef == "" {
+		// 记录层没写 gateway_ref（单槽正式单元的常态 ✓）时，回落到**唯一判据** ✓
+		//（`ServingEntryRouteID` ✓：gateway_ref → lane_id → 单槽正式自己的名字 ✓）。
+		// 必须与白名单（`gateway.ResolveAdmitTarget` ✓）同一口径 ✓，否则插件挂到的路由
+		// 与下发路由不是同一条 ✓ ⇒ 名单永远停在"未生效" ✓（真实事故 ✓）。
+		rc.GatewayRef = deployunit.ServingEntryRouteID(units)
+	}
 	if rc.Provider == "" {
 		rc.Provider = deployunit.TRAFFIC_PROVIDER_APISIX
 	}
@@ -181,10 +188,17 @@ func isHTTPURL(s string) bool {
 	return strings.HasPrefix(low, "http://") || strings.HasPrefix(low, "https://")
 }
 
-// BuildWeightSplit 将 promote 权重映射到槽位。
-// - multi_slot 金丝雀：slot_a=stable 接 (100-weight)%，slot_b=canary 接 weight%（不依赖 is_active）
-// - blue_green 等：非 is_active 槽接 weight%，is_active 槽接余量（兼容旧逻辑）
+// BuildWeightSplit 兼容入口：不带候选槽（蓝绿/单槽等按 is_active 推断；金丝雀按语义角色）。
 func BuildWeightSplit(units []*deployunit.DeployUnit, weightPercent int) map[string]int {
+	return BuildWeightSplitForLane(units, weightPercent, "")
+}
+
+// BuildWeightSplitForLane 将 promote 权重映射到槽位。
+//   - 金丝雀（multi_slot + stable/canary）：stable（主版本池）接 (100-w)%，canary（验证槽）接 w%；
+//   - 灰度滚动（multi_slot + slot_a/slot_b 对等）：候选（新）槽接 w%，另一槽 (100-w)%。
+//     候选槽由会话给出（deploy.roll 落在哪一槽）—— **不再假设 slot_b 一定是新槽**（A/B 会交替）；
+//   - blue_green 等：非 is_active 槽接 weight%，is_active 槽接余量（兼容旧逻辑）。
+func BuildWeightSplitForLane(units []*deployunit.DeployUnit, weightPercent int, candidateSlotRole deployunit.SLOT_ROLE) map[string]int {
 	if weightPercent < 0 {
 		weightPercent = 0
 	}
@@ -197,6 +211,9 @@ func BuildWeightSplit(units []*deployunit.DeployUnit, weightPercent int) map[str
 			string(canary.SlotRole): weightPercent,
 		}
 		return out
+	}
+	if split := rolloutWeightSplit(units, weightPercent, candidateSlotRole); split != nil {
+		return split
 	}
 
 	out := map[string]int{}
@@ -232,12 +249,15 @@ func BuildWeightSplit(units []*deployunit.DeployUnit, weightPercent int) map[str
 	return out
 }
 
-// FindMultiSlotCanaryPair 金丝雀泳道约定：slot_a=stable，slot_b=canary。
+// FindMultiSlotCanaryPair 金丝雀泳道约定：stable=主版本池，canary=金丝雀验证槽。
 func FindMultiSlotCanaryPair(units []*deployunit.DeployUnit) (stable, canary *deployunit.DeployUnit) {
 	return findMultiSlotCanaryPair(units)
 }
 
-// findMultiSlotCanaryPair 金丝雀泳道约定：slot_a=stable，slot_b=canary。
+// findMultiSlotCanaryPair 金丝雀泳道约定：stable=主版本池，canary=金丝雀验证槽。
+//
+// 角色已语义化（见 deployunit.SLOT_CANARY），不再用「slot_a=stable / slot_b=canary」这种位置约定；
+// 灰度滚动用 slot_a/slot_b 对等槽，不会命中这里（改走 rolloutWeightSplit）。
 func findMultiSlotCanaryPair(units []*deployunit.DeployUnit) (stable, canary *deployunit.DeployUnit) {
 	for _, u := range units {
 		if u == nil {
@@ -251,9 +271,9 @@ func findMultiSlotCanaryPair(units []*deployunit.DeployUnit) (stable, canary *de
 			continue
 		}
 		switch u.SlotRole {
-		case deployunit.SLOT_A:
+		case deployunit.SLOT_STABLE:
 			stable = u
-		case deployunit.SLOT_B:
+		case deployunit.SLOT_CANARY:
 			canary = u
 		}
 	}
@@ -261,4 +281,52 @@ func findMultiSlotCanaryPair(units []*deployunit.DeployUnit) (stable, canary *de
 		return stable, canary
 	}
 	return nil, nil
+}
+
+// rolloutWeightSplit 灰度滚动（slot_a/slot_b 对等双槽）：候选（新）槽接 w%，另一槽 (100-w)%。
+// 候选槽由会话指定（deploy.roll 落在哪一槽）；未指定时退化为「主槽之外的对侧槽」，避免 slot_b 硬编码。
+func rolloutWeightSplit(units []*deployunit.DeployUnit, weightPercent int, candidate deployunit.SLOT_ROLE) map[string]int {
+	slots := make([]*deployunit.DeployUnit, 0, len(units))
+	for _, u := range units {
+		if u == nil || u.ReleaseShape != deployunit.SHAPE_MULTI_SLOT || u.CapacityClass == deployunit.CAPACITY_VALIDATION {
+			continue
+		}
+		if deployunit.IsMultiSlotRolloutRole(u.SlotRole) {
+			slots = append(slots, u)
+		}
+	}
+	if len(slots) == 0 {
+		return nil
+	}
+	var candidateUnit, otherUnit *deployunit.DeployUnit
+	for _, u := range slots {
+		if candidate != "" && u.SlotRole == candidate {
+			candidateUnit = u
+			break
+		}
+	}
+	if candidateUnit == nil {
+		// 未指定候选：取主槽（slot_a）之外的对侧槽作为新槽。
+		main := deployunit.MultiSlotMainUnit(units)
+		for _, u := range slots {
+			if main == nil || u.Id != main.Id {
+				candidateUnit = u
+				break
+			}
+		}
+	}
+	if candidateUnit == nil {
+		return nil
+	}
+	for _, u := range slots {
+		if u.Id != candidateUnit.Id {
+			otherUnit = u
+			break
+		}
+	}
+	out := map[string]int{string(candidateUnit.SlotRole): weightPercent}
+	if otherUnit != nil {
+		out[string(otherUnit.SlotRole)] = 100 - weightPercent
+	}
+	return out
 }

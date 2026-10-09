@@ -29,9 +29,12 @@ type Service interface {
 
 	// 检查并处理调度超时的任务
 	CheckScheduleTimeout(ctx context.Context, timeoutSeconds int) error
-	// ReclaimOrphanRunningTasks 回收「日志已结束但仍运行中」的卡死任务（结果回写丢失时释放 Agent 并发）
+	// ReclaimOrphanRunningTasks 回收「日志已结束但仍运行中」的卡死任务（结果回写丢失时释放 Agent 并发）。
+	// 带 orphanReclaimGrace 宽限 ✓（否则会误杀"日志刚结束、结果帧还在路上"的活任务 ✗）；
+	// **唯一调用方是看门狗** ✓（不得放回 RunTask 热点路径 ✗，见 impl 注释）。
 	ReclaimOrphanRunningTasks(ctx context.Context) (int, error)
-	// CheckExecutionTimeout 执行超时：已确认且运行超过 TimeoutSecond 的任务标失败
+	// CheckExecutionTimeout 执行超时兜底：占槽且已确认的任务超过该任务 timeout_second 仍无终态 ⇒ 回收释放槽位
+	// （基准 start_at ⇒ scheduled_at ⇒ update_at，与 Task.IsScheduleTimeout 同源；覆盖"结果回写丢失"造成的永久占槽）
 	CheckExecutionTimeout(ctx context.Context) (int, error)
 	// ReconcileOfflineAgentTasks Agent 离线后仍运行中的任务标失败
 	ReconcileOfflineAgentTasks(ctx context.Context, graceSeconds int) (int, error)
@@ -61,8 +64,12 @@ type Service interface {
 	Reconcile(ctx context.Context, agentID string, dump []string) error
 	// ReclaimDeleted 档案删除后立刻回收名下占槽
 	ReclaimDeleted(ctx context.Context, agentID string) error
-	// WakeQueued 有界弹出容量等待队并再次 Select
+	// WakeQueued 有界弹出容量等待队并再次 Select（env 允许为空：集群 agent 无环境归属）
 	WakeQueued(ctx context.Context, namespace, env string, limit int) (int, error)
+	// DrainWaitQueues 逐队列唤醒一轮（槽位被兜底回收后必须有人唤队，否则排队任务只能等 1h 超时）
+	DrainWaitQueues(ctx context.Context, maxQueues int) (int, error)
+	// ReindexStrandedQueuedTasks 把"行在排队、等待队里却没有"的任务按原排队时刻补回队（幂等）
+	ReindexStrandedQueuedTasks(ctx context.Context, batch int) (int, error)
 	// FailQueueTimeouts occupancy/no_agent 到期失败；无 wait_reason 的 queued 超时当编排崩溃
 	FailQueueTimeouts(ctx context.Context, batch int) (int, error)
 	// ResumeExpiredEnvPauses until 到期打开环境并 Wake（不得 SCHEDULE_WAIT_TIMEOUT）

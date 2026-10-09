@@ -150,6 +150,32 @@ type preReleasePublisher interface {
 	ReleasePreRelease(context.Context, *RouteContext) error
 }
 
+// servingPublisher 按账本重渲染 **serving 泳道**（A40 ✓）。
+type servingPublisher interface {
+	EnsureServing(context.Context, *RouteContext) error
+}
+
+// ExecuteEnsureServing 把 serving 泳道的路由/上游按**账本**重渲染一遍（**幂等** ✓）。
+//
+// 为什么必须有这条独立入口（A40 ✓，真实代价 ✓）：`migrate_gateway` 只收敛**记录** ✓，
+// 而数据面此前**没有**任何"再渲染一次"的入口 ✗ ⇒ 只能靠 `promote_weight` / `switch` /
+// 挂 admit 插件这三条**顺带**触发 ✓ ⇒ 实测 "记录已对、网关还发旧 NodePort" 一直挂着 ✗，
+// 运维没有可点的按钮 ✗。语义与 `ensureServing` 完全相同 ✓（一职责一入口 ✓，不新造判据 ✗）。
+func ExecuteEnsureServing(ctx context.Context, route *RouteContext) error {
+	if route == nil || !shouldCallAdapter(route) {
+		return nil
+	}
+	ad, err := getAdapterOrErr(route)
+	if err != nil {
+		return err
+	}
+	pub, ok := ad.(servingPublisher)
+	if !ok {
+		return nil
+	}
+	return pub.EnsureServing(ctx, route)
+}
+
 func ExecuteEnsurePreRelease(ctx context.Context, route *RouteContext) error {
 	if route == nil || !shouldCallAdapter(route) {
 		return nil

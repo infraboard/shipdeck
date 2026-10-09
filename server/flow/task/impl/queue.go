@@ -193,10 +193,11 @@ func (i *TaskServiceImpl) clearCapacityWaitRow(ctx context.Context, in *task.Tas
 	i.dropWaitIndex(ctx, in)
 }
 
+// KickWakeQueued 异步唤队。**env 允许为空** ✓（集群 agent 无环境归属 ✓，见 WakeQueued）。
 func (i *TaskServiceImpl) KickWakeQueued(ns, env string, n int) {
 	ns = strings.TrimSpace(ns)
 	env = strings.TrimSpace(env)
-	if ns == "" || env == "" {
+	if ns == "" {
 		return
 	}
 	if n <= 0 {
@@ -212,10 +213,15 @@ func (i *TaskServiceImpl) KickWakeQueued(ns, env string, n int) {
 }
 
 // WakeQueued 有界 Pop 等待队，每条自己 RunTask/TryIncr。满槽则回队头。
+//
+// **env 允许为空** ✓（旧实现 `env == ""` 直接返回 0 ✗ ⇒ 静默丢弃）：集群 agent 服务一整个集群、
+// 没有唯一环境归属 ✓（A28 ✓），其排队键就是 `agent:wait:<ns>:`；正因这个静默丢弃 ✗，
+// 该队列**永远不会被唤醒** ✗ ⇒ 任务排到天荒地老，同时 `QUEUE_FULL` 一直占着（真实事故 A37 ✓）。
+// 队列维度按 (ns, env) 记账 ✓：env 为空即"该命名空间下无环境归属"的队列 ✓，语义唯一 ✓。
 func (i *TaskServiceImpl) WakeQueued(ctx context.Context, namespace, env string, limit int) (int, error) {
 	namespace = strings.TrimSpace(namespace)
 	env = strings.TrimSpace(env)
-	if namespace == "" || env == "" {
+	if namespace == "" {
 		return 0, nil
 	}
 	until, err := presence.GetService().EnvPausedUntil(ctx, namespace, env)
@@ -252,6 +258,9 @@ func (i *TaskServiceImpl) WakeQueued(ctx context.Context, namespace, env string,
 	return n, nil
 }
 
+// wakeOne 唤醒单条：行已不是排队中（终态/被取消/已被别人唤醒）⇒ 直接丢弃该索引条目 ✓。
+// 这就是**等待队孤儿条目的自然清扫点** ✓（Pop 即出队 ✓）：行不存在时 `DescribeTask` 报错 ✗、
+// 行已终态时状态不匹配 ✓ —— 两种情况都不会把它放回队里 ✓，所以无需额外的"索引清扫器" ✓。
 func (i *TaskServiceImpl) wakeOne(ctx context.Context, taskID string) error {
 	fresh, err := i.DescribeTask(ctx, task.NewDescribeTaskRequest(taskID))
 	if err != nil {
@@ -285,6 +294,94 @@ func (i *TaskServiceImpl) wakeOne(ctx context.Context, taskID string) error {
 		return i.parkCapacityWait(ctx, fresh, reason)
 	}
 	return err
+}
+
+// DrainWaitQueues 逐队列唤醒一轮（看门狗每 tick 的"该醒的都醒一次"✓）。
+//
+// 为什么必须有这一步 ✓（A37 的另一半成因 ✓）：槽位被**兜底回收**（Dump/Kick/看门狗 ✓）后
+// 若没人唤队 ✗，等待中的任务只能等 `queue_deadline`（1h ✗）或下一次"还槽"（可能永远没有 ✗）。
+// 单条唤醒上限用 `wake_inflight_max` ✓（与唤醒并发闸门同一把尺 ✓，不新造魔数 ✗）。
+func (i *TaskServiceImpl) DrainWaitQueues(ctx context.Context, maxQueues int) (int, error) {
+	if maxQueues <= 0 {
+		maxQueues = 20
+	}
+	queues, err := presence.GetService().ListWaitQueues(ctx)
+	if err != nil {
+		return 0, err
+	}
+	woken := 0
+	for idx, q := range queues {
+		if idx >= maxQueues {
+			break
+		}
+		k, werr := i.WakeQueued(ctx, q.Namespace, q.Env, i.wakeInflightMax())
+		if werr != nil {
+			if i.log != nil {
+				i.log.Warn().Str("namespace", q.Namespace).Str("env", q.Env).Err(werr).Msg("DrainWaitQueues 唤醒失败")
+			}
+			continue
+		}
+		woken += k
+	}
+	return woken, nil
+}
+
+// ReindexStrandedQueuedTasks 对账"**行在排队、队里却没有**"的走失任务并补回队 ✓。
+//
+// 场景（真实可能 ✓）：`parkCapacityWait` 先落库 `status=排队中` 再 `WaitPush` ✓；
+// 若 ZAdd 失败（Redis 抖动 ✓）而调用方只记了日志 ✗ ⇒ 该任务既等不到唤醒、也不会有人还槽 ✓，
+// 只能等 1h 的 `queue_deadline` 才失败 ✗。补索引是幂等的 ✓（ZAdd ✓，score 取原 `wait_queued_at` ✓
+// ⇒ 不插队 ✓），所以直接重放即可 ✓。
+// 只处理**仍等得起**的任务（`queue_deadline > now` ✓）：已过期的交给 FailQueueTimeouts ✓（职责不重叠 ✓）。
+func (i *TaskServiceImpl) ReindexStrandedQueuedTasks(ctx context.Context, batch int) (int, error) {
+	if batch <= 0 {
+		batch = 50
+	}
+	now := time.Now()
+	var tasks []*task.Task
+	err := datasource.DBFromCtx(ctx).Model(&task.Task{}).
+		Where("status = ?", task.STATUS_QUEUED).
+		Where("wait_reason IN ?", []string{task.WaitReasonOccupancy, task.WaitReasonNoAgent}).
+		Where("queue_deadline IS NOT NULL AND queue_deadline > ?", now).
+		Where("update_at IS NOT NULL AND update_at <= ?", now.Add(-queuedOrphanTimeout)).
+		Order("wait_queued_at ASC").
+		Limit(batch).
+		Find(&tasks).Error
+	if err != nil {
+		return 0, err
+	}
+	pres := presence.GetService()
+	reindexed := 0
+	for _, t := range tasks {
+		if t == nil {
+			continue
+		}
+		ns := strings.TrimSpace(t.Namespace)
+		env := t.EnvName()
+		if ns == "" {
+			continue
+		}
+		ok, rerr := pres.WaitRank(ctx, ns, env, t.Id)
+		if rerr != nil {
+			return reindexed, rerr
+		}
+		if ok {
+			continue
+		}
+		queuedAt := now
+		if t.WaitQueuedAt != nil && !t.WaitQueuedAt.IsZero() {
+			queuedAt = *t.WaitQueuedAt
+		}
+		if err := pres.WaitPush(ctx, ns, env, t.Id, queuedAt); err != nil {
+			return reindexed, err
+		}
+		reindexed++
+		if i.log != nil {
+			i.log.Warn().Str("task_id", t.Id).Str("namespace", ns).Str("env", env).
+				Msg("排队任务在等待队中缺失，已按原排队时刻补回")
+		}
+	}
+	return reindexed, nil
 }
 
 func (i *TaskServiceImpl) FailQueueTimeouts(ctx context.Context, batch int) (int, error) {

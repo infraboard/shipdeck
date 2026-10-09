@@ -116,6 +116,44 @@ func (h *GatewayRestfulApiHandler) ProbeGateway(r *restful.Request, w *restful.R
 	response.Success(w, out)
 }
 
+func (h *GatewayRestfulApiHandler) ReconcileDataPlane(r *restful.Request, w *restful.Response) {
+	req := &gateway.DataPlaneReconcileRequest{}
+	if err := r.ReadEntity(req); err != nil {
+		// body 可空（默认对账全部泳道）⇒ 空体不算错误 ✓。
+		req = &gateway.DataPlaneReconcileRequest{}
+	}
+	req.FacilityId = r.PathParameter("id")
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		req.Namespace = tk.CurrentNamespace()
+		req.Operator = tk.UserName
+	}
+	out, err := h.svc.ReconcileDataPlane(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
+}
+
+func (h *GatewayRestfulApiHandler) PruneOrphans(r *restful.Request, w *restful.Response) {
+	req := &gateway.PruneOrphansRequest{}
+	if err := r.ReadEntity(req); err != nil {
+		// body 可空（默认 dry_run=true 对账全部泳道）⇒ 空体不算错误 ✓。
+		req = &gateway.PruneOrphansRequest{}
+	}
+	req.FacilityId = r.PathParameter("id")
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		req.Namespace = tk.CurrentNamespace()
+		req.Operator = tk.UserName
+	}
+	out, err := h.svc.PruneOrphans(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
+}
+
 func (h *GatewayRestfulApiHandler) ProbeGatewayByID(r *restful.Request, w *restful.Response) {
 	req := &gateway.ProbeGatewayRequest{
 		FacilityId: r.PathParameter("id"),
@@ -156,6 +194,15 @@ func (h *GatewayRestfulApiHandler) ListUpstreams(r *restful.Request, w *restful.
 		ptrs = append(ptrs, &items[i])
 	}
 	response.Success(w, &GatewayUpstreamSet{Items: ptrs, Probe: probe})
+}
+
+func (h *GatewayRestfulApiHandler) DescribeGatewayUsage(r *restful.Request, w *restful.Response) {
+	ins, err := h.svc.DescribeGatewayUsage(r.Request.Context(), r.PathParameter("id"), viewerNS(r))
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, ins)
 }
 
 func (h *GatewayRestfulApiHandler) ListBindings(r *restful.Request, w *restful.Response) {

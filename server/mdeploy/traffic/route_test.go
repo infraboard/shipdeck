@@ -61,7 +61,7 @@ func TestAssertServingSwitchTarget(t *testing.T) {
 
 // 白名单挂插件用「单个已解析的入口单元」构路由（InstallAdmitPlugin 的 DeployUnitId 路径）。
 // 无泳道的正式入口 lane_id 为空、route id 来自 gateway_ref；这条路径必须和写规则时的
-// AdmitRouteID 得出同一个 route id，否则插件挂到空路由上，名单永远停在未生效。
+// ServingEntryRouteID 得出同一个 route id，否则插件挂到空路由上，名单永远停在未生效。
 func TestBuildRouteContextLaneLessServingKeepsGatewayRefRouteID(t *testing.T) {
 	unit := deployunit.NewDeployUnit(*deployunit.NewCreateDeployUnitSpec())
 	unit.Namespace = "default"
@@ -90,7 +90,7 @@ func TestBuildRouteContextLaneLessServingKeepsGatewayRefRouteID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := deployunit.AdmitRouteID(unit); got != want {
+	if want := deployunit.ServingEntryRouteID([]*deployunit.DeployUnit{unit}); got != want {
 		t.Fatalf("route id %q, want %q（写规则与挂插件必须同一口径）", got, want)
 	}
 }

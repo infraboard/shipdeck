@@ -341,6 +341,9 @@ const buildUpdatePayload = (overrides = {}) => {
     owner_team: e.owner_team || '',
     sort_order: Number(e.sort_order) || 0,
     is_production: !!e.is_production,
+    // 网关归属的**唯一来源**（见 CLUSTER_AGENT_ARCHITECTURE §10.0）：漏掉它 ⇒
+    // 任何一次生命周期流转都会把它悄悄改回 false ✗（本白名单是**整包覆盖**，见下方注释）。
+    is_platform_env: !!e.is_platform_env,
     require_approval: !!e.require_approval,
     approver_roles: [...(e.approver_roles || [])],
     executor_roles: [...(e.executor_roles || [])],

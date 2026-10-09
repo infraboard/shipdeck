@@ -138,7 +138,9 @@ func (i *GatewayServiceImpl) AckAdmit(ctx context.Context, in *gateway.AdmitAckR
 	if in.GatewayId == "" || in.InstanceId == "" {
 		return nil, exception.NewBadRequest("gateway_id and instance_id are required")
 	}
-	if _, err := i.DescribeGateway(ctx, in.GatewayId, in.Namespace); err != nil {
+	// 同 DescribeAdmit：ack 是 6.6 次/秒的心跳，验证只能走便宜的 requireGateway ✓
+	// （DescribeGateway 会水合整环境的部署单元 + 打 APISIX 管理面 ✗）。
+	if _, err := i.requireGateway(ctx, in.GatewayId, in.Namespace); err != nil {
 		return nil, err
 	}
 	var result *gateway.AdmitSyncResult
@@ -220,7 +222,11 @@ func (i *GatewayServiceImpl) AckAdmit(ctx context.Context, in *gateway.AdmitAckR
 	if err != nil {
 		return nil, err
 	}
-	i.applyConfirmedGraySlots(ctx, in.Namespace, readySessions, clearedSessions)
+	// 重活（ensureGraySlotReady → 逐会话查单元/环境/设施/密钥）**不能**留在 ack 的同步路径上 ✗：
+	// 每个受保护 route × worker × 网关实例都每 5s ack 一次（实测 ~6.6 次/秒 ✓），
+	// 同步跑会退化成每秒数千条单行查询 + 行锁 ✗，把只读接口拖到 3s+（真实踩到 ✓）。
+	// 改为登记「待收敛」并由 graySlots 按网关合并 ✓，自愈时延仍是秒级 ✓。
+	i.graySlots.schedule(in.Namespace, in.GatewayId, readySessions, clearedSessions)
 	return result, nil
 }
 

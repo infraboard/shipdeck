@@ -125,6 +125,77 @@ func TestValidateReleaseProfileMultiSlotGrayRejected(t *testing.T) {
 	}
 }
 
+// 双槽未声明放量方式：默认「灰度」(slot_rollout)，不再报错留空。
+func TestValidateReleaseProfileMultiSlotDefaultsSlotRollout(t *testing.T) {
+	spec := deployunit.NewCreateDeployUnitSpec()
+	spec.AppId = "app"
+	spec.ServiceId = "svc"
+	spec.EnvironmentId = "env"
+	spec.Name = "order-api-slot-a"
+	spec.Platform = deployunit.PLATFORM_K8S
+	spec.Kind = deployunit.KIND_DEPLOYMENT
+	spec.CapacityClass = deployunit.CAPACITY_STANDARD
+	spec.ReleaseShape = deployunit.SHAPE_MULTI_SLOT
+	spec.SlotRole = deployunit.SLOT_A
+	spec.LaneId = "order-api-prod-ab"
+	spec.TrafficBinding = &deployunit.TrafficBinding{
+		Provider:   deployunit.TRAFFIC_PROVIDER_APISIX,
+		BackendRef: "10.0.1.21:8080",
+	}
+	if err := deployunit.ValidateReleaseProfile(spec); err != nil {
+		t.Fatalf("empty multi_slot: %v", err)
+	}
+	if spec.IntendedSessionType != "slot_rollout" {
+		t.Fatalf("empty multi_slot must default slot_rollout, got %q", spec.IntendedSessionType)
+	}
+}
+
+// 用户显式选金丝雀：multi_slot 必须接受，且槽位角色须语义化为 stable（主版本池）。
+func TestValidateReleaseProfileMultiSlotCanaryAccepted(t *testing.T) {
+	spec := deployunit.NewCreateDeployUnitSpec()
+	spec.AppId = "app"
+	spec.ServiceId = "svc"
+	spec.EnvironmentId = "env"
+	spec.Name = "order-api-stable"
+	spec.Platform = deployunit.PLATFORM_K8S
+	spec.Kind = deployunit.KIND_DEPLOYMENT
+	spec.CapacityClass = deployunit.CAPACITY_STANDARD
+	spec.ReleaseShape = deployunit.SHAPE_MULTI_SLOT
+	spec.SlotRole = deployunit.SLOT_STABLE
+	spec.LaneId = "order-api-prod-ab"
+	spec.IntendedSessionType = "canary"
+	spec.TrafficBinding = &deployunit.TrafficBinding{
+		Provider:   deployunit.TRAFFIC_PROVIDER_APISIX,
+		BackendRef: "10.0.1.21:8080",
+	}
+	if err := deployunit.ValidateReleaseProfile(spec); err != nil {
+		t.Fatalf("canary multi_slot: %v", err)
+	}
+}
+
+// 金丝雀槽位角色必须是 stable/canary，不能混用对等槽 slot_a。
+func TestValidateReleaseProfileMultiSlotCanaryRoleMismatch(t *testing.T) {
+	spec := deployunit.NewCreateDeployUnitSpec()
+	spec.AppId = "app"
+	spec.ServiceId = "svc"
+	spec.EnvironmentId = "env"
+	spec.Name = "order-api-slot-a"
+	spec.Platform = deployunit.PLATFORM_K8S
+	spec.Kind = deployunit.KIND_DEPLOYMENT
+	spec.CapacityClass = deployunit.CAPACITY_STANDARD
+	spec.ReleaseShape = deployunit.SHAPE_MULTI_SLOT
+	spec.SlotRole = deployunit.SLOT_A
+	spec.LaneId = "order-api-prod-ab"
+	spec.IntendedSessionType = "canary"
+	spec.TrafficBinding = &deployunit.TrafficBinding{
+		Provider:   deployunit.TRAFFIC_PROVIDER_APISIX,
+		BackendRef: "10.0.1.21:8080",
+	}
+	if err := deployunit.ValidateReleaseProfile(spec); err == nil {
+		t.Fatal("canary multi_slot must reject slot_a (use stable/canary roles)")
+	}
+}
+
 func TestMultiSlotDynamicRole(t *testing.T) {
 	spec := deployunit.NewCreateDeployUnitSpec()
 	spec.AppId = "app"
@@ -136,8 +207,8 @@ func TestMultiSlotDynamicRole(t *testing.T) {
 	spec.CapacityClass = deployunit.CAPACITY_STANDARD
 	spec.ReleaseShape = deployunit.SHAPE_MULTI_SLOT
 	spec.SlotRole = deployunit.SLOT_ROLE("slot_d")
-	spec.LaneId = "order-api-prod-canary"
-	spec.IntendedSessionType = "canary"
+	spec.LaneId = "order-api-prod-ab"
+	spec.IntendedSessionType = "slot_rollout"
 	spec.TrafficBinding = &deployunit.TrafficBinding{
 		Provider:   deployunit.TRAFFIC_PROVIDER_APISIX,
 		BackendRef: "10.0.1.21:8080",

@@ -29,6 +29,10 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	headers := map[string]string{}
 	for k, vs := range req.Header {
+		// `Host` 必须走 `req.Host` 单独传 ✓（Go 会忽略 Header 里的 Host ✗，这里也跟着丢掉 ✗）。
+		if strings.EqualFold(k, "Host") {
+			continue
+		}
 		if len(vs) > 0 {
 			headers[k] = vs[0]
 		}
@@ -45,6 +49,7 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	resp, err := Get().HTTP(req.Context(), t.ClusterID, HTTPRequest{
 		URL:     req.URL.String(),
 		Method:  req.Method,
+		Host:    req.Host,
 		Headers: headers,
 		Body:    body,
 	})

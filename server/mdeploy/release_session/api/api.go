@@ -32,8 +32,8 @@ func (h *ReleaseSessionRestfulApiHandler) Init() error {
 	ws := gorestful.ObjectRouter(h)
 
 	ws.Route(ws.GET("/{id}/gray_link").To(h.InspectGrayLink).
-		Doc("灰度链路诊断").
-		Notes("只读：返回灰度链路是否可测、阻塞项与排障提示。判据与「确认验证」一致；"+
+		Doc("灰度白名单链路诊断").
+		Notes("只读：返回灰度白名单链路是否可测、阻塞项与排障提示。判据与「确认验证」一致；"+
 			"并区分「数据面已生效」与「平台侧已确认」两件事。").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).

@@ -122,12 +122,26 @@ func (i *ArtifactServiceImpl) GetQualityEnvSettings(ctx context.Context, in *art
 	if err := in.Validate(); err != nil {
 		return nil, err
 	}
+	// 同一读请求内同一环境只查一次 ✓（就绪核算逐格调用它 ✗）。
+	cache := artifact.QualityReadCacheFromCtx(ctx)
+	if cache != nil {
+		if s, ok := cache.EnvSettings(in.EnvironmentId); ok {
+			return s, nil
+		}
+	}
 	db := datasource.DBFromCtx(ctx)
 	var row artifact.ArtifactQualityEnvSettings
 	err := db.Where("environment_id = ?", in.EnvironmentId).First(&row).Error
 	if err != nil {
 		// 未配置则返回默认（不落库）
-		return artifact.DefaultQualityEnvSettings(in.EnvironmentId, in.Namespace), nil
+		def := artifact.DefaultQualityEnvSettings(in.EnvironmentId, in.Namespace)
+		if cache != nil {
+			cache.PutEnvSettings(in.EnvironmentId, def)
+		}
+		return def, nil
+	}
+	if cache != nil {
+		cache.PutEnvSettings(in.EnvironmentId, &row)
 	}
 	return &row, nil
 }
@@ -335,18 +349,32 @@ func (i *ArtifactServiceImpl) resolveServiceCriticality(ctx context.Context, art
 	if art == nil || strings.TrimSpace(art.ServiceId) == "" {
 		return ""
 	}
-	// 直接按服务 Id 查，避免强制 application_id
-	var svc application.AppService
-	db := datasource.DBFromCtx(ctx).Where("id = ?", art.ServiceId)
-	if art.Namespace != "" {
-		db = db.Where("namespace = ?", art.Namespace)
+	// 同一读请求内同一服务只查一次 ✓（就绪核算逐格调用它 ✗）。
+	cache := artifact.QualityReadCacheFromCtx(ctx)
+	if cache != nil {
+		if v, ok := cache.ServiceCriticality(art.ServiceId); ok {
+			return v
+		}
 	}
-	if err := db.First(&svc).Error; err != nil {
-		return ""
+	resolve := func() string {
+		// 直接按服务 Id 查，避免强制 application_id
+		var svc application.AppService
+		db := datasource.DBFromCtx(ctx).Where("id = ?", art.ServiceId)
+		if art.Namespace != "" {
+			db = db.Where("namespace = ?", art.Namespace)
+		}
+		if err := db.First(&svc).Error; err != nil {
+			return ""
+		}
+		c := strings.ToLower(strings.TrimSpace(string(svc.Criticality)))
+		if artifact.ValidProfileCriticality(c) {
+			return c
+		}
+		return artifact.ProfileCriticalityMedium
 	}
-	c := strings.ToLower(strings.TrimSpace(string(svc.Criticality)))
-	if artifact.ValidProfileCriticality(c) {
-		return c
+	v := resolve()
+	if cache != nil {
+		cache.PutServiceCriticality(art.ServiceId, v)
 	}
-	return artifact.ProfileCriticalityMedium
+	return v
 }

@@ -71,6 +71,8 @@ apply 复用现有 k8s_runner（manifest 应用 ✓）
         可达性 = Executor.Probe(clusterID, target) ✓ ⇒ 由**集群内 agent** 判定 ✓✓
         ⇒ 平台接受 Service DNS ✓ ⇒ 灰度上游正确指向灰度槽 ✓✓
         ⇒ 对外只暴露**网关**（生产 LB ✓ / dev NodePort ✓）；其余 Service 一律 ClusterIP ✓
+        ⇒ 控制面 ✓：平台对网关 **Admin API** 的调用同样经**集群 agent 通道** ✓（见 §10 ✓）
+          —— 不靠受管 tunnel ✗、不让平台本机直连 ✗
 ```
 
 ## 七、实施步骤（每步独立可验收 ✓）
@@ -257,3 +259,234 @@ apply 复用现有 k8s_runner（manifest 应用 ✓）
 另：`switch` **不能**把 `to_slot_role` 指向 `gray`/`pre_release` ✓（`AssertServingSwitchTarget` ✓）
 ⇒ "集群内地址 ⇒ 命中灰度槽"的验收路径**不是** `switch` ✓，别把它写成阻塞项 ✗。
 ```
+
+---
+
+## 十、网关**归属环境** + 平台经 **agent 通道**访问 Admin（2026-10-07 用户拍板 ✓）
+
+> **本条取代** §7 里"网关控制面走**受管隧道**（A25）"作为**常态形态**的结论 ✗
+> —— tunnel 只是当时"平台在集群外、先把控制面接通"的**过渡手段** ✓，不是目标架构 ✓。
+> 会话 1–5 期间把 dev 权宜之计当成了平台规则 ✗（正是本仓库 `holistic-product-design` 说的"补丁式塞功能" ✗），
+> 本节把它**收口成规范** ✓。
+
+### 10.0 前提：Shipdeck 是**独立运行环境**，被接入环境的网关**一律算外部**（2026-10-08 用户拍板 ✓）
+
+> 用户原话（本节即其**规范表述** ✓，与 10.1 冲突时以本节为准 ✓）：
+> Shipdeck 平台部署在**自己的独立环境**里（= 只承载 Shipdeck 自身服务的那个集群 ✓）；
+> Shipdeck **管理的环境全部在外部** —— 每接入一个环境，都是把"该环境的部署能力"接进来 ✓；
+> **网关在各自环境里面** ⇒ 因此**大多数场景下网关的形态都是"外部"** ✓。
+> **只有** Shipdeck 自身环境里的那个网关是**内部**的 ✓，它代理的是 **Shipdeck 平台自己的服务** ✓。
+
+⚠️ **"内部/外部"是两件不同的事，必须分开命名 ✗**（此前文档与代码只写了 ②，极易被读成 ① ✗）：
+
+| # | 问题 | 取值 | 它决定什么 |
+|---|---|---|---|
+| **①** | 网关**归谁** | `internal`（Shipdeck 自身环境，**少数** ✓）/ `external`（被接入环境，**常态** ✓） | **平台与用户怎么到达它** ⇒ 控制面通道 + 对外入口地址形态 |
+| **②** | 网关与它的**业务负载**是否同一个集群 | `same` / `different` | 槽的暴露方式 ⇒ `ClusterIP + <svc>.<ns>.svc:<port>` ✓ / NodePort ✗ |
+
+⚠️ **② 的判据不是"地址形态" ✗**（2026-10-08 更正 ✓）：`clusterproxy.GatewayInCluster` 只看设施 Admin
+地址形态 ✓，而 `external` 网关**本身在集群内、却常用 `port_forward` 暴露**（地址 `127.0.0.1:<local_port>` ✓）
+⇒ 地址形态回答的是 **① / 通道**（"平台怎么到达它" ✓），**不是** ② ✗。
+
+**② 的唯一判据入口 = `deployunit.GatewayPlacementInCluster`** ✓（见 §10.7 ✓）：先看网关设施是不是
+**系统组件安装**的（受管标签 `facility.LabelManagedComponent` ✓ ⇒ 它必然装在该环境的集群里 ⇒ **同集群** ✓），
+**再**回落地址形态 ✓（手工登记成集群内 DNS / ClusterIP ✓）。写代码/文档时不要拿 ② 去回答 ① 的问题 ✗。
+
+**由 ① 推导出的两条硬规则** ✓
+
+| 归属 ① | 控制面（Admin API 通道） | 对外入口（用户/浏览器打开的地址） |
+|---|---|---|
+| `internal`（Shipdeck 自身环境 ✓） | 平台与网关同集群 ⇒ `.svc` / ClusterIP ✓ | Shipdeck **自己**的对外入口（平台域名）✓ |
+| `external`（**常态** ✓） | 平台**不在**该环境 ⇒ 经**该环境的 agent** 通道 ✓（agent 就在环境里 ⇒ 它能解析 `.svc` ✓；有直达网络时也可直连 ✓） | **必须**是该设施**登记的可达地址** ✓（由 `exposure_mode` 推导：`port_forward` ⇒ `127.0.0.1:<local_data_port>` ✓ / `node_port` ⇒ `<nodeIP>:<port>` ✓ / `load_balancer` ⇒ 域名 ✓）—— **禁止**把环境内 DNS（`*.svc`）当成对外入口 ✗ |
+
+**随之作废 / 随之成立** ✓
+1. **§10.6 末句「不要把'平台在集群外'当成常态解释写进注释/文档」✗ 作废** ✓ ——
+   反过来：**"平台在集群外 + 网关在环境里"就是产品语义** ✓（这也正是 §11「环境内 agent = 环境内唯一代理」成立的原因 ✓）。
+2. `exposure_mode` 的**推荐值按 ① 分** ✓：`external` ⇒ `port_forward`（本机/开发 ✓）或 `node_port` / `load_balancer`（生产 ✓）；
+   `internal` ⇒ `cluster_ip` ✓。当前 apisix 组件默认 `port_forward` ✓ 对 `external` **是对的** ✓。
+3. 「业务零 NodePort」**只对轴 ② 成立** ✓（槽 Service 用 ClusterIP ✓）；
+   **不**等于"网关不需要对外暴露" ✗ —— `external` 的网关**必须有**自己的可达入口 ✓（否则用户与平台都进不去 ✓，正是 A43 ✓）。
+4. `ComposeAccess` 的**展示** URL 与 `gateway_check` 的**探测**地址都要按 ① 取值 ✓（A43 / `APISIX_K8S_MIGRATION.md` §4.7 ✓）：
+   探测**可以**经 agent 代发（那是**通道** ✓），但**展示给用户**的入口**不能**是 `.svc` ✗。
+5. **单集群 dev 拓扑**里（Shipdeck 自身服务与 demo 业务同集群、且共用一套 APISIX ✓）①②**恰好重合** ⇒
+   最容易把 **dev 现象升格成规则** ✗；此后写规则一律按**产品语义**（① 以 `external` 为常态 ✓）。
+6. **一套物理网关会被多个环境各登记一条设施** ✓（平台把设施绑在**环境**上 ✓）⇒ **受管 `port_forward` 隧道必须按「物理集群」归一，不能按环境各建一条** ✓
+   （2026-10-08 实测 ✓：本机只有一套 `shipdeck-gateway/apisix` ✓，而 `dev`/`test`/`prod` 三个环境都登记它 ✓；
+   按环境建隧道 ⇒ 第二个环境必撞同一组本机端口 ⇒ 按"隧道没起来就跳过登记"的既有语义 ⇒ **该环境的设施永远停在 `.svc`** ✗）
+   ⇒ 隧道作用域 = **集群身份** ✓（`clusterproxy.ResolveClusterID` ✓ = `k8s:<host:port>` ✓，A29 的同一入口 ✓；
+   选择器与本地端口也进身份 ✓ —— 换端口/换 Pod 是**另一条**隧道 ✓，复用会"连得通但连错"✗）。
+   见 `APISIX_K8S_MIGRATION.md` **§4.12** ✓ 与用例 `system_component/impl/portforward_scope_test.go` ✓。
+
+### 10.1 拍板结果（规范 ✓，后续按此实现，勿再按 dev 现象写规则 ✗）
+
+| 维度 | 决策 |
+|---|---|
+| **归属层** | **环境**：环境有 k8s ⇒ 网关就装在**该环境的 k8s** 里；每环境 **一条安装记录 + 一条 `kind=gateway` 设施**（都指向该环境集群里的那个网关）✓ |
+| **网关 ↔ 业务** | **集群内通信** ✓：槽 `backend_ref` = `<svc>.<ns>.svc:<port>`（或 ClusterIP ✓）；业务 Service **一律 ClusterIP** ✓ |
+| **对外** | **只暴露网关** ✓（真实场景 LB/Ingress ✓；本机 dev 才 NodePort ✓）；业务**零 NodePort** ✓ |
+| **平台 ↔ 网关 Admin** | 走**集群 agent 通道** ✓（`clusterproxy.Executor` ✓）⇒ **Admin 调用**不再依赖 `exposure_mode=port_forward` / 受管隧道 ✓（⚠️ 但 **`external` 网关的对外入口**仍需 `port_forward`/`node_port`/`load_balancer` 之一 ✓ —— 两者是**通道**与**入口**两件事 ✗，见 **§10.0** ✓） |
+| **旧形态** | 退役 ✓：`host.docker.internal:<NodePort>` 形态的 `backend_ref` ✗、每服务 NodePort ✗、手工登记的网关设施 ✗、e2e 残留设施 ✗ |
+
+### 10.2 为什么必须收口（不是审美 ✗，是三处真实故障的同一根因 ✓）
+
+只读实测（2026-10-07 16:4x ✓）：
+
+| 现状 | 事实 | 后果 |
+|---|---|---|
+| 网关**只有一个物理实例**，且 Service 已是 **ClusterIP**（无对外暴露） | `shipdeck-gateway/apisix`+`etcd`（2d2h）✓ | 平台只能靠受管隧道 `127.0.0.1:29180/29080` 访问 ⇒ **控制面通道是"本机偶遇"不是架构** ✗ |
+| 网关安装记录**只有 dev** | 18+ 条全 `environment_id=d3f3358d`、`exposure_mode=port_forward` ✗ | test/prod 没有安装记录 ⇒ prod 的网关设施是**手工登记**（A25）✗ ⇒ "环境里的网关"在数据上不存在 ✗ |
+| 业务侧 **25 个 NodePort** + 全部 `backend_ref=host.docker.internal:<NodePort>` ✗ | `default` ns 实测 ✓ | **NodePort 会被重分配**（A12）⇒ 端口过期 ⇒ **502** ✗；且"平台从本机判集群内地址"⇒ 误判不可达（A13）✗ |
+| 判定"槽用什么暴露"的依据是 **serving 字符串长得像不像集群外** ✗ | `deploy_unit/backend_ref.go` 的 `backendHostLooksOffCluster` ✗ | 把 **dev 现象**升格成了**规则** ✗ ⇒ 换到生产也照旧造 NodePort ✗ |
+
+⇒ **A12 / A25 / A32 是同一件事的三个实例** ✓：**"平台在哪、网关在哪、谁在观测"从未被建模** ✗。
+
+### 10.3 IA：一职责一入口（改之前先认清）
+
+| 职责 | 唯一归属 | 入口 |
+|---|---|---|
+| 网关装在哪 | **环境的 k8s** | `system_component` 安装（与 agent 同构 ✓，会话 5 已建立"每环境一次安装"模式 ✓） |
+| 平台对集群内的**任何**动作 | `clusterproxy.Executor` ✓ | 现有接缝 ✓（probe ✓ / exec ⏳ / apply ⏳ / observe ⏳ / **http ⏳ 新增** ✓） |
+| APISIX Admin 的 HTTP 细节 | `pkg/apisix` ✓ | 新增**唯一** `Transport` 接缝 ✓（`HTTPTransport` 直连 ✓ / `ClusterTransport` 经 agent ✓）⇒ **不改 20 处调用点** ✓ |
+| "槽该用什么地址" | **环境的网关与环境的集群是否同一个** ✓ | `clusterproxy.ClusterIdentity` ✓（物理集群身份 ✓）—— **禁止**再按 serving 字符串猜 ✗ |
+
+### 10.4 迁移（**先新后旧** ✓，逐批可回退 ✓）
+
+```
+① 规范入档（本节 ✓）                                         ← ✅ 完成
+② agent：集群内 HTTP 调用能力（`http_call` runner ✓）        ← ✅ 完成
+③ clusterproxy.Executor 增 `HTTP` 接缝 + AgentExecutor 实现   ← ✅ 完成
+   （下发仍只走 `task.Service.RunTask` ✓ + `WaitTaskResult` ✓，见 §9.5 不变式 ① ✓）
+④ apisix.Client 抽 `Transport` + 集群内 transport + 接线
+   ⇒ **停掉全部 tunnel** 后 `POST /gateway/{id}/probe` 仍 connected ✓（这就是"去掉 port-forward"的验收 ✓）
+                                                              ← ✅ 完成（probe 实测 connected ✓）
+⑤ 网关按环境安装（dev/test/prod 各一条 ✓，幂等 ✓，Pod 不无谓滚动 ✓）
+                                                              ← ✅ 完成（3 环境设施地址均为 `apisix.shipdeck-gateway.svc:9180` ✓）
+⑥ 槽暴露判据改为"网关与环境的集群相同" ⇒ ClusterIP + `<svc>.<ns>.svc:<port>`
+   ⇒ **先建一条新槽**并验证灰度命中 ✓（new-first ✓）          ← ✅ 完成（判据 ✓ + **对账判据同步** ✓ + **backend_ref 同处重算** ✓，见 §10.7 ✓；端到端验证 ⏳）
+⑦ 分批迁存量 demo 单元（迁移期两端并存 ⇒ 用户 URL 不失效 ✓）  ← ✅ **已完成（2026-10-08 ✓ 见 `APISIX_K8S_MIGRATION.md` §4.12.1 ✓）**
+⑧ 退役旧物（先查引用 ✓）：旧 NodePort ✗ / 手工登记的网关设施 ✗ / `local-apisix-e2e` 残留 ✗ / 旧网关对象 ✗
+                                                              ← ✅ **已退役网关设施（2026-10-08 ✓）**：`3a9c94c1` / `46a55044` / `aaf32467` 三设施 `usage` 归零后 `DELETE` ✓；旧 NodePort 由平台重建 Service 自然回收 ✓（**不要**手工 `kubectl patch svc` ✗）；`local-apisix-e2e` 残留单元已**成组搬离** ✓（A32 的 key 不一致随设施退役消除 ✓）
+```
+
+### 10.4.1 进度快照（2026-10-07 17:2x 只读实测 ✓）
+
+| 环境 | 安装记录 | 设施 `kind=gateway`（新） | 地址 | probe（经 agent ✓） |
+|---|---|---|---|---|
+| prod `bc37fdfb` | `d1bd7600` success ✓ | `shipdeck-apisix-gateway-shipdeck-gateway` ✓ | `http://apisix.shipdeck-gateway.svc:9180` ✓ | `connected=true 3.18.0` ✓ |
+| dev `d3f3358d` | `18b67dd9` success ✓（首次 imagePull 超时，重试 ✓） | 同上 ✓ | 同上 ✓ | `connected=true 3.18.0` ✓ |
+| test `10f9599f` | `61581a71` success ✓ | 同上 ✓ | 同上 ✓ | `connected=true 3.18.0` ✓（首次 15s 超时，重试 ✓） |
+
+**关键证据** ✓：3 个环境**各自**一条 `cluster_ip` 网关安装记录 + 一条设施，地址都是**集群内** Service DNS ✓；
+`POST /gateway/{facility}/probe` **全部经集群 agent** 返回 `connected=true` ✓ ⇒ **不再依赖任何 tunnel** ✓（§10.5-1 ✓）。
+
+**迁移期并存（历史 ✓）**：此处曾记录"每环境 2 套 shared 网关"（新的集群内 ✓ + 旧的 `local-apisix-prod` / `local-apisix-e2e` ✗）
+⇒ `PickGateway` 不显式 `gateway_facility_ref` 时会报"≥2 套" ✓ ⇒ 迁移期**单元必须钉新设施** ✓（这也正是"分批可回退"的开关 ✓）。
+**✅ 已收口（2026-10-08 ✓）**：三个旧设施**已 `DELETE` 退役** ✓ ⇒ 每环境**只剩 1 套** shared 网关 ✓，
+"≥2 套"歧义**不再存在** ✓（详见 `APISIX_K8S_MIGRATION.md` **§4.12.1** ✓）。
+
+### 10.7 槽暴露判据的落地（`deploy_unit` ✓）
+
+**唯一判据 = 网关在哪** ✓（不再是"serving 字符串长得像不像集群外" ✗）：
+
+| 落点 | 代码 | 说明 |
+|---|---|---|
+| 判据来源（唯一入口 ✓） | `deployunit.GatewayPlacementInCluster(ctx, envID, preferRef)` ✓ | ① **受管系统组件的网关** ✓（设施带 `facility.LabelManagedComponent` ✓ ⇒ 系统组件**只能装到某个环境的集群里** ⇒ **同集群** ✓，与平台用什么通道访问它/`exposure_mode` **无关** ✗）；② 否则回落 `clusterproxy.GatewayInCluster` ✓（按设施 Admin 地址形态 ✓，覆盖**手工登记**成集群内 `.svc` / ClusterIP 的网关 ✓）。⚠️ 旧实现**只看地址形态** ✗ ⇒ 把 `port_forward`（`127.0.0.1:<port>`）的**集群内**网关判成集群外 ✗ ⇒ 既误报 `exposure_not_reachable` 假缺口 ✗，又让"一键修复"把本来正确的 ClusterIP 槽改回 NodePort ⇒ 端口漂移 ⇒ 502 ✗（真实踩到 2026-10-08 ✓） |
+| 对账的 serving 解析（A13 ✓） | `reconcile/slot_readiness.go` 的 `findServingFor` / `pickServingInEnvironment` ✓ | **必须同环境** ✓：只按 `service_id` 查会取到 dev/test 的槽（同服务各环境各一套 ✓）⇒ 拿别人的 `gateway_facility_ref` 去本环境解析 ⇒ **必然失败** ⇒ 判"网关在集群外" ⇒ 该槽真实缺口被**静默漏报** ✗（真实踩到：`demo-payment-prod-gray` ✓） |
+| 地址形态分类 | `clusterproxy.ClassifyEndpoint` ✓ | 先去 scheme/path 再 `ClassifyAddress` ✓（修掉 `http://10.x` 被误判为集群外 ✓） |
+| 槽暴露对齐 | `SlotExposureNeedsHeal` / `ApplySlotExposureToUnit(..., gatewayInCluster)` ✓ | 集群内 ⇒ **ClusterIP** ✓；集群外 ⇒ node_port ✓ |
+| backend_ref | `BackendRefFromService(ep, serving, gatewayInCluster)` ✓ | 集群内 ⇒ **`<svc>.<ns>.svc:<port>`** ✓（名字缺失退回 ClusterIP ✓） |
+| backend_ref 的**推导**（收口 ✓） | `UnitServiceEndpoint(u) (ep, ok)` ✓ / `ServingBackendRefForUnit(u, inCluster) (ref, ok)` ✓ | 与 `renderServiceYAML` **同源** ✓（Service 名 = `workloadNameForUnit` ✓、端口 = `Exposure.Ports[0].Port` ✓）；**由 `ApplySlotExposureToUnit` 一并写入** ✓ ⇒ "暴露变了、地址没变"这种半截状态**不会再出现** ✗（暴露改 ClusterIP 会**丢掉 NodePort** ✗ ⇒ 旧地址立即失效 ⇒ 502 ✗） |
+| ⚠️ **不许猜**（A33 ✓） | `ok=false` ⇒ **保留既有 backend_ref** ✓ | 名字/端口没显式记着 ⇒ 平台**无权**推导 ✗（实测存量单元端口有 80/8080、Service 名 ≠ 单元名 ✗ ⇒ 猜必错 ✗）；宁可报"需重新部署该槽" ✗ |
+| 预发 | `PreReleaseNeedsNodePort` / `applyPreReleaseExposure(..., gatewayInCluster)` ✓ | 同上 ✓ |
+| 对账判据（A13 ✓） | `ExposureReachableFromGateway(t, gatewayInCluster)` ✓ | **唯一判据 = 网关在哪** ✓；`reconcile/slot_readiness.go` 的 `EvaluateSlotReadiness` ① 改用它 ✓ ⇒ 不会再把自己建好的 ClusterIP 槽报成缺口 ✗（否则"一键修复"会把迁移**改回去** ✗） |
+| 对账的**现实层**判据（A55 ✓） | `SlotServiceShapeFunc` ✓ + `EvaluateSlotReadiness` ⑤ ✓ | **从集群读** Service 的**实际** `spec.type` ✓（复用**既有入口** `k8sops.ResolveClient` + `kube.DescribeServiceEndpoint` ✓，不另建 k8s 客户端 ✗）；期望形态与渲染**共用** `deployunit.K8sServiceTypeForExposure` ✓（**单一映射** ✓）；不一致 ⇒ `exposure_drift` ✓、集群没有 ⇒ `exposure_absent` ✓；**读不到 ⇒ 不下结论** ✓（同 `ReachVerified` ✓）。⚠️ **只读记录永远查不出**"记录已 ClusterIP、集群仍 NodePort" ✗（A40/A55 的**假绿** ✗）；且 `UpdateDeployUnit` **只改记录** ✗ ⇒ `converge` 文案必须**如实**说"记录已对齐，需**重新部署**才落到集群" ✓ |
+| ⚠️ **只在"本应存在"时才判现实层**（2026-10-08 ✓） | `SlotReadinessInput.SupposedPresent` ✓ ← `deployunit.ListHealthFromStored(u) != WORKLOAD_HEALTH_ABSENT` ✓ | **复用既有健康判定** ✓（`list_health.go` ✓ 已把 `pending/released/stopped/suspended` 归为"按设计不存在" ✓），**不另写 phase 列表** ✗；否则 `phase=stopped` / `desired_replicas=0` 的槽（实测 6 个 ✓）会被报成 `exposure_absent` ⇒ **假阳性** ✗（对账一旦误报比不报更糟 ✗） |
+| ⚠️ 对账范围（**A8 / A56** ✓） | `SlotReadinessReconciler.ReconciledShapes()` = `gray` + `pre_release` ✓ | **会话管理的临时槽**（灰度 ✓ / 预发 ✓）纳入 ✓ —— 两者期望形态由**同一个判据**决定（网关在哪 ✓）⇒ 判据是**同一句** ✓；范围**唯一出处** ✓ + **守门用例** ✓（改范围必须是显式动作 ✓）。**标准槽 / blue-green 仍不入** ✗（A8 未定：暴露是否必须 `node_port` ✓）—— 判据没拍板就扩范围 ⇒ "红且无解" ✗。**范围必须与"能不能修"同步** ✓：这两个形态都有平台认可的重新部署入口（灰度 `deploy.roll` ✓ / 预发 `POST /deploy_unit/{id}/redeploy` ✓）。⚠️ **预发槽缺 `gateway_ref` 是按设计** ✓（`BuildPreReleaseSpec` 显式清空 ✓，走自己的预发路由 + `pre.` Host 隔离 ✓）⇒ `SlotReadinessInput.PreRelease` 闸 ✓，否则 6 个预发槽被**误报致命** ✗（扩范围时实测 ✓）。详见 **A56** ✓ |
+| "重新下发期望态"（**A56** ✓） | `POST /deploy_unit/{id}/redeploy` ✓ → 纯函数 `servicedeploy.BuildRedeploySpec` ✓ → **共用** `CreateServiceDeploy` ✓ | 与 `rollback` **同构**的**单元级动作** ✓；**与会话阶段解耦** ✓ ⇒ 修"会话走过 `pre`/`gray` 后`deploy.roll` 被 `assertUnitInSession` 拒 ✗"的死结 ✓。三条不变量（**各有用例** ✓）：不换制品 ✓ / 来源 = `operate` ✓（`SkipDeployPolicyGates` ✓，与"维护动作（扩缩/重启/停止）"同归属 ✓，**不新造来源** ✗）/ 策略 `rolling` ✓。两道闸**复用既有唯一判据** ✓：`ListHealthFromStored == ABSENT` ⇒ 拒 ✓（不许拉起 `stopped` 槽 ✗）/ `HasRedeployableWorkload` 与 `Validate` **同句** ✓。**决策：不扩 `deploy.roll` 的 lane 前缀** ✗（那是"每加一种槽位形态就特批一个前缀"的补丁 ✗）。⚠️ `Converge` **不半写预发记录** ✓（预发 apply 会**覆盖 Host ⇒ 丢 `pre.` 隔离** ✗，且写路径只带 `Exposure` ✗）⇒ 只给可执行出路 ✓ |
+| 集群内探测（A27 ✓） | `traffic.ProbeBackendRef(ctx, environmentID, addr, timeout)` ✓ | **唯一入口** ✓；`reconcile` 自带的 `ProbeBackendTCP`/`NormalizeProbeAddr`/文案嗅探**已删** ✓ |
+| 调用方（都传同一个判据 ✓） | `deploy_unit/impl` ✓ / `reconcile/slot_readiness.go` ✓ / `release_session/impl/gray_ensure.go` ✓ | 不各自发明判据 ✗ |
+
+**回归用例** ✓：`slot_exposure_test.go` / `gray_exposure_test.go` / `backend_ref_test.go` 同时覆盖**集群内**与**集群外**两种形态 ✓；
+`deploy_unit/gateway_placement_test.go` ✓（受管网关即便地址是回环也判集群内 ✓ / 手工登记回落地址形态 ✓）、
+`reconcile/slot_readiness_test.go` ✓（同环境挑 serving ✓；**现实层漂移**：必报 ✓ / 一致不报 ✓ / 缺 Service 报 `exposure_absent` ✓ / 未观测不下结论 ✓ / 暴露关闭不报 ✓ / **`stopped` 槽不报**（`SupposedPresent` ✓）✓ / `SupposedPresent` 跟随 `ListHealthFromStored` 6 个 phase ✓ / **预发缺 `gateway_ref` 不报**（`PreRelease` ✓，灰度对照必报 ✓）/ **对账范围守门** ✓ / 下钻阶段跟随 shape ✓）、
+`service_deploy/redeploy_test.go` ✓（"重新下发期望态"8 例：`stopped` 等 4 个 phase 必拒 ✓ / `failed`/`deploying` 放行 ✓ / 无制品或"只有 `artifact_ref` 的薄记录"必拒 ✓ / 制品原样抄 ✓ / 来源 `operate` 且过策略门 ✓ / 策略 `rolling` ✓ / **组装出的规格必过 `Validate`** ✓ / 缺省备注 ✓）、
+`deploy_unit/applied_service_test.go` ✓（`K8sServiceTypeForExposure` 单一映射 ✓）、`release_session/impl/gray_diagnosis_test.go` ✓（离开灰度后不再报"插件没确认" ✓）。
+
+
+
+### 10.5 验收标准（会话 6 的判据 ✓）
+
+1. **控制面不再依赖隧道** ✓：`lsof :29180/:29080` 全部消失后，`POST /gateway/{facility}/probe` 仍 `connected=true` ✓、admit 快照仍可拉 ✓；
+2. **规则里没有 dev 现象** ✓：`grep -rn "host.docker.internal" server` 在"**生成/校验 backend_ref 与暴露方式**"的路径上**零匹配** ✓；
+3. **业务零 NodePort** ✓：新建 prod 槽 ⇒ `kubectl get svc` 为 `ClusterIP` ✓、`backend_ref=<svc>.<ns>.svc:<port>` ✓；
+4. **灰度端到端** ✓：带白名单头经网关数据面 ⇒ **命中灰度槽** ✓（§9.3 ✓）；
+5. **每环境都有网关** ✓：`GET /facility?environment_id=<env>&kind=gateway` 每环境 1 条 ✓ 且指向**集群内**地址 ✓。
+
+### 10.6 与 A25 的关系（避免后人照抄 ✓）
+
+- A25 的受管隧道**保留在代码里** ✓（`system_component/impl/portforward.go` ✓）—— 它仍然解决"**集群外的平台**怎么到达集群内基础设施"（mysql/redis/nats 等**平台自用**服务在 dev 仍可能需要 ✓）✓；
+- 但 **gateway 的 Admin 调用不再走它** ✓：网关的形态是"**环境集群内的服务**"，平台经 agent 通道访问 ✓；
+- ⚠️ `exposure_mode` 的**默认值/推荐值**按 §10.0 的**① 归属**分 ✓（**2026-10-08 更正** ✓）：
+  - `external`（被接入环境，**常态** ✓）⇒ `port_forward`（本机/开发 ✓）/ `node_port` / `load_balancer`（生产 ✓）
+    —— **不是** `cluster_ip` ✗；apisix 组件当前默认 `port_forward` ✓ 是对的 ✓（A43 拍板 ✓）；
+  - `internal`（Shipdeck 自身环境，**少数** ✓）⇒ `cluster_ip` ✓。
+  这一条的**语义**是「**用户与平台怎么到达网关**」✓，与「槽用 ClusterIP 还是 NodePort」（轴 ② ✓）**互不冲突** ✓——
+  故**不能**再写成"网关一律 cluster_ip、业务零 NodePort"一刀切 ✗（那会把 `external` 网关的可达入口删掉 ✗，正是 A43 ✓）。
+- ❌ **原句「不要把『平台在集群外』当成常态解释写进注释/文档」作废** ✗（2026-10-08 用户更正 ✓）：
+  **"平台在集群外 + 网关在环境里"就是产品语义** ✓，见 **§10.0** ✓。凡是把这句话当依据的注释/文档，
+  一律改按 §10.0 重写 ✓（勿保留两个版本 ✗）。
+
+---
+
+## 十一、边界与代理 review（2026-10-07 用户拍板 ✓）
+
+> 起因 ✓：迁移收尾时发现"agent 到底在通信里承担什么"从未被写清 ✗，而它已经事实上变成
+> **平台的唯一出站点** ✓。本次先出图（`docs/archify/agent-env-boundary.html` ✓）再拍板，
+> 拍板结果如下 ✓ —— 后续实现**按本节**，不要再按各处的临时判断 ✗。
+
+### 11.1 现状事实（图的三张卡，均有代码证据 ✓）
+
+| agent 的身份 | 交给他的是什么 | 证据（唯一入口 ✓） |
+|---|---|---|
+| **通道端点** | 主动外拨 WS 注册/心跳 ⇒ 平台**不需要能连进集群** ✓（跨 NAT / 重启不丢 ✓） | `agent/connect/connect.go` ✓；解析 `label.cluster_ref = k8s:<host:port>` ✓（`clusterproxy.resolveAgentForCluster` ✓） |
+| **视角拥有者** | "这个地址通不通"只由**集群内**视角回答 ✓（`viewpoint=cluster` ✓）；**通道不通 ≠ 对端拒绝** ✗（`ErrUnverifiable` / `ErrChannelUnavailable` 分开 ✓） | `clusterproxy.AgentExecutor.Probe` ✓（A13/A27 的教训 ✓） |
+| **代执行者** | 平台调 APISIX **Admin API** 由 agent 代发 ✓（`http_call` ✓）；平台侧只有一条 `Transport` 接缝 ✓ | `AgentExecutor.HTTP` ✓ + `gatewayclient.New` ✓（§10.3 ✓） |
+
+⚠️ **诚实记录** ✗：`AgentExecutor.Exec / Apply / Observe` 仍是 `ErrNotImplemented` ✓ ⇒
+"平台不再直连 kube"目前是**目标**✓，**不是事实** ✗（S6 未开始 ✓）。
+
+### 11.2 拍板结果（三条 ✓，用户 2026-10-07 确认 ✓）
+
+| # | 决策 | 含义（实现约束 ✓） |
+|---|---|---|
+| **①** | **环境内 agent = 环境内唯一代理** ✓，**按能力分级声明** ✓ | 集群访问 / 控制面 / 制品 / 观测 / 执行**都**经它 ✓；agent 注册时声明能力集 ✓，任务带能力要求 ✓，**环境策略**决定放行哪一档 ✓（不是"装了就都放开" ✗） |
+| **②** | **变更类能力 = 能力分级 + 强制审批 + 独立变更 SA** ✓ | `apply` / `exec` 属变更档 ✓ ⇒ ①独立 ServiceAccount（与只读档分开 ✓）②**必须有执行审批** ✓（复用既有审批 ✓）③**禁止**把 agent 做成"通用 kubectl 执行器" ✗（真要 exec ⇒ **预定义动作 + 参数 schema** ✓） |
+| **③** | **敏感载荷默认密封** ✓，**没有加密能力就拒绝下发** ✓ | 去掉"未绑定 `enc_api_key_id` 就退回明文"的兼容分支 ✗（`seal_task.go` 的弱默认 ✓）；载荷不密封 ⇒ **拒发** ✓，宁可失败 ✗ 不降级 ✓ |
+
+### 11.3 为什么"统一代理"要先补这三件（不是审美 ✗）
+
+1. **只读与变更不能共用一套身份** ✗：现在 `probe`（只读 ✓）与 `apply`（改变更 ✓）共用同一个 WS 会话与同一个 SA ✗
+   ⇒ 一旦 S6 接通，同一条通道既能读也能改 ✓ ⇒ 一处调用点写错的代价从"探测误判"✗ 升级成"改坏集群" ✗。
+2. **控制面单点耦合要显式承认** ✓：网关在环境内 ✓ ⇒ 平台读写 Admin **必须**经 agent ✓ ⇒
+   agent 离线 = 网关控制面全面不可用 ✓（**A37 实测 ✓**）⇒ 这不是"偶发故障"✗，是**架构属性** ✓ ⇒
+   要么接受并做可观测/告警 ✓，要么给控制面留一条明确的降级路径 ✓（本轮回：接受 + 告警 ✓）。
+3. **agent 的"统治力"必须是可声明的能力** ✓，不是"权限更大的后门" ✗：
+   平台现有授权只到 **namespace / env** ✓，agent 自身**没有**"我能做什么"的声明 ✗ ⇒ 无法按环境收敛变更权 ✓。
+
+### 11.4 落地步骤（每步独立可验收 ✓，尚未开始 ⏳）
+
+| 步 | 内容 | 验收 |
+|---|---|---|
+| **B1** | 能力声明：agent 注册/心跳上报能力集 ✓（`probe` / `http_call` / `observe` / `apply` / `exec` ✓）；档案落库 ✓ | 单测：能力集归一 ✓；`POST /agent` 可见 ✓ |
+| **B2** | 派发前按能力**与**环境策略校验 ✓（唯一入口 ✓，勿在调用方各自判 ✗） | 单测：只读档 agent 收到 `apply` ⇒ **明确拒绝** ✓（不假装成功 ✗） |
+| **B3** | 变更档独立 SA + 审批闸门 ✓（`apply`/`exec` 走既有审批中间件 ✓） | 功能测试：无审批 ⇒ 拒 ✓；有审批 ⇒ 放行 ✓ 且审计可查 ✓ |
+| **B4** | 载荷默认密封 ✓：去掉明文兼容分支 ✓；agent 无加密能力 ⇒ **拒发** ✓ | 单测：未绑 `enc_api_key_id` ⇒ `seal_failed` 类错误 ✓（**不再**明文下发 ✗） |
+| **B5** | 集群内动作**全量审计** ✓（谁 / 何时 / 哪个集群 / 什么动作 / 结果 / 请求哈希 ✓） | 审计查询能还原一次 `apply` ✓ |
+| **B6** | 通道强身份（mTLS ✓）与 agent 侧验权/验签 ✓ | 断掉 mTLS 证书 ⇒ 注册被拒 ✓ |
+
+### 11.5 不变的既有约束（勿在实现里推翻 ✓）
+
+- 一切集群内动作**只**经 `clusterproxy.Executor` ✓（含**新增**的 http ✓；`entry_guard_test.go` 守门 ✓）；
+- 下发**只**走 `task.Service.RunTask` ✓（不变式 ① ✓，见 §9.5 ✓）；
+- 平台**不**持有业务集群长期 kubeconfig ✓（§五-③ ✓）；k8s 只读用于**核验事实** ✓
+  （`.cursor/rules/shipdeck-delivery-discipline.mdc` ✓）—— 唯一例外是"经 agent 的期望态下发" ✓。

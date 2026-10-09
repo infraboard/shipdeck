@@ -1,6 +1,7 @@
 package servicedeploy
 
 import (
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -238,6 +239,44 @@ func LatestImageArtifactID(items []*ServiceDeploy) string {
 		}
 	}
 	return ""
+}
+
+// BlockingFailedDeploys 仍然**阻塞会话办结**的失败部署：同一个部署单元**只认最新的一条**记录。
+//
+// 为什么不是"任意一条失败"✗（真实踩到 ✓）：重试一次、并且重试**已经成功** ✓ 之后，
+// 那条**旧失败记录**仍留在会话的 `progress.deploy_ids` 里 ✗ ⇒ 之后每一次「发布成功」都会被
+// 400 挡回来 ✗（"存在失败的部署记录，请先重试部署，或标记发布会话为失败"）——
+// 而"重试部署"已经做过了 ⇒ 用户只剩"把整场会话标失败"这一条路 ✗ ⇒
+// **灰度流程就此走不通** ✗（正是用户上报的现象 ✓）。
+//
+// 正确口径是**"这个单元现在是否还停在失败态"** ✓（由该单元最新一条记录决定 ✓），
+// 而不是"历史上失败过没有"✗：最新一条不是 failed 时，旧失败已被后一次重试取代 ✓，
+// 不再阻塞 ✓。返回按创建时间升序 ✓，便于把"最早卡住的那个单元"说在前面 ✓。
+func BlockingFailedDeploys(rows []*ServiceDeploy) []*ServiceDeploy {
+	latest := make(map[string]*ServiceDeploy, len(rows))
+	for _, row := range rows {
+		if row == nil {
+			continue
+		}
+		key := strings.TrimSpace(row.DeployUnitId)
+		if key == "" {
+			key = strings.TrimSpace(row.Id)
+		}
+		if key == "" {
+			continue
+		}
+		if cur, ok := latest[key]; !ok || row.CreateAt.After(cur.CreateAt) {
+			latest[key] = row
+		}
+	}
+	out := make([]*ServiceDeploy, 0, len(latest))
+	for _, row := range latest {
+		if row.Status == DEPLOY_STATUS_FAILED {
+			out = append(out, row)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreateAt.Before(out[j].CreateAt) })
+	return out
 }
 
 // StrategySpec 各策略参数

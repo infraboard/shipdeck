@@ -18,6 +18,7 @@ if (typeof globalThis.localStorage === 'undefined') {
 }
 
 const { resolveReleaseSessionNextStep } = await import('./releaseSessionNextStep')
+const { releaseSessionProgressLabel, releaseSessionBlockReason } = await import('./releaseSession')
 
 const baseSession = {
   status: 'awaiting_user',
@@ -124,8 +125,8 @@ describe('resolveReleaseSessionNextStep', () => {
         laneUnits: [
           {
             id: 'u-b',
-            name: 'demo-slot-b',
-            slot_role: 'slot_b',
+            name: 'demo-canary',
+            slot_role: 'canary',
             phase: 'running',
             artifactOnLive: false,
             artifactBehind: true,
@@ -133,8 +134,8 @@ describe('resolveReleaseSessionNextStep', () => {
           },
           {
             id: 'u-a',
-            name: 'demo-slot-a',
-            slot_role: 'slot_a',
+            name: 'demo-stable',
+            slot_role: 'stable',
             phase: 'stopped',
             artifactOnLive: false,
             artifactBehind: true,
@@ -163,16 +164,16 @@ describe('resolveReleaseSessionNextStep', () => {
         laneUnits: [
           {
             id: 'u-b',
-            name: 'demo-slot-b',
-            slot_role: 'slot_b',
+            name: 'demo-canary',
+            slot_role: 'canary',
             phase: 'running',
             artifactOnLive: true,
             ready_replicas: 2,
           },
           {
             id: 'u-a',
-            name: 'demo-slot-a',
-            slot_role: 'slot_a',
+            name: 'demo-stable',
+            slot_role: 'stable',
             phase: 'running',
             artifactOnLive: false,
             ready_replicas: 2,
@@ -198,13 +199,13 @@ describe('resolveReleaseSessionNextStep', () => {
         laneUnits: [
           {
             id: 'u-b',
-            slot_role: 'slot_b',
+            slot_role: 'canary',
             phase: 'running',
             artifactOnLive: true,
           },
           {
             id: 'u-a',
-            slot_role: 'slot_a',
+            slot_role: 'stable',
             phase: 'running',
             artifactOnLive: false,
           },
@@ -230,8 +231,8 @@ describe('resolveReleaseSessionNextStep', () => {
       operationalActions: ['deploy.roll', 'promote_weight', 'ack_verify', 'complete'],
       extras: {
         laneUnits: [
-          { id: 'u-b', slot_role: 'slot_b', phase: 'running', artifactOnLive: true },
-          { id: 'u-a', slot_role: 'slot_a', phase: 'running', artifactOnLive: true },
+          { id: 'u-b', slot_role: 'canary', phase: 'running', artifactOnLive: true },
+          { id: 'u-a', slot_role: 'stable', phase: 'running', artifactOnLive: true },
         ],
       },
     })
@@ -254,8 +255,8 @@ describe('resolveReleaseSessionNextStep', () => {
       operationalActions: ['deploy.roll', 'promote_weight', 'ack_verify', 'complete'],
       extras: {
         laneUnits: [
-          { id: 'u-b', slot_role: 'slot_b', phase: 'running', artifactOnLive: true },
-          { id: 'u-a', slot_role: 'slot_a', phase: 'running', artifactOnLive: true },
+          { id: 'u-b', slot_role: 'canary', phase: 'running', artifactOnLive: true },
+          { id: 'u-a', slot_role: 'stable', phase: 'running', artifactOnLive: true },
         ],
       },
     })
@@ -608,9 +609,9 @@ describe('resolveReleaseSessionNextStep', () => {
     })
     // 灰度的 DoD = 候选已验证；确认后本阶段结束（正式发布属于「正式」阶段）
     expect(guide?.primaryAction).toBe('complete_session')
-    expect(guide?.primaryLabel).toBe('完成灰度')
+    expect(guide?.primaryLabel).toBe('完成灰度白名单验证')
     expect(guide?.title).toContain('进入正式')
-    expect(guide?.steps?.at(-1)).toBe('灰度完成')
+    expect(guide?.steps?.at(-1)).toBe('灰度白名单验证完成')
     // 不得把正式阶段的操作当成灰度本阶段的步骤
     expect(guide?.steps || []).not.toContain('部署主版本')
     expect(guide?.steps || []).not.toContain('发布成功')
@@ -640,7 +641,7 @@ describe('resolveReleaseSessionNextStep', () => {
       },
     })
     expect(guide?.primaryAction).toBe('complete_session')
-    expect(guide?.primaryLabel).toBe('完成灰度')
+    expect(guide?.primaryLabel).toBe('完成灰度白名单验证')
     expect(guide?.title).toContain('进入正式')
     expect(guide?.description || '').not.toContain('部署主版本')
   })
@@ -648,7 +649,7 @@ describe('resolveReleaseSessionNextStep', () => {
   it('回归守卫：预发阶段在任何进度下都不得出现灰度/正式阶段的操作', () => {
     // 预发阶段（PRE_STEPS）本就应该只包含预发自己的事，并以「完成预发」收尾；
     // 灰度阶段曾经被污染（把正式阶段的操作写进本阶段），所以这里同样用守卫钉住。
-    const laterTokens = ['部署灰度候选', '配置白名单', '灰度完成', '部署主版本', '切流量观察', '主版本完成', '发布成功', '新版本槽']
+    const laterTokens = ['部署灰度候选', '配置白名单', '灰度白名单验证完成', '部署主版本', '切流量观察', '主版本完成', '发布成功', '新版本槽']
     const progressStates = [
       {},
       { verified: true },
@@ -789,11 +790,11 @@ describe('resolveReleaseSessionNextStep', () => {
       operationalActions: ['deploy.roll', 'apply_whitelist', 'switch_traffic', 'ack_verify', 'complete'],
       extras: { artifactOnLive: false },
     })
-    expect(guide?.title).toBe('正式方式未开')
+    expect(guide?.title).toBe('待定正式方式')
     expect(guide?.primaryAction).toBeUndefined()
   })
 
-  it('进入正式但还没选方式时，不按直发引导', () => {
+  it('进入正式但部署单元档案不明确、还没选方式时，不按直发引导', () => {
     const guide = resolveReleaseSessionNextStep({
       session: {
         ...baseSession,
@@ -805,7 +806,222 @@ describe('resolveReleaseSessionNextStep', () => {
       operationalActions: [],
       extras: { artifactOnLive: false },
     })
-    expect(guide?.title).toBe('正式方式未开')
+    expect(guide?.title).toBe('待定正式方式')
     expect(guide?.primaryAction).toBeUndefined()
+  })
+
+  // 真实踩到：灰度做完点「完成灰度」，后端因为"等本环境其他服务完成灰度（0/7）"把会话留在灰度
+  // （设计如此）。界面若继续渲染"完成灰度"，用户只会反复点同一个按钮，并得出"灰度流程走不通"的结论。
+  it('灰度：被"等本环境其他服务"挡住时，下一步如实说在等谁，而不是继续让人点完成灰度', () => {
+    const guide = resolveReleaseSessionNextStep({
+      session: {
+        ...baseSession,
+        session_type: 'gray',
+        release_phase: 'gray',
+        progress: {
+          verified: true,
+          gray_verified: true,
+          whitelist_applied: true,
+          admit_status: 'effective',
+          ephemeral_gray_unit_id: 'u-gray',
+          required_phases: ['pre', 'gray', 'formal'],
+          block_reason: '等待其他服务完成灰度（0/7）',
+        },
+      },
+      deployRows: [{ id: 'd1', status: 'success', deploy_unit_id: 'u-gray' }],
+      operationalActions: ['deploy.roll', 'ack_verify', 'complete'],
+      extras: {
+        admitStatus: 'effective',
+        laneUnits: [
+          {
+            id: 'u-gray',
+            name: 'tmp-gray',
+            slot_role: 'gray',
+            phase: 'running',
+            artifactOnLive: true,
+            _ephemeral: true,
+          },
+        ],
+      },
+    })
+    expect(guide?.title).toContain('等本环境其他服务')
+    expect(guide?.description).toContain('等待其他服务完成灰度（0/7）')
+    expect(guide?.description).toContain('不要标「发布失败」')
+    // 不能把"完成灰度"再摆到主按钮上：那一步用户已经做完了
+    expect(guide?.primaryLabel).not.toBe('完成灰度白名单验证')
+    expect(guide?.primaryAction).toBe('sync_live')
+  })
+
+  it('灰度：必选验证没齐时也按阻塞原因引导（不再显示本阶段步骤）', () => {
+    const guide = resolveReleaseSessionNextStep({
+      session: {
+        ...baseSession,
+        session_type: 'gray',
+        release_phase: 'gray',
+        progress: {
+          verified: true,
+          gray_verified: true,
+          whitelist_applied: true,
+          admit_status: 'effective',
+          required_phases: ['pre', 'gray', 'formal'],
+          block_reason: '灰度的必选验证还没过（入口连通）',
+        },
+      },
+      deployRows: [{ id: 'd1', status: 'success', deploy_unit_id: 'u-gray' }],
+      operationalActions: ['deploy.roll', 'ack_verify', 'complete'],
+      extras: { admitStatus: 'effective' },
+    })
+    expect(guide?.description).toContain('灰度的必选验证还没过（入口连通）')
+    expect(guide?.primaryAction).toBe('sync_live')
+  })
+
+  it('部署失败比阶段阻塞更急：仍优先引导重试', () => {
+    const guide = resolveReleaseSessionNextStep({
+      session: {
+        ...baseSession,
+        session_type: 'gray',
+        release_phase: 'gray',
+        progress: { required_phases: ['pre', 'gray', 'formal'], block_reason: '等待其他服务完成灰度（0/7）' },
+      },
+      deployRows: [
+        {
+          id: 'd1',
+          status: 'failed',
+          deploy_unit_id: 'u-gray',
+          message: 'native executor: 镜像拉取失败',
+        },
+      ],
+      operationalActions: ['deploy.roll', 'retry_deploy'],
+      extras: {},
+    })
+    expect(guide?.primaryAction).toBe('retry_deploy')
+  })
+
+  // 阶段提示会被灰度槽清理这类例行步骤改写，阻塞原因必须单独存放并优先展示，
+  // 否则用户看不到真正卡在哪（实测：卡在"等待其他服务完成灰度（0/7）"，界面只显示"灰度规则已删除"）。
+  it('进度摘要优先显示阻塞原因，而不是被例行步骤改写的阶段提示', () => {
+    const record = {
+      status: 'awaiting_user',
+      message: '灰度规则已删除，带标请求不再进入临时槽',
+      progress: {
+        phase_hint: '灰度规则已删除，带标请求不再进入临时槽',
+        block_reason: '等待其他服务完成灰度（0/7）',
+      },
+    }
+    expect(releaseSessionBlockReason(record)).toBe('等待其他服务完成灰度（0/7）')
+    expect(releaseSessionProgressLabel(record)).toBe('等待其他服务完成灰度（0/7）')
+  })
+
+  it('没有阻塞原因时进度摘要仍然读阶段提示', () => {
+    const record = {
+      status: 'awaiting_user',
+      progress: { phase_hint: 'verified' },
+    }
+    expect(releaseSessionBlockReason(record)).toBe('')
+    expect(releaseSessionProgressLabel(record)).toBe('验证已通过')
+  })
+
+  // 灰度（A/B 双槽交替，slot_rollout）。与金丝雀的区别：新槽先起整版，权重 0%→100%，旧槽退场。
+  describe('灰度（slot_rollout，A/B 双槽）', () => {
+    const slotUnits = [
+      {
+        id: 'u-a',
+        name: 'svc-slot-a',
+        slot_role: 'slot_a',
+        phase: 'running',
+        artifactOnLive: false,
+        ready_replicas: 2,
+        desired_replicas: 2,
+      },
+      {
+        id: 'u-b',
+        name: 'svc-slot-b',
+        slot_role: 'slot_b',
+        phase: 'running',
+        artifactOnLive: false,
+        ready_replicas: 0,
+        desired_replicas: 0,
+      },
+    ]
+
+    it('第 1 步：新槽未落地本场版本时先部署新槽', () => {
+      const guide = resolveReleaseSessionNextStep({
+        session: {
+          ...baseSession,
+          session_type: 'slot_rollout',
+          progress: { verified: false, baseline_primary_slot_role: 'slot_a', canary_weight: 0 },
+        },
+        deployRows: [],
+        operationalActions: ['deploy.roll', 'deploy.scale', 'promote_weight', 'ack_verify', 'complete'],
+        extras: { laneUnits: slotUnits },
+      })
+      expect(guide?.unitId).toBe('u-b')
+      expect(guide?.title).toContain('新槽部署')
+      expect(guide?.primaryAction).toBe('redeploy_unit')
+      expect(guide?.steps?.[0]).toContain('新槽')
+    })
+
+    it('第 2 步：新槽就绪后引导放量到 100%', () => {
+      const guide = resolveReleaseSessionNextStep({
+        session: {
+          ...baseSession,
+          session_type: 'slot_rollout',
+          progress: { verified: false, baseline_primary_slot_role: 'slot_a', canary_weight: 25 },
+        },
+        deployRows: [{ id: 'd1', status: 'success', deploy_unit_id: 'u-b' }],
+        operationalActions: ['deploy.roll', 'deploy.scale', 'promote_weight', 'ack_verify', 'complete'],
+        extras: {
+          laneUnits: [
+            { ...slotUnits[0] },
+            { ...slotUnits[1], artifactOnLive: true, ready_replicas: 2, desired_replicas: 2 },
+          ],
+        },
+      })
+      expect(guide?.primaryAction).toBe('promote_weight')
+      expect(guide?.title).toContain('放量')
+      expect(guide?.currentStep).toBe(1)
+    })
+
+    it('第 3 步：权重到 100% 后引导旧槽缩到 0', () => {
+      const guide = resolveReleaseSessionNextStep({
+        session: {
+          ...baseSession,
+          session_type: 'slot_rollout',
+          progress: { verified: false, baseline_primary_slot_role: 'slot_a', canary_weight: 100 },
+        },
+        deployRows: [{ id: 'd1', status: 'success', deploy_unit_id: 'u-b' }],
+        operationalActions: ['deploy.roll', 'deploy.scale', 'promote_weight', 'ack_verify', 'complete'],
+        extras: {
+          laneUnits: [
+            { ...slotUnits[0] },
+            { ...slotUnits[1], artifactOnLive: true, ready_replicas: 2, desired_replicas: 2 },
+          ],
+        },
+      })
+      expect(guide?.unitId).toBe('u-a')
+      expect(guide?.title).toContain('旧槽缩到 0')
+      expect(guide?.blueGreenBatch).toBe('shrink_primary')
+    })
+
+    it('第 5 步：权重 100% 且已验证时可直接发布成功', () => {
+      const guide = resolveReleaseSessionNextStep({
+        session: {
+          ...baseSession,
+          session_type: 'slot_rollout',
+          progress: { verified: true, baseline_primary_slot_role: 'slot_a', canary_weight: 100 },
+        },
+        deployRows: [{ id: 'd1', status: 'success', deploy_unit_id: 'u-b' }],
+        operationalActions: ['deploy.roll', 'deploy.scale', 'ack_verify', 'complete'],
+        extras: {
+          laneUnits: [
+            { ...slotUnits[0], ready_replicas: 0, desired_replicas: 0 },
+            { ...slotUnits[1], artifactOnLive: true, ready_replicas: 2, desired_replicas: 2 },
+          ],
+        },
+      })
+      expect(guide?.primaryAction).toBe('complete_session')
+      expect(guide?.primaryLabel).toBe('发布成功')
+      expect(guide?.currentStep).toBe(4)
+    })
   })
 })

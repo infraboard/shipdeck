@@ -14,6 +14,7 @@ import (
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 	"github.com/infraboard/shipdeck/server/mdeploy/instance_ops/k8sops"
 	systemcomponent "github.com/infraboard/shipdeck/server/mdeploy/system_component"
+	"github.com/infraboard/shipdeck/server/pkg/clusterproxy"
 	"github.com/infraboard/shipdeck/server/pkg/kube"
 )
 
@@ -26,7 +27,6 @@ var portForwards = newPortForwardManager()
 
 type managedTunnels struct {
 	key     string
-	envID   string
 	plan    systemcomponent.PortForwardPlan
 	tunnels []*kube.PortForwardTunnel
 }
@@ -46,35 +46,13 @@ func (m *managedTunnels) alive() bool {
 	return true
 }
 
-// samePlan 隧道组是否与给定计划一致。
+// samePlan 隧道组是否与给定键代表**同一条**隧道。
 //
-// 必须比对计划本身，而不是只看"隧道还活着"：换了本地端口/入口 Service/选择器
-// 都是**另一条隧道**，直接复用会得到一个"连得通、但连错地方/连错端口"的假象
-// （真实踩到：启动对账先按旧记录建了 19180 的隧道，随后安装新计划 29180 被静默忽略）。
-func (m *managedTunnels) samePlan(envID string, plan *systemcomponent.PortForwardPlan) bool {
-	if m == nil || plan == nil {
-		return false
-	}
-	if m.envID != envID || m.plan.Namespace != plan.Namespace || m.plan.ServiceName != plan.ServiceName {
-		return false
-	}
-	if len(m.plan.Selector) != len(plan.Selector) {
-		return false
-	}
-	for k, v := range plan.Selector {
-		if m.plan.Selector[k] != v {
-			return false
-		}
-	}
-	if len(m.plan.Mappings) != len(plan.Mappings) {
-		return false
-	}
-	for i := range plan.Mappings {
-		if m.plan.Mappings[i] != plan.Mappings[i] {
-			return false
-		}
-	}
-	return true
+// 键已由 `PortForwardPlan.Key` 把作用域（物理集群身份）+ 命名空间 + Service + 选择器 + 本地端口
+// 全部编进去 ⇒ 键相等即"同一批 Pod、同一组本机端口"，不需要另比字段
+// （这也正是"换了端口/换了 Service 必须重建"这条教训的落点 ✓）。
+func (m *managedTunnels) samePlan(key string) bool {
+	return m != nil && m.key == key
 }
 
 func (m *managedTunnels) close() {
@@ -108,11 +86,15 @@ func (m *portForwardManager) warn() *zerolog.Logger {
 }
 
 // Ensure 保证某个目标的隧道已建立（幂等：已存活则复用，断开的会重建）。
+//
+// 隧道身份按 **tunnelScope（物理集群身份）** 算而不是按环境 id ——
+// 同一台网关被多个环境各登记一条设施时复用**同一条**隧道：
+// 本机端口是整机资源，第二条隧道必然绑不上（见 `PortForwardPlan.Key` 的实测记录）。
 func (m *portForwardManager) Ensure(ctx context.Context, envID string, plan *systemcomponent.PortForwardPlan) error {
 	if plan == nil || len(plan.Mappings) == 0 {
 		return nil
 	}
-	key := plan.Key(envID)
+	key := plan.Key(tunnelScope(ctx, envID))
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -122,7 +104,7 @@ func (m *portForwardManager) Ensure(ctx context.Context, envID string, plan *sys
 		return err
 	}
 
-	if cur, ok := m.entries[key]; ok && cur.alive() && cur.samePlan(envID, plan) {
+	if cur, ok := m.entries[key]; ok && cur.alive() && cur.samePlan(key) {
 		// "隧道活着"≠"还能转发"：隧道钉的是**具体 Pod**，Pod 被替换后
 		// SPDY 连接未必立刻断开，而转发目标已经不存在 ——
 		// 表现为"本地端口在监听、请求却连不通"（真实踩到：删 Pod 后自愈了一半）。
@@ -154,7 +136,7 @@ func (m *portForwardManager) Ensure(ctx context.Context, envID string, plan *sys
 		started = append(started, tunnel)
 	}
 
-	m.entries[key] = &managedTunnels{key: key, envID: envID, plan: *plan, tunnels: started}
+	m.entries[key] = &managedTunnels{key: key, plan: *plan, tunnels: started}
 	m.warn().Info().
 		Str("key", key).
 		Str("namespace", plan.Namespace).
@@ -172,6 +154,24 @@ func (m *portForwardManager) Stop(key string) {
 		cur.close()
 		delete(m.entries, key)
 	}
+}
+
+// tunnelScope 隧道作用域 = **物理集群身份**（`k8s:<host:port>` ✓）。
+//
+// 复用 A29 立的**唯一**入口 `clusterproxy.ResolveClusterID` ✓ —— 不在这里另写一份
+// "环境 → 集群"的归一（那就是第二处实现 ✗）。
+//
+// 解析不出来时退化为**按环境**作用域：这种退化只会"少共享"（多建一条隧道 ⇒
+// 撞本机端口时**显式失败** ✓），绝不会"错共享"（把别的集群的隧道当成自己的 ✗）；
+// 真因写进日志，不静默。
+func tunnelScope(ctx context.Context, envID string) string {
+	id, err := clusterproxy.ResolveClusterID(ctx, envID)
+	if err != nil || strings.TrimSpace(id) == "" {
+		portForwards.warn().Warn().Err(err).Str("environment", envID).
+			Msg("解析集群身份失败，隧道作用域退化为按环境（不会错共享，可能撞本机端口）")
+		return "env:" + strings.TrimSpace(envID)
+	}
+	return id
 }
 
 // Reconcile 依据安装记录重建全部隧道。
@@ -197,7 +197,7 @@ func (m *portForwardManager) Reconcile(ctx context.Context) error {
 		if plan == nil {
 			continue
 		}
-		wanted[plan.Key(rec.EnvironmentId)] = true
+		wanted[plan.Key(tunnelScope(ctx, rec.EnvironmentId))] = true
 		// 对账路径同样要查重：否则启动时会静默重建一条与**别的**网关撞车的隧道
 		if err := verifyLocalAddressAvailable(ctx, rec, plan); err != nil {
 			m.warn().Warn().Err(err).

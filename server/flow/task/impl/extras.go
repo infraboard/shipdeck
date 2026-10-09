@@ -125,7 +125,19 @@ func persistTaskUpdateMergingExtras(ctx context.Context, taskID string, upd *tas
 		cloned.TaskStatus = &cp
 		upd = &cloned
 	}
-	if err := datasource.DBFromCtx(ctx).Model(&task.Task{}).Where("id = ?", taskID).Updates(upd).Error; err != nil {
+	query := datasource.DBFromCtx(ctx).Model(&task.Task{}).Where("id = ?", taskID)
+	// 状态机单调：非终态写入不得覆盖已落地的终态。
+	//
+	// 为什么必须在这里兜：下发路径（persistRunTask：status=已下发）与结果回写路径
+	// （status=成功/失败）由不同 goroutine 并发落库，且都走本函数做整列 Updates。
+	// 真实代价（2026-10-07 burst 复现）：http_call 这类 2ms 级任务在 Agent 侧
+	// 先回结果 ⇒ `成功` 先落库，随后下发写把 status 覆盖回 `已下发`，紧接着带守卫的
+	// Confirm 看到 `已下发` 便合法推进为 `运行中` ⇒ 任务被“复活”成运行中并永久占槽，
+	// 表现为「结果回写缺失/队列锁死」。
+	if upd.TaskStatus != nil && !upd.TaskStatus.Status.IsComplete() {
+		query = query.Where("status IS NULL OR status NOT IN ?", task.CompleteStatuses())
+	}
+	if err := query.Updates(upd).Error; err != nil {
 		return err
 	}
 	return persistStatusExtras(ctx, taskID, extras)

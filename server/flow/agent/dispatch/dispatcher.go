@@ -119,6 +119,18 @@ func (s *Service) Dispatch(ctx context.Context, agentID string, cmd Command) (Ou
 	}
 	cmd.Epoch = sess.Epoch
 
+	// 会话键声称「本节点持有」，但本进程已经没有这条连接 ⇒ 旧连接已断
+	// （平台重启 / 崩溃后会话键尚未过期）。
+	//
+	// 此时**不得**降级走 Fabric ✗：含未密封 Secret 的载荷会在 Fabric 上被
+	// DISPATCH_UNSEALED_FORBIDDEN 硬失败，把任务直接判死 ✗（真实代价 2026-10-07：
+	// 平台重启后约 60s 内集群 Agent 下发 100% 硬失败 ⇒「集群通道不可用」）。
+	// 按「无在线会话」返回（PRESENCE_NO_SESSION ⇒ L5 写 wait_reason=no_agent 排队 ✓），
+	// Agent 重连后由 Wake 排空 ✓。
+	if sess.NodeID == s.NodeID && (s.gateway == nil || !s.gateway.Has(agentID)) {
+		return NoSession, agent.NewError(agent.CodePresenceNoSession, "session bound to this node but no live connection")
+	}
+
 	local := s.gateway != nil && sess.NodeID == s.NodeID && s.gateway.Has(agentID)
 	if local {
 		ep, ok := s.gateway.Epoch(agentID)

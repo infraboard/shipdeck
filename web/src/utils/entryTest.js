@@ -51,7 +51,7 @@ export function entryTestLabel(kind, envType) {
     case ENTRY_TEST_PRE:
       return '预发测试'
     case ENTRY_TEST_GRAY:
-      return '灰度测试'
+      return '灰度白名单测试'
     default:
       return servingTestLabel(envType)
   }
@@ -67,7 +67,7 @@ export function entryTestUrlExtra(kind) {
     case ENTRY_TEST_PRE:
       return '经本环境网关打独立预发 Host（Host 头由平台带上）。默认 GET /<service>/version。地址里的 * 是匹配符，请求不会带上它。'
     case ENTRY_TEST_GRAY:
-      return '与正式同一对外 URL。必须带白名单头才会进灰度槽；不带头仍走当前线上。默认 GET /<service>/version。'
+      return '与正式同一对外 URL。必须带白名单头才会进灰度白名单验证槽；不带头仍走当前线上。默认 GET /<service>/version。'
     default:
       return '经本环境正式对外入口。请求落到当前接流槽。默认 GET /<service>/version。地址里的 * 是匹配符，请求不会带上它。'
   }

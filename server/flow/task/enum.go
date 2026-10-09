@@ -3,7 +3,18 @@ package task
 type STATUS string
 
 func (s STATUS) IsComplete() bool {
-	return s == STATUS_SUCCESS || s == STATUS_FAILED || s == STATUS_SKIP || s == STATUS_CANCELED
+	for _, c := range CompleteStatuses() {
+		if s == c {
+			return true
+		}
+	}
+	return false
+}
+
+// CompleteStatuses 终态集合（结果已落地）。
+// 状态机单调：任何非终态写入都不得覆盖这些状态（见 task/impl.persistTaskUpdateMergingExtras）。
+func CompleteStatuses() []STATUS {
+	return []STATUS{STATUS_SUCCESS, STATUS_FAILED, STATUS_SKIP, STATUS_CANCELED}
 }
 
 // IsParked 步骤已释放 Agent，等待平台再调度或人工（非终态，也不占并发）。

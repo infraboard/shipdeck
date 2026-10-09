@@ -250,14 +250,15 @@ export function deployUnitReleaseShapeLabel(value) {
 }
 
 const SLOT_ROLE_LABEL_FALLBACK = {
-  stable: '稳定槽',
+  stable: '稳定主槽',
   blue: '蓝集群',
   green: '绿集群',
-  slot_a: '标准槽 A',
-  slot_b: '标准槽 B',
-  slot_c: 'slot_c',
+  slot_a: '对等槽 A',
+  slot_b: '对等槽 B',
+  slot_c: '对等槽 C',
+  canary: '金丝雀验证槽',
   pre_release: '预发槽',
-  gray: '灰度槽',
+  gray: '灰度白名单验证槽',
 }
 
 export function deployUnitSlotRoleLabel(value) {
@@ -268,17 +269,21 @@ export function deployUnitSlotRoleLabel(value) {
   return SLOT_ROLE_LABEL_FALLBACK[key] || key
 }
 
-/** 会话上下文下的槽位文案：灰度用 A/B；金丝雀才区分主版本池/金丝雀池。 */
+/**
+ * 会话上下文下的槽位文案。
+ *   - canary（金丝雀）：stable=主版本池、canary=金丝雀验证槽（两槽不对等）；
+ *   - slot_rollout（灰度滚动）：slot_a/slot_b 是对等可交替槽，不带主次。
+ */
 export function deployUnitSlotRoleLabelForSession(value, sessionType) {
   const key = String(value || '').trim()
   const st = String(sessionType || '').trim().toLowerCase()
   if (st === 'canary') {
-    if (key === 'slot_a') return 'slot_a（主版本池）'
-    if (key === 'slot_b') return 'slot_b（金丝雀池）'
+    if (key === 'stable') return 'stable（主版本池）'
+    if (key === 'canary') return 'canary（金丝雀验证槽）'
   }
-  if (st === 'gray') {
-    if (key === 'slot_a') return '标准槽 A'
-    if (key === 'slot_b') return '标准槽 B'
+  if (st === 'slot_rollout') {
+    if (key === 'slot_a') return 'slot_a（对等槽）'
+    if (key === 'slot_b') return 'slot_b（对等槽）'
   }
   return deployUnitSlotRoleLabel(value)
 }

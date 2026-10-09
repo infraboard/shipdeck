@@ -20,6 +20,7 @@ import (
 	servicedeploy "github.com/infraboard/shipdeck/server/mdeploy/service_deploy"
 	"github.com/infraboard/shipdeck/server/mdeploy/service_deploy/executor"
 	serviceinstance "github.com/infraboard/shipdeck/server/mdeploy/service_instance"
+	"github.com/infraboard/shipdeck/server/pkg/reqcache"
 
 	"github.com/infraboard/mcube/v2/exception"
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
@@ -940,7 +941,13 @@ func (i *ServiceDeployServiceImpl) QueryServiceDeploy(ctx context.Context, in *s
 	if in.PageRequest == nil {
 		in.PageRequest = servicedeploy.NewQueryServiceDeployRequest().PageRequest
 	}
+	// 读请求内同一「过滤条件 + 分页」只查一次 ✓（发版单详情会反复问同一个单元/会话的部署 ✗）。
+	return reqcache.Memo(ctx, queryServiceDeployCacheKey(in), func() (*types.Set[*servicedeploy.ServiceDeploy], error) {
+		return i.queryServiceDeploy(ctx, in)
+	})
+}
 
+func (i *ServiceDeployServiceImpl) queryServiceDeploy(ctx context.Context, in *servicedeploy.QueryServiceDeployRequest) (*types.Set[*servicedeploy.ServiceDeploy], error) {
 	set := types.New[*servicedeploy.ServiceDeploy]()
 	query := datasource.DBFromCtx(ctx).Model(&servicedeploy.ServiceDeploy{})
 	if ns := strings.TrimSpace(in.Namespace); ns != "" {
@@ -983,19 +990,23 @@ func (i *ServiceDeployServiceImpl) DescribeServiceDeploy(ctx context.Context, in
 	if err := in.Validate(); err != nil {
 		return nil, exception.NewBadRequest("参数校验错误: %s", err)
 	}
-	ins, err := i.getById(ctx, in.ServiceDeployId, in.Namespace)
-	if err != nil {
-		return nil, err
-	}
-	if in.SyncPipeline {
-		synced, syncErr := i.syncFromPipeline(ctx, ins)
-		if syncErr != nil {
-			i.log.Warn().Msgf("sync pipeline for deploy %s: %s", ins.Id, syncErr)
-			return ins, nil
+	// 读请求内同一服务部署只查一次 ✓（发版单详情实测 64 次 / 去重后 11 个 ✗）。
+	// 返回的部署在请求内共享，**调用方必须只读** ✓。
+	return reqcache.Memo(ctx, describeServiceDeployCacheKey(in), func() (*servicedeploy.ServiceDeploy, error) {
+		ins, err := i.getById(ctx, in.ServiceDeployId, in.Namespace)
+		if err != nil {
+			return nil, err
 		}
-		return synced, nil
-	}
-	return ins, nil
+		if in.SyncPipeline {
+			synced, syncErr := i.syncFromPipeline(ctx, ins)
+			if syncErr != nil {
+				i.log.Warn().Msgf("sync pipeline for deploy %s: %s", ins.Id, syncErr)
+				return ins, nil
+			}
+			return synced, nil
+		}
+		return ins, nil
+	})
 }
 
 func (i *ServiceDeployServiceImpl) SyncServiceDeploy(ctx context.Context, in *servicedeploy.SyncServiceDeployRequest) (*servicedeploy.ServiceDeploy, error) {
@@ -1236,6 +1247,23 @@ func (i *ServiceDeployServiceImpl) syncUnitPhaseFromDeploy(
 	req.Namespace = namespace
 	req.Phase = phase
 	req.PhaseMessage = msg
+	// 「平台渲染真相」回写 ✓（一处入口 ✓：部署记录 → 单元记录只走这次 `PatchRuntime` ✓）。
+	//
+	// 为什么只在这两个状态（PENDING/RUNNING 里的 RUNNING ✓ + SUCCESS ✓）：`RUNNING` 起
+	// 说明原生执行器**已经真的 apply 过** Deployment + Service ✓ ⇒ 记下来的就是**已发布的事实** ✓；
+	// 在 PENDING/FAILED 阶段回写会把"还没落地的渲染结果"当成事实 ✗
+	// ⇒ 网关可能先指过去 ⇒ 502 ✗（A33 最痛的教训 ✓）。
+	//
+	// 幂等 ✓（`SyncServiceRecordFromRender` 比对后才改 ✓）⇒ 每次 sync 都调也**不产生写放大** ✓。
+	if servicedeploy.CanonicalStatus(ins.Status) == servicedeploy.DEPLOY_STATUS_RUNNING ||
+		servicedeploy.CanonicalStatus(ins.Status) == servicedeploy.DEPLOY_STATUS_SUCCESS {
+		if u, uerr := deployunit.GetService().DescribeDeployUnit(ctx, deployunit.NewDescribeDeployUnitRequest(deployUnitId)); uerr == nil && u != nil {
+			if deployunit.SyncServiceRecordFromRender(u) {
+				req.WorkloadName = deployunit.WorkloadName(u)
+				req.ServicePorts = append([]deployunit.ExposurePort(nil), u.Exposure.Ports...)
+			}
+		}
+	}
 	if afterSuccessMark {
 		// 成功后抬升 generation，供「曾成功部署」判断
 		_ = datasource.DBFromCtx(ctx).Model(&deployunit.DeployUnit{}).

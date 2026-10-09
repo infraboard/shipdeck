@@ -52,6 +52,12 @@ type HTTPRequest struct {
 	Method string `json:"method,omitempty"`
 	// Headers 请求头（如 `X-API-KEY` ✓）
 	Headers map[string]string `json:"headers,omitempty"`
+	// Host 覆写 `Host` 头 ✓（网关按 **Host 染色**分发路由 ✓：预发/灰度泳道靠它命中本泳道路由 ✓）。
+	//
+	// 为什么必须单独一个字段 ✗ 不能塞进 Headers ✓：Go 的 `net/http` **忽略** Header 里的 `Host` ✗
+	// （写请求时只认 `req.Host` ✓）⇒ 塞 Headers 会被**静默丢掉** ✗ ⇒ 探活打到默认路由 ✗
+	// （表现为"测的是别的泳道、还返回 200"✗ —— 比报错更难发现 ✗）。
+	Host string `json:"host,omitempty"`
 	// Body 请求体原文（JSON ✓）
 	Body string `json:"body,omitempty"`
 	// TimeoutS 超时（秒 ✓；<=0 用实现默认 ✓）

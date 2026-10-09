@@ -61,3 +61,29 @@ func TestApplyNextPhaseKeepsGrayTagOnFormal(t *testing.T) {
 		t.Fatalf("must not rewrite gray tag, got %q", sess.Progress.ReleaseTag)
 	}
 }
+
+// 阻塞原因的生命周期：被挡下时才写、推进时必须清。
+//
+// 不清的后果是**过期提示**比没有提示更误导：会话早就进入正式了，界面还在说
+// "等待其他服务完成灰度（0/7）"。所以这里把"推进即清空"钉成用例。
+func TestApplyNextPhaseClearsBlockReason(t *testing.T) {
+	sess := &releasesession.ReleaseSession{
+		CreateReleaseSessionSpec: releasesession.CreateReleaseSessionSpec{
+			ReleasePhase: "gray",
+			SessionType:  releasesession.SESSION_GRAY,
+		},
+		Progress: releasesession.SessionProgress{
+			BlockReason: "等待其他服务完成灰度（0/7）",
+			// 例行步骤（灰度槽清理）会把 PhaseHint 改写成这一句，它盖不住阻塞原因
+			PhaseHint:  "灰度规则已删除，带标请求不再进入临时槽",
+			ReleaseTag: "rs-gray-keep",
+		},
+	}
+	applyNextPhase(sess, "formal")
+	if sess.Progress.BlockReason != "" {
+		t.Fatalf("advancing phases must clear block reason, got %q", sess.Progress.BlockReason)
+	}
+	if sess.ReleasePhase != "formal" {
+		t.Fatalf("phase=%s", sess.ReleasePhase)
+	}
+}

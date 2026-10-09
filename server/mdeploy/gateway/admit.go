@@ -409,3 +409,49 @@ func ValidateAdmitMode(mode string) error {
 		return exception.NewBadRequest("白名单模式必须是静态 Header、JWT 或用户中心")
 	}
 }
+
+// CopyAdmitModeRequest 把「白名单识别方式」从一个网关实例搬到另一个实例（**A35** ✓）。
+type CopyAdmitModeRequest struct {
+	Namespace     string
+	FromGatewayId string
+	ToGatewayId   string
+}
+
+// CopyAdmitModeResult 搬运结果（带**人话原因** ✓，便于调用方透出到动作消息/UI ✓）。
+type CopyAdmitModeResult struct {
+	Carried bool   `json:"carried"`
+	Mode    string `json:"mode,omitempty"`
+	Keys    int    `json:"keys"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+// PlanAdmitModeCarry 纯函数 ✓：决定「这次搬家要不要写、能不能写」。
+//
+// 归属层是**环境** ✓：识别方式（用哪个请求头/令牌字段认人 ✓）是环境的灰度语义 ✓，
+// 不该随网关实例漂移 ✗ —— 网关搬家后若 mode/keys 不跟过去 ⇒ 规则根本建不出来 ✗、
+// 会话只能安全降级成「流量留在当前线上」 ✓ ⇒ 灰度**静默失效** ✗（= A35 的现场 ✓）。
+//
+// 三条保守规则（宁可不写也不猜 ✓）：
+//  1. 来源没启用白名单 ⇒ 无可搬运 ✓；
+//  2. 目标已是**同一**识别方式 ⇒ 幂等，不重复写 ✓；
+//  3. 目标已启用**别的**识别方式 ⇒ **不覆盖** ✗（不拿一次网关迁移顺手改掉别人的人工配置 ✓），
+//     只回一条原因要求人工确认 ✓。
+func PlanAdmitModeCarry(src, dst *AdmitConfig) (bool, string) {
+	srcMode := ""
+	if src != nil {
+		srcMode = strings.TrimSpace(src.Mode)
+	}
+	dstMode := ""
+	if dst != nil {
+		dstMode = strings.TrimSpace(dst.Mode)
+	}
+	switch {
+	case srcMode == "":
+		return false, "来源网关没有启用白名单模式，无需搬运"
+	case dstMode == srcMode:
+		return false, fmt.Sprintf("目标网关已是同一识别方式（%s），无需搬运", srcMode)
+	case dstMode != "":
+		return false, fmt.Sprintf("目标网关已启用识别方式 %s（来源为 %s），已跳过搬运，请人工确认是否切换", dstMode, srcMode)
+	}
+	return true, ""
+}

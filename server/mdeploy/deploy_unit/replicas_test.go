@@ -43,3 +43,28 @@ func TestApplyDesiredReplicasToSpec(t *testing.T) {
 		t.Fatalf("manifest=%q", yaml)
 	}
 }
+
+// 缩到 0 必须写成「已停止」✓：否则「停止」动作执行后单元永远停在 deploying ✗，
+// 与 `DerivePhaseFromReplicas(0, 0, true) == stopped` 的既有约定自相矛盾 ✗。
+// 真实代价 ✓：dev 单元 stop 后被「同步运行态」按旧期望拉回（见 instance_ops stop 修复 ✓）。
+func TestScaleNextPhase(t *testing.T) {
+	cases := []struct {
+		name     string
+		prev     UNIT_PHASE
+		ready    int
+		replicas int
+		want     UNIT_PHASE
+	}{
+		{"缩到 0 就是已停止", PHASE_RUNNING, 2, 0, PHASE_STOPPED},
+		{"从没起来也能停止", PHASE_FAILED, 0, 0, PHASE_STOPPED},
+		{"扩到 2 且未就绪是发布中", PHASE_STOPPED, 0, 2, PHASE_DEPLOYING},
+		{"稳态扩缩不切相位", PHASE_RUNNING, 2, 2, PHASE_RUNNING},
+		{"从停止回到运行", PHASE_STOPPED, 1, 1, PHASE_RUNNING},
+		{"降副本未就绪是发布中", PHASE_RUNNING, 3, 2, PHASE_DEPLOYING},
+	}
+	for _, c := range cases {
+		if got := ScaleNextPhase(c.prev, c.ready, c.replicas); got != c.want {
+			t.Fatalf("%s: ScaleNextPhase(%s,%d,%d)=%s want %s", c.name, c.prev, c.ready, c.replicas, got, c.want)
+		}
+	}
+}

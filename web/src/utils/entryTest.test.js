@@ -14,7 +14,7 @@ describe('entryTestKindFromUnit', () => {
     expect(entryTestKindFromUnit({ release_shape: 'gray' })).toBe(ENTRY_TEST_GRAY)
     expect(entryTestKindFromUnit({ slot_role: 'stable' })).toBe(ENTRY_TEST_SERVING)
     expect(entryTestLabel(ENTRY_TEST_PRE)).toBe('预发测试')
-    expect(entryTestLabel(ENTRY_TEST_GRAY)).toBe('灰度测试')
+    expect(entryTestLabel(ENTRY_TEST_GRAY)).toBe('灰度白名单测试')
   })
 
   it('names serving test by environment type', () => {

@@ -27,30 +27,55 @@ type SlotReadinessReconciler struct {
 
 func (r SlotReadinessReconciler) Kind() string { return "slot" }
 
+// ReconciledShapes 对账覆盖的发布形态（**唯一出处** ✓ —— 改范围只改这里 ✓，且有用例钉住 ✓）。
+//
+// # 为什么是这两个（2026-10-08 全量普查后拍板 ✓，OPEN_ITEMS A56）
+//
+// 灰度 ✓ 与预发 ✓ 是**会话管理的临时槽**：同一类"记录 vs 集群"漂移在两者上都会出现 ✓
+// （实测预发槽有 6 条 `NodePort` ✗），且它们的期望形态都由**同一个判据**决定
+// （网关在哪 ✓：集群内 ⇒ ClusterIP ✓）⇒ 判据是**同一句** ✓，不是两份 ✗。
+//
+// **标准槽 / blue-green 仍**不在**范围内** ✗（A8 未定：它们的暴露是否必须 `node_port` ✓）——
+// 在那里判据还没拍板 ⇒ 扩进去只会造出"判了但无解"的红线 ✗
+// （纪律：对账一旦误报就失去信任，比不报更糟 ✗）。等 A8 定了一起改 ✓。
+//
+// 范围**必须**与"能不能修"同步 ✓：这两个形态现在都有平台认可的重新部署入口
+// （灰度 `deploy.roll` ✓ / 预发 `POST /deploy_unit/{id}/redeploy` ✓ —— A56 新增 ✓）
+// ⇒ 报出的缺口**都有出路** ✓。
+func ReconciledShapes() []string {
+	return []string{string(deployunit.SHAPE_GRAY), string(deployunit.SHAPE_PRE_RELEASE)}
+}
+
 func (r SlotReadinessReconciler) Run(ctx context.Context) (Result, error) {
 	units := []deployunit.DeployUnit{}
-	// 只对账**灰度槽**（本轮故障面）；标准槽/blue-green 纳入是下一步（见 OPEN_ITEMS A8）
+	// 覆盖灰度 + 预发（唯一出处见 `ReconciledShapes` ✓）；标准槽/blue-green 见 A8。
 	if err := datasource.DBFromCtx(ctx).Model(&deployunit.DeployUnit{}).
-		Where("release_shape = ?", string(deployunit.SHAPE_GRAY)).Find(&units).Error; err != nil {
+		Where("release_shape IN ?", ReconciledShapes()).Find(&units).Error; err != nil {
 		return Result{}, err
 	}
 	timeout := r.DialTimeout
 	if timeout <= 0 {
 		timeout = 2 * time.Second
 	}
-	// 服务 → 进行中的灰度会话（供缺口**下钻** ✓：总览发现缺口后能直接跳到会话处理）
+	// 服务 + 阶段 → 进行中的会话（供缺口**下钻** ✓：总览发现缺口后能直接跳到会话处理）
+	//
+	// 按 (service_id, release_phase) 记账 ✓：预发槽必须跳到 **`pre` 阶段**的会话 ✓，
+	// 拿灰度的会话去顶是错的 ✗（虽然只是跳转提示 ✓，但误导比没有更糟 ✗）。
 	sessions := map[string]string{}
 	{
 		type srow struct {
-			Id        string
-			ServiceId string
+			Id           string
+			ServiceId    string
+			ReleasePhase string
 		}
 		rows := []srow{}
 		if err := datasource.DBFromCtx(ctx).Table("mdeploy_release_sessions").
-			Select("id, service_id").Where("release_phase = ?", "gray").Find(&rows).Error; err == nil {
+			Select("id, service_id, release_phase").
+			Where("release_phase IN ?", []string{"pre", "gray"}).Find(&rows).Error; err == nil {
 			for _, it := range rows {
-				if _, ok := sessions[it.ServiceId]; !ok {
-					sessions[it.ServiceId] = it.Id
+				key := it.ServiceId + "/" + it.ReleasePhase
+				if _, ok := sessions[key]; !ok {
+					sessions[key] = it.Id
 				}
 			}
 		}
@@ -59,11 +84,22 @@ func (r SlotReadinessReconciler) Run(ctx context.Context) (Result, error) {
 	res := Result{Kind: r.Kind(), At: time.Now(), Checked: len(units), Findings: []Finding{}}
 	for i := range units {
 		in := SlotReadinessFromUnit(&units[i])
-		in.SessionId = sessions[in.Service]
+		in.SessionId = sessions[in.Service+"/"+SessionPhaseHintForUnit(&units[i])]
 		// **判据只有一个：网关在哪** ✓（与建设/修复走同一个 `GatewayPlacementInCluster` ✓）。
 		serving := findServingFor(ctx, &units[i])
 		in.GatewayInCluster = deployunit.GatewayPlacementInCluster(
 			ctx, units[i].EnvironmentId, deployunit.ServingGatewayRef(serving))
+		// **从现实读 Service 形态** ✓（A40：账本收敛 ≠ 数据面收敛 ✗）——
+		// 只读记录查不出"记录已 ClusterIP、集群仍 NodePort" ✗（本会话的"假绿" ✗）。
+		// 读不到（无凭据/通道不可用 ✗）⇒ `ServiceObserved=false` ⇒ 判定里**不判真假** ✓，
+		// 与 TCP 探测的 `ReachVerified` 同一纪律 ✓。
+		if in.ExposureEnabled {
+			if shape, serr := SlotServiceShapeFunc(ctx, &units[i]); serr == nil {
+				in.ServiceObserved = true
+				in.ServiceAbsent = shape.Absent
+				in.ActualK8sServiceType = shape.Type
+			}
+		}
 		// 空地址本身就是缺口（由 EvaluateSlotReadiness 报 missing_backend），
 		// 但要探测就得有地址 —— 没有则跳过探测，**仍走判定**（第一版在这里 continue ✗，
 		// 结果 7 个槽全被算成"未能确认"、一条缺口都不报 ⇒ 对账形同失效 ✗）

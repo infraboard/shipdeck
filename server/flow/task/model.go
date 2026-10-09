@@ -417,13 +417,17 @@ type Contiditon struct {
 	Values []string `json:"values" description:"In的值列吧"`
 }
 
+// DefaultScheduledConfirmTTL 确认调度窗口默认值（秒）✓：下发 → Agent Confirm 的容忍时间。
+// 唯一来源 ✓：`NewTaskStatus` 初值、`MarkScheduled` 兜底、看门狗宽限都引用这里（勿各自写 15 ✗）。
+const DefaultScheduledConfirmTTL int64 = 15
+
 func NewTaskStatus() *TaskStatus {
 	s := &TaskStatus{
 		Status:              STATUS_PENDDING,
 		StatusExtras:        map[string]string{},
 		Output:              make(map[string]string),
 		TaskState:           make(map[string]string),
-		ScheduledConfirmTTL: 15,
+		ScheduledConfirmTTL: DefaultScheduledConfirmTTL,
 	}
 	s.SetScheduledConfirmed(false)
 	s.SetScheduledAgentId("")
@@ -551,9 +555,9 @@ func (r *TaskStatus) MarkScheduled(agentId string) *TaskStatus {
 	r.ScheduledAt = &now
 	r.SetScheduledAgentId(agentId)
 	r.SetScheduledConfirmed(false)
-	// 确保设置确认超时时间，如果未设置则默认15秒
+	// 确保设置确认超时时间，如果未设置则默认 DefaultScheduledConfirmTTL
 	if r.ScheduledConfirmTTL <= 0 {
-		r.ScheduledConfirmTTL = 15
+		r.ScheduledConfirmTTL = DefaultScheduledConfirmTTL
 	}
 	return r
 }

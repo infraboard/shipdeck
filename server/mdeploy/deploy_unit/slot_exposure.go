@@ -17,7 +17,24 @@ func SlotExposureNeedsHeal(u, serving *DeployUnit, gatewayInCluster bool) bool {
 	if !u.Exposure.Enabled {
 		return true
 	}
-	return !ExposureReachableFromGateway(u.Exposure.Type, gatewayInCluster)
+	if !ExposureReachableFromGateway(u.Exposure.Type, gatewayInCluster) {
+		return true
+	}
+	// 地址是否与"平台现在能推出的地址"一致 ✓ —— 真实卡点（迁移收敛的最后一步 ✓）：
+	// 搬进集群时记录太薄 ⇒ 只能保留 `host.docker.internal:<旧 NodePort>` ✗；等部署路径把
+	// 渲染真相回写进记录后（`SyncServiceRecordFromRender` ✓），它就该被对齐成 Service DNS ✓。
+	// 记录不够时 `ServingBackendRefForUnit` 返回 `ok=false` ⇒ 一个字不动 ✓（绝不猜 ✗）。
+	if ref, ok := ServingBackendRefForUnit(u, gatewayInCluster); ok {
+		return ref != currentBackendRef(u)
+	}
+	return false
+}
+
+func currentBackendRef(u *DeployUnit) string {
+	if u == nil || u.TrafficBinding == nil {
+		return ""
+	}
+	return strings.TrimSpace(u.TrafficBinding.BackendRef)
 }
 
 // ExposureReachableFromGateway 某个暴露方式**能否被网关所在网络位置到达**（唯一判据 ✓）。
@@ -62,7 +79,7 @@ func isStandardSlotUnit(u *DeployUnit) bool {
 		return true
 	}
 	switch u.SlotRole {
-	case SLOT_A, SLOT_B, SLOT_C, SLOT_BLUE, SLOT_GREEN, SLOT_STABLE:
+	case SLOT_A, SLOT_B, SLOT_C, SLOT_BLUE, SLOT_GREEN, SLOT_STABLE, SLOT_CANARY:
 		return true
 	}
 	return false

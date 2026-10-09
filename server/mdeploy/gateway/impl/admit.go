@@ -2,6 +2,7 @@ package impl
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
@@ -34,12 +35,12 @@ func (i *GatewayServiceImpl) ResolveAdmitTarget(ctx context.Context, namespace, 
 		units = set.Items
 	}
 	prefer := deployunit.AdmitGatewayFacilityRef(units)
-	routeID := deployunit.AdmitRouteID(deployunit.PickServingUnit(units))
+	routeID := deployunit.ServingEntryRouteID(units)
 	if routeID == "" {
 		routeID = laneID
 	}
 	if routeID == "" {
-		return "", "", exception.NewBadRequest("找不到正式入口路由，无法写入白名单")
+		return "", "", exception.NewBadRequest("%s", deployunit.ServingEntryRouteProblem(units))
 	}
 	fac, err := facility.PickGateway(ctx, environmentID, prefer)
 	if err != nil {
@@ -52,7 +53,10 @@ func (i *GatewayServiceImpl) ResolveAdmitTarget(ctx context.Context, namespace, 
 }
 
 func (i *GatewayServiceImpl) DescribeAdmit(ctx context.Context, gatewayID, namespace string) (*gateway.AdmitView, error) {
-	if _, err := i.DescribeGateway(ctx, gatewayID, namespace); err != nil {
+	// 这里只要"网关存在 + 在视野内"✓，所以走**便宜的 requireGateway** ✓。
+	// 不能调 DescribeGateway：它会 bindingsOf（把整环境部署单元逐个水合 ✗）+ observe（打 APISIX 管理面 ✗），
+	// 而 admit 快照是插件每 5s 一次的高频心跳 ✗ —— 实测把它拖成每秒数百条单行查询（真实踩到 ✓）。
+	if _, err := i.requireGateway(ctx, gatewayID, namespace); err != nil {
 		return nil, err
 	}
 	cfg, err := i.loadAdmitConfig(ctx, gatewayID)
@@ -117,10 +121,20 @@ func (i *GatewayServiceImpl) SaveAdmitMode(ctx context.Context, in *gateway.Save
 		return nil, exception.NewBadRequest("request is required")
 	}
 	in.GatewayId = strings.TrimSpace(in.GatewayId)
-	in.Mode = strings.TrimSpace(in.Mode)
 	if in.GatewayId == "" {
 		return nil, exception.NewBadRequest("gateway_id is required")
 	}
+	// 对外入口多一道"网关确实存在"（人可能填错 id ✓）；
+	// 迁移内部的搬运（`CopyAdmitMode` ✓）用 `writeAdmitMode` ✓ —— 目标设施已由迁移入口校验过 ✓。
+	if _, err := i.DescribeGateway(ctx, in.GatewayId, in.Namespace); err != nil {
+		return nil, err
+	}
+	return i.writeAdmitMode(ctx, in)
+}
+
+// writeAdmitMode 白名单识别方式的**唯一写入口** ✓（校验 + 落库；`SaveAdmitMode` 与 `CopyAdmitMode` 都走它 ✓）。
+func (i *GatewayServiceImpl) writeAdmitMode(ctx context.Context, in *gateway.SaveAdmitModeRequest) (*gateway.AdmitConfig, error) {
+	in.Mode = strings.TrimSpace(in.Mode)
 	if err := gateway.ValidateAdmitMode(in.Mode); err != nil {
 		return nil, err
 	}
@@ -142,9 +156,6 @@ func (i *GatewayServiceImpl) SaveAdmitMode(ctx context.Context, in *gateway.Save
 		return nil, err
 	}
 	if err := gateway.ValidateAdmitDirectory(in.Mode, in.DirectoryUri); err != nil {
-		return nil, err
-	}
-	if _, err := i.DescribeGateway(ctx, in.GatewayId, in.Namespace); err != nil {
 		return nil, err
 	}
 	rules, err := i.listAdmitRules(ctx, in.GatewayId)
@@ -185,6 +196,55 @@ func redactDirectoryToken(cfg *gateway.AdmitConfig) {
 	}
 	cfg.DirectoryTokenSet = true
 	cfg.DirectoryToken = ""
+}
+
+// CopyAdmitMode 把白名单识别方式搬到另一个网关实例（A35 ✓）。
+//
+// 为什么必须随迁移一起做 ✓：`admit` 配置按 **`gateway_id`** 记账 ✓ ⇒ 网关搬家（遗留网关 →
+// 环境内网关 ✓）后新网关是"没有启用白名单模式" ✗ ⇒ 灰度规则建不出来 ✗ ⇒ 会话只能安全降级
+// （`流量留在当前线上` ✓）——**功能静默失效** ✗。识别方式属于**环境**的灰度语义 ✓，应当跟过去 ✓。
+//
+// 规则**不搬** ✓：规则带 `release_tag`，由会话路径重建 ✓（一职责一入口 ✓）。
+// 写库**复用唯一入口** `SaveAdmitMode` ✓（模式/键/凭据的校验只此一处 ✓，不新造第二份 ✗）。
+func (i *GatewayServiceImpl) CopyAdmitMode(ctx context.Context, in *gateway.CopyAdmitModeRequest) (*gateway.CopyAdmitModeResult, error) {
+	if in == nil {
+		return nil, exception.NewBadRequest("request is required")
+	}
+	from := strings.TrimSpace(in.FromGatewayId)
+	to := strings.TrimSpace(in.ToGatewayId)
+	if from == "" || to == "" || from == to {
+		return &gateway.CopyAdmitModeResult{Reason: "来源与目标相同（或缺失），无需搬运"}, nil
+	}
+	src, err := i.loadAdmitConfig(ctx, from)
+	if err != nil {
+		return nil, err
+	}
+	dst, err := i.loadAdmitConfig(ctx, to)
+	if err != nil {
+		return nil, err
+	}
+	carry, reason := gateway.PlanAdmitModeCarry(src, dst)
+	if !carry {
+		return &gateway.CopyAdmitModeResult{Reason: reason}, nil
+	}
+	cfg, err := i.writeAdmitMode(ctx, &gateway.SaveAdmitModeRequest{
+		GatewayId:      to,
+		Namespace:      strings.TrimSpace(in.Namespace),
+		Mode:           src.Mode,
+		Keys:           src.Keys,
+		JwksUri:        src.JwksUri,
+		DirectoryUri:   src.DirectoryUri,
+		DirectoryToken: src.DirectoryToken,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &gateway.CopyAdmitModeResult{
+		Carried: true,
+		Mode:    cfg.Mode,
+		Keys:    len(cfg.Keys),
+		Reason:  fmt.Sprintf("已搬运白名单识别方式（%s，%d 个标识）", cfg.Mode, len(cfg.Keys)),
+	}, nil
 }
 
 func (i *GatewayServiceImpl) UpsertAdmitRule(ctx context.Context, in *gateway.UpsertAdmitRuleRequest) (*gateway.AdmitRuleSaveResult, error) {

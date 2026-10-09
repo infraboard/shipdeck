@@ -72,8 +72,23 @@ func (i *ArtifactServiceImpl) backfillMinDiffRate(ctx context.Context, def *arti
 	return db.Where("id = ?", p.Id).Save(&p).Error
 }
 
-func (i *ArtifactServiceImpl) ListQualityProfiles(ctx context.Context) ([]*artifact.ArtifactQualityProfile, error) {
+// ensureQualityProfilesOnce 在请求级缓存存在时只跑一次（档位种子/回填是幂等的 ✓）。
+func (i *ArtifactServiceImpl) ensureQualityProfilesOnce(ctx context.Context) error {
+	cache := artifact.QualityReadCacheFromCtx(ctx)
+	if cache != nil && cache.ProfilesEnsured() {
+		return nil
+	}
 	if err := i.ensureQualityProfiles(ctx); err != nil {
+		return err
+	}
+	if cache != nil {
+		cache.MarkProfilesEnsured()
+	}
+	return nil
+}
+
+func (i *ArtifactServiceImpl) ListQualityProfiles(ctx context.Context) ([]*artifact.ArtifactQualityProfile, error) {
+	if err := i.ensureQualityProfilesOnce(ctx); err != nil {
 		return nil, err
 	}
 	var items []*artifact.ArtifactQualityProfile
@@ -100,12 +115,22 @@ func (i *ArtifactServiceImpl) GetQualityProfile(ctx context.Context, criticality
 	if !artifact.ValidProfileCriticality(criticality) {
 		return nil, exception.NewBadRequest("invalid criticality: %s", criticality)
 	}
-	if err := i.ensureQualityProfiles(ctx); err != nil {
+	// 同一读请求内同一档位只查一次 ✓（就绪核算按「服务 × 环境」逐格调用它 ✗）。
+	cache := artifact.QualityReadCacheFromCtx(ctx)
+	if cache != nil {
+		if p, ok := cache.Profile(criticality); ok {
+			return p, nil
+		}
+	}
+	if err := i.ensureQualityProfilesOnce(ctx); err != nil {
 		return nil, err
 	}
 	p := &artifact.ArtifactQualityProfile{}
 	if err := datasource.DBFromCtx(ctx).Where("criticality = ?", criticality).First(p).Error; err != nil {
 		return nil, exception.NewNotFound("quality profile %s not found", criticality)
+	}
+	if cache != nil {
+		cache.PutProfile(p)
 	}
 	return p, nil
 }

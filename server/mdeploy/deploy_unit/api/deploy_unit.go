@@ -143,6 +143,29 @@ func (h *DeployUnitRestfulApiHandler) CreateDeployUnit(r *restful.Request, w *re
 	response.Success(w, ins)
 }
 
+func (h *DeployUnitRestfulApiHandler) MigrateServiceGateway(r *restful.Request, w *restful.Response) {
+	req := &deployunit.MigrateServiceGatewayRequest{}
+	if err := r.ReadEntity(req); err != nil {
+		response.Failed(w, err)
+		return
+	}
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		req.UpdateBy = tk.UserName
+		// 显式 query 优先：脚本/运维用的 token 其当前空间常与目标空间不同 ⇒ 否则一律 404 ✗
+		if ns := r.QueryParameter("namespace"); ns != "" {
+			req.Namespace = ns
+		} else {
+			req.Namespace = tk.CurrentNamespace()
+		}
+	}
+	plan, err := h.svc.MigrateServiceGateway(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, plan)
+}
+
 func (h *DeployUnitRestfulApiHandler) UpdateDeployUnit(r *restful.Request, w *restful.Response) {
 	req := deployunit.NewUpdateDeployUnitRequest(r.PathParameter("id"))
 	if err := r.ReadEntity(req); err != nil {
@@ -356,6 +379,36 @@ func (h *DeployUnitRestfulApiHandler) RollbackDeployUnit(r *restful.Request, w *
 		}
 	}
 	ins, err := servicedeploy.GetService().RollbackDeployUnit(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, ins)
+}
+
+// RedeployDeployUnit 重新下发某部署单元的**当前期望态**（重建工作负载 + Service）。
+//
+// 与会话解耦 ✓ —— 会话走过 `gray`/`pre` 后（`assertUnitInSession` 会拒 `deploy.roll` ✗），
+// 仍能修该槽 Service 的形态漂移（A56 ✓）。语义/边界见 `servicedeploy.BuildRedeploySpec` ✓。
+func (h *DeployUnitRestfulApiHandler) RedeployDeployUnit(r *restful.Request, w *restful.Response) {
+	req := &servicedeploy.RedeployDeployUnitRequest{}
+	if err := r.ReadEntity(req); err != nil {
+		response.Failed(w, err)
+		return
+	}
+	req.DeployUnitId = r.PathParameter("id")
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		if req.CreateBy == "" {
+			req.CreateBy = tk.UserName
+		}
+		// 显式 query 优先：脚本/运维用的 token 其当前空间常与目标空间不同 ⇒ 否则一律 404 ✗
+		if ns := r.QueryParameter("namespace"); ns != "" {
+			req.Namespace = ns
+		} else {
+			req.Namespace = tk.CurrentNamespace()
+		}
+	}
+	ins, err := servicedeploy.GetService().RedeployDeployUnit(r.Request.Context(), req)
 	if err != nil {
 		response.Failed(w, err)
 		return

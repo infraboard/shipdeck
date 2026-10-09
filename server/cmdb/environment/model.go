@@ -154,6 +154,13 @@ type UpdateEnvironmentSpec struct {
 	OwnerTeam string `json:"owner_team" gorm:"column:owner_team;type:varchar(128)" diff:"负责团队" description:"负责团队"`
 	// 是否生产级（影响发布策略；prod/dr 默认 true）
 	IsProduction bool `json:"is_production" gorm:"column:is_production;type:bool;default:false;index" diff:"生产级" description:"是否生产级（影响发布策略；prod/dr 默认 true）"`
+	// IsPlatformEnv 本环境是否 **Shipdeck 自身环境**（= 承载平台自己服务的那个集群所在的环境）。
+	//
+	// 这是「该环境的网关相对平台是**内部**还是**外部**」的**唯一来源** ✓
+	// （见 `docs/CLUSTER_AGENT_ARCHITECTURE.md` **§10.0** ✓）：`true` ⇒ 网关与平台同集群 ⇒ 内部 ✓；
+	// **其余一律外部** ✓（被接入的环境，**常态** ✓）。默认 false = 按外部处理 ✓（宁可严格，不放过错地址 ✗）。
+	// ⚠️ 不要把"地址长得像不像集群内"当成判据 ✗（那只是**结果**，不是归属 ✗）。
+	IsPlatformEnv bool `json:"is_platform_env" gorm:"column:is_platform_env;type:bool;default:false;index" diff:"平台自身环境" description:"是否 Shipdeck 自身环境（决定它的网关相对平台是内部还是外部；默认 false = 外部）"`
 	// 部署是否需要审批
 	RequireApproval bool `json:"require_approval" gorm:"column:require_approval;type:bool;default:false" diff:"需审批" description:"部署是否需要审批"`
 	// ApproverRoles 可准入/审批的空间角色名；空则运行时用默认 ns_admin/biz_ops
@@ -330,7 +337,13 @@ func (e *Environment) IsSetup() bool {
 	return e != nil && NormalizeStatus(e.Status) == STATUS_SETUP
 }
 
-// IsSunsetting 是否处于即将关闭状态。
+// IsPlatform 本环境是否 **Shipdeck 自身环境**（见 §10.0）。
+//
+// 这是「网关相对平台是内部还是外部」的**唯一来源** ✓ —— 网关归属由它推导
+// （`gateway.SiteOf` ✓），**不要**按地址形态、环境类型或名字去猜 ✗。
+func (e *Environment) IsPlatform() bool {
+	return e != nil && e.IsPlatformEnv
+}// IsSunsetting 是否处于即将关闭状态。
 func (e *Environment) IsSunsetting() bool {
 	return e != nil && NormalizeStatus(e.Status) == STATUS_SUNSETTING
 }

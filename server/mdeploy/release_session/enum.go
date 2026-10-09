@@ -11,6 +11,13 @@ const (
 	SESSION_CANARY     SESSION_TYPE = "canary"
 	SESSION_GRAY       SESSION_TYPE = "gray"
 	SESSION_SEQUENTIAL SESSION_TYPE = "sequential"
+	// SESSION_SLOT_ROLLOUT A/B 双槽交替发布（界面标签「灰度」）。
+	//
+	// 与 SESSION_GRAY（发布**阶段**、白名单打在临时验证槽）不是一回事 ✗：
+	// slot_rollout 是**正式方式**——一个槽跑老版本、另一个槽上完整新版本，
+	// 权重从 0 放量到 100% 后收掉旧槽。multi_slot 档案没声明 IntendedSessionType
+	// 时的默认方式（比金丝雀稳：新槽先整体就绪再放量）。
+	SESSION_SLOT_ROLLOUT SESSION_TYPE = "slot_rollout"
 )
 
 // SESSION_STATUS 发布会话状态

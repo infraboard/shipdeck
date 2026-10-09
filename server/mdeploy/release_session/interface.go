@@ -32,7 +32,6 @@ type Service interface {
 	// 误标 rolled_back 但接流相对基线仍有 Diff 时，先降为 rollback_failed 再执行。
 	RollbackReleaseSession(context.Context, *RollbackReleaseSessionRequest) (*ReleaseSession, error)
 	ValidateReleaseSessionComplete(context.Context, *CompleteReleaseSessionRequest) error
-	ReleaseHeldGrayUnit(ctx context.Context, namespace, sessionID, operator string) error
 	// SyncBlueGreenWeightsAfterDeploy 部署成功后按 Ready 同步蓝绿网关权重（无会话或非蓝绿则 no-op）。
 	SyncBlueGreenWeightsAfterDeploy(ctx context.Context, namespace, releaseSessionID, operator string) error
 	DescribeAdmit(context.Context, string, string) (*AdmitForm, error)

@@ -88,10 +88,12 @@ func AssessCDReadiness(serviceID, envID string, snap CDReadinessSnapshot) CDRead
 	case "multi_slot":
 		if intended == "canary" {
 			row.AllowedSessionTypes = []string{"canary"}
+		} else if intended == "slot_rollout" {
+			row.AllowedSessionTypes = []string{"slot_rollout"}
 		} else {
-			// intended=gray 或空：不静默金丝雀，交给用户选
-			row.AllowedSessionTypes = []string{"direct", "canary"}
-			row.Blockers = append(row.Blockers, CDCode{Code: BlockerSessionTypeAmbiguous})
+			// intended 为空（含历史 gray）：双槽默认「灰度」(slot_rollout)，其次「金丝雀」。
+			// 开会话即定型，不再留空等进正式再选。
+			row.AllowedSessionTypes = []string{"slot_rollout", "canary"}
 		}
 	default:
 		row.AllowedSessionTypes = []string{"direct"}

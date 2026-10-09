@@ -43,24 +43,14 @@ func FetchGatewayMetrics(ctx context.Context, gw *Gateway, routeIndex map[string
 }
 
 // newMetricsHTTPClient 按**网关位置**选择传输 ✓（集群内 ⇒ 经 agent ✓；其余 ⇒ 平台本机直连 ✓）。
+//
+// 判据**收口**在 `clusterproxy.HTTPClientFor` ✓（连通测试与 Admin 探活读同一个 ✓，
+// 免得又出现"某条路径忘了按形态选 ⇒ 平台本机解析不了 `.svc`" ✗）。
 func newMetricsHTTPClient(ctx context.Context, gw *Gateway) (*http.Client, error) {
-	client := &http.Client{Timeout: 10 * time.Second}
 	if gw == nil {
-		return client, nil
+		return &http.Client{Timeout: 10 * time.Second}, nil
 	}
-	addr := strings.TrimSpace(gw.Address)
-	if addr == "" {
-		return client, nil
-	}
-	kind, err := clusterproxy.ClassifyEndpoint(addr)
-	if err != nil || kind != clusterproxy.AddressClusterInternal {
-		return client, nil
-	}
-	clusterID, err := clusterproxy.ResolveClusterID(ctx, gw.EnvironmentId)
-	if err != nil {
-		return nil, fmt.Errorf("网关 %s 是集群内地址，但环境 %s 解析不到集群身份，无法经集群 agent 抓取指标: %w", addr, gw.EnvironmentId, err)
-	}
-	return &http.Client{Timeout: 10 * time.Second, Transport: &clusterproxy.Transport{ClusterID: clusterID}}, nil
+	return clusterproxy.HTTPClientFor(ctx, gw.EnvironmentId, gw.Address, 10*time.Second)
 }
 
 func fetchViaPrometheus(ctx context.Context, base string, routeIndex map[string]GatewayRoute, httpClient *http.Client) (*GatewayMetrics, error) {

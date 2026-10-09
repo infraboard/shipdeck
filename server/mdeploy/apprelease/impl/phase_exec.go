@@ -277,7 +277,7 @@ func grayUnitID(ctx context.Context, namespace, serviceID, environmentID string)
 	if unit := deployunit.FindGrayUnit(units); unit != nil {
 		return unit.Id, ""
 	}
-	return "", "没有灰度槽。请先在发版单点「初始化发布槽」"
+	return "", "没有灰度白名单验证槽。请先在发版单点「初始化发布槽」"
 }
 
 func executionRefMatches(ref *apprelease.ExecutionRef, sessionID, programID string) bool {
@@ -396,23 +396,6 @@ func allPhasesVerified(stage *apprelease.ReleaseStage) bool {
 		}
 	}
 	return true
-}
-
-func (i *ApplicationReleaseServiceImpl) releaseFinishedGraySlots(ctx context.Context, namespace string, stage *apprelease.ReleaseStage, operator string) {
-	gray := apprelease.FindReleasePhase(stage, string(apprelease.RELEASE_PHASE_GRAY))
-	if gray == nil {
-		return
-	}
-	svc := releasesession.GetService()
-	if svc == nil {
-		return
-	}
-	for _, m := range gray.Members {
-		if strings.TrimSpace(m.SessionId) == "" {
-			continue
-		}
-		_ = svc.ReleaseHeldGrayUnit(ctx, namespace, m.SessionId, operator)
-	}
 }
 
 func (i *ApplicationReleaseServiceImpl) annotatePhaseUnits(ctx context.Context, rel *apprelease.ApplicationRelease) {

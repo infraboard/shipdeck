@@ -71,12 +71,12 @@ func EvaluateGraySelfTest(cases []GraySelfTestCase) []GraySelfTestResult {
 		case c.Expect == GRAY_EXPECT_GRAY && !c.HitGray:
 			r.Detail = fmt.Sprintf("**白名单命中却走了正式槽**（响应 %d）：检查入口路由是否挂 admit 插件、以及 `-gray` 路由/上游是否存在", c.StatusCode)
 		case c.Expect == GRAY_EXPECT_SERVE && c.HitGray:
-			r.Detail = "**未命中白名单却进了灰度**：检查透传信任边界（可信网段是否过宽、标记是否被伪造）"
+			r.Detail = "**未命中白名单却进了灰度白名单验证槽**：检查透传信任边界（可信网段是否过宽、标记是否被伪造）"
 		default: // 期望正式，实际正式
 			r.Detail = "名单外请求留在正式槽"
 			if c.StatusCode < 200 || c.StatusCode >= 300 {
 				if c.ServeEmptyAllowed {
-					r.Note = fmt.Sprintf("正式槽当前无实例（响应 %d）：首次发布阶段属预期，不影响灰度链路结论", c.StatusCode)
+					r.Note = fmt.Sprintf("正式槽当前无实例（响应 %d）：首次发布阶段属预期，不影响灰度白名单链路结论", c.StatusCode)
 				} else {
 					r.Detail = fmt.Sprintf("正式槽无实例（响应 %d）且本阶段不允许：线上服务中断，属故障", c.StatusCode)
 					r.OK = false

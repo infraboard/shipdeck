@@ -106,7 +106,7 @@
             <div class="form-section-head">
               <h3 class="form-section-title">会话阶段</h3>
               <p class="form-section-desc">
-                每一行是一种环境。勾选表示该环境的发布会话必须包含预发或灰度。正式不能关，排在最后。热修不读这里，只有正式。发版单不再按这些阶段拆成员表。
+                每一行是一种环境。勾选表示该环境的发布会话必须包含预发或灰度白名单验证。正式不能关，排在最后。热修不读这里，只有正式。发版单不再按这些阶段拆成员表。
               </p>
             </div>
             <div v-for="env in phaseEnvTypes" :key="env.value" class="phase-plan-row">
@@ -382,7 +382,7 @@ const optionalPhases = computed(() => {
   if (fromCatalog.length) return fromCatalog
   return [
     { value: 'pre', label: '预发' },
-    { value: 'gray', label: '灰度' },
+    { value: 'gray', label: '灰度白名单验证' },
   ]
 })
 const defaultPhaseList = (envType) =>

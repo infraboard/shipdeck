@@ -36,15 +36,17 @@ func (i *ReleaseSessionServiceImpl) restoreServingOnAbort(
 	}
 	remark := fmt.Sprintf("release_session=%s %s restore_serving", sess.Id, strings.TrimSpace(reason))
 	top, err := mtraffic.GetService().RestoreBaselineServing(ctx, &mtraffic.RestoreServingRequest{
-		Namespace:              sess.Namespace,
-		ServiceId:              sess.ServiceId,
-		EnvironmentId:          sess.EnvironmentId,
-		LaneId:                 sess.LaneId,
-		BaselineSlotRole:       baseline,
-		PreferSwitchToBaseline: sess.SessionType == releasesession.SESSION_GRAY || sess.SessionType == releasesession.SESSION_BLUE_GREEN,
-		ReleaseSessionId:       sess.Id,
-		Operator:               strings.TrimSpace(operator),
-		Remark:                 remark,
+		Namespace:        sess.Namespace,
+		ServiceId:        sess.ServiceId,
+		EnvironmentId:    sess.EnvironmentId,
+		LaneId:           sess.LaneId,
+		BaselineSlotRole: baseline,
+		PreferSwitchToBaseline: sess.SessionType == releasesession.SESSION_GRAY ||
+			sess.SessionType == releasesession.SESSION_BLUE_GREEN ||
+			sess.SessionType == releasesession.SESSION_SLOT_ROLLOUT,
+		ReleaseSessionId: sess.Id,
+		Operator:         strings.TrimSpace(operator),
+		Remark:           remark,
 	})
 	if err != nil {
 		return exception.NewBadRequest("取消前收回基线接流失败：%s。请先调权到 0%% / 切回基线槽后再取消，或稍后重试", err.Error())
@@ -72,6 +74,9 @@ func needsAbortTrafficRestore(sess *releasesession.ReleaseSession) bool {
 	switch sess.SessionType {
 	case releasesession.SESSION_CANARY, releasesession.SESSION_BLUE_GREEN:
 		return true
+	case releasesession.SESSION_SLOT_ROLLOUT:
+		// 灰度（A/B 双槽）：放过量（promote_weight）就要收口；没放过量则无需打网关。
+		return len(sess.Progress.TrafficOpIds) > 0
 	case releasesession.SESSION_GRAY:
 		// 灰度验证后允许 promote_weight 切主；有切流记录或权重偏离才收口
 		return sess.Progress.GrayVerified && len(sess.Progress.TrafficOpIds) > 0

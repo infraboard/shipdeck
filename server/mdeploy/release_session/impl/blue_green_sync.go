@@ -45,6 +45,33 @@ func (i *ReleaseSessionServiceImpl) syncBlueGreenRuntimeOnce(ctx context.Context
 	return syncErrs
 }
 
+// syncLaneUnitInstances 同步泳道内各单元的运行态实例，返回部分失败明细（不写会话）。
+// 与蓝绿的 syncBlueGreenRuntimeOnce 区别：这里不按 Ready 纠偏网关权重（放量由用户动作驱动）。
+func (i *ReleaseSessionServiceImpl) syncLaneUnitInstances(ctx context.Context, sess *releasesession.ReleaseSession, operator string) []string {
+	if sess == nil {
+		return nil
+	}
+	units, err := i.listLaneUnits(ctx, sess)
+	if err != nil {
+		return []string{err.Error()}
+	}
+	var syncErrs []string
+	for _, u := range units {
+		if u == nil || strings.TrimSpace(u.Id) == "" {
+			continue
+		}
+		if _, err := serviceinstance.GetService().SyncServiceInstances(ctx, &serviceinstance.SyncServiceInstancesRequest{
+			DeployUnitId: u.Id,
+			Namespace:    sess.Namespace,
+			Operator:     operator,
+		}); err != nil {
+			syncErrs = append(syncErrs, u.Name+": "+err.Error())
+			i.log.Warn().Err(err).Str("unit_id", u.Id).Msg("sync unit runtime failed")
+		}
+	}
+	return syncErrs
+}
+
 // actionSyncUnitRuntime 从集群拉取两侧实例 Ready，回写单元副本摘要，再按 Ready 同步网关权重。
 // 手动兜底入口：部分失败时返回 BadRequest。自动轮询走 sync_live（soft-fail）。
 func (i *ReleaseSessionServiceImpl) actionSyncUnitRuntime(ctx context.Context, sess *releasesession.ReleaseSession, operator string) error {
@@ -83,7 +110,13 @@ func (i *ReleaseSessionServiceImpl) syncBlueGreenWeights(ctx context.Context, na
 	if !sess.Status.IsActive() || sess.SessionType != releasesession.SESSION_BLUE_GREEN {
 		return nil
 	}
-	if strings.TrimSpace(sess.LaneId) == "" {
+	// 会话可能建在预发阶段（direct，不带泳道）后才推进到蓝绿：先按正式槽补齐泳道。
+	lane, err := i.sessionServingLane(ctx, sess)
+	if err != nil {
+		i.log.Warn().Err(err).Str("session_id", sess.Id).Msg("解析会话泳道失败，跳过蓝绿权重同步")
+		return nil
+	}
+	if lane == "" {
 		return nil
 	}
 	units, _ := i.listLaneUnits(ctx, sess)
@@ -104,7 +137,7 @@ func (i *ReleaseSessionServiceImpl) syncBlueGreenWeights(ctx context.Context, na
 		Namespace:        sess.Namespace,
 		ServiceId:        sess.ServiceId,
 		EnvironmentId:    sess.EnvironmentId,
-		LaneId:           sess.LaneId,
+		LaneId:           lane,
 		PrimarySlotRole:  primaryHint,
 		ReleaseSessionId: sess.Id,
 		Operator:         operator,

@@ -5,20 +5,25 @@ import (
 	"strings"
 )
 
-// EXPOSURE_MODE 组件安装时选择的暴露方式 —— 决定「平台怎么到达集群里的网关」。
+// EXPOSURE_MODE 组件安装时选择的暴露方式 —— 决定「**平台怎么到达环境里的网关**」。
 //
-// 依据决策 D1：平台自身以**集群外**为第一目标（还要管多套网关与虚拟机部署），
-// 因此装完必须由安装流程自己把可达地址推导出来并登记到设施上。
+// 依据决策 D1：平台自身运行在**自己的独立环境**里 ✓，而它管理的环境**一律在外部** ✓
+// （见 `docs/CLUSTER_AGENT_ARCHITECTURE.md` **§10.0** ✓）⇒ 网关**多数场景是"外部"** ✓
+// ⇒ 装完必须由安装流程把**可达地址**推导出来并登记到设施上 ✓，而不是靠环境内 DNS 猜 ✗。
 type EXPOSURE_MODE string
 
 const (
-	// EXPOSURE_CLUSTER_IP 平台与网关同集群：走 Service DNS，最干净。
+	// EXPOSURE_CLUSTER_IP 平台与网关**同集群** ⇒ 走 Service DNS，最干净。
+	//
+	// ⚠️ 这是**少数**场景 ✓：只有 Shipdeck **自身环境**（= 只承载平台自己服务的那个集群 ✓）
+	// 的网关才在"内部"✓；被接入环境的网关是**外部** ✓ ⇒ 用这个模式会让用户/平台进不去 ✗（见 A43 ✓）。
 	EXPOSURE_CLUSTER_IP EXPOSURE_MODE = "cluster_ip"
-	// EXPOSURE_NODE_PORT 平台在集群外：走节点端口。
+	// EXPOSURE_NODE_PORT 网关在**外部环境**（**常态** ✓）：走节点端口。
 	EXPOSURE_NODE_PORT EXPOSURE_MODE = "node_port"
-	// EXPOSURE_PORT_FORWARD 平台在集群外：走受管的 kubectl port-forward（本机首选，避开 NodePort 冲突）。
+	// EXPOSURE_PORT_FORWARD 网关在**外部环境**（**常态** ✓）：走受管的 kubectl port-forward
+	// （本机首选 ✓，避开 NodePort 冲突 ✓）。
 	EXPOSURE_PORT_FORWARD EXPOSURE_MODE = "port_forward"
-	// EXPOSURE_LOAD_BALANCER 平台在集群外：走 LB / Ingress 域名（生产形态）。
+	// EXPOSURE_LOAD_BALANCER 网关在**外部环境**（**常态** ✓）：走 LB / Ingress 域名（生产形态 ✓）。
 	EXPOSURE_LOAD_BALANCER EXPOSURE_MODE = "load_balancer"
 )
 

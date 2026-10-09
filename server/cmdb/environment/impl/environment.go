@@ -8,6 +8,7 @@ import (
 	"github.com/infraboard/shipdeck/server/cmdb/environment"
 	"github.com/infraboard/shipdeck/server/flow/event"
 	"github.com/infraboard/shipdeck/server/mcenter/namespace"
+	"github.com/infraboard/shipdeck/server/pkg/reqcache"
 
 	"github.com/infraboard/mcube/v2/exception"
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
@@ -242,25 +243,29 @@ func (i *EnvironmentServiceImpl) DescribeEnvironment(ctx context.Context, in *en
 		ns = namespace.DEFAULT_NS_NAME
 	}
 
-	ins := &environment.Environment{}
-	db := datasource.DBFromCtx(ctx)
-	err := db.Where("id = ?", idOrName).First(ins).Error
-	if err == gorm.ErrRecordNotFound {
-		q := applyVisibleScope(db.Model(&environment.Environment{}), db.Dialector.Name(), ns).
-			Where("name = ?", idOrName)
-		err = q.First(ins).Error
-	}
-	if err != nil {
+	// 读请求内按 (idOrName, ns) 收敛 ✓：发版单详情一次请求会 Describe 同一个环境上百次 ✗（实测 157 次 / 去重仅 3 个）。
+	// 返回值在请求内共享，**调用方必须只读** ✓（与 describeArtifactCached 同一约定）。
+	return reqcache.Memo(ctx, reqcache.Join("cmdb.environment.Describe", idOrName, ns), func() (*environment.Environment, error) {
+		ins := &environment.Environment{}
+		db := datasource.DBFromCtx(ctx)
+		err := db.Where("id = ?", idOrName).First(ins).Error
 		if err == gorm.ErrRecordNotFound {
+			q := applyVisibleScope(db.Model(&environment.Environment{}), db.Dialector.Name(), ns).
+				Where("name = ?", idOrName)
+			err = q.First(ins).Error
+		}
+		if err != nil {
+			if err == gorm.ErrRecordNotFound {
+				return nil, exception.NewNotFound("environment %s not found", idOrName)
+			}
+			return nil, err
+		}
+		if !ins.VisibleTo(ns) {
 			return nil, exception.NewNotFound("environment %s not found", idOrName)
 		}
-		return nil, err
-	}
-	if !ins.VisibleTo(ns) {
-		return nil, exception.NewNotFound("environment %s not found", idOrName)
-	}
-	ins.Normalize()
-	return ins, nil
+		ins.Normalize()
+		return ins, nil
+	})
 }
 
 func (i *EnvironmentServiceImpl) DeleteEnvironment(ctx context.Context, in *environment.DeleteEnvironmentRequest) (*environment.Environment, error) {

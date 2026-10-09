@@ -25,6 +25,8 @@ func (i *ReleaseSessionServiceImpl) holdForNextPhase(ctx context.Context, sess *
 	current := strings.ToLower(strings.TrimSpace(sess.ReleasePhase))
 	next := releasesession.ContinueAfterPhase(sess.Progress.RequiredPhases, current)
 	if next == "" {
+		// 没有下一步 = 不再有"进不了下一阶段"这件事，清掉阻塞原因，别留一条过期提示。
+		sess.Progress.BlockReason = ""
 		return false, nil
 	}
 	if !releasesession.HasFinishedPhase(sess.Progress.FinishedPhases, current) {
@@ -40,6 +42,9 @@ func (i *ReleaseSessionServiceImpl) holdForNextPhase(ctx context.Context, sess *
 	if !ready {
 		sess.Message = reason
 		sess.Progress.PhaseHint = reason
+		// 把"为什么进不了下一阶段"单独记下来：PhaseHint 会被灰度槽清理等例行步骤覆盖，
+		// 只留它的话用户就看不到真正卡点（详见 SessionProgress.BlockReason 注释）。
+		sess.Progress.BlockReason = reason
 		if err := i.saveSession(ctx, sess); err != nil {
 			return false, err
 		}
@@ -52,9 +57,15 @@ func (i *ReleaseSessionServiceImpl) holdForNextPhase(ctx context.Context, sess *
 }
 
 func (i *ReleaseSessionServiceImpl) advanceOneSession(ctx context.Context, sess *releasesession.ReleaseSession, next, operator string) (bool, error) {
+	// 进正式前按正式槽档案补正式方式：老会话（建单时没记方式）在这里也能定下来，
+	// 不因为档案其实早就能定型而卡在「正式方式还未选择」。
+	if next == "formal" {
+		i.fillFormalModeFromUnits(ctx, sess)
+	}
 	applyNextPhase(sess, next)
+	i.backfillSessionLane(ctx, sess)
 	if next == "gray" {
-		if err := i.provisionEphemeralGrayUnit(ctx, sess, operator); err != nil {
+		if err := i.provisionGrayValidationSlot(ctx, sess, operator); err != nil {
 			return false, err
 		}
 		return true, nil
@@ -112,9 +123,13 @@ func (i *ReleaseSessionServiceImpl) advanceReleaseWave(ctx context.Context, curr
 		if !sess.Status.IsActive() || !strings.EqualFold(sess.ReleasePhase, current) {
 			continue
 		}
+		if next == "formal" {
+			i.fillFormalModeFromUnits(ctx, sess)
+		}
 		applyNextPhase(sess, next)
+		i.backfillSessionLane(ctx, sess)
 		if next == "gray" {
-			if err := i.provisionEphemeralGrayUnit(ctx, sess, operator); err != nil {
+			if err := i.provisionGrayValidationSlot(ctx, sess, operator); err != nil {
 				return err
 			}
 			continue
@@ -126,14 +141,41 @@ func (i *ReleaseSessionServiceImpl) advanceReleaseWave(ctx context.Context, curr
 	return nil
 }
 
+// closeGrayAsFormal 灰度会话在主版本槽已经承接全部流量时直接办结：把它落成「正式已办结」的字段。
+//
+// 为什么必须落到正式（✗→✓）：这种会话**实际已经把正式那一步做完了** —— 新版本已经是线上版本
+// （mainCutoverReady 已确认主版本槽跑的是本场制品且承接 100% 流量），阶段却还停在 gray ⇒
+//
+//	发版单那一行显示「灰度白名单验证」，阶段判定被它拖回 gray（后续所有人看到"还没进正式"）✗；
+//	会话详情按灰度链路解释 —— 白名单规则早已删除，诊断只会说"尚未在数据面生效"✗。
+//
+// 真实踩到：演示商城 2026-10-08 的 shop-api（会话已办结、线上已是本场版本，记录停在灰度）。
+//
+// 字段只走 applyNextPhase 这一个入口（与正常推进写同一套 ✓），再补"验证已通过"这一笔。
+func closeGrayAsFormal(sess *releasesession.ReleaseSession) {
+	if sess == nil {
+		return
+	}
+	current := strings.ToLower(strings.TrimSpace(sess.ReleasePhase))
+	if !releasesession.HasFinishedPhase(sess.Progress.FinishedPhases, current) {
+		sess.Progress.FinishedPhases = append(sess.Progress.FinishedPhases, current)
+	}
+	applyNextPhase(sess, string(apprelease.RELEASE_PHASE_FORMAL))
+	// 这一步的"验证"= 灰度白名单验证已过 + 主版本槽承接全量流量。
+	sess.Progress.Verified = true
+	sess.Progress.PhaseHint = releasesession.PhaseHintVerified
+}
+
 func applyNextPhase(sess *releasesession.ReleaseSession, next string) {
 	leaving := strings.ToLower(strings.TrimSpace(sess.ReleasePhase))
 	sess.ReleasePhase = next
 	sess.Progress.Verified = false
+	// 已经推进到下一阶段 = 原来的阻塞解除了，清掉原因（空 = 当前没有阻塞）。
+	sess.Progress.BlockReason = ""
 	if next == "formal" && !releasesession.FormalModeChosen(sess.Progress.FormalSessionType) {
 		sess.SessionType = ""
 		sess.DeployUnitId = ""
-		sess.Message = "已进入正式。正式方式还未选择"
+		sess.Message = releasesession.MessageFormalModeUnset
 		sess.Progress.PhaseHint = sess.Message
 		rotateReleaseTagAfterPhase(sess, leaving, next)
 		return
@@ -284,7 +326,8 @@ func finishedIncluding(row, current *releasesession.ReleaseSession) []string {
 	return row.Progress.FinishedPhases
 }
 
-// mainCutoverReady 灰度验证之后，主版本槽 slot_a 已是本场制品且承接全部流量。
+// mainCutoverReady 灰度白名单验证之后，多槽泳道的**主版本槽**已是本场制品且承接全部流量。
+// 主槽按语义化角色解析（金丝雀 = stable；灰度滚动 = slot_a），不再硬编码 slot_a。
 // 没有标准双槽时 hasPair 为 false，调用方仍按阶段推进。
 func (i *ReleaseSessionServiceImpl) mainCutoverReady(ctx context.Context, sess *releasesession.ReleaseSession) (ready bool, hasPair bool, reason string, err error) {
 	if sess == nil || strings.TrimSpace(sess.LaneId) == "" {
@@ -302,24 +345,14 @@ func (i *ReleaseSessionServiceImpl) mainCutoverReady(ctx context.Context, sess *
 	}
 	var main *deployunit.DeployUnit
 	if set != nil {
-		for idx := range set.Items {
-			unit := set.Items[idx]
-			if unit == nil || unit.SlotRole != deployunit.SLOT_A || unit.ReleaseShape != deployunit.SHAPE_MULTI_SLOT {
-				continue
-			}
-			if unit.CapacityClass == deployunit.CAPACITY_VALIDATION {
-				continue
-			}
-			main = unit
-			break
-		}
+		main = deployunit.MultiSlotMainUnit(set.Items)
 	}
 	if main == nil {
 		return false, false, "", nil
 	}
 	name := strings.TrimSpace(main.Name)
 	if name == "" {
-		name = "slot_a"
+		name = string(main.SlotRole)
 	}
 	if !unitArtifactIs(ctx, sess.Namespace, main, sess.ArtifactId) {
 		return false, true, fmt.Sprintf("新版本槽「%s」还不是本场版本。先把本场版本部署到空闲槽（蓝绿：对侧 +N），再切流量观察，全部切到新版本后才是发布成功", name), nil
@@ -332,7 +365,7 @@ func (i *ReleaseSessionServiceImpl) mainCutoverReady(ctx context.Context, sess *
 		LaneId:        sess.LaneId,
 	})
 	if oerr == nil && obs != nil {
-		weight = obs.Weights[string(deployunit.SLOT_A)]
+		weight = obs.Weights[string(main.SlotRole)]
 	}
 	if weight < 100 {
 		return false, true, fmt.Sprintf("主版本槽「%s」当前流量 %d%%。切流量并观察，直到它承接全部流量，再发布成功", name, weight), nil
@@ -365,7 +398,8 @@ func phaseLabel(phase string) string {
 	case "pre":
 		return "预发"
 	case "gray":
-		return "灰度"
+		// gray 是发布**阶段**：灰度白名单验证（与正式方式「灰度滚动」区分）
+		return "灰度白名单验证"
 	case "formal":
 		return "正式"
 	default:

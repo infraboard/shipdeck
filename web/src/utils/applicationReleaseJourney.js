@@ -37,7 +37,7 @@ export function resolveReleaseEnvJourney(ctx = {}) {
   const hasOpenSessions = !!ctx.hasOpenSessions
 
   if (prodLike) {
-    const steps = ['初始化槽', '预发', '灰度', '正式切流', '验证', close]
+    const steps = ['初始化槽', '预发', '灰度白名单验证', '正式切流', '验证', close]
     let currentStep = 1
     if (!hasBindings || admissionPending) currentStep = 1
     if (missingPreCount > 0 && (wavePhase === 'pre' || !wavePhase)) currentStep = 0

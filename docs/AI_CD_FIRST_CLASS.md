@@ -348,15 +348,18 @@ call_openapi 写高危
 
 **放量方式钉在档案（一次，向导里）**
 
-`multi_slot` 无法从 shape 区分金丝雀 vs 灰度。冻结：
+`multi_slot` 无法只从 shape 区分金丝雀 vs 灰度滚动，故用 **语义化槽位角色 + 正式方式** 双重钉死：
 
 | 何时问 | 问什么 | 存在哪 |
 |--------|--------|--------|
-| 部署单元向导：选了 `multi_slot` | **放量方式**：金丝雀 / 灰度（必选，中文两卡） | 该 lane 全部单元同一字段 `intended_session_type` = `canary` \| `gray` |
+| 部署单元向导：选了 `multi_slot` | **正式方式**：灰度滚动（默认）/ 金丝雀 | 该 lane 全部单元同一字段 `intended_session_type` = `slot_rollout` \| `canary` |
+| 部署单元向导：槽位角色 | 灰度滚动＝`slot_a`/`slot_b`（对等、可交替）；金丝雀＝`stable`（主版本池）/`canary`（验证槽，不对等） | 每单元 `slot_role` |
 | 蓝绿 / 单槽 | 不问 | 推断 `blue_green` / `direct`（VM 逐台见下） |
 | 每次开执行 / 发版单 | **不问** | 只读档案 |
 
-lane 内该字段必须一致，否则 `lane_incomplete`。未钉死的 multi_slot → Hub `session_type_ambiguous`，去向导补一次，禁止在发版弹窗里补。
+lane 内 `intended_session_type` 与 `slot_role` 必须自洽（金丝雀只允许 `stable`+`canary`；灰度滚动只允许 `slot_a`/`slot_b` 这类对等槽），否则 `lane_incomplete`。未钉死的 multi_slot → Hub `session_type_ambiguous`，去向导补一次，禁止在发版弹窗里补。
+
+> **命名纪律**：正式方式 `slot_rollout` 一律叫「**灰度滚动**」；发布**阶段/形态**的 `gray` 一律叫「**灰度白名单验证**」。两者不是一回事——前者是真切主流量的最终发布方式，后者是临时验证槽、可能回收、不接主流量。禁止只写「灰度」。
 
 **open-execution 规则（API，人与 AI 相同）**
 
@@ -845,11 +848,11 @@ C13 验收记录（本页后文）仍以当时实现为准，**不改写勾选**
 | 服务 | 单元数 | `release_shape` | `intended_session_type` | `slot_role` | `lane_id` | 流量 | 备注 |
 |------|--------|-----------------|--------------------------|-------------|-----------|------|------|
 | demo-shop-web | 1 | `single` | （空→direct） | （空/默认） | 无 | **切流可不绑**；**访问必须有**：Exposure.external_url 或环境网关 `dataplane_url` + path（C20） | C1 / C12 / C14 |
-| demo-shop-api | 2 | `multi_slot` | **canary** | slot_a=stable，slot_b=canary | `demo-shop-api-test-serving` | APISIX | 向导选「金丝雀」 |
+| demo-shop-api | 2 | `multi_slot` | **canary** | `stable`（主版本池）+ `canary`（验证槽） | `demo-shop-api-test-serving` | APISIX | 向导选「金丝雀」 |
 | demo-order | 2 | `blue_green` | （空→blue_green） | blue + green | `demo-order-test-serving` | APISIX 离散切槽 | 向导成对创建 |
-| demo-payment | 2 | `multi_slot` | **gray** | slot_a + slot_b | `demo-payment-test-serving` | APISIX | 向导选「灰度」 |
-| demo-inventory | 2 | `multi_slot` | **gray** | slot_a + slot_b | **`demo-gateway-test-full-link`** | Header `X-Demo-Lane` | 与 gateway 同 lane |
-| demo-gateway | 2 | `multi_slot` | **gray** | slot_a + slot_b | **同上** | 入口 | 「与同泳道一起发」入口 |
+| demo-payment | 2 | `multi_slot` | **slot_rollout** | slot_a + slot_b（对等） | `demo-payment-test-serving` | APISIX | 向导选「灰度滚动」 |
+| demo-inventory | 2 | `multi_slot` | **slot_rollout** | slot_a + slot_b（对等） | **`demo-gateway-test-full-link`** | Header `X-Demo-Lane` | 与 gateway 同 lane |
+| demo-gateway | 2 | `multi_slot` | **slot_rollout** | slot_a + slot_b（对等） | **同上** | 入口 | 「与同泳道一起发」入口 |
 | demo-worker | 1 | `single` | （空→direct） | — | 无 | 无切流 | C7 降级 |
 
 `open-execution` 前 Hub 与 API 均应能指出：缺对侧槽、lane 不完整、缺制品、admission 未过。
@@ -895,7 +898,7 @@ V1 **人**改单元。Debug 仅在 Hub 仍红且运维授权时补拓扑，**不
 9. 抽 C13（按 §6.3.2 动作序，**独立短单**）、C16、C17、C18 各一次。  
 10. 输出对照表：能力 ID × 通过 / 产品缺口 / 环境缺口。
 
-**C2 动作序**：slot_b `deploy.roll` → `promote_weight`（≥2 步）→ `ack_verify` → slot_a 升版 → 缩 slot_b → complete。  
+**C2 动作序**：`canary` 验证槽 `deploy.roll` → `promote_weight`（≥2 步）→ `ack_verify` → `stable` 主版本池升版 → 缩 `canary` → complete。  
 **C3 动作序**：对侧 +N → `ack_verify` → 主槽 -N（可一轮）→ `switch_traffic` → complete。  
 **C4 动作序**：会话创建出灰度槽 → 灰度槽 roll → `apply_whitelist` → `ack_verify` → 空闲标准槽 roll → `switch_traffic` → 缩旧 → complete。  
 **C13 动作序**：见 §6.3.2。与 C2「promote 到 0」不是同一件事。

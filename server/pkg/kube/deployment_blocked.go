@@ -63,27 +63,7 @@ func (c *Client) DeploymentBlockedReason(ctx context.Context, ns, name string) (
 		if currentHash != "" && pod.Labels[PodTemplateHashLabel] != currentHash {
 			continue
 		}
-		for _, cs := range pod.Status.ContainerStatuses {
-			if cs.State.Waiting != nil {
-				reason := strings.TrimSpace(cs.State.Waiting.Reason)
-				if desc, ok := blockedWaitingReasons[reason]; ok {
-					reasons = append(reasons, fmt.Sprintf("Pod %s 容器 %s %s(%s): %s",
-						pod.Name, cs.Name, desc, reason, strings.TrimSpace(cs.State.Waiting.Message)))
-					continue
-				}
-			}
-			// 已退出且非 0：给出最后一次退出原因
-			if t := cs.LastTerminationState.Terminated; t != nil && t.ExitCode != 0 {
-				reasons = append(reasons, fmt.Sprintf("Pod %s 容器 %s 上次退出码 %d: %s",
-					pod.Name, cs.Name, t.ExitCode, strings.TrimSpace(t.Message)))
-			}
-		}
-		for _, cond := range pod.Status.Conditions {
-			if cond.Type == corev1.PodScheduled && cond.Status == corev1.ConditionFalse &&
-				strings.TrimSpace(cond.Reason) != "" && cond.Reason != corev1.PodReasonUnschedulable {
-				reasons = append(reasons, fmt.Sprintf("Pod %s 无法调度: %s %s", pod.Name, cond.Reason, strings.TrimSpace(cond.Message)))
-			}
-		}
+		reasons = append(reasons, blockedReasonsForPod(pod)...)
 	}
 	if len(reasons) == 0 {
 		return "", nil
@@ -97,6 +77,49 @@ func (c *Client) DeploymentBlockedReason(ctx context.Context, ns, name string) (
 
 // PodTemplateHashLabel ReplicaSet 给 Pod 打上的模板版本标签。
 const PodTemplateHashLabel = "pod-template-hash"
+
+// blockedReasonsForPod 单个 Pod 是否卡在**无法自愈**的状态（纯函数 ✓，便于用真实故障形态钉住 ✓）。
+//
+// ⚠️ **终态 Pod（`Failed` / `Succeeded`）一律不算"卡住"** ✗（2026-10-08 真实踩到 ✓）：
+// 终态是**已经死掉**的对象 ✓，它不进副本数 ✓（ReplicaSet 只数非终态 Pod ✓）、
+// 重启也不会复活它 ✓ —— 把它当成"负载卡死"是把**过去的事实**读成了**当下的状态** ✗。
+//
+// 真实代价 ✓：Docker Desktop 上一个被 `Evicted` 的残留 Pod（`apisix-…-6tv6k` ✓，
+// `phase=Failed` + 容器 `terminated` + `lastTerminationState.exitCode=137` ✓）一直挂在
+// Deployment 里，而 Deployment 本身 `ready=1/1 available=1` 完全健康 ✓；
+// 门禁却因此把**健康**的 Deployment 判成"卡死"✗ ⇒ 网关**永远装不回去** ✗，
+// 而唯一的绕过办法是手工 `kubectl delete pod` ✗（那是被禁止的 ✓）。
+//
+// 保留的信号不受影响 ✓：`CrashLoopBackOff` / `ImagePullBackOff` 是 `Waiting` ✓
+// （非终态 ✓）；"上次退出码非 0"对**仍在跑/在重启**的 Pod 依然成立 ✓（`phase=Running` ✓）。
+func blockedReasonsForPod(pod corev1.Pod) []string {
+	if pod.Status.Phase == corev1.PodFailed || pod.Status.Phase == corev1.PodSucceeded {
+		return nil
+	}
+	reasons := make([]string, 0, 2)
+	for _, cs := range pod.Status.ContainerStatuses {
+		if cs.State.Waiting != nil {
+			reason := strings.TrimSpace(cs.State.Waiting.Reason)
+			if desc, ok := blockedWaitingReasons[reason]; ok {
+				reasons = append(reasons, fmt.Sprintf("Pod %s 容器 %s %s(%s): %s",
+					pod.Name, cs.Name, desc, reason, strings.TrimSpace(cs.State.Waiting.Message)))
+				continue
+			}
+		}
+		// 已退出且非 0：给出最后一次退出原因
+		if t := cs.LastTerminationState.Terminated; t != nil && t.ExitCode != 0 {
+			reasons = append(reasons, fmt.Sprintf("Pod %s 容器 %s 上次退出码 %d: %s",
+				pod.Name, cs.Name, t.ExitCode, strings.TrimSpace(t.Message)))
+		}
+	}
+	for _, cond := range pod.Status.Conditions {
+		if cond.Type == corev1.PodScheduled && cond.Status == corev1.ConditionFalse &&
+			strings.TrimSpace(cond.Reason) != "" && cond.Reason != corev1.PodReasonUnschedulable {
+			reasons = append(reasons, fmt.Sprintf("Pod %s 无法调度: %s %s", pod.Name, cond.Reason, strings.TrimSpace(cond.Message)))
+		}
+	}
+	return reasons
+}
 
 // currentPodTemplateHash 取 Deployment **最新** ReplicaSet 的 pod-template-hash。
 //

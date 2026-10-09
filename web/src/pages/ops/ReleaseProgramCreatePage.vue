@@ -36,7 +36,7 @@
             <a-alert type="info" class="wizard-tip" :show-icon="true">
               <div class="wizard-tip-title">怎么用这张表</div>
               <ol class="wizard-tip-steps">
-                <li>选环境与会话类型（金丝雀 / 灰度 / 蓝绿）</li>
+                <li>选环境与会话类型（金丝雀 / 蓝绿分批）</li>
                 <li>至少加 2 个「服务 + 泳道」成员；可选模板预填顺序与阶段</li>
                 <li>建议指定一个入口成员；办结时若会话仍在会自动写入 x-release-tag</li>
                 <li>创建后进入工作台，按成员「看会话」推进，全部验证后再办结</li>
@@ -78,9 +78,9 @@
                 label="名称"
                 field="name"
                 class="is-full"
-                tooltip="列表与工作台标题。建议简短可读，例如「v2.3.0 全链路灰度」。"
+                tooltip="列表与工作台标题。建议简短可读，例如「v2.3.0 全链路金丝雀」。"
               >
-                <a-input v-model="form.name" placeholder="如 v2.3.0 全链路灰度" allow-clear />
+                <a-input v-model="form.name" placeholder="如 v2.3.0 全链路金丝雀" allow-clear />
               </a-form-item>
               <a-form-item
                 label="环境"
@@ -94,10 +94,10 @@
               <a-form-item
                 label="会话类型"
                 field="session_type"
-                tooltip="所有成员会话共用同一类型：金丝雀 / 灰度 / 蓝绿。日常直发请用单服务发布会话，不要开全链路。"
+                tooltip="所有成员会话共用同一类型：金丝雀 / 蓝绿分批。日常直发、灰度滚动（A/B 对等双槽）请用单服务发布会话，不要开全链路。"
                 :rules="[{ required: true, message: '请选择会话类型' }]"
               >
-                <a-select v-model="form.session_type" placeholder="金丝雀 / 灰度 / 蓝绿" @change="onSessionTypeChange">
+                <a-select v-model="form.session_type" placeholder="金丝雀 / 蓝绿分批" @change="onSessionTypeChange">
                   <a-option
                     v-for="opt in sessionTypeOptions"
                     :key="opt.value"
@@ -194,7 +194,7 @@
             <div class="form-section-head">
               <div class="form-section-title">3. 入口网关（建议配置）</div>
               <p class="form-section-desc">
-                指定流量先进来的成员。会话仍进行时可同步 x-release-tag；办结时若还能注入会自动写入，办结后清理。灰度 Header 白名单在各成员会话内操作。
+                指定流量先进来的成员。会话仍进行时可同步 x-release-tag；办结时若还能注入会自动写入，办结后清理。灰度白名单 Header 在各成员会话内操作。
               </p>
             </div>
             <div class="form-grid">
@@ -247,7 +247,8 @@ import {
 } from '@/utils/releaseProgram'
 import {
   ensureReleaseSessionCatalog,
-  laneHasSlotABPair,
+  laneHasSlotPair,
+  laneMultiSlotMode,
   releaseSessionTypeLabel,
 } from '@/utils/releaseSession'
 
@@ -379,12 +380,16 @@ const serviceOptions = computed(() => {
 const laneMatchesSessionType = (lane, sessionType) => {
   const units = lane?.units || []
   const shapes = new Set(units.map((u) => String(u.release_shape || '').trim()).filter(Boolean))
+  const mode = laneMultiSlotMode(units)
   switch (sessionType) {
     case 'blue_green':
       return shapes.has('blue_green')
     case 'canary':
+      return shapes.has('multi_slot') && mode === 'canary'
+    case 'slot_rollout':
+      return shapes.has('multi_slot') && mode === 'slot_rollout'
     case 'gray':
-      return shapes.has('multi_slot') && laneHasSlotABPair(units)
+      return shapes.has('multi_slot') && laneHasSlotPair(units)
     default:
       return false
   }

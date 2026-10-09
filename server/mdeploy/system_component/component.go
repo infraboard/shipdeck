@@ -357,10 +357,10 @@ func apisixGateway() Component {
 			// 改这里的参数不会悄悄改掉线上凭证 ✓。
 			{Name: "admin_key", Required: true, Description: "Admin API 密钥（建议随机生成；仅在密钥不存在时用于初始化密钥管理里的凭证）"},
 
-			// 暴露与寻址（决策 D1：平台在集群外也能用，所以地址必须显式确定）
+			// 暴露与寻址（决策 D1 + §10.0：平台在**自己的环境**里，网关在**被接入的环境**里 ⇒ 常态是"外部"）
 			{Name: "exposure_mode", Default: string(EXPOSURE_PORT_FORWARD),
 				Options:     []string{string(EXPOSURE_CLUSTER_IP), string(EXPOSURE_PORT_FORWARD), string(EXPOSURE_NODE_PORT), string(EXPOSURE_LOAD_BALANCER)},
-				Description: "平台怎么到达网关：cluster_ip（同集群）/ port_forward / node_port / load_balancer"},
+				Description: "平台怎么到达网关（决定对外入口地址，不是通道）：port_forward（本机/开发，推荐）/ node_port / load_balancer（生产）/ cluster_ip（仅当网关与平台同一集群 = Shipdeck 自身环境）"},
 			{Name: "exposure_host", Default: "127.0.0.1",
 				Description: "集群外可达主机（cluster_ip 不需要；node_port 填节点 IP；load_balancer 留空则取 LB 回填地址）"},
 			{Name: "local_admin_port", Default: "29180",

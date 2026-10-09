@@ -24,6 +24,12 @@ type Service interface {
 	// EnsureGrayUnit 按正式槽克隆持久灰度槽；已有则原样返回。不建会话级临时槽。
 	EnsureGrayUnit(context.Context, *EnsurePreReleaseUnitRequest) (*EnsurePreReleaseUnitResult, error)
 	UpdateDeployUnit(context.Context, *UpdateDeployUnitRequest) (*DeployUnit, error)
+	// MigrateServiceGateway 把「服务 × 环境」下的部署单元**成组**迁到目标网关设施。
+	//
+	// 为什么不能逐个改：`UpdateDeployUnit` 用同泳道兄弟校验 gateway_facility_ref 一致
+	// ⇒ 多槽泳道（slot_a+slot_b）逐个迁必然死锁（改谁都被另一个拒绝）。
+	// 因此本方法是**唯一**的"网关搬家"入口：一个事务写完整组，判据按**目标设施**的网关位置。
+	MigrateServiceGateway(context.Context, *MigrateServiceGatewayRequest) (*GatewayMigrationPlan, error)
 	QueryDeployUnit(context.Context, *QueryDeployUnitRequest) (*types.Set[*DeployUnit], error)
 	DescribeDeployUnit(context.Context, *DescribeDeployUnitRequest) (*DeployUnit, error)
 	DeleteDeployUnit(context.Context, *DeleteDeployUnitRequest) (*DeployUnit, error)
@@ -80,7 +86,7 @@ type UpdateDeployUnitRequest struct {
 	// SpecProfile / DeploySpecId 资源画像与选用规格（部署单元固定属性）
 	SpecProfile         string `json:"spec_profile,omitempty" description:"SpecProfile / DeploySpecId 资源画像与选用规格（部署单元固定属性）"`
 	DeploySpecId        string `json:"deploy_spec_id,omitempty" description:"deploy spec id（Id）"`
-	IntendedSessionType string `json:"intended_session_type,omitempty" description:"multi_slot：仅 canary；灰度档案用 release_shape=gray"`
+	IntendedSessionType string `json:"intended_session_type,omitempty" description:"multi_slot：slot_rollout（默认）| canary；阶段灰度档案用 release_shape=gray"`
 }
 
 func (r *UpdateDeployUnitRequest) Validate() error {
@@ -93,6 +99,38 @@ func (r *UpdateDeployUnitRequest) Validate() error {
 func (r *UpdateDeployUnitRequest) Normalize() {
 	r.DeployUnitId = strings.TrimSpace(r.DeployUnitId)
 	r.UpdateDeployUnitSpec.Normalize()
+}
+
+// MigrateServiceGatewayRequest 把「服务 × 环境」下的部署单元**成组**迁到目标网关设施。
+//
+// 这是"网关搬进环境以后，存量单元跟着搬家"的唯一入口（`docs/APISIX_K8S_MIGRATION.md`）：
+// 记录层一次改完整组（暴露方式 + backend_ref + 网关设施），
+// 并明确回**仍需重新部署**的单元 —— 暴露方式换成 ClusterIP 后，只有重新部署，
+// 单元重建 Service 才会真的丢掉 NodePort（改记录 ≠ 改集群）。
+type MigrateServiceGatewayRequest struct {
+	// Namespace / UpdateBy 由接入层按当前令牌与显式 query 注入（与 UpdateDeployUnit 同一约定 ✓）。
+	Namespace          string `json:"-" form:"-" description:"命名空间"`
+	UpdateBy           string `json:"-" form:"-" description:"操作人"`
+	ServiceId          string `json:"service_id" description:"服务 Id"`
+	EnvironmentId      string `json:"environment_id" description:"环境 Id"`
+	GatewayFacilityRef string `json:"gateway_facility_ref" description:"目标网关设施 Id"`
+}
+
+func (r *MigrateServiceGatewayRequest) Normalize() {
+	r.Namespace = strings.TrimSpace(r.Namespace)
+	r.ServiceId = strings.TrimSpace(r.ServiceId)
+	r.EnvironmentId = strings.TrimSpace(r.EnvironmentId)
+	r.GatewayFacilityRef = strings.TrimSpace(r.GatewayFacilityRef)
+}
+
+func (r *MigrateServiceGatewayRequest) Validate() error {
+	if r.Namespace == "" || r.ServiceId == "" || r.EnvironmentId == "" {
+		return exception.NewBadRequest("namespace、service_id、environment_id 都要有")
+	}
+	if r.GatewayFacilityRef == "" {
+		return exception.NewBadRequest("gateway_facility_ref is required")
+	}
+	return nil
 }
 
 func NewPatchDeployUnitRuntimeRequest(id string) *PatchDeployUnitRuntimeRequest {
@@ -108,6 +146,14 @@ type PatchDeployUnitRuntimeRequest struct {
 	ReadyReplicas     *int       `json:"ready_replicas,omitempty"`
 	DesiredReplicas   *int       `json:"desired_replicas,omitempty"`
 	ClearPhaseMessage bool       `json:"clear_phase_message,omitempty"`
+	// WorkloadName 回写**平台渲染并应用出去**的工作负载/Service 名（部署路径 ✓；空 ⇒ 不动 ✗）。
+	WorkloadName string `json:"workload_name,omitempty" description:"渲染出的工作负载名"`
+	// ServicePorts 回写**平台渲染并应用出去**的 Service 端口（部署路径 ✓；空 ⇒ 不动 ✗）。
+	//
+	// 为什么必须回写（真实卡点 ✓）：`UnitServiceEndpoint` 是**保守**判据 ✓
+	// （名字 + 端口都要显式记着 ✓）⇒ 记录空则 `backend_ref` 永远推不出来 ✗
+	// ⇒ 网关一直发到已失效的 NodePort ✗（见 `SyncServiceRecordFromRender` ✓ / A33 ✓）。
+	ServicePorts []ExposurePort `json:"service_ports,omitempty" description:"渲染出的 Service 端口"`
 }
 
 func (r *PatchDeployUnitRuntimeRequest) Validate() error {
@@ -117,6 +163,11 @@ func (r *PatchDeployUnitRuntimeRequest) Validate() error {
 	if r.Phase != "" && !ValidPhase(r.Phase) {
 		return exception.NewBadRequest("invalid phase")
 	}
+	for i := range r.ServicePorts {
+		if r.ServicePorts[i].Port <= 0 {
+			return exception.NewBadRequest("service_ports[%d].port must be > 0", i)
+		}
+	}
 	return nil
 }
 
@@ -124,8 +175,19 @@ func (r *PatchDeployUnitRuntimeRequest) Normalize() {
 	r.DeployUnitId = strings.TrimSpace(r.DeployUnitId)
 	r.Namespace = strings.TrimSpace(r.Namespace)
 	r.PhaseMessage = strings.TrimSpace(r.PhaseMessage)
+	r.WorkloadName = strings.TrimSpace(r.WorkloadName)
 	if r.Phase != "" {
 		r.Phase = NormalizePhase(string(r.Phase))
+	}
+	for i := range r.ServicePorts {
+		r.ServicePorts[i].Name = strings.TrimSpace(r.ServicePorts[i].Name)
+		r.ServicePorts[i].Protocol = strings.ToUpper(strings.TrimSpace(r.ServicePorts[i].Protocol))
+		if r.ServicePorts[i].Protocol == "" {
+			r.ServicePorts[i].Protocol = "TCP"
+		}
+		if r.ServicePorts[i].TargetPort <= 0 {
+			r.ServicePorts[i].TargetPort = r.ServicePorts[i].Port
+		}
 	}
 }
 

@@ -310,3 +310,62 @@ func TestUnitServiceEndpointRequiresExplicitNameAndPort(t *testing.T) {
 		t.Fatalf("集群内应得 Service DNS，got %q ok=%v", ref, ok)
 	}
 }
+
+// 迁移收敛的最后一步（2026-10-07 试点实测 ✓）：暴露方式已是 ClusterIP ✓，但 `backend_ref`
+// 还停在"搬进集群时保留"的旧 NodePort ✗（那时记录太薄 ⇒ A33 只能保守保留 ✓）。
+// 部署路径把渲染真相回写记录后（`SyncServiceRecordFromRender` ✓）⇒ heal **必须**判 true ✓，
+// 否则"记录已对、网关还发旧地址"会永远挂着 ✗。
+func TestSlotExposureNeedsHealOnStaleBackendRef(t *testing.T) {
+	newSlotOfType := func(ref string, ports []ExposurePort, name string, expType EXPOSURE_TYPE) (*DeployUnit, *DeployUnit) {
+		serving := &DeployUnit{CreateDeployUnitSpec: CreateDeployUnitSpec{
+			Name:     "demo-shop-api-prod-slot-a",
+			Exposure: ExposureSpec{Enabled: true, Type: EXPOSURE_CLUSTER_IP},
+		}}
+		u := &DeployUnit{CreateDeployUnitSpec: CreateDeployUnitSpec{
+			Name:           name,
+			SlotRole:       SLOT_A,
+			ReleaseShape:   SHAPE_MULTI_SLOT,
+			Target:         DeployTarget{K8sNamespace: "default"},
+			Exposure:       ExposureSpec{Enabled: true, Type: expType, Ports: ports},
+			TrafficBinding: &TrafficBinding{Provider: TRAFFIC_PROVIDER_APISIX, BackendRef: ref, IsActive: true},
+		}}
+		if len(ports) > 0 {
+			SetWorkloadName(u, name)
+		}
+		return u, serving
+	}
+	newSlot := func(ref string, ports []ExposurePort, name string) (*DeployUnit, *DeployUnit) {
+		return newSlotOfType(ref, ports, name, EXPOSURE_CLUSTER_IP)
+	}
+
+	// 记录已补齐 + 地址过期 ⇒ 需要 heal ✓
+	stale, serving := newSlot("host.docker.internal:30101",
+		[]ExposurePort{{Name: "http", Port: 80, TargetPort: 8080, Protocol: "TCP"}}, "demo-shop-api-prod-slot-a")
+	if !SlotExposureNeedsHeal(stale, serving, true) {
+		t.Fatal("记录够全而地址过期 ⇒ 应判定需要对齐")
+	}
+	ApplySlotExposureToUnit(stale, serving, true)
+	if got := stale.TrafficBinding.BackendRef; got != "demo-shop-api-prod-slot-a.default.svc:80" {
+		t.Fatalf("heal 后应收敛为 Service DNS，got %q", got)
+	}
+	if SlotExposureNeedsHeal(stale, serving, true) {
+		t.Fatal("收敛后不应再判需要 heal（必须幂等）")
+	}
+
+	// 记录仍太薄 ⇒ 一个字都不改 ✓（绝不猜地址 ✗）
+	thin, serving2 := newSlot("host.docker.internal:30101", nil, "demo-shop-api-prod-slot-b")
+	if SlotExposureNeedsHeal(thin, serving2, true) {
+		t.Fatal("记录太薄时不得判定可对齐（推不出可信地址）")
+	}
+	if thin.TrafficBinding.BackendRef != "host.docker.internal:30101" {
+		t.Fatal("推不出时必须保留原值")
+	}
+
+	// 集群外网关：平台本机推不出 NodePort ✓ ⇒ 不得因"地址过期"判 heal ✓（否则会把地址清成空 ✗）
+	off, serving3 := newSlotOfType("host.docker.internal:30101",
+		[]ExposurePort{{Name: "http", Port: 80, TargetPort: 8080, Protocol: "TCP"}},
+		"demo-shop-api-prod-slot-a", EXPOSURE_NODE_PORT)
+	if SlotExposureNeedsHeal(off, serving3, false) {
+		t.Fatal("集群外网关下平台推不出 NodePort，不得判定可对齐")
+	}
+}

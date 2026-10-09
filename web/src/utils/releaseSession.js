@@ -13,7 +13,7 @@ export const RELEASE_SESSION_ACTION_OPTIONS = reactive([])
 export const RELEASE_SESSION_TYPE_GUIDES = reactive([])
 
 export let RELEASE_SESSION_TOOLTIP =
-  '一次发布完成服务升级；正式方式为直发、蓝绿分批、金丝雀或逐台。灰度是会话阶段，不在这里单选。'
+  '一次发布完成服务升级；正式方式为直发、蓝绿分批、灰度滚动、金丝雀或逐台。「灰度白名单验证」是发布阶段，不在这里单选。'
 
 export let RELEASE_SESSION_SCOPE =
   '作用域：服务 + 环境 + 泳道（直发可绑单单元）。'
@@ -86,16 +86,29 @@ export function releaseSessionPhaseHintLabel(hint) {
   if (key.startsWith('traffic switched to ')) {
     const role = key.replace('traffic switched to ', '').trim()
     return `流量已切至 ${deployUnitSlotRoleLabel(role)}`
-  }
-  if (key.startsWith('weight ')) return `金丝雀权重 ${key.replace('weight ', '').trim()}`
+  }  if (key.startsWith('weight ')) return `金丝雀权重 ${key.replace('weight ', '').trim()}`
   if (key.startsWith('batch advanced on ')) return '批次已推进'
   if (key.startsWith('ephemeral gray unit ')) return '灰度验证单元已就绪'
   return key
 }
 
+/**
+ * 当前**阻塞推进**的原因（后端 `progress.block_reason`，空 = 没有被卡住）。
+ *
+ * 必须与 `phase_hint` 分开取：`phase_hint` 会被灰度槽/标签同步这类例行步骤改写
+ * （实测：办结其实卡在"等待其他服务完成灰度（0/7）"，界面上却只剩
+ * "灰度规则已删除，带标请求不再进入临时槽"，用户因此认为灰度流程走不通）。
+ */
+export function releaseSessionBlockReason(record) {
+  return String(record?.progress?.block_reason || '').trim()
+}
+
 /** 列表/详情展示的进度摘要（中文） */
 export function releaseSessionProgressLabel(record) {
   if (!record) return '-'
+  // 阻塞原因优先：它才是"用户下一步要处理的事"；例行提示盖不住它。
+  const blocked = releaseSessionBlockReason(record)
+  if (blocked) return blocked
   const hint = releaseSessionPhaseHintLabel(record.progress?.phase_hint)
   if (hint) return hint
   const msg = releaseSessionMessageLabel(record.message)
@@ -118,8 +131,11 @@ export function releaseSessionLedgerSummary(record) {
   if (!record) return ''
   const p = record.progress || {}
   const parts = []
-  if (record.session_type === 'canary' && (p.canary_weight === 0 || p.canary_weight)) {
-    parts.push(`金丝雀 ${p.canary_weight}%`)
+  if (
+    (record.session_type === 'canary' || record.session_type === 'slot_rollout') &&
+    (p.canary_weight === 0 || p.canary_weight)
+  ) {
+    parts.push(record.session_type === 'slot_rollout' ? `灰度新槽 ${p.canary_weight}%` : `金丝雀 ${p.canary_weight}%`)
   }
   const role = String(p.active_slot_role || '').trim()
   if (role) parts.push(`活跃 ${role}`)
@@ -221,8 +237,16 @@ export function filterWaveAssociatedUnits(units = []) {
     })
 }
 
-/** 泳道是否含标准 A/B 双槽。灰度槽在初始化时按正式槽克隆，不跟 A/B 混在同一套正式槽位。 */
-export function laneHasSlotABPair(units = []) {
+/**
+ * 判定 multi_slot 泳道的正式方式（按语义槽位角色，杜绝推断歧义）：
+ *  - stable + canary ⇒ 'canary'（金丝雀：主版本池 + 验证槽，两槽不对等）；
+ *  - slot_a + slot_b ⇒ 'slot_rollout'（灰度滚动：对等槽，可交替）。
+ *  其余返回 null。验证类（gray/pre_release/validation）槽位不参与判定。
+ */
+export function laneMultiSlotMode(units = []) {
+  let declared = ''
+  let hasStable = false
+  let hasCanary = false
   let hasA = false
   let hasB = false
   for (const u of units) {
@@ -231,16 +255,33 @@ export function laneHasSlotABPair(units = []) {
     if (cls === 'validation' || shape === 'gray' || shape === 'pre_release') {
       continue
     }
+    const it = String(u?.intended_session_type || '').trim()
+    if (it === 'canary' || it === 'slot_rollout') declared = it
     const role = String(u?.slot_role || '').trim()
+    if (role === 'stable') hasStable = true
+    if (role === 'canary') hasCanary = true
     if (role === 'slot_a') hasA = true
     if (role === 'slot_b') hasB = true
   }
-  return hasA && hasB
+  if (declared) return declared
+  if (hasStable && hasCanary) return 'canary'
+  if (hasA && hasB) return 'slot_rollout'
+  return null
 }
 
-/** @deprecated 使用 laneHasSlotABPair */
+/** 泳道是否具备可用的 multi_slot 双槽（金丝雀 stable+canary 或灰度滚动 slot_a+slot_b）。 */
+export function laneHasSlotPair(units = []) {
+  return laneMultiSlotMode(units) !== null
+}
+
+/** @deprecated 名称误导（A/B 只是灰度滚动角色）；请用 laneMultiSlotMode / laneHasSlotPair。 */
+export function laneHasSlotABPair(units = []) {
+  return laneHasSlotPair(units)
+}
+
+/** @deprecated 使用 laneHasSlotPair / laneMultiSlotMode */
 export function laneHasGrayPair(units = []) {
-  return laneHasSlotABPair(units)
+  return laneHasSlotPair(units)
 }
 
 /**
@@ -269,13 +310,22 @@ export function recommendSessionTypes(units = []) {
 
   for (const laneUnits of laneMap.values()) {
     const shapes = new Set(laneUnits.map((u) => String(u?.release_shape || '').trim()).filter(Boolean))
-    const classes = new Set(laneUnits.map((u) => String(u?.capacity_class || '').trim()).filter(Boolean))
+    const mode = laneMultiSlotMode(laneUnits)
     if (shapes.has('blue_green')) rec.add('blue_green')
-    if (shapes.has('multi_slot') && laneHasSlotABPair(laneUnits)) {
-      rec.add('canary')
+    if (shapes.has('multi_slot')) {
+      if (mode === 'canary') {
+        rec.add('canary')
+      } else if (mode === 'slot_rollout') {
+        rec.add('slot_rollout')
+      } else {
+        // 档案角色不完整：两种都给，开会话时默认「灰度滚动」、可改选金丝雀。
+        rec.add('slot_rollout')
+        rec.add('canary')
+      }
     }
     if (shapes.size === 0 && laneUnits.length >= 2) {
       rec.add('blue_green')
+      rec.add('slot_rollout')
       rec.add('canary')
     }
   }

@@ -58,6 +58,18 @@ func TestPatchRouteReleaseTagClearPlugin(t *testing.T) {
 	}
 }
 
+// 真实踩到（A40 收敛 `devops-server-prod-validate` ✗）：对一条**没有** proxy-rewrite 的路由
+// PATCH `plugins.proxy-rewrite=null` 会被 APISIX 400 拒（invalid plugin conf "userdata: NULL" ✗）
+// ⇒ 无插件可清时**不该发 plugins patch** ✓。
+func TestPatchRouteReleaseTagNoPluginsNoPatch(t *testing.T) {
+	if patch := patchRouteReleaseTag(&apisix.Route{}, ""); len(patch) != 0 {
+		t.Fatalf("expected empty patch, got %v", patch)
+	}
+	if patch := patchRouteReleaseTag(nil, ""); len(patch) != 0 {
+		t.Fatalf("expected empty patch for nil route, got %v", patch)
+	}
+}
+
 func TestPatchRouteReleaseTagUsesDyeInsteadOfRewrite(t *testing.T) {
 	existing := &apisix.Route{Plugins: map[string]any{
 		"proxy-rewrite": map[string]any{

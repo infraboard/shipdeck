@@ -67,3 +67,23 @@ func patchYAMLReplicas(yaml string, replicas int) string {
 func ScalePhaseMessage(replicas int) string {
 	return fmt.Sprintf("正在调整副本至 %d", replicas)
 }
+
+// ScaleNextPhase 调整期望副本后应写的运行态（纯函数 ✓，用例守门 ✓）。
+//
+// 为什么单独抽出来 ✓：**缩到 0 就是「已停止」** ✓（`phase.go` 的定义：期望/实际副本为 0，
+// 但目标侧工作负载对象仍在 ✓）。此前统一写成「发布中」✗ ⇒ 停止后的单元永远停在 deploying ✗，
+// 与 `DerivePhaseFromReplicas(0, 0, true) == stopped` 的既有约定自相矛盾 ✗。
+//
+// 其它情况保持既有相位不变 ✓（发布中/运行中由发布流程与观测决定 ✓，这里不越权 ✗）。
+func ScaleNextPhase(prev UNIT_PHASE, ready, replicas int) UNIT_PHASE {
+	if replicas <= 0 {
+		return PHASE_STOPPED
+	}
+	if ready != replicas {
+		return PHASE_DEPLOYING
+	}
+	if prev == PHASE_STOPPED {
+		return PHASE_RUNNING
+	}
+	return prev
+}

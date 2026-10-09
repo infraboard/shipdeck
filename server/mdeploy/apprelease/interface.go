@@ -29,6 +29,7 @@ type Service interface {
 	AdvanceStage(context.Context, *AdvanceStageRequest) (*ApplicationRelease, error)
 	RetreatStage(context.Context, *RetreatStageRequest) (*ApplicationRelease, error)
 	SetStageTracks(context.Context, *SetStageTracksRequest) (*ApplicationRelease, error)
+	ReadStageTracks(context.Context, *StageTracksRequest) (*StageTracksView, error)
 	DecideStageTrack(context.Context, *DecideStageTrackRequest) (*ApplicationRelease, error)
 	RunStageTrack(context.Context, *RunStageTrackRequest) (*ApplicationRelease, error)
 	AttachTrackReport(context.Context, *AttachTrackReportRequest) (*ApplicationRelease, error)
@@ -78,11 +79,37 @@ func NewQueryApplicationReleaseRequest() *QueryApplicationReleaseRequest {
 type DescribeApplicationReleaseRequest struct {
 	ApplicationReleaseId string `json:"application_release_id" validate:"required"`
 	Namespace            string `json:"namespace"`
+	// StageKey 焦点阶段（前端当前在看的那个）。只影响**验证轨**下发范围：
+	// 只有这个阶段带 tracks，避免把非焦点阶段的运行历史（实测单阶段 174.8KB ✗）白传。
+	// 留空 ⇒ 用发版单自己的 current_stage_key；传了不存在的阶段 ⇒ 同样回落并回显实际生效值。
+	StageKey string `json:"stage_key"`
 }
 
 func (r *DescribeApplicationReleaseRequest) Validate() error {
 	if strings.TrimSpace(r.ApplicationReleaseId) == "" {
 		return exception.NewBadRequest("application_release_id is required")
+	}
+	return nil
+}
+
+// StageTracksRequest 读某阶段的验证轨。
+//
+// 默认（IncludeHistory=false）返回**与详情同一套折叠规则**的结果 ✓（每个主体最新一条未作废运行），
+// 供前端切焦点时按需补这一阶段；IncludeHistory=true 返回完整追加记录（含作废轮次），
+// 供「历次运行」回看（设计 §570「旧运行只供回看」✓）。
+type StageTracksRequest struct {
+	ApplicationReleaseId string `json:"application_release_id" validate:"required"`
+	StageKey             string `json:"stage_key" validate:"required"`
+	IncludeHistory       bool   `json:"include_history"`
+	Namespace            string `json:"namespace"`
+}
+
+func (r *StageTracksRequest) Validate() error {
+	if strings.TrimSpace(r.ApplicationReleaseId) == "" {
+		return exception.NewBadRequest("application_release_id is required")
+	}
+	if strings.TrimSpace(r.StageKey) == "" {
+		return exception.NewBadRequest("stage_key is required")
 	}
 	return nil
 }
@@ -641,6 +668,11 @@ type CDReadinessRequest struct {
 	ApplicationId string `json:"application_id" form:"application_id"`
 	EnvironmentId string `json:"environment_id" form:"environment_id"`
 	ServiceId     string `json:"service_id" form:"service_id"`
+	// ServiceIds / EnvironmentIds 是**按需加载**用的多值筛选（逗号分隔，或同名参数重复）：
+	// 发版单详情只需要本单 成员服务 × 阶段环境 的就绪 ✓，
+	// 不该为整个应用的「服务 × 环境」全量核算 ✗（那是发版单页 3s+ 的主因 ▸ 实测 3.2k 条 SQL）。
+	ServiceIds     []string `json:"service_ids,omitempty" form:"service_ids" description:"只算这些服务的就绪"`
+	EnvironmentIds []string `json:"environment_ids,omitempty" form:"environment_ids" description:"只算这些环境的就绪"`
 }
 
 type InitStagePreReleaseRequest struct {

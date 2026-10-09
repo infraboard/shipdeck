@@ -1,6 +1,9 @@
 package deployunit
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func blueGreenUnit(name string, role SLOT_ROLE, ready int, active bool) *DeployUnit {
 	unit := NewDeployUnit(*NewCreateDeployUnitSpec())
@@ -45,7 +48,7 @@ func TestPickTrafficUnitSkipsPreAndGray(t *testing.T) {
 	}
 }
 
-func TestAdmitRouteIDUsesServingGatewayRef(t *testing.T) {
+func TestServingEntryRouteIDUsesServingGatewayRef(t *testing.T) {
 	serving := NewDeployUnit(*NewCreateDeployUnitSpec())
 	serving.Status = UNIT_STATUS_ACTIVE
 	serving.ReleaseShape = SHAPE_SINGLE
@@ -61,11 +64,71 @@ func TestAdmitRouteIDUsesServingGatewayRef(t *testing.T) {
 	pre.SlotRole = SLOT_PRE_RELEASE
 	pre.LaneId = "demo-shop-web-prod-pre-lane"
 	pre.TrafficBinding = &TrafficBinding{GatewayFacilityRef: "gw-1", IsActive: true}
-	if got := AdmitRouteID(PickServingUnit([]*DeployUnit{pre, serving})); got != "demo-shop-web-prod" {
+	if got := ServingEntryRouteID([]*DeployUnit{pre, serving}); got != "demo-shop-web-prod" {
 		t.Fatalf("route %q", got)
 	}
 	if got := AdmitGatewayFacilityRef([]*DeployUnit{pre, serving}); got != "gw-1" {
 		t.Fatalf("facility %q", got)
+	}
+}
+
+// 单槽正式（single/stable）没有泳道也没有 gateway_ref：入口路由就是单元自己的名字。
+// 真实场景：demo-worker-prod（无 lane_id、无 gateway_ref）⇒ 旧口径解析为空 ⇒ 白名单永远写不进去。
+func TestServingEntryRouteIDFallsBackToSingleSlotName(t *testing.T) {
+	serving := NewDeployUnit(*NewCreateDeployUnitSpec())
+	serving.Name = "demo-worker-prod"
+	serving.Status = UNIT_STATUS_ACTIVE
+	serving.ReleaseShape = SHAPE_SINGLE
+	serving.SlotRole = SLOT_STABLE
+	serving.Exposure.Enabled = true
+	serving.TrafficBinding = &TrafficBinding{Provider: TRAFFIC_PROVIDER_APISIX, IsActive: true}
+
+	gray := NewDeployUnit(*NewCreateDeployUnitSpec())
+	gray.Name = "demo-worker-prod-gray"
+	gray.Status = UNIT_STATUS_ACTIVE
+	gray.ReleaseShape = SHAPE_GRAY
+	gray.SlotRole = SLOT_GRAY
+	gray.LaneId = "demo-worker-prod-gray-lane"
+	gray.TrafficBinding = &TrafficBinding{Provider: TRAFFIC_PROVIDER_APISIX, IsActive: true}
+
+	if got := ServingEntryRouteID([]*DeployUnit{serving, gray}); got != "demo-worker-prod" {
+		t.Fatalf("route %q", got)
+	}
+}
+
+// 没有入口（暴露未开）时**不编造**路由 id，并给出"先给正式槽配入口"的改法。
+func TestServingEntryRouteIDRefusesWithoutEntry(t *testing.T) {
+	serving := NewDeployUnit(*NewCreateDeployUnitSpec())
+	serving.Name = "demo-worker-prod"
+	serving.Status = UNIT_STATUS_ACTIVE
+	serving.ReleaseShape = SHAPE_SINGLE
+	serving.SlotRole = SLOT_STABLE
+	serving.TrafficBinding = &TrafficBinding{Provider: TRAFFIC_PROVIDER_APISIX, IsActive: true}
+
+	if got := ServingEntryRouteID([]*DeployUnit{serving}); got != "" {
+		t.Fatalf("expected empty route id without entry, got %q", got)
+	}
+	if got := ServingEntryRouteProblem([]*DeployUnit{serving}); !strings.Contains(got, "还没有网关入口") {
+		t.Fatalf("problem %q", got)
+	}
+}
+
+// 灰度/预发单元**自己**不能当正式入口（PickServingUnit 会跳过它们）。
+func TestServingEntryRouteIDIgnoresGrayOnlyLane(t *testing.T) {
+	gray := NewDeployUnit(*NewCreateDeployUnitSpec())
+	gray.Name = "demo-worker-prod-gray"
+	gray.Status = UNIT_STATUS_ACTIVE
+	gray.ReleaseShape = SHAPE_GRAY
+	gray.SlotRole = SLOT_GRAY
+	gray.LaneId = "demo-worker-prod-gray-lane"
+	gray.Exposure.Enabled = true
+	gray.TrafficBinding = &TrafficBinding{Provider: TRAFFIC_PROVIDER_APISIX, IsActive: true}
+
+	if got := ServingEntryRouteID([]*DeployUnit{gray}); got != "" {
+		t.Fatalf("expected empty route id for gray-only lane, got %q", got)
+	}
+	if got := ServingEntryRouteProblem([]*DeployUnit{gray}); !strings.Contains(got, "还没有正式部署单元") {
+		t.Fatalf("problem %q", got)
 	}
 }
 

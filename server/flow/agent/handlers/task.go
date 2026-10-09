@@ -160,7 +160,7 @@ func (h *TaskHandler) handleTaskResult(ctx context.Context, result *script.Execu
 		Str("message", taskStatus.Message).
 		Msg("准备更新任务状态")
 
-	err := task.GetService().UpdateTaskStatus(ctx, updateReq)
+	err := h.updateTaskStatusWithRetry(ctx, taskID, updateReq)
 	if err != nil {
 		if ctx.Err() != nil {
 			h.log.Warn().Str("task_id", taskID).Err(ctx.Err()).Msg("Agent连接已关闭，停止处理任务结果")
@@ -171,7 +171,7 @@ func (h *TaskHandler) handleTaskResult(ctx context.Context, result *script.Execu
 			Str("status", string(taskStatus.Status)).
 			Str("message", taskStatus.Message).
 			Err(err).
-			Msg("更新任务状态失败")
+			Msg("更新任务状态失败（已重试）")
 		return
 	}
 
@@ -186,6 +186,57 @@ func (h *TaskHandler) handleTaskResult(ctx context.Context, result *script.Execu
 		Str("end_at", endAt).
 		Int("output_params_count", len(taskStatus.Output)).
 		Msg("任务结果已成功更新")
+}
+
+// 结果回写重试：Agent 批量回传结果时，平台侧 MySQL 连接可能瞬时断开
+//（真实事故 A37 ✓：`unexpected EOF` / `driver: bad connection` ✗）⇒ 若直接丢弃该帧，
+// 任务永远停在"运行中"且 `start_at` 为空（结果帧才写 start_at ✓）✗ ⇒ 网关上游查询返回空 ✗。
+// 重试是幂等的 ✓：`UpdateTaskStatus` 对已终态任务走 `CodeAgentStaleResult` 早返回 ✓。
+const (
+	taskResultWriteAttempts    = 3
+	taskResultWriteBaseBackoff = 200 * time.Millisecond
+)
+
+// updateTaskStatusWithRetry 有界重试结果回写（退避风格与 secret webhook 重试一致 ✓）。
+func (h *TaskHandler) updateTaskStatusWithRetry(ctx context.Context, taskID string, req *task.UpdateTaskStatusRequest) error {
+	return retryWriteback(ctx, taskResultWriteAttempts, taskResultWriteBaseBackoff,
+		func() error { return task.GetService().UpdateTaskStatus(ctx, req) },
+		func(attempt int, backoff time.Duration, err error) {
+			h.log.Warn().
+				Str("task_id", taskID).
+				Int("attempt", attempt).
+				Dur("backoff", backoff).
+				Err(err).
+				Msg("任务结果回写失败，准备重试")
+		})
+}
+
+// retryWriteback 有界重试（纯函数 ✓ 可单测 ✓）：attempts 次尝试，第 n>1 次前退避 base<<(n-2)；
+// ctx 结束立即放弃 ✓；全部失败返回最后一次错误 ✓。
+func retryWriteback(ctx context.Context, attempts int, base time.Duration, write func() error, onRetry func(attempt int, backoff time.Duration, err error)) error {
+	if attempts <= 0 {
+		attempts = 1
+	}
+	var lastErr error
+	for attempt := 1; attempt <= attempts; attempt++ {
+		if attempt > 1 {
+			backoff := base << (attempt - 2)
+			if onRetry != nil {
+				onRetry(attempt, backoff, lastErr)
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(backoff):
+			}
+		}
+		if err := write(); err != nil {
+			lastErr = err
+			continue
+		}
+		return nil
+	}
+	return lastErr
 }
 
 // convertExecutionResultToTaskStatus 将 Agent 执行结果转换为任务状态

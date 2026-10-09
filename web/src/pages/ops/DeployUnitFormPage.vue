@@ -253,7 +253,7 @@
               <a-form-item
                 label="容量类型"
                 field="capacity_class"
-                tooltip="标准集群承接主流量；验证集群用于预发/灰度，不接生产主流量。"
+                tooltip="标准集群承接主流量；验证集群用于预发/灰度白名单验证，不接生产主流量。"
               >
                 <a-select
                   v-model="form.capacity_class"
@@ -274,7 +274,7 @@
                   </a-option>
                 </a-select>
                 <template #extra>
-                  标准集群承接主流量；验证集群用于预发/灰度，不接主流量。
+                  标准集群承接主流量；验证集群用于预发/灰度白名单验证，不接主流量。
                 </template>
               </a-form-item>
 
@@ -302,7 +302,7 @@
                   </a-option>
                 </a-select>
                 <template #extra>
-                  单版本、蓝绿双槽或多槽金丝雀；验证环境可选预发/灰度。
+                  单版本、蓝绿双槽或多槽（金丝雀 / 灰度滚动）；验证环境可选预发/灰度白名单验证。
                 </template>
               </a-form-item>
 
@@ -310,13 +310,19 @@
                 v-if="form.release_shape === 'multi_slot'"
                 label="放量方式"
                 field="intended_session_type"
-                tooltip="多槽正式方式固定为金丝雀。灰度是发版单会话阶段，由发版策略打开，不在单元上单选。"
+                tooltip="A/B 双槽开会话时的默认正式方式。默认「灰度滚动」（A/B 对等槽交替：新槽上完整版本，权重 0%→100% 后收旧槽）；如需少流量抽检后升主槽，选「金丝雀」。这是正式发布方式，不是发布阶段的「灰度白名单验证」。"
               >
-                <a-radio-group v-model="form.intended_session_type" disabled>
-                  <a-radio value="canary">金丝雀</a-radio>
+                <a-radio-group
+                  v-model="form.intended_session_type"
+                  :disabled="editMode"
+                  @change="onIntendedSessionTypeChange"
+                >
+                  <a-radio value="slot_rollout">灰度滚动（A/B 交替）</a-radio>
+                  <a-radio value="canary">金丝雀（验证槽）</a-radio>
                 </a-radio-group>
                 <template #extra>
-                  去发布按金丝雀开会话；若环境要求灰度阶段，在发版单里走预发→灰度→正式。
+                  灰度滚动 = 正式发布方式，A/B 对等槽交替放量，是部署最终状态；金丝雀 = 主版本池 + 验证槽小流量抽检。
+                  默认灰度滚动、其次金丝雀；开会话时按此默认，用户仍可在发版单上改选。
                 </template>
               </a-form-item>
 
@@ -338,15 +344,33 @@
                     :label="item.label"
                   />
                 </a-select>
-                <a-input
+                <a-select
                   v-else
                   v-model="form.slot_role"
                   :disabled="editMode"
-                  placeholder="slot_a / slot_b / slot_c / slot_d …"
+                  placeholder="选择槽位角色"
+                  allow-create
                   allow-clear
-                />
+                >
+                  <a-option
+                    v-for="item in multiSlotRoleOptions"
+                    :key="item.value"
+                    :value="item.value"
+                    :label="item.label"
+                  >
+                    <div class="spec-profile-opt">
+                      <span class="spec-profile-opt-title">{{ item.label }}</span>
+                      <span v-if="item.hint" class="spec-profile-opt-desc">{{ item.hint }}</span>
+                    </div>
+                  </a-option>
+                </a-select>
                 <template #extra>
-                  泳道内槽位唯一；多槽可填 slot_{label}，如 slot_d。
+                  <template v-if="form.intended_session_type === 'canary'">
+                    金丝雀两槽不对等：主版本池填 stable，验证槽填 canary。
+                  </template>
+                  <template v-else>
+                    灰度滚动两槽对等、可交替：填 slot_a / slot_b（多槽可续 slot_c…）。
+                  </template>
                 </template>
               </a-form-item>
 
@@ -998,11 +1022,32 @@ const releaseShapeOptions = computed(() => {
 const slotRoleOptions = computed(() => {
   const shape = form.value.release_shape
   if (shape === 'multi_slot') {
-    return (DEPLOY_UNIT_SLOT_ROLE_OPTIONS || []).filter((o) => String(o.value).startsWith('slot_'))
+    return multiSlotRoleOptions.value
   }
   const allowed = SLOT_ROLES_BY_SHAPE[shape] || []
   return (DEPLOY_UNIT_SLOT_ROLE_OPTIONS || []).filter((o) => allowed.includes(o.value))
 })
+
+// multi_slot 的槽位角色随正式方式语义化：
+// - 金丝雀 canary：stable（主版本池）/ canary（验证槽），两槽不对等；
+// - 灰度滚动 slot_rollout：slot_a/slot_b/slot_c…（对等、可交替）。
+const multiSlotRoleOptions = computed(() => {
+  if (form.value.intended_session_type === 'canary') {
+    return (DEPLOY_UNIT_SLOT_ROLE_OPTIONS || []).filter(
+      (o) => o.value === 'stable' || o.value === 'canary',
+    )
+  }
+  return (DEPLOY_UNIT_SLOT_ROLE_OPTIONS || []).filter((o) => String(o.value).startsWith('slot_'))
+})
+
+// 切换正式方式时，把槽位角色归一到该方式的合法默认（金丝雀默认 stable，灰度滚动默认 slot_a）。
+const onIntendedSessionTypeChange = () => {
+  if (form.value.release_shape !== 'multi_slot') return
+  const allowed = multiSlotRoleOptions.value.map((o) => o.value)
+  if (!allowed.includes(form.value.slot_role)) {
+    form.value.slot_role = allowed[0] || 'slot_a'
+  }
+}
 
 const releaseNeedsLane = computed(() => form.value.release_shape && form.value.release_shape !== 'single')
 
@@ -1018,8 +1063,8 @@ const onReleaseShapeChange = () => {
   if (form.value.release_shape !== 'multi_slot') {
     form.value.intended_session_type = ''
   } else {
-    // 灰度是发版单阶段；多槽正式方式固定金丝雀
-    form.value.intended_session_type = 'canary'
+    // A/B 双槽：默认「灰度」(A/B 交替)，其次金丝雀；用户可改。
+    form.value.intended_session_type = 'slot_rollout'
   }
   if (form.value.release_shape === 'single') {
     form.value.lane_id = ''
@@ -1505,6 +1550,7 @@ const applyCreateTypePreset = () => {
 const SESSION_TYPE_TO_SHAPE = {
   blue_green: { capacity_class: 'standard', release_shape: 'blue_green' },
   canary: { capacity_class: 'standard', release_shape: 'multi_slot' },
+  slot_rollout: { capacity_class: 'standard', release_shape: 'multi_slot' },
   gray: { capacity_class: 'validation', release_shape: 'gray' },
   rolling: { capacity_class: 'standard', release_shape: 'single' },
   sequential: { capacity_class: 'standard', release_shape: 'single' },
@@ -1525,12 +1571,16 @@ const applyLaneSiblingPrefill = async () => {
 
   form.value.capacity_class = capacity
   form.value.release_shape = shape
-  if (shape === 'multi_slot' || sessionType === 'canary') {
-    form.value.intended_session_type = 'canary'
+  onReleaseShapeChange()
+  if (shape === 'multi_slot') {
+    if (sessionType === 'canary') {
+      form.value.intended_session_type = 'canary'
+    } else if (sessionType === 'slot_rollout') {
+      form.value.intended_session_type = 'slot_rollout'
+    }
   } else if (shape === 'gray' || sessionType === 'gray') {
     form.value.intended_session_type = 'gray'
   }
-  onReleaseShapeChange()
   if (slot) {
     form.value.slot_role = slot
   }
@@ -1846,7 +1896,9 @@ const buildPayload = () => {
     release_shape: form.value.release_shape || 'single',
     slot_role: form.value.slot_role || 'stable',
     intended_session_type:
-      form.value.release_shape === 'multi_slot' ? 'canary' : undefined,
+      form.value.release_shape === 'multi_slot'
+        ? form.value.intended_session_type || 'slot_rollout'
+        : undefined,
     lane_id: releaseNeedsLane.value ? String(form.value.lane_id || '').trim() : undefined,
     traffic_binding: (form.value.traffic_provider ||
       form.value.gateway_facility_ref ||

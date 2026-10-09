@@ -15,7 +15,11 @@ import (
 // syncGrayTagSlot 规则已生效且临时槽入口可达时，才按本场标签把请求送进临时槽。
 // 做不到时请求留在当前线上，原因写在会话上。全链路不走这里。
 func (i *ReleaseSessionServiceImpl) syncGrayTagSlot(ctx context.Context, sess *releasesession.ReleaseSession, rule *gateway.AdmitRule) {
-	if sess == nil || !sessionInGray(sess) {
+	// 已经终态的会话不再写：这是**例行同步**，而 DescribeAdmit（读接口 ✗）也会走到这里 ——
+	// 实测旧数据里"已办结/已取消"的会话，Message/PhaseHint 被改写成
+	// 「灰度规则已删除，带标请求不再进入临时槽」✗，发版单那一行于是显示成一句灰度槽提示，
+	// 而不是"发布成功/已取消"（见 SessionProgress.BlockReason 注释里同类踩坑）。
+	if sess == nil || !sess.Status.IsActive() || !sessionInGray(sess) {
 		return
 	}
 	applied := false
@@ -26,7 +30,8 @@ func (i *ReleaseSessionServiceImpl) syncGrayTagSlot(ctx context.Context, sess *r
 		reason = "灰度规则已删除，带标请求不再进入临时槽"
 		_ = i.clearGrayTagSlot(ctx, sess)
 	case rule != nil && rule.Desired == gateway.AdmitDesiredDelete:
-		reason = "灰度规则还没被插件确认删除，还不能进入正式"
+		reason = "灰度规则已标记删除，等插件确认后撤掉带标路由"
+		_ = i.clearGrayTagSlot(ctx, sess)
 	case rule != nil && rule.Status == gateway.AdmitStatusEffective && tag != "":
 		err := mtraffic.GetService().SelectReleaseTagSlot(ctx, &mtraffic.SelectReleaseTagSlotRequest{
 			Namespace:        sess.Namespace,
@@ -79,33 +84,6 @@ func (i *ReleaseSessionServiceImpl) clearGrayTagSlot(ctx context.Context, sess *
 		LaneId:           sess.LaneId,
 		GrayDeployUnitId: sess.Progress.EphemeralGrayUnitId,
 	})
-}
-
-// holdGrayUntilRuleDeleted 完成灰度时标记删除。插件确认已删除之后才允许进入正式，并撤掉按标签选槽的路由。
-func (i *ReleaseSessionServiceImpl) holdGrayUntilRuleDeleted(ctx context.Context, sess *releasesession.ReleaseSession) (bool, error) {
-	if sess == nil || !strings.EqualFold(strings.TrimSpace(sess.ReleasePhase), "gray") {
-		return false, nil
-	}
-	if _, err := i.markDeleteGrayAdmit(ctx, sess); err != nil {
-		return false, err
-	}
-	rule, err := i.sessionAdmitRule(ctx, sess)
-	if err != nil {
-		return false, err
-	}
-	if rule == nil || rule.Status == gateway.AdmitStatusDeleted {
-		if err := i.clearGrayTagSlot(ctx, sess); err != nil {
-			return false, err
-		}
-		sess.Progress.WhitelistApplied = false
-		return false, nil
-	}
-	sess.Message = "灰度规则还没被插件确认删除，还不能进入正式"
-	sess.Progress.PhaseHint = sess.Message
-	if err := i.saveSession(ctx, sess); err != nil {
-		return false, err
-	}
-	return true, nil
 }
 
 // attachGrayAdmit 打开灰度会话时刷新规则状态，并按标签检查临时槽。正式阶段不碰这条路由。

@@ -30,13 +30,51 @@ type PortForwardPlan struct {
 	Mappings    []PortMapping     `json:"mappings"`
 }
 
-// Key 隧道身份：同一环境 + 命名空间 + 入口 Service 只应有一条隧道组。
-func (p PortForwardPlan) Key(environmentId string) string {
-	return strings.Join([]string{
-		strings.TrimSpace(environmentId),
+// Key 隧道身份 = **同一条本机监听地址 + 同一批网关 Pod**。
+//
+// 作用域（scope）取的是**物理集群身份**（`clusterproxy.ResolveClusterID` ⇒ `k8s:<host:port>` ✓），
+// **不是**环境 id ✗。为什么（2026-10-08 实测 ✓）：一套物理网关会被**多个环境各登记一条**设施
+// （平台把设施绑在环境上 ✓，`samePhysicalGatewayFacility` 记的就是这件事 ✓）——
+// 若按环境 id 作作用域，同一套网关会被要求建**多条**隧道并抢同一组本机端口 ✗
+// ⇒ 第二条必然 `address already in use` ⇒ 后装的那个环境**设施登记不上** ✗
+//（表现为"设施还停在环境内 DNS、入口不可达"✓，真实踩到 dev/test ✓）。
+// 按集群身份作作用域后，共集群的多个环境**复用同一条**隧道 ✓；
+// 不同集群仍然是不同键 ✓（撞同一组本机端口时照样在 `verifyLocalAddressAvailable` 被拦下 ✓，
+// 不会静默连到别的集群 ✗）。
+//
+// 选择器与本地端口也进身份：换一批 Pod / 换一组本机端口都是**另一条隧道**，
+// 直接复用会得到"连得通、但连错 Pod/连错端口"的假象
+// （真实踩到：启动对账先按旧记录建了 19180 的隧道，随后安装的新计划 29180 被静默忽略 ✗）。
+func (p PortForwardPlan) Key(scope string) string {
+	parts := []string{
+		strings.TrimSpace(scope),
 		strings.TrimSpace(p.Namespace),
 		strings.TrimSpace(p.ServiceName),
-	}, "|")
+		selectorKey(p.Selector),
+	}
+	for _, m := range p.Mappings {
+		parts = append(parts, fmt.Sprintf("%s=%d>%d", strings.TrimSpace(m.Name), m.LocalPort, m.RemotePort))
+	}
+	return strings.Join(parts, "|")
+}
+
+// selectorKey 选择器的稳定串。
+//
+// map 遍历无序 ⇒ 直接拼 map 会让**同一个计划**算出不同键（每轮都重建隧道 ✗）。
+func selectorKey(sel map[string]string) string {
+	if len(sel) == 0 {
+		return ""
+	}
+	keys := make([]string, 0, len(sel))
+	for k := range sel {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := make([]string, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, k+"="+sel[k])
+	}
+	return strings.Join(out, ",")
 }
 
 // LocalPorts 按名字取本地端口（缺失返回 0）。

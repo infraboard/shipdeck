@@ -131,10 +131,20 @@ func (i *ArtifactServiceImpl) loadSpaceQualityPolicy(ctx context.Context, nsCode
 	if nsCode == "" {
 		return nil, nil
 	}
+	// 同一读请求内同一 namespace 只查一次 ✓（就绪核算逐格调用它 ✗）。
+	cache := artifact.QualityReadCacheFromCtx(ctx)
+	if cache != nil {
+		if p, ok := cache.SpacePolicy(nsCode); ok {
+			return p, nil
+		}
+	}
 	db := datasource.DBFromCtx(ctx)
 	var row artifact.SpaceQualityPolicy
 	err := db.Where("namespace = ?", nsCode).First(&row).Error
 	if err == gorm.ErrRecordNotFound {
+		if cache != nil {
+			cache.PutSpacePolicy(nsCode, nil)
+		}
 		return nil, nil
 	}
 	if err != nil {
@@ -142,6 +152,9 @@ func (i *ArtifactServiceImpl) loadSpaceQualityPolicy(ctx context.Context, nsCode
 	}
 	row.Normalize()
 	row.Persisted = true
+	if cache != nil {
+		cache.PutSpacePolicy(nsCode, &row)
+	}
 	return &row, nil
 }
 

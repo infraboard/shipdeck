@@ -51,32 +51,58 @@ func ResolveOpenSessionType(requested string, arch OpenSessionArchive, envType s
 	case "pre_release":
 		return matchOrInferred(want, "direct")
 	case "gray":
-		// 灰度档案 ≠ 金丝雀；正式方式不自动定，非生产默认可直发
+		// 灰度档案（release_shape=gray，灰度**白名单验证**槽）≠ 金丝雀；正式方式不自动定，非生产默认可直发
 		if want == "" {
 			return ambiguousOrNonProdDirect(envType)
 		}
 		if want == "direct" {
 			return "direct", nil
 		}
-		return "", exception.NewBadRequest("%s: 灰度档案正式方式请选 direct（灰度阶段另开）", blockerShapeSessionMismatch)
+		return "", exception.NewBadRequest("%s: 灰度白名单验证档案的正式方式请选 direct（灰度白名单验证阶段另开）", blockerShapeSessionMismatch)
 	case "multi_slot":
-		if intended == "canary" {
+		// multi_slot 的两个子形态由 intended_session_type 区分，槽位角色已语义化：
+		//   金丝雀 canary：stable（主版本池）+ canary（金丝雀验证槽）；
+		//   灰度滚动 slot_rollout：slot_a + slot_b（对等可交替）。
+		// 正式方式在开会话时就定型，默认「灰度滚动」（比金丝雀稳：新槽先整体就绪再放量）。
+		switch intended {
+		case "canary":
 			return matchOrInferred(want, "canary")
+		case "slot_rollout":
+			return matchOrInferred(want, "slot_rollout")
 		}
-		// intended=gray 或空：不推断成 canary，交给用户（非生产默认直发）
+		// intended 为空（或历史 gray）：默认灰度滚动；用户显式选金丝雀也允许。
 		if want == "" {
-			return ambiguousOrNonProdDirect(envType)
+			return "slot_rollout", nil
 		}
-		if want == "canary" || want == "direct" {
+		if want == "slot_rollout" || want == "canary" {
 			return want, nil
 		}
-		return "", exception.NewBadRequest("%s: multi_slot 正式方式请选 canary 或 direct", blockerShapeSessionMismatch)
+		return "", exception.NewBadRequest("%s: multi_slot 正式方式请选 slot_rollout（灰度滚动）或 canary（金丝雀）", blockerShapeSessionMismatch)
 	default:
 		if want == "" {
 			return "", exception.NewBadRequest("%s: 未知 release_shape %s", blockerShapeSessionMismatch, shape)
 		}
 		return want, nil
 	}
+}
+
+// InferFormalSessionType 按部署单元档案推断「正式方式」。
+//
+// 正式方式在**开会话那一刻**就由正式槽的部署单元档案决定 ✓，不是等进入正式才让用户选 ✗。
+// 档案能 1:1 定型时返回 ok=true；档案本身不明确（生产上的 gray 档案、multi_slot 未声明放量方式）
+// 返回 ok=false，这时才需要用户显式选一次（见 assignUnsetFormalMode）。
+//
+// 写入路径（开会话 / 推进会话）与读时自愈共用这一个入口，避免同一条推断写两遍。
+func InferFormalSessionType(arch OpenSessionArchive, envType string) (string, bool) {
+	got, err := ResolveOpenSessionType("", arch, envType)
+	if err != nil {
+		return "", false
+	}
+	got = strings.ToLower(strings.TrimSpace(got))
+	if got == "" {
+		return "", false
+	}
+	return got, true
 }
 
 func matchOrInferred(want, inferred string) (string, error) {

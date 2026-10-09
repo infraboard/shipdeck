@@ -362,7 +362,7 @@
                       </template>
                       <template #access="{ record }">
                         <a
-                          v-if="record.access?.url"
+                          v-if="record.access?.url && !accessEntryUnreachable(record)"
                           class="deploy-access"
                           :href="record.access.url"
                           target="_blank"
@@ -370,6 +370,9 @@
                         >
                           {{ record.access.url }}
                         </a>
+                        <span v-else-if="accessEntryUnreachable(record)" class="muted-text access-unreachable">
+                          {{ accessEntryUnreachable(record) }}
+                        </span>
                         <span v-else class="muted-text">{{ accessEmptyLabel(record) }}</span>
                       </template>
                       <template #profile="{ record }">
@@ -591,6 +594,10 @@ const accessEmptyLabel = (record) => {
   return '—'
 }
 
+// 入口地址是**环境内地址**（被接入环境的网关被登记成集群内地址）⇒ 用户打不开，
+// 列表里**不当成入口**（不渲染成链接 ✗），只说明原因 ✓（见 CLUSTER_AGENT_ARCHITECTURE §10.0 / A43）。
+const accessEntryUnreachable = (record) => String(record?.access?.entry_unreachable || '').trim()
+
 const goLastRelease = (record) => {
   const to = lastReleaseListRoute(record)
   if (to) router.push(to)
@@ -751,6 +758,16 @@ onMounted(() => {
 
 .deploy-access:hover {
   text-decoration: underline;
+}
+
+/* 入口不可用（环境内地址）：列表里不伪装成可点入口 ✓，用警示色 + 一行说明 ✓。 */
+.access-unreachable {
+  display: inline-block;
+  max-width: 220px;
+  color: rgb(var(--orange-6));
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: normal;
 }
 
 .deploy-more {

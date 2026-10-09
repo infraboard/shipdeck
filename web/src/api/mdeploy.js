@@ -262,8 +262,8 @@ const MDEPLOY_API = {
     client.get('/api/devops-server/v1/application_release/cd-readiness', { params }),
   ApplicationReleaseList: (params) =>
     client.get('/api/devops-server/v1/application_release', { params }),
-  ApplicationReleaseDetail: (id) =>
-    client.get(`/api/devops-server/v1/application_release/${id}`),
+  ApplicationReleaseDetail: (id, params) =>
+    client.get(`/api/devops-server/v1/application_release/${id}`, { params }),
   ApplicationReleaseCreate: (data) =>
     client.post('/api/devops-server/v1/application_release', data),
   ApplicationReleaseUpdate: (id, data) =>
@@ -311,6 +311,13 @@ const MDEPLOY_API = {
     client.put(
       `/api/devops-server/v1/application_release/${id}/stages/${encodeURIComponent(stageKey)}/tracks`,
       data || {},
+    ),
+  // 某阶段验证轨（只读）：详情首屏只带焦点阶段的「每主体最新一条未作废运行」，
+  // 切焦点 / 点「历次运行」时才取（惰性 ✓）。include_history=true 取完整追加记录。
+  ApplicationReleaseStageTrackHistory: (id, stageKey, params) =>
+    client.get(
+      `/api/devops-server/v1/application_release/${id}/stages/${encodeURIComponent(stageKey)}/tracks`,
+      { params },
     ),
   ApplicationReleaseTrackReportFile: (id, pipelineTaskId) =>
     client.get(

@@ -1,7 +1,7 @@
 <template>
   <div class="detail-tab-panel">
     <DetailTabOverviewShell
-      title="灰度名单"
+      title="灰度白名单"
       subtitle="决定哪些请求能进这次灰度。上面选择怎么识别用户，下面是已经写上的名单。具体放哪些人，在发布会话或全链路里填写。"
     >
       <template #actions>
@@ -116,7 +116,7 @@
       <section class="detail-block admit-rules">
         <h3 class="detail-block-title">已写入的名单</h3>
         <p class="is-muted">
-          已经写到这个网关上的灰度名单。要改某一次放哪些人，回到对应的发布会话或全链路。
+          已经写到这个网关上的灰度白名单。要改某一次放哪些人，回到对应的发布会话或全链路。
         </p>
         <div class="admit-toolbar">
           <a-input
@@ -432,7 +432,7 @@ const load = async () => {
     rules.value = admit?.rules || []
     if (!keys.value.length) addKey()
   } catch (err) {
-    Message.error(err?.message || '加载灰度名单失败')
+    Message.error(err?.message || '加载灰度白名单失败')
   } finally {
     loading.value = false
   }

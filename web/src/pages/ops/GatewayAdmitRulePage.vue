@@ -8,7 +8,7 @@
           </a-button>
           <div class="detail-hero-main">
             <div class="detail-hero-title-row">
-              <h1 class="detail-hero-title">{{ rule.key || '灰度名单' }}</h1>
+              <h1 class="detail-hero-title">{{ rule.key || '灰度白名单' }}</h1>
               <a-tag size="medium" :color="gatewayAdmitStatusColor(rule.status)">
                 {{ gatewayAdmitStatusLabel(rule.status) }}
               </a-tag>
@@ -45,7 +45,7 @@
           <template #title>{{ syncState.title }}</template>
           <p class="rule-alert-detail">{{ syncState.detail }}</p>
           <p v-if="syncState.next" class="rule-alert-next">{{ syncState.next }}</p>
-          <router-link class="primary-link" :to="gatewayAdmitRoute">打开网关灰度名单</router-link>
+          <router-link class="primary-link" :to="gatewayAdmitRoute">打开网关灰度白名单</router-link>
         </a-alert>
         <a-alert
           v-else-if="syncState.kind === 'syncing'"
@@ -65,7 +65,7 @@
                 <div class="detail-field">
                   <div class="detail-field-label">网关</div>
                   <div class="detail-field-value">
-                    <router-link class="primary-link" :to="gatewayAdmitRoute">打开网关灰度名单</router-link>
+                    <router-link class="primary-link" :to="gatewayAdmitRoute">打开网关灰度白名单</router-link>
                   </div>
                 </div>
                 <div class="detail-field">

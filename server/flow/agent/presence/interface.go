@@ -39,6 +39,8 @@ type Presence interface {
 	WaitPop(ctx context.Context, namespace, env string, n int) ([]string, error)
 	WaitRemove(ctx context.Context, namespace, env, taskID string) error
 	WaitLen(ctx context.Context, namespace, env string) (int64, error)
+	// WaitRank 任务是否仍在该等待队里（对账"行还在排队、队里却没有"的走失任务 ✓）。
+	WaitRank(ctx context.Context, namespace, env, taskID string) (bool, error)
 	ListWaitQueues(ctx context.Context) ([]WaitQueue, error)
 	AbsentSince(ctx context.Context, agentID string) (*time.Time, error)
 	IsGone(ctx context.Context, agentID string) (bool, error)

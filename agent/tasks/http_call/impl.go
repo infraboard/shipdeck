@@ -52,6 +52,11 @@ type CallRequest struct {
 	URL     string            `json:"url"`
 	Headers map[string]string `json:"headers,omitempty"`
 	Body    string            `json:"body,omitempty"`
+	// Host 覆写请求的 `Host` ✓（网关按 Host 染色分发路由 ✓：预发/灰度泳道靠它命中本泳道路由 ✓）。
+	//
+	// 必须是**独立字段** ✗ 不能塞进 Headers ✓：Go 的 `net/http` 写请求时**只认 `req.Host`** ✓、
+	// Header 里的 `Host` 会被跳过 ✗ ⇒ 塞 Headers 等于静默不生效 ✗（探活会打到默认路由 ✗）。
+	Host string `json:"host,omitempty"`
 }
 
 // Response 一次调用的结果（**可回传** ✓）。4xx/5xx 也是"有响应" ✓ ⇒ 不是传输错误 ✗。
@@ -148,6 +153,10 @@ func Call(ctx context.Context, req *CallRequest, timeout time.Duration) (*Respon
 			continue
 		}
 		hreq.Header.Set(k, v)
+	}
+	// Host 覆写要在 Header 之后设置 ✓（`net/http` 只认 `req.Host` ✓，Header 里的 Host 会被忽略 ✗）。
+	if host := strings.TrimSpace(req.Host); host != "" {
+		hreq.Host = host
 	}
 	client := &http.Client{Timeout: timeout}
 	resp, err := client.Do(hreq)

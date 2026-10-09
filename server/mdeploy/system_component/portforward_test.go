@@ -115,22 +115,53 @@ func TestPlanPortForwardsFailsWhenEntryNotFound(t *testing.T) {
 	}
 }
 
-// 隧道身份键：同一环境+命名空间+Service 复用同一条；换任一维度都是新隧道。
+// 隧道身份键：作用域（**物理集群身份**）+ 命名空间 + Service + 选择器 + 本地端口 全等才复用同一条。
+//
+// 两条真实教训各占一半（2026-10-08 ✓）：
+//   - 作用域**不能**用环境 id：一套物理网关被 dev/test/prod 各登记一条设施时，
+//     按环境作作用域会为同一套网关建多条隧道、抢同一组本机端口 ⇒ 后装的环境登记不上；
+//   - 本地端口**必须**进身份：换一组端口是另一条隧道，直接复用会"连得通但连错端口"。
 func TestPortForwardPlanKey(t *testing.T) {
-	p := PortForwardPlan{Namespace: "ns", ServiceName: "apisix"}
+	ports := []PortMapping{{Name: "admin", LocalPort: 29180, RemotePort: 9180}}
+	p := PortForwardPlan{Namespace: "ns", ServiceName: "apisix", Mappings: ports}
 	// 用**另建的等值 Plan** 代表"下一轮请求复用同一条隧道"的输入，而不是自比
 	// `p.Key(x) != p.Key(x)`（自比只能证明"不随机"，且会被 linter 判为 SA4000）：
 	// Plan 每次都是**新构造**的，要钉的是"键只由字段值决定"。
-	nextRound := PortForwardPlan{Namespace: "ns", ServiceName: "apisix"}
-	if p.Key("env-1") != nextRound.Key("env-1") {
+	nextRound := PortForwardPlan{Namespace: "ns", ServiceName: "apisix", Mappings: ports}
+	if p.Key("k8s:127.0.0.1:6443") != nextRound.Key("k8s:127.0.0.1:6443") {
 		t.Fatal("同一目标应得到相同键（否则每轮都会重建隧道）")
 	}
-	if p.Key("env-1") == p.Key("env-2") {
-		t.Fatal("不同环境必须是不同隧道（否则会连到别的集群上）")
+	if p.Key("k8s:127.0.0.1:6443") == p.Key("k8s:10.0.0.9:6443") {
+		t.Fatal("不同集群必须是不同隧道（否则会连到别的集群上）")
 	}
-	other := PortForwardPlan{Namespace: "ns2", ServiceName: "apisix"}
-	if p.Key("env-1") == other.Key("env-1") {
+	other := PortForwardPlan{Namespace: "ns2", ServiceName: "apisix", Mappings: ports}
+	if p.Key("k8s:127.0.0.1:6443") == other.Key("k8s:127.0.0.1:6443") {
 		t.Fatal("不同命名空间必须是不同隧道")
+	}
+	// 共集群的另一个环境（同集群/同 ns/同 Service、同端口）⇒ **同一个键** ⇒ 复用同一条隧道。
+	sameGateway := PortForwardPlan{Namespace: "ns", ServiceName: "apisix", Mappings: ports}
+	if p.Key("k8s:127.0.0.1:6443") != sameGateway.Key("k8s:127.0.0.1:6443") {
+		t.Fatal("同一套物理网关必须复用同一条隧道（否则第二条会因本机端口被占而建不起来）")
+	}
+	// 换一组本地端口 ⇒ 另一条隧道。
+	otherPorts := PortForwardPlan{Namespace: "ns", ServiceName: "apisix",
+		Mappings: []PortMapping{{Name: "admin", LocalPort: 29380, RemotePort: 9180}}}
+	if p.Key("k8s:127.0.0.1:6443") == otherPorts.Key("k8s:127.0.0.1:6443") {
+		t.Fatal("换一组本地端口必须是另一条隧道（复用会得到'连得通但连错端口'的假象）")
+	}
+	// 选择器乱序也必须得到同一个键（map 遍历无序）。
+	a := PortForwardPlan{Namespace: "ns", ServiceName: "apisix", Mappings: ports,
+		Selector: map[string]string{"app": "apisix", "tier": "edge"}}
+	b := PortForwardPlan{Namespace: "ns", ServiceName: "apisix", Mappings: ports,
+		Selector: map[string]string{"tier": "edge", "app": "apisix"}}
+	if a.Key("k8s:127.0.0.1:6443") != b.Key("k8s:127.0.0.1:6443") {
+		t.Fatal("同一选择器（顺序不同）必须得到同一个键（否则每轮都会重建隧道）")
+	}
+	// 选择器不同 ⇒ 转发到不同的 Pod ⇒ 另一条隧道。
+	c := PortForwardPlan{Namespace: "ns", ServiceName: "apisix", Mappings: ports,
+		Selector: map[string]string{"app": "etcd"}}
+	if a.Key("k8s:127.0.0.1:6443") == c.Key("k8s:127.0.0.1:6443") {
+		t.Fatal("不同选择器必须是不同隧道（会连到错的 Pod 上）")
 	}
 }
 

@@ -318,16 +318,26 @@ spec:
 `, name, ns, name, name, replicas, name, name, name, image, targetPort, probeBlock, cpuReq, memReq, cpuLim, memLim)
 }
 
+// K8sServiceTypeForExposure 暴露方式 → k8s Service `spec.type`（**唯一定义** ✓）。
+//
+// 两处共用它：① 渲染清单（`renderServiceYAML` ✓）；② 对账**从现实读**回来比对
+// （`reconcile` 的 `exposure_drift` ✓）。**不要**在各处再写一遍 switch ✗ ——
+// 一致 `cluster_ip` / `ingress` 都是 ClusterIP（ingress 另由 Ingress 对象承接 ✓）。
+func K8sServiceTypeForExposure(t EXPOSURE_TYPE) string {
+	switch t {
+	case EXPOSURE_NODE_PORT:
+		return "NodePort"
+	case EXPOSURE_LOAD_BALANCER:
+		return "LoadBalancer"
+	default:
+		return "ClusterIP"
+	}
+}
+
 func renderServiceYAML(unit *DeployUnit) string {
 	name := workloadNameForUnit(unit)
 	ns := K8sNamespaceForUnit(unit)
-	svcType := "ClusterIP"
-	switch unit.Exposure.Type {
-	case EXPOSURE_NODE_PORT:
-		svcType = "NodePort"
-	case EXPOSURE_LOAD_BALANCER:
-		svcType = "LoadBalancer"
-	}
+	svcType := K8sServiceTypeForExposure(unit.Exposure.Type)
 	port := 80
 	targetPort := 8080
 	if len(unit.Exposure.Ports) > 0 {

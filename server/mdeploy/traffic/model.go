@@ -83,9 +83,12 @@ type PromoteWeightRequest struct {
 	EnvironmentId    string `json:"environment_id" validate:"required" description:"环境 Id"`
 	LaneId           string `json:"lane_id" validate:"required" description:"泳道 Id"`
 	WeightPercent    int    `json:"weight_percent" validate:"required" description:"weight percent"`
-	ReleaseSessionId string `json:"release_session_id,omitempty" description:"release session id（Id）"`
-	Operator         string `json:"-"`
-	Remark           string `json:"remark,omitempty" description:"备注"`
+	// CandidateSlotRole 灰度滚动（A/B 对等双槽）里承接新版本的候选槽；A/B 会交替，不能假定 slot_b。
+	// 金丝雀/蓝绿可留空（按语义角色 / is_active 推断）。
+	CandidateSlotRole string `json:"candidate_slot_role,omitempty" description:"灰度滚动候选（新版本）槽 role"`
+	ReleaseSessionId  string `json:"release_session_id,omitempty" description:"release session id（Id）"`
+	Operator          string `json:"-"`
+	Remark            string `json:"remark,omitempty" description:"备注"`
 }
 
 func (r *PromoteWeightRequest) Validate() error {
@@ -112,6 +115,7 @@ func (r *PromoteWeightRequest) Normalize() {
 	r.ServiceId = strings.TrimSpace(r.ServiceId)
 	r.EnvironmentId = strings.TrimSpace(r.EnvironmentId)
 	r.LaneId = strings.TrimSpace(r.LaneId)
+	r.CandidateSlotRole = strings.TrimSpace(r.CandidateSlotRole)
 	r.ReleaseSessionId = strings.TrimSpace(r.ReleaseSessionId)
 	r.Operator = strings.TrimSpace(r.Operator)
 	r.Remark = strings.TrimSpace(r.Remark)

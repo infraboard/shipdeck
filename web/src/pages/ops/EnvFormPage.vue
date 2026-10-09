@@ -603,6 +603,16 @@
                     </div>
                     <a-switch v-model="form.allow_debug" />
                   </div>
+                  <div class="governance-switch">
+                    <div class="governance-switch-main">
+                      <span class="governance-switch-label">Shipdeck 自身环境</span>
+                      <span class="governance-switch-desc">
+                        只有承载平台自己服务的那个环境才打开。打开后本环境的网关算「内部」（可以和平台同集群）；
+                        其余环境一律按「外部」处理 —— 网关必须登记成宿主/节点/域名这类可达地址，不能是集群内地址。
+                      </span>
+                    </div>
+                    <a-switch v-model="form.is_platform_env" />
+                  </div>
                 </div>
                 <div v-if="form.require_approval" class="governance-approval">
                   <a-form-item
@@ -785,6 +795,7 @@ const form = ref({
   owner_team: '',
   sort_order: 0,
   is_production: false,
+  is_platform_env: false,
   require_approval: false,
   approver_roles: [],
   executor_roles: [],
@@ -961,6 +972,7 @@ const fillForm = (data) => {
     owner_team: data.owner_team || '',
     sort_order: data.sort_order || 0,
     is_production: !!data.is_production,
+    is_platform_env: !!data.is_platform_env,
     require_approval: !!data.require_approval,
     approver_roles: [...(data.approver_roles || [])],
     executor_roles: [...(data.executor_roles || [])],
@@ -1046,6 +1058,7 @@ const buildPayload = () => {
     owner_team: form.value.owner_team.trim(),
     sort_order: Number(form.value.sort_order) || 0,
     is_production: !!form.value.is_production,
+    is_platform_env: !!form.value.is_platform_env,
     require_approval: !!form.value.require_approval,
     approver_roles: form.value.require_approval
       ? [...(form.value.approver_roles || [])]

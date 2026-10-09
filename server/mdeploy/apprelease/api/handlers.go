@@ -1,6 +1,7 @@
 package api
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/infraboard/shipdeck/server/mcenter/token"
@@ -10,6 +11,28 @@ import (
 	"github.com/gin-gonic/gin/binding"
 	"github.com/infraboard/mcube/v2/http/restful/response"
 )
+
+// parseBoolQuery 解析布尔查询参数；缺省/无法识别时按 false（默认保守，不误开重读 ✓）。
+func parseBoolQuery(raw string) bool {
+	v, err := strconv.ParseBool(strings.TrimSpace(raw))
+	return err == nil && v
+}
+
+// splitQueryList 兼容两种写法：`?service_ids=a,b` 与 `?service_ids=a&service_ids=b`。
+func splitQueryList(values []string) []string {
+	out := make([]string, 0, len(values))
+	for _, raw := range values {
+		for _, part := range strings.Split(raw, ",") {
+			if v := strings.TrimSpace(part); v != "" {
+				out = append(out, v)
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
 
 func (h *ApplicationReleaseRestfulApiHandler) AttachTrackReport(r *restful.Request, w *restful.Response) {
 	req := &apprelease.AttachTrackReportRequest{}
@@ -83,9 +106,11 @@ func (h *ApplicationReleaseRestfulApiHandler) VisibleEnvironments(r *restful.Req
 
 func (h *ApplicationReleaseRestfulApiHandler) CDReadiness(r *restful.Request, w *restful.Response) {
 	req := &apprelease.CDReadinessRequest{
-		ApplicationId: r.QueryParameter("application_id"),
-		EnvironmentId: r.QueryParameter("environment_id"),
-		ServiceId:     r.QueryParameter("service_id"),
+		ApplicationId:  r.QueryParameter("application_id"),
+		EnvironmentId:  r.QueryParameter("environment_id"),
+		ServiceId:      r.QueryParameter("service_id"),
+		ServiceIds:     splitQueryList(r.QueryParameters("service_ids")),
+		EnvironmentIds: splitQueryList(r.QueryParameters("environment_ids")),
 	}
 	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
 		req.Namespace = tk.CurrentNamespace()
@@ -134,11 +159,32 @@ func (h *ApplicationReleaseRestfulApiHandler) Create(r *restful.Request, w *rest
 }
 
 func (h *ApplicationReleaseRestfulApiHandler) Describe(r *restful.Request, w *restful.Response) {
-	req := &apprelease.DescribeApplicationReleaseRequest{ApplicationReleaseId: r.PathParameter("id")}
+	req := &apprelease.DescribeApplicationReleaseRequest{
+		ApplicationReleaseId: r.PathParameter("id"),
+		// 焦点阶段决定**只有哪个阶段**带验证轨（非焦点阶段点击时才走 StageTrackHistory 取）。
+		StageKey: r.QueryParameter("stage_key"),
+	}
 	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
 		req.Namespace = tk.CurrentNamespace()
 	}
 	out, err := h.svc.DescribeApplicationRelease(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
+}
+
+func (h *ApplicationReleaseRestfulApiHandler) ReadStageTracks(r *restful.Request, w *restful.Response) {
+	req := &apprelease.StageTracksRequest{
+		ApplicationReleaseId: r.PathParameter("id"),
+		StageKey:             r.PathParameter("stage_key"),
+		IncludeHistory:       parseBoolQuery(r.QueryParameter("include_history")),
+	}
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		req.Namespace = tk.CurrentNamespace()
+	}
+	out, err := h.svc.ReadStageTracks(r.Request.Context(), req)
 	if err != nil {
 		response.Failed(w, err)
 		return

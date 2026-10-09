@@ -1,0 +1,430 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "环境内 Agent 的通信边界与代理职责",
+    "locale": "zh-CN",
+    "output": "agent-env-boundary.html",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1340,
+      690
+    ],
+    "views": [
+      {
+        "id": "data-plane",
+        "label": "数据面：用户 → 网关 → 业务",
+        "focus": [
+          "user",
+          "lb",
+          "gateway",
+          "svc"
+        ],
+        "note": "业务 Service 一律 ClusterIP；对外只暴露环境内的网关。"
+      },
+      {
+        "id": "control-plane",
+        "label": "控制面：平台 → agent → 集群内",
+        "focus": [
+          "server",
+          "seam",
+          "agentgw",
+          "agent",
+          "gateway",
+          "store"
+        ],
+        "note": "平台不直连集群：一切集群内动作经 clusterproxy.Executor，由环境内 agent 代执行。"
+      },
+      {
+        "id": "agent-duties",
+        "label": "agent 当前职责与缺口",
+        "focus": [
+          "agent",
+          "kubeapi",
+          "agentgw",
+          "seam"
+        ],
+        "note": "probe / http_call 已接通；exec / apply / observe 仍是 ErrNotImplemented（S6）。"
+      }
+    ]
+  },
+  "components": [
+    {
+      "id": "user",
+      "type": "external",
+      "label": "终端用户",
+      "sublabel": "浏览器 / 调用方",
+      "pos": [
+        40,
+        110
+      ],
+      "size": [
+        120,
+        64
+      ]
+    },
+    {
+      "id": "lb",
+      "type": "external",
+      "label": "对外入口",
+      "sublabel": "LB / Ingress",
+      "pos": [
+        40,
+        320
+      ],
+      "size": [
+        120,
+        64
+      ]
+    },
+    {
+      "id": "console",
+      "type": "frontend",
+      "label": "Vue Console",
+      "sublabel": "Arco · Vite",
+      "pos": [
+        260,
+        110
+      ],
+      "size": [
+        130,
+        64
+      ],
+      "tag": "web/"
+    },
+    {
+      "id": "server",
+      "type": "backend",
+      "label": "devops-server",
+      "sublabel": "mcenter · flow · mdeploy",
+      "pos": [
+        260,
+        320
+      ],
+      "size": [
+        180,
+        72
+      ],
+      "tag": "server/"
+    },
+    {
+      "id": "store",
+      "type": "database",
+      "label": "MySQL / Redis",
+      "sublabel": "档案 · Presence · 占槽",
+      "pos": [
+        260,
+        580
+      ],
+      "size": [
+        180,
+        60
+      ]
+    },
+    {
+      "id": "seam",
+      "type": "backend",
+      "label": "clusterproxy.Executor",
+      "sublabel": "集群内动作的唯一接缝",
+      "pos": [
+        520,
+        320
+      ],
+      "size": [
+        200,
+        72
+      ],
+      "tag": "server/pkg/clusterproxy"
+    },
+    {
+      "id": "agentgw",
+      "type": "backend",
+      "label": "Agent Gateway",
+      "sublabel": "WS · DAGP · Dispatch",
+      "pos": [
+        520,
+        560
+      ],
+      "size": [
+        170,
+        72
+      ],
+      "tag": "flow/agent"
+    },
+    {
+      "id": "gateway",
+      "type": "cloud",
+      "label": "APISIX 网关",
+      "sublabel": "环境内 · Admin :9180",
+      "pos": [
+        820,
+        120
+      ],
+      "size": [
+        210,
+        72
+      ]
+    },
+    {
+      "id": "agent",
+      "type": "security",
+      "label": "环境内 Agent",
+      "sublabel": "每集群一个 · SA 身份",
+      "pos": [
+        820,
+        340
+      ],
+      "size": [
+        190,
+        84
+      ],
+      "tag": "agent/"
+    },
+    {
+      "id": "svc",
+      "type": "cloud",
+      "label": "业务 Service",
+      "sublabel": "ClusterIP · svc.ns:port",
+      "pos": [
+        1090,
+        340
+      ],
+      "size": [
+        210,
+        72
+      ]
+    },
+    {
+      "id": "kubeapi",
+      "type": "cloud",
+      "label": "kube-apiserver",
+      "sublabel": "ServiceAccount + RBAC",
+      "pos": [
+        1090,
+        580
+      ],
+      "size": [
+        210,
+        64
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "security-group",
+      "label": "平台侧 · 集群外 —— 只算期望态、只记账、只发任务",
+      "wraps": [
+        "console",
+        "server",
+        "store",
+        "seam",
+        "agentgw"
+      ],
+      "pad": 20
+    },
+    {
+      "kind": "region",
+      "label": "环境（k8s 集群）· 每环境一套 agent + 一套网关",
+      "wraps": [
+        "gateway",
+        "agent",
+        "svc",
+        "kubeapi"
+      ],
+      "pad": 22
+    },
+    {
+      "kind": "region",
+      "label": "外部访问",
+      "wraps": [
+        "user",
+        "lb"
+      ],
+      "pad": 16
+    }
+  ],
+  "connections": [
+    {
+      "id": "user-lb",
+      "from": "user",
+      "to": "lb",
+      "label": "HTTPS",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelAt": [
+        100,
+        247
+      ]
+    },
+    {
+      "id": "lb-gateway",
+      "from": "lb",
+      "to": "gateway",
+      "label": "只暴露网关",
+      "variant": "emphasis",
+      "fromSide": "left",
+      "toSide": "top",
+      "via": [
+        [
+          12,
+          352
+        ],
+        [
+          12,
+          58
+        ],
+        [
+          925,
+          58
+        ]
+      ],
+      "labelSegment": 2
+    },
+    {
+      "id": "gateway-svc",
+      "from": "gateway",
+      "to": "svc",
+      "label": "Service DNS",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "top",
+      "labelAt": [
+        1130,
+        240
+      ]
+    },
+    {
+      "id": "console-server",
+      "from": "console",
+      "to": "server",
+      "label": "REST · SSE · WS",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelAt": [
+        386,
+        247
+      ]
+    },
+    {
+      "id": "server-store",
+      "from": "server",
+      "to": "store",
+      "label": "SQL · Presence",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelAt": [
+        350,
+        486
+      ]
+    },
+    {
+      "id": "server-seam",
+      "from": "server",
+      "to": "seam",
+      "label": "集群内动作",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left",
+      "labelAt": [
+        480,
+        356
+      ]
+    },
+    {
+      "id": "seam-agentgw",
+      "from": "seam",
+      "to": "agentgw",
+      "label": "RunTask",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelAt": [
+        610,
+        476
+      ]
+    },
+    {
+      "id": "agentgw-agent",
+      "from": "agentgw",
+      "to": "agent",
+      "label": "出站 WS · 任务下发",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left",
+      "labelAt": [
+        760,
+        404
+      ]
+    },
+    {
+      "id": "agent-gateway",
+      "from": "agent",
+      "to": "gateway",
+      "label": "代理 Admin API",
+      "variant": "security",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "labelAt": [
+        915,
+        266
+      ]
+    },
+    {
+      "id": "agent-svc",
+      "from": "agent",
+      "to": "svc",
+      "label": "探测 / 观测",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left",
+      "labelAt": [
+        1050,
+        376
+      ]
+    },
+    {
+      "id": "agent-kubeapi",
+      "from": "agent",
+      "to": "kubeapi",
+      "label": "SA + 最小 RBAC",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelAt": [
+        1050,
+        500
+      ]
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "agent 的三种身份",
+      "items": [
+        "通道端点：主动外拨 WS，平台不必能连进集群",
+        "视角拥有者：可达性只由集群内视角给出",
+        "代执行者：控制面调用经它转发（probe、http_call 已通）"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "已收敛 / 未收敛",
+      "items": [
+        "已收敛：backend_probe 只经 clusterproxy.Get()",
+        "已收敛：Admin 调用只有一条 Transport 接缝",
+        "未收敛：exec/apply/observe 仍 ErrNotImplemented（S6）"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "已拍板方向（2026-10-07 · 尚未实现）",
+      "items": [
+        "环境内 agent = 唯一代理，按能力分级声明",
+        "apply/exec = 能力分级 + 强制审批 + 独立变更 SA",
+        "载荷默认密封；无加密能力即拒发，不退回明文"
+      ]
+    }
+  ]
+}

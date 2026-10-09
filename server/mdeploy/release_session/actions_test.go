@@ -42,6 +42,33 @@ func TestComputeAvailableActionsBlueGreen(t *testing.T) {
 	}
 }
 
+func TestComputeAvailableActionsSlotRollout(t *testing.T) {
+	sess := &releasesession.ReleaseSession{
+		Status: releasesession.SESSION_STATUS_AWAITING_USER,
+		CreateReleaseSessionSpec: releasesession.CreateReleaseSessionSpec{
+			SessionType: releasesession.SESSION_SLOT_ROLLOUT,
+		},
+	}
+	actions := releasesession.ComputeAvailableActions(sess)
+	has := func(want releasesession.SESSION_ACTION) bool {
+		for _, a := range actions {
+			if a == want {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(releasesession.ACTION_PROMOTE_WEIGHT) {
+		t.Fatal("灰度（slot_rollout）应提供 promote_weight 放量")
+	}
+	if !has(releasesession.ACTION_DEPLOY_SCALE) {
+		t.Fatal("灰度（slot_rollout）应提供 deploy.scale 收旧槽")
+	}
+	if has(releasesession.ACTION_SWITCH_TRAFFIC) {
+		t.Fatal("灰度（slot_rollout）不靠手动切流，权重即流量")
+	}
+}
+
 func TestGrayPhaseOffersWhitelistOnlyWhilePhaseIsGray(t *testing.T) {
 	has := func(actions []releasesession.SESSION_ACTION, want releasesession.SESSION_ACTION) bool {
 		for _, act := range actions {

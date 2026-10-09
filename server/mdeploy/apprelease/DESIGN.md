@@ -223,7 +223,7 @@ ReleaseStage
 | 发布进展 | **发布类型**、**发布状态** | 会话 `completed`，**或** 绑定制品已与集群 live 对齐（免发） |
 
 - **发布方式**（阶段级，见 §4.6.8）：未开执行不猜。开了全链路，阶段上写「全链路」并链到工作台；只开了分服务会话，阶段上写「各自发布」。
-- **发布类型**：只表示正式方式（直发 / 金丝雀 / 蓝绿分批 / 逐台）。预发、灰度是会话阶段，写在会话工作台和本卡「这一步」，不进这一列。还没选定正式方式时写「未开」。全链路再标「全链路」。未开会话且未对齐 live：显示「未开」。**live == 绑定且无会话**：显示「免发」（不必再开会话）。
+- **发布类型**：只表示正式方式（直发 / 金丝雀 / 蓝绿分批 / 逐台）。**方式在开会话时就按正式槽的部署单元档案定下来**（`intended_session_type` / `release_shape`），预发、灰度阶段也照实显示；不是"到了正式再选"。只有档案本身不明确（生产上的 `gray` 档案、`multi_slot` 未声明放量方式）时才留空，进正式后显式选一次。全链路再标「全链路」。未开会话且未对齐 live：显示「未开」。**live == 绑定且无会话**：显示「免发」（不必再开会话）。
 - **发布状态**：成员会话 status（catalog）。`awaiting_user` / `open` = 还在放量；`completed` 才绿。无会话但 **集群已运行（live == 绑定）** → 「已对齐」，计入发布办结。副文案用 `phase_hint`，链到会话详情。
 - 阶段顶栏「发布」计数 = **已办结（会话完成 ∪ live 对齐）/ 成员数**，全员办结才标绿。禁止「有会话」就绿；**禁止**「已经在跑同一版还逼再开一次会话」。
 - 「去发布」在已对齐时降为「强制再发」（配置变、制品未变等）；未对齐时仍直出去发布。
@@ -300,8 +300,10 @@ UI 禁止再用单独一个「已部署」同时暗示「已到本环境」和�
 
 ```text
 dev(feature) → test(business) → prod(online)
-生产环境内部：预发 → 灰度 → 正式
+生产环境内部：预发 → 灰度白名单验证 → 正式
 ```
+
+> **命名纪律（全仓库统一，改一处即改全链路）**：正式方式 `slot_rollout` 一律叫「**灰度滚动**」；发布**阶段/形态** `gray` 一律叫「**灰度白名单验证**」。两者不是一回事——前者是真切主流量的最终发布方式（A/B 对等双槽），后者是临时验证槽、可能回收、不接主流量。禁止只写「灰度」。界面文案对照表见 [release_session/README.md](../release_session/README.md)。本文档下文的历史条目（§ 修订记录、早期章节）保留当时措辞，以本条与 release_session README 为准。
 
 路径上如果仍排了 `type=pre` 的环境，它是主轴的一站，自己默认只有正式阶段。它和生产环境里的预发阶段是两回事，不要为同一件事排两遍。默认模板不把 `type=pre` 再插进主轴。
 
@@ -495,11 +497,11 @@ advance(stage → next) 当且仅当：
 |----|------|--------|--------|
 | 走到哪个环境 | 发版单主轴 `stages[]` | 环境条 | 预发、灰度、正式不排成可排序的环境 |
 | 这个环境发哪几步 | 会话阶段（`required_phases` 在开单时抄下） | 发布会话里的步骤；发版单只显示门槛 | 环境卡不再按阶段分块 |
-| 这一步怎么上 | **正式方式**（直发 / 金丝雀 / 蓝绿 / 逐台 / 全链路） | 进入正式并开执行时选一次 | 预发固定直发，灰度固定走网关白名单盖标；不在验证轨里选 |
+| 这一步怎么上 | **正式方式**（直发 / 金丝雀 / 蓝绿 / 逐台 / 全链路） | 开会话时按正式槽部署单元档案定下（档案不明确才进正式后选一次） | 预发固定直发，灰度固定走网关白名单盖标；不在验证轨里选 |
 | 发完要证明什么 | 环境上的一套验证轨，`purpose` 只表示入口 | 环境卡底部 | 不收染色名单和权重表 |
 | 谁能进这次全链路工作台 | 正式阶段的 ReleaseProgram | 全链路工作台；发版单只摘要 | **工作台**不用于预发/灰度。预发复用的是染色串链（§4.6.11.3），不是这张工作台 |
 
-预发、灰度的**放量做法**固定（预发直发到独立槽，灰度白名单）。正式方式在进入正式、第一次开执行时选定，本单本环境内不再改。**ReleaseProgram 工作台**只作用于已放行的正式阶段。
+预发、灰度的**放量做法**固定（预发直发到独立槽，灰度白名单）。正式方式在**开会话时**就按正式槽的部署单元档案定下（`IntendedSessionType` / `ReleaseShape`），本单本环境内不再改；只有档案本身不明确时才在进入正式、第一次开执行时显式选一次。**ReleaseProgram 工作台**只作用于已放行的正式阶段。
 
 口语里的「全链路」拆成两件，禁止混用：
 
@@ -653,7 +655,7 @@ SuiteLocation（应用或服务上，一种 kind 一条）
 |--------------|--------|----------|
 | **环境** | 主轴的一站。开发、测试、生产，各对应一个 CMDB 环境。模型处处相同：一张成员表 + 一套验证轨 | 不是预发、灰度、正式 |
 | **会话阶段** | 这一条发布会话里的步骤：预发 → 灰度 → 正式。开单时抄进环境的 `required_phases` | 不是环境卡上的过滤条，不是 `phase_hint` |
-| **正式方式** | 进入正式后选一次：直发 / 金丝雀 / 蓝绿分批 / 逐台，或多服务全链路 | 不用于预发和灰度 |
+| **正式方式** | 开会话时按正式槽部署单元档案定下：直发 / 金丝雀 / 蓝绿分批 / 逐台，或多服务全链路 | 不用于预发和灰度；档案不明确时才进正式后选一次 |
 | **验证** | 挂在环境上、用 `step`（预发 / 灰度 / 正式）区分的验证轨。环境卡底部**只展示当前会话阶段**那一份，标题为「{环境}{阶段}验证轨」。报告记在该阶段的运行上 | 不是部署探活，不代替会话阶段，不进制品门禁，也不为阶段再拆 Tab |
 
 ```text
@@ -666,7 +668,7 @@ SuiteLocation（应用或服务上，一种 kind 一条）
     验证轨[]                     挂在环境上，不按阶段拆块
 发布会话                         一服务 × 一环境 × 本单
     当前阶段                     pre | gray | formal
-    session_type                 仅正式方式。进入正式后第一次去发布才写，此前为未开
+    session_type                 仅正式方式。开会话时按正式槽部署单元档案写入（显式指定优先）；档案不明确时才留空，进正式后显式选一次
 ```
 
 新建发版单只写 `required_phases`。读到带 `phases[]` 的旧单时摊平进 `required_phases` / bindings / tracks 后删除分块，会话补上必开阶段。预发、灰度、正式只在一条发布会话里走。
@@ -706,7 +708,7 @@ SuiteLocation（应用或服务上，一种 kind 一条）
 | 灰度 | 一条端到端。应用配了位置则必选；没配则仍出现并停在待完成 |
 | 正式 | 测试环境用 §4.6.3。开发、生产的正式不预填，只靠探活和连通 |
 
-环境卡是一张成员表加底部一套验证轨，不按阶段分块，不为阶段再拆 Tab。成员「发布类型」只展示正式方式，选定前写「未开」。当前会话阶段在本卡「这一步」和发布会话工作台。顶部一句波次。环境通过之后才出现「推进到下一环境」。只有正式时，这个动作就是「通过并推进」。路径末站（无下一环境）点「通过」后关单，不要再找「晋升到下一环境」。
+环境卡是一张成员表加底部一套验证轨，不按阶段分块，不为阶段再拆 Tab。成员「发布类型」只展示正式方式，**开会话时就按部署单元档案定下并展示**（不再"选定前写未开"）。当前会话阶段在本卡「这一步」和发布会话工作台。顶部一句波次。环境通过之后才出现「推进到下一环境」。只有正式时，这个动作就是「通过并推进」。路径末站（无下一环境）点「通过」后关单，不要再找「晋升到下一环境」。
 
 #### 4.6.11.1 发版详情「下一步」导游
 
@@ -1665,7 +1667,7 @@ POST /{id}/stages/{stage_key}/retreat
 | `GET /suggest-path` | **P3 已落地**：按 path_profile 软建议环境序（HotfixPathPolicy；不强制） |
 | `GET /visible-environments` | **I1**：发版可见环境；`release:read`；不要求 `cmdb.env:read` |
 | `GET /cd-readiness` | **I1**：服务×环境就绪；blocker / warning catalog 同源 |
-| `open-execution` `session_type` | **I1**：空则按 DeployUnit 档案 **1:1** 推断（`single→direct` / `blue_green` / `multi_slot+canary→canary`）；`intended=gray` 或 `shape=gray` **不**静默改成 canary——非生产默认 `direct`，生产须手填；灰度会话只作为 `release_phase` |
+| `open-execution` `session_type` | **I1**：空则按 DeployUnit 档案 **1:1** 推断（`single→direct` / `blue_green` / `multi_slot`+`intended_session_type`→`canary`/`slot_rollout`）；语义槽位角色 `stable`+`canary`⇒金丝雀、`slot_a`/`slot_b`⇒灰度滚动；`intended=gray` 或 `shape=gray` **不**静默改成金丝雀/灰度滚动——非生产默认 `direct`，生产须手填；灰度白名单验证会话只作为 `release_phase` |
 | `change_kind` 字段 | **P3 进行中**：code \| config_only \| mixed（catalog）；见 §17.6 |
 | 空间 Extras `allowed_change_ref_patterns` | **P3 进行中**：Start/写路径校验 change_ref |
 | `POST /{id}/stages/{stage_key}/request-promote` | `mode=logical`：目标环境 Register 同源 digest + `promoted_from_id` 并绑定；`mode=physical`（默认）：触发晋升模板 `RunPipeline`，写入 `execution_ref.promote_pipeline_task_id` |
@@ -1702,6 +1704,88 @@ POST /{id}/stages/{stage_key}/retreat
 - 写操作：`application_release.create|advance|close|remediation`（authz catalog 后续补）。  
 - 热修创建可要求更高 perm（如 `application_release.hotfix`）。  
 - SoD：approver_roles / executor_roles（§4.10.4）。
+---
+
+## 7.1 读路径性能契约（发版单详情 / 就绪核算）
+
+> 来源：2026-10-08 用户实测「发版单详情页两个接口 > 3s」。**只做只读优化 ✓，语义逐格不变 ✓。**
+
+### 症状（实测基线，本地 dev）
+
+| 接口 | 首测 | 归属 |
+|---|---|---|
+| `GET /application_release/{id}` | **3.81s**（浏览器）/ 1.85s（服务端）/ **2 294 条 SELECT** | 详情 |
+| `GET /application_release/cd-readiness` | **3.34s**（浏览器）/ 2.53s（服务端）/ **3 207 条 SELECT** | 服务×环境就绪 |
+
+两者**都**用得上（一个渲染详情、一个算动作阻断原因 ✓），但代价全在**重复查询** ✗：
+`mflow_services.health_check` 被问 423 次、`cmdb_environments WHERE id` 220 次（**只有 3 个 distinct 环境** ✗）。
+
+### 契约（新代码必须遵守）
+
+1. **详情与就绪都不得逐格重查同一事实** ✓。
+   - 就绪：`QueryDeployUnit` 一次按 `AppId` 批量取 ✓，按「服务 × 环境」分组 ✓；制品按**服务**批量取（`create_at desc` 首条 = 该环境最新 ✓）。
+   - 详情：读请求内同一 `(服务, 环境)` 的部署单元 ✓、同一单元的线上部署 ✓、同一环境的活跃会话 ✓、同一制品描述 ✓ **各只查一次**（`impl/hydration_cache.go` 的请求级缓存，**仅在 `DescribeApplicationRelease` 打开** ✓ —— 写路径不打开 ⇒ 部署/回滚/校验语义不变 ✓）。
+2. **主按钮禁用依据（就绪）不许阻塞首屏** ✓：前端 `loadCdReadiness` **不在** `Promise.all` 里 ✓，`cdLoading` 期间按「正在核对环境就绪」禁用 ✓（**不是**拿 `undefined` 算阻断 ⇒ 那会静默放行 ✗）。轮询走 30s（`CD_POLL_MS` ✓），不跟详情 4s 轮询 ✓。
+3. **就绪支持按需收窄** ✓：`GET /cd-readiness?service_ids=&environment_ids=`（逗号分隔或重复参数 ✓）。发版单详情只问本单的「成员服务 × 阶段环境」✓（`applicationReleaseCdScope` ✓）；本单没记成员/阶段时回退全量 ✓（宁可多算，不算少 ✗）。
+4. **批量分组的语义必须与逐格一致** ✓：分组顺序沿用 `create_at desc` ✓（同一格内最后一个单元决定 `shape` / `intended_session_type` ✓），**不是**新规则 ✗。
+
+### 结果（同机同数据复测 ✓）
+
+| 接口 | 服务端 | 浏览器 | SELECT |
+|---|---|---|---|
+| 详情 | 1.85s → **1.30s** | 3.81s → **1.36s** | 2 294 → **≈1 700** |
+| 就绪（全量） | 2.53s → **0.66s** | 3.34s → **0.74s** | 3 207 → **≈1 100** |
+| 就绪（本单范围） | — | — | 响应 19.9KB → **4.8KB** |
+
+### 质量核算缓存（A42 ✓，与上同一条契约）
+
+`EvaluateQuality` 按「服务 × 环境」逐格调用 ✓，每调用一次都会重跑 `ensureQualityProfiles`（4 档 `Count`/`First`/回填 ✗）并各查一次空间策略 / 环境门禁 / 服务档位 / 制品 ✗ —— 实测 `mflow_artifact_quality_profiles` **147** 条、`mflow_space_quality_policies` **21** 条 ✗。
+
+5. **质量核算也走请求级缓存** ✓：`flow/artifact/quality_read_cache.go` 的 `WithQualityReadCache` 在 `CDReadiness` 打开 ✓；`GetQualityProfile` / `loadSpaceQualityPolicy` / `GetQualityEnvSettings` / `resolveServiceCriticality` / `DescribeArtifact`（仅无 ns 过滤的读 ✓）**各按 key 记忆化一次** ✓。
+   - **只缓存档位 / 策略 / 门禁 / 制品，绝不缓存评估结论** ✓（结论依赖证据，证据会变 ✗）。写路径不打开 ⇒ 语义不变 ✓。
+   - **不要在 `cd_readiness.go` 里另写一份质量查询** ✗；新增可缓存的东西也**加到 `QualityReadCache` 这一处** ✓（一职责一入口 ✓）。
+   - A/B 实测（同机同数据）：`quality_profiles` 147 → **10** ✓、`space_policies` 21 → **1** ✓；就绪中位 ≈700ms → ≈600ms ✓。
+
+### 通用读缓存收口（A43 ✓，同一条契约的第 1 条做到「跨包」）
+
+A42 只收了质量核算**一个域** ✗。但详情 / 就绪里的重复查询大多在**别的包**里（环境 / 设施 / 部署单元 / 会话 / 部署）：
+`hydrateDetail` 逐成员、逐会话、逐单元水合 ✗，而 `releasesession.DescribeReleaseSession` 又会再往下问单元 / 流量 / 部署 ✗ ——
+实测一次详情 `cmdb_environments WHERE id` **157** 条（**去重仅 3 个环境** ✗）、`cmdb_facilities WHERE id` **132** 条（去重 3 个 ✗）、
+`mflow_services.health_check` **103** 条（去重 7 个 ✗）、`mdeploy_release_sessions/deploy_units/service_deploys` 列表同理 ✗。
+
+6. **读请求级缓存只有一处实现** ✓：`server/pkg/reqcache`（`Open` / `Memo` / `Join`）。
+   - **只在读请求入口打开** ✓：`DescribeApplicationRelease`、`CDReadiness`。写路径（部署 / 回滚 / 校验 / 发布）**不打开** ⇒ 语义逐格不变 ✓。
+   - 各服务在自己的 `Describe*` / `Query*` 里用 `Memo` 收敛 ✓：`environment.DescribeEnvironment`、`facility.DescribeFacility`、
+     `deploy_unit`（`DescribeDeployUnit` / `QueryDeployUnit` / `listLaneUnits` / `serviceHealthCheck`）、
+     `release_session`（`DescribeReleaseSession` / `QueryReleaseSession`）、`service_deploy`（`DescribeServiceDeploy` / `QueryServiceDeploy`）、
+     `gateway.QueryGateway`、`apprelease.getById`。
+   - **缓存键是纯函数 + 用例** ✓（各 `impl/cache_key.go` / `cache_key_test.go`）：**必须覆盖请求里全部过滤字段**（含分页、含 `SyncPipeline` 这类会改变行为的开关 ✗ 漏一个就会串味 ✗）。
+   - **返回值在请求内共享 ⇒ 调用方必须只读** ✓（与既有 `describeArtifactCached` 同一约定）。
+   - 失败结果也记忆化 ✓：同一请求内同一个坏 id 不反复重试 ✓。
+   - **不要在每个调用点各写一份 map 缓存** ✗；新增可缓存的跨包读，加到对应服务的 `Describe*` / `Query*` 这一处 ✓。
+7. **前端二级数据不许挡首屏** ✓：`loadCdReadiness` 不在 `Promise.all` ✓；`loadNameMaps`（环境/应用/服务名）改为**不阻塞** ✓ ——
+   先用 id 短码渲染，名称到了再补齐 ✓（此前为几个标签多等 2~3 个**串行**请求 ✗）。
+
+#### A/B 实测（同一份构建 ✓，仅用开关关掉缓存 ✓；同机同数据 ✓）
+
+| 接口 | 关缓存 | 开缓存 | 请求窗内 SQL |
+|---|---|---|---|
+| `GET /application_release/{id}` | **1 272ms** | **497ms**（2.6×） | >1 000 → **381** |
+| `GET /application_release/cd-readiness` | **537ms** | **487ms** | 904 → **764** |
+
+**语义等价验证** ✓：同一发版单连续取 3 次响应体做 diff —— 关缓存 vs 开缓存的差异（20 处）
+与**关缓存自己两次之间的漂移（20 处）完全同量级** ✓，且都只是本接口**自带的写漂移**
+（`reconcileRemediationMembers` 每次读都会回写补救单成员状态与 `update_at` ✗，见「仍未做」）⇒ 缓存**没有引入额外语义变化** ✓。
+
+### 仍未做（如实记录 ✗）
+
+- 详情响应仍 291KB ✗ ⇒ 若要再快，得让二级数据（`member_executions` / `serving_units` / `phase_deploys`）按 Tab 懒加载 ✓（产品决策 ✓，本轮不动 ✗）。
+- 就绪里九类证据表仍按「制品 × 环境」逐格查 ✓（每格 2 遍 succeeded/any ✓）—— 属**证据**本身会变 ✓（不可跨格缓存 ✗）；要再省需在证据查询层做并集/批量 ✓（另一处收口，非本轮 ✗）。
+- **读接口带写副作用** ✗（独立缺陷，非本轮）：一次 `GET /application_release/{id}` 会
+  `reconcileRemediationMembers` 回写补救单、`settleVerifyRuns` 结算验证轨、`ensurePreReleaseBackendOnRead` 同步预发后端、
+  入口 admit 配置的 ack/同步 ✗。同一份数据连续两次 GET 的响应体就会差 20 处 ✗ ⇒ 详情「刷新一次就变」的观感来自这里 ✓。
+  修法：把这些自愈写迁到**显式动作**（或后台 reconcile ✓），详情只读 ✓。
+
 ---
 
 ## 8. 前端与交互规约（对齐现有 Skills）
@@ -1939,7 +2023,7 @@ P2.5（已关单）：
 
 ```text
 execution_mode=full_link 时：
-  · session_type ∈ {canary, gray, blue_green}（与 ReleaseProgram 一致）
+  · session_type ∈ {canary, slot_rollout, gray, blue_green}（与 ReleaseProgram 一致）
   · 成员 ≥ 2（来自请求 members 或阶段 bindings）
   · 每成员必有 lane_id（可共用请求级 lane_id）
   · 阶段内对应服务必须已 bind artifact
@@ -2626,6 +2710,8 @@ SuggestTargetPath：
 | 2026-10-04 | **初始化发布槽**：`required_phases` 含预发/灰度时，发版单顶栏一次按正式槽克隆持久预发和灰度；正式槽只核对。会话直接用，不再建会话级临时灰度槽 |
 | 2026-10-04 | **预发槽语义**：每服务 1 个独立预发槽。A/B、蓝绿是正式槽（只接流一个）。缺槽按行初始化，不把「还差 N 个」写到已有预发的「去发布」上 |
 | 2026-10-04 | **发布类型列**：只展示正式方式。预发/灰度是会话阶段，不进这一列 |
+| 2026-10-08 | **正式方式开会话即定**：`session_type` 在开会话时按**正式槽部署单元档案**（`IntendedSessionType` / `ReleaseShape`）写入，预发/灰度阶段也展示，不再等到进正式才选。档案本身不明确时才留空、进正式后显式选一次（`assignUnsetFormalMode`）。老会话读时自愈补齐。取消「已进入正式。正式方式还未选择」这条常态提示 |
+| 2026-10-08 | **新增正式方式 `slot_rollout`（界面标签「灰度滚动」）**：A/B 双槽交替 —— 另一槽先起**完整新版本**，`promote_weight` 权重 0%→100%，旧槽 `deploy.scale` 缩到 0 退场；办结要求新槽权重 100%。与阶段灰度 `gray`（白名单临时验证槽，界面「灰度白名单验证」）严格区分。`multi_slot` 档案未声明放量方式时**默认 `slot_rollout`**、其次 `canary`；部署单元向导「放量方式」改为可选灰度滚动/金丝雀，默认灰度滚动。槽位角色**语义化**：金丝雀 `stable`+`canary`（不对等），灰度滚动 `slot_a`+`slot_b`（对等可交替），据此推断无歧义 |
 | 2026-10-04 | **主线对齐**：预发/灰度开会话不选正式方式；正式方式进入正式后才写。灰度用已初始化的槽，会话不再补建。灰度阶段不要求 A/B 正式双槽 |
 | 2026-10-04 | **主线加固**：开会话跟波次阶段（不总从预发重开）；通过环境须正式结束线或接流已是本场版本；发版单部署单元列只列正式槽；全链路入口只在正式；验证轨按当前会话阶段结束线放行 |
 | 2026-10-04 | **会话部署单元卡统一**：预发/灰度/正式与测试金丝雀共用 `ReleaseSessionUnitCard`；始终展示流量与测网关入口，不因 session_type=direct 换成另一套脸 |

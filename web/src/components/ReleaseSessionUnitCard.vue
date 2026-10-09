@@ -8,23 +8,25 @@
   >
     <div class="unit-card-body">
       <div class="unit-card-top">
-        <router-link
-          v-if="!unit._snapshotOnly"
-          class="primary-link unit-card-name"
-          :to="{ name: 'DeployUnitDetail', params: { id: unit.id } }"
-        >
-          {{ unit.name }}
-        </router-link>
-        <span v-else class="unit-card-name">{{ unit.name || shortId(unit.id) }}</span>
-        <a-button
-          v-if="unit.name"
-          size="mini"
-          type="text"
-          title="复制单元名称"
-          @click="copyUnitName"
-        >
-          <template #icon><icon-copy /></template>
-        </a-button>
+        <div class="unit-card-title">
+          <router-link
+            v-if="!unit._snapshotOnly"
+            class="primary-link unit-card-name"
+            :to="{ name: 'DeployUnitDetail', params: { id: unit.id } }"
+          >
+            {{ unit.name }}
+          </router-link>
+          <span v-else class="unit-card-name">{{ unit.name || shortId(unit.id) }}</span>
+          <a-button
+            v-if="unit.name"
+            size="mini"
+            type="text"
+            title="复制单元名称"
+            @click="copyUnitName"
+          >
+            <template #icon><icon-copy /></template>
+          </a-button>
+        </div>
         <div class="unit-card-chips">
           <span v-if="unit._snapshotOnly" class="unit-chip is-muted">快照</span>
           <span v-if="receivingTraffic" class="unit-chip is-live">{{ trafficChipLabel }}</span>
@@ -36,7 +38,7 @@
             class="unit-chip is-link"
             :class="grayAdmitChipClass"
             :to="grayAdmitLink"
-            title="查看这条灰度名单"
+            title="查看这条灰度白名单"
           >
             {{ grayAdmitChipText }}
             <IconLink class="unit-chip-link-icon" :size="12" aria-hidden="true" />
@@ -75,9 +77,10 @@
           <span
             class="unit-metric-num tabular-nums"
             :class="{
-              'is-traffic-live': trafficPercent > 0,
-              'is-muted': trafficPercent === 0,
+              'is-traffic-live': trafficKnown && trafficValue > 0,
+              'is-muted': !trafficKnown || trafficValue === 0,
             }"
+            :title="trafficMetricHint"
           >
             {{ trafficMetricText }}
           </span>
@@ -197,7 +200,11 @@ const props = defineProps({
   unit: { type: Object, required: true },
   sessionType: { type: String, default: '' },
   activeSlot: { type: Boolean, default: false },
-  trafficPercent: { type: Number, default: 0 },
+  /**
+   * 主流量占比 0..100；`null` = **读不到**（网关漂移/未接入）⇒ 显示「—」，
+   * 不假装 0% 也不假装 100% ✓（口径见 `utils/unitTraffic.resolveUnitTrafficPercent`）。
+   */
+  trafficPercent: { type: Number, default: null },
   trafficMetricLabel: { type: String, default: '流量' },
   capacityRole: { type: String, default: '' },
   target: { type: Object, default: () => ({ id: '', label: '', meta: '' }) },
@@ -231,25 +238,45 @@ const kind = computed(() => {
   return 'serving'
 })
 
-const receivingTraffic = computed(() => Number(props.trafficPercent) > 0)
+// 权重读不到（`null`）⇒ 显示「—」：不假装 0%（谎称没流量）、
+// 也不假装 100%（实测「0/0 已停止」的正式槽被报成「接流 100%」✗）。
+const trafficKnown = computed(() => {
+  if (kind.value === 'pre' || kind.value === 'gray') return true
+  const w = Number(props.trafficPercent)
+  return props.trafficPercent != null && Number.isFinite(w)
+})
+
+const trafficValue = computed(() => {
+  const w = Number(props.trafficPercent)
+  return Number.isFinite(w) ? Math.min(100, Math.max(0, Math.round(w))) : 0
+})
+
+const receivingTraffic = computed(() => trafficKnown.value && trafficValue.value > 0)
 
 const trafficChipLabel = computed(() => {
-  const w = Number(props.trafficPercent)
+  const w = Number(trafficValue.value)
   if (Number.isFinite(w) && w > 0) return `接流 ${w}%`
   return '接流中'
 })
 
 const trafficMetricText = computed(() => {
   if (kind.value === 'pre' || kind.value === 'gray') return '不接流'
-  const w = Number(props.trafficPercent)
-  if (!Number.isFinite(w)) return '—'
-  return `${w}%`
+  if (!trafficKnown.value) return '—'
+  return `${trafficValue.value}%`
+})
+
+// 「—」必须能自解释（不给原因的数字等于猜 ✗）。
+const trafficMetricHint = computed(() => {
+  if (!trafficKnown.value) {
+    return '网关权重读不到（数据面漂移或网关未接入），且该槽当前没在服务，无法确认接流比例'
+  }
+  return ''
 })
 
 const roleChips = computed(() => {
   const chips = []
   if (props.unit?._ephemeral) chips.push({ key: 'eph', label: '临时灰度', className: 'is-purple' })
-  else if (kind.value === 'gray') chips.push({ key: 'gray', label: '灰度槽', className: 'is-purple' })
+  else if (kind.value === 'gray') chips.push({ key: 'gray', label: '灰度白名单验证槽', className: 'is-purple' })
   if (kind.value === 'pre') chips.push({ key: 'pre', label: '预发槽', className: 'is-purple' })
   if (props.capacityRole === 'primary') chips.push({ key: 'bg-p', label: '主版本侧', className: 'is-warn' })
   if (props.capacityRole === 'opposite') chips.push({ key: 'bg-o', label: '对侧', className: 'is-purple' })
@@ -284,7 +311,7 @@ const accessScopeHint = computed(() => {
     return '预发不接主流量。入口是独立 Host（pre. + 正式域名）。点「预发测试」经本环境网关打预发槽；「打 Pod」是集群内兜底。发版单若有预发验证轨，到环境卡底部去跑。'
   }
   if (kind.value === 'gray' && !props.grayAdmit) {
-    return '灰度不切主流量。点「灰度测试」须带白名单头；未带头时入口仍落到当前接流的正式槽。'
+    return '灰度白名单验证不切主流量。点「灰度白名单测试」须带白名单头；未带头时入口仍落到当前接流的正式槽。'
   }
   return ''
 })
@@ -339,7 +366,21 @@ async function copyUnitName() {
   gap: 8px;
 }
 
+/* 名称与复制按钮必须同排 ✓（原先两者是 .unit-card-top 的并列子元素 ✗，
+   而该容器是 column 布局 ⇒ 按钮被挤到下一行 ✗）。 */
+.unit-card-title {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.unit-card-title :deep(.arco-btn) {
+  flex: none;
+}
+
 .unit-card-name {
+  min-width: 0;
   font-size: 15px;
   font-weight: 600;
   line-height: 1.35;

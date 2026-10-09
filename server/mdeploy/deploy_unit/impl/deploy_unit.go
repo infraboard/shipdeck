@@ -16,6 +16,7 @@ import (
 	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"
 	servicedeploy "github.com/infraboard/shipdeck/server/mdeploy/service_deploy"
 	"github.com/infraboard/shipdeck/server/mdeploy/traffic"
+	"github.com/infraboard/shipdeck/server/pkg/reqcache"
 
 	"github.com/infraboard/mcube/v2/exception"
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
@@ -313,6 +314,14 @@ func (i *DeployUnitServiceImpl) PatchRuntime(ctx context.Context, in *deployunit
 	if in.DesiredReplicas != nil {
 		ins.DesiredReplicas = *in.DesiredReplicas
 	}
+	// 「平台渲染真相」回写 ✓（`SyncServiceRecordFromRender` 是唯一来源 ✓）：
+	// 部署路径把**刚应用出去**的 Service 名字/端口记进单元 ✓ ⇒ `UnitServiceEndpoint` 才能推出地址 ✓。
+	if in.WorkloadName != "" {
+		deployunit.SetWorkloadName(ins, in.WorkloadName)
+	}
+	if len(in.ServicePorts) > 0 {
+		ins.Exposure.Ports = append([]deployunit.ExposurePort(nil), in.ServicePorts...)
+	}
 	now := time.Now()
 	ins.UpdateAt = &now
 	if err := datasource.DBFromCtx(ctx).Where("id = ?", ins.Id).Save(ins).Error; err != nil {
@@ -364,7 +373,14 @@ func (i *DeployUnitServiceImpl) QueryDeployUnit(ctx context.Context, in *deployu
 	if in.PageRequest == nil {
 		in.PageRequest = deployunit.NewQueryDeployUnitRequest().PageRequest
 	}
+	// 读请求内同一「过滤条件 + 分页」只查一次 ✓（发版单详情会反复问同一个泳道/单元列表 ✗）。
+	// 返回的集合与单元在请求内共享，**调用方必须只读** ✓。
+	return reqcache.Memo(ctx, queryDeployUnitCacheKey(in), func() (*types.Set[*deployunit.DeployUnit], error) {
+		return i.queryDeployUnit(ctx, in)
+	})
+}
 
+func (i *DeployUnitServiceImpl) queryDeployUnit(ctx context.Context, in *deployunit.QueryDeployUnitRequest) (*types.Set[*deployunit.DeployUnit], error) {
 	set := types.New[*deployunit.DeployUnit]()
 	query := datasource.DBFromCtx(ctx).Model(&deployunit.DeployUnit{})
 	if ns := strings.TrimSpace(in.Namespace); ns != "" {
@@ -452,13 +468,16 @@ func (i *DeployUnitServiceImpl) DescribeDeployUnit(ctx context.Context, in *depl
 	if err := in.Validate(); err != nil {
 		return nil, exception.NewBadRequest("参数校验错误: %s", err)
 	}
-	ins, err := i.getById(ctx, in.DeployUnitId, in.Namespace)
-	if err != nil {
-		return nil, err
-	}
-	i.enrichLaneIntegrity(ctx, ins)
-	i.enrichLastReleaseAndAccess(ctx, ins)
-	return ins, nil
+	// 读请求内同一 (id, namespace) 只水合一次 ✓（发版单详情一次 36 次 ✗）。
+	return reqcache.Memo(ctx, describeDeployUnitCacheKey(in), func() (*deployunit.DeployUnit, error) {
+		ins, err := i.getById(ctx, in.DeployUnitId, in.Namespace)
+		if err != nil {
+			return nil, err
+		}
+		i.enrichLaneIntegrity(ctx, ins)
+		i.enrichLastReleaseAndAccess(ctx, ins)
+		return ins, nil
+	})
 }
 
 // enrichLaneIntegrity 同泳道单元聚合后附加 lane_integrity（不落库）。
@@ -705,12 +724,15 @@ func (i *DeployUnitServiceImpl) listLaneUnits(ctx context.Context, spec *deployu
 	if spec == nil || strings.TrimSpace(spec.LaneId) == "" {
 		return nil, nil
 	}
-	var items []*deployunit.DeployUnit
-	err := datasource.DBFromCtx(ctx).Model(&deployunit.DeployUnit{}).
-		Where("namespace = ? AND service_id = ? AND environment_id = ? AND lane_id = ?",
-			spec.Namespace, spec.ServiceId, spec.EnvironmentId, spec.LaneId).
-		Find(&items).Error
-	return items, err
+	// 读请求内同一泳道只查一次 ✓（发版单详情 lane 维度实测 130 次 / 去重后仅个位数 ✗）。
+	return reqcache.Memo(ctx, laneUnitsCacheKey(spec), func() ([]*deployunit.DeployUnit, error) {
+		var items []*deployunit.DeployUnit
+		err := datasource.DBFromCtx(ctx).Model(&deployunit.DeployUnit{}).
+			Where("namespace = ? AND service_id = ? AND environment_id = ? AND lane_id = ?",
+				spec.Namespace, spec.ServiceId, spec.EnvironmentId, spec.LaneId).
+			Find(&items).Error
+		return items, err
+	})
 }
 
 func (i *DeployUnitServiceImpl) assertLaneSlotAvailable(ctx context.Context, spec *deployunit.CreateDeployUnitSpec) error {
@@ -1029,29 +1051,43 @@ func accessForUnit(ctx context.Context, ins *deployunit.DeployUnit, cache *acces
 	}
 	serving := deployunit.LooksLikeServing(ins.Exposure, ins.TrafficBinding)
 	url, gwID := resolveGatewayCached(ctx, ins, cache)
-	acc := deployunit.ComposeAccess(ins.Exposure, url, serving)
+	// **展示入口**与**可达性判据入口**必须分开取 ✓（见 `deployunit.ComposeEntry` 的说明 ✓）：
+	// 展示串会把 host 换成 Exposure Host（业务 Host ✓，为了按 Host 路由），
+	// 而"平台与浏览器到不到得了"只能由**地址来源**回答 ✓（见下方 `entryJudgeURL` ✓）。
+	// 灰度槽的入口 = **共享入口 + 灰度头** ✓ ⇒ 不改写 host ✓（改写会指向没有路由的 `pre.` 域名 ✗）。
+	acc, entryJudgeURL := deployunit.ComposeEntry(ins.Exposure, url, serving, !deployunit.IsGrayUnit(ins))
 	acc.GatewayFacilityID = gwID
 	probe := deployunit.ResolveProbePath(deployunit.UnitExplicitProbePath(ins), serviceHealthCached(ctx, ins.ServiceId, cache))
-	deployunit.AttachProbe(&acc, probe)
+	// ⚠️ 探测地址与连通测试地址都取 `origin = entryJudgeURL`（**地址来源** ✓），
+	// 不取上面改写后的展示串 ✗（展示 host 是业务 `Host` ✓，不是"连到哪" ✓，见 A52 ✓）。
+	// 传进来的 `acc.Host` 仍是业务 Host ✓ ⇒ `Host` 头照带 ✓、根路由回落判据照成立 ✓，两件事不混 ✓。
+	deployunit.AttachProbe(&acc, probe, entryJudgeURL)
 	route := deployunit.PublishedRouteURI(ins.Exposure, acc.URL)
-	if target, _ := deployunit.SelectGatewayCheck(acc.URL, route, acc.ProbePath); target != "" {
-		acc.GatewayCheckURL = deployunit.CallableGatewayURL(target)
-	}
-	// **灰度槽不改写显示 host** ✓（真实缺陷修复）：
+	// 选探测路径必须**和真正发请求时一样知道 Host** ✓：根路由 `/*` 且不带 Host 时，
+	// 平台约定的裸 `/version` 会和别的服务的路由撞车 ✗ 并回 200（假绿 ✗，见 A49 ✓）。
+	// 派生入口收口在**纯函数** `ComposeCheckURL` ✓（唯一入口 ✓：`gateway_check` 不再自己算一遍 ✗）。
+	acc.GatewayCheckURL = deployunit.ComposeCheckURL(entryJudgeURL, route, acc.ProbePath, deployunit.GatewayCheckHost(ins, &acc))
+	// **灰度槽不改写显示 host** ✓ 已收口在 `deployunit.ComposeEntry` 里 ✓（`rewriteHost=!IsGrayUnit`）：
 	// 灰度入口就是**共享入口**（网关正式入口 + 服务路径），靠**灰度头**命中灰度路由 ✓，
 	// 不靠该槽自己的域名。而灰度槽的 hosts 常是从预发槽克隆来的 ✗
 	//（实测 7 个里 6 个带 `pre.` 域名 ✗）⇒ 若改写，界面会把 `http://pre.xxx.local:19080/payments`
 	// 显示成"灰度入口" ✗ —— 那个域名**没有对应路由** ✗，会把人指向错误的测试地址 ✗。
-	if !deployunit.IsGrayUnit(ins) {
-		if host := strings.TrimSpace(acc.Host); host != "" && strings.TrimSpace(acc.URL) != "" {
-			acc.URL = deployunit.RewriteAccessURLHost(acc.URL, host)
-		}
-	}
 	if deployunit.IsPreReleaseUnit(ins) {
 		if ins.TrafficBinding == nil || strings.TrimSpace(ins.TrafficBinding.BackendRef) == "" {
 			acc.CheckBlocked = "预发还没有上游节点，需要把预发 Service 暴露给集群外网关（通常是 NodePort）"
 		}
 	}
+	// 对外入口必须与该环境的网关归属一致 ✓（§10.0 ✓）：被接入环境**不许**把环境内地址
+	// 当成用户入口 ✗（真实症状：地址能点、点了没反应 ✗，见 A43 ✓）。
+	// 标记与判据都收口在 `gateway.EntryProblemForEnv` ✓（一处实现 ✓），这里只负责取值 ✓。
+	//
+	// ⚠️ **判的对象是 `entryJudgeURL`（地址来源 ✓），不是上面改写后的展示串** ✗（真实踩到 ✓）：
+	// 展示串改成业务 Host 之后，`demo-worker-prod.local`（**两段** ⇒ 长得像 `<svc>.<ns>` ✓）
+	// 会被误判成"环境内 DNS" ✗，而 `pre.demo-worker-prod.local`（**三段** ✓）同样打不开却**漏判** ✗
+	// ⇒ 同一个网关、同一套数据面，一张页面上三张卡口径不一 ✗。
+	// 判据必须与被判对象**同源** ✓：可达性由网关数据面地址决定 ✓，业务 Host 只决定"发什么 Host" ✓。
+	// 读路径拿不到"声明的暴露方式" ⇒ 只走地址判据 ✓（`.svc` 这类**可证明**的形态 ✓）。
+	acc.EntryUnreachable = gateway.EntryProblemForEnv(ctx, ins.EnvironmentId, entryJudgeURL, false)
 	return &acc
 }
 
@@ -1073,12 +1109,19 @@ func serviceHealthCached(ctx context.Context, serviceID string, cache *accessLoo
 }
 
 func serviceHealthCheck(ctx context.Context, serviceID string) string {
-	var row application.AppService
-	err := datasource.DBFromCtx(ctx).Select("health_check").Where("id = ?", serviceID).Take(&row).Error
-	if err != nil {
+	serviceID = strings.TrimSpace(serviceID)
+	if serviceID == "" {
 		return ""
 	}
-	return strings.TrimSpace(row.HealthCheck)
+	// 读请求内同一服务只查一次 ✓（发版单详情实测 103 次 / 去重后仅 7 个服务 ✗）。
+	hc, _ := reqcache.Memo(ctx, serviceHealthCacheKey(serviceID), func() (string, error) {
+		var row application.AppService
+		if err := datasource.DBFromCtx(ctx).Select("health_check").Where("id = ?", serviceID).Take(&row).Error; err != nil {
+			return "", nil
+		}
+		return strings.TrimSpace(row.HealthCheck), nil
+	})
+	return hc
 }
 
 func resolveGatewayCached(ctx context.Context, ins *deployunit.DeployUnit, cache *accessLookup) (string, string) {

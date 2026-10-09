@@ -137,6 +137,8 @@ func TestBuildHTTPCallTaskCarriesClusterRouting(t *testing.T) {
 		URL:     "http://apisix.shipdeck-gateway.svc:9180/apisix/admin/routes/r1",
 		Headers: map[string]string{"X-API-KEY": "k-1"},
 		Body:    `{"uri":"/x"}`,
+		// 网关按 Host 染色 ⇒ 覆写必须随任务下发 ✓（丢了会静默测错泳道 ✗）。
+		Host: "pre.demo-payment-prod-slot-b.local",
 	})
 
 	if ts.Name != HTTPCallTaskName {
@@ -154,12 +156,16 @@ func TestBuildHTTPCallTaskCarriesClusterRouting(t *testing.T) {
 		Method  string            `json:"method"`
 		Headers map[string]string `json:"headers"`
 		Body    string            `json:"body"`
+		Host    string            `json:"host"`
 	}
 	if err := json.Unmarshal([]byte(ts.InputParams[httpCallRequestKey]), &in); err != nil {
 		t.Fatalf("入参应为 JSON：%v（%q）", err, ts.InputParams[httpCallRequestKey])
 	}
 	if in.URL != "http://apisix.shipdeck-gateway.svc:9180/apisix/admin/routes/r1" || in.Method != "PUT" || in.Headers["X-API-KEY"] != "k-1" || in.Body != `{"uri":"/x"}` {
 		t.Fatalf("入参内容不符：%+v", in)
+	}
+	if in.Host != "pre.demo-payment-prod-slot-b.local" {
+		t.Fatalf("Host 覆写必须随任务下发（否则会静默测错泳道 ✗），got %q", in.Host)
 	}
 	if err := ts.TaskSpec.Validate(); err != nil {
 		t.Fatalf("HTTP 调用任务应通过校验：%v", err)

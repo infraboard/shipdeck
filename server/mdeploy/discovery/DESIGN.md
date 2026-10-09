@@ -163,7 +163,7 @@ type SessionProgress struct {
 | 槽位 / 场景 | `MDEPLOY_RELEASE_TAG` |
 |-------------|------------------------|
 | stable / 主槽接流 | `""` 或 `stable`（catalog 可配置默认） |
-| canary slot_b / gray 临时槽 | `session.release_tag` |
+| canary 验证槽 / slot_rollout 候选槽 / gray 临时槽 | `session.release_tag` |
 | 办结 / cancel 后 | 灰度实例缩容或 tag 清空（deploy 时不再注入 tag） |
 
 ### 4.2 部署注入 env（所有 provider 共有）

@@ -40,6 +40,14 @@ func (i *ReleaseSessionServiceImpl) actionSyncLive(ctx context.Context, sess *re
 		} else {
 			notes = append(notes, "蓝绿运行态与权重")
 		}
+	case releasesession.SESSION_SLOT_ROLLOUT:
+		// 灰度（A/B 双槽）：同步两侧单元实例 Ready，权重由放量动作驱动、不在这里纠偏。
+		if errs := i.syncLaneUnitInstances(ctx, sess, operator); len(errs) > 0 {
+			i.log.Warn().Strs("errs", errs).Str("session_id", sess.Id).Msg("sync_live slot_rollout partial failure")
+			notes = append(notes, "灰度白名单验证槽运行态部分失败："+strings.Join(errs, "; "))
+		} else {
+			notes = append(notes, "灰度白名单验证单元运行态")
+		}
 	default:
 		if unitID := strings.TrimSpace(sess.DeployUnitId); unitID != "" {
 			if _, err := serviceinstance.GetService().SyncServiceInstances(ctx, &serviceinstance.SyncServiceInstancesRequest{

@@ -30,6 +30,7 @@ const (
 	CodeAgentOccupancyReject      = "AGENT_OCCUPANCY_REJECT"
 	CodeAgentDraining             = "AGENT_DRAINING"
 	CodeConfirmTimeout            = "CONFIRM_TIMEOUT"
+	CodeTaskExecTimeout           = "TASK_EXEC_TIMEOUT"
 	CodeAgentOfflineActive        = "AGENT_OFFLINE_ACTIVE"
 	CodeAgentExecLost             = "AGENT_EXEC_LOST"
 	CodeAgentDeleted              = "AGENT_DELETED"

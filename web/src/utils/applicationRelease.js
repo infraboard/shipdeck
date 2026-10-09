@@ -181,7 +181,9 @@ export function applicationReleaseChangeKindLabel(kind) {
   return labelOf(APPLICATION_RELEASE_CHANGE_KIND_OPTIONS, kind, kind || '-')
 }
 
-const phaseLabelUntilCatalog = { pre: '预发', gray: '灰度', formal: '正式' }
+// 阶段中文名以后端 catalog（release_phases）为唯一来源，这里只是**加载前**的兜底；
+// 「gray」是发布**阶段**的灰度白名单验证，与正式方式 slot_rollout（灰度滚动）不是一回事。
+const phaseLabelUntilCatalog = { pre: '预发', gray: '灰度白名单验证', formal: '正式' }
 
 export function applicationReleasePhaseLabel(phase) {
   const hit = APPLICATION_RELEASE_PHASE_OPTIONS.find((item) => item.value === phase)
@@ -280,6 +282,38 @@ export function applicationReleaseOpenBlockReason(row) {
   const label = applicationReleaseCdBlockerLabel(first.code)
   const hint = applicationReleaseCdBlockerHint(first.code)
   return hint ? `${label}：${hint}` : label
+}
+
+/**
+ * 就绪（cd-readiness）的**按需范围**：只取本单「成员服务 × 阶段环境」。
+ *
+ * 后端 cd-readiness 默认按整个应用的「服务 × 环境」全量核算 ✗
+ * （实测 3.2s / 3.2k 条 SQL；发版单页却只用本单涉及的那几格 ✓）
+ * ⇒ 把范围当查询条件下发，后端按需加载 ✓，响应体也随之变小 ✓。
+ *
+ * 兜底：本单没记成员/阶段时返回空串，后端按「全量」处理（保持旧行为，不会算少）。
+ */
+export function applicationReleaseCdScope(rel) {
+  const svcIds = new Set()
+  const envIds = new Set()
+  const add = (set) => (v) => {
+    const id = String(v ?? '').trim()
+    if (id) set.add(id)
+  }
+  const addSvc = add(svcIds)
+  const addEnv = add(envIds)
+  for (const m of rel?.members || []) addSvc(m?.service_id)
+  for (const st of rel?.stages || []) {
+    addEnv(st?.environment_id)
+    for (const b of st?.bindings || []) addSvc(b?.service_id)
+    for (const ph of st?.phases || []) {
+      for (const m of ph?.members || []) addSvc(m?.service_id)
+    }
+  }
+  return {
+    service_ids: Array.from(svcIds).join(','),
+    environment_ids: Array.from(envIds).join(','),
+  }
 }
 
 /** 单元「回上一版」落地发版单补救区（?focus=remediation）。 */

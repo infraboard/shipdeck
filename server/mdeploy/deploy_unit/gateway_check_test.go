@@ -1,6 +1,8 @@
 package deployunit
 
 import (
+	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,9 +15,15 @@ func TestSelectGatewayCheckDoesNotCrossRoutes(t *testing.T) {
 	if got != "http://127.0.0.1:9080/routes" || via {
 		t.Fatalf("exact route must not use another path, url=%s via=%v", got, via)
 	}
+	// 根路由且**不带 Host**：裸 `/version` 会和别的服务撞车（假绿 ✗）⇒ 改打访问地址本身 ✓。
 	got, via = SelectGatewayCheck("http://127.0.0.1:9080/", "/*", "/healthz")
+	if got != "http://127.0.0.1:9080/" || !via {
+		t.Fatalf("catch-all without host should probe the site root, url=%s via=%v", got, via)
+	}
+	// 根路由 + **带 Host**：路由已被域名隔离 ✓，仍用平台约定路径 ✓。
+	got, via = SelectGatewayCheckWithHost("http://127.0.0.1:9080/", "/*", "/healthz", "demo-shop-web-prod.local")
 	if got != "http://127.0.0.1:9080/version" || !via {
-		t.Fatalf("catch-all should use /version, url=%s via=%v", got, via)
+		t.Fatalf("catch-all with host keeps /version, url=%s via=%v", got, via)
 	}
 	got, via = SelectGatewayCheck("http://127.0.0.1:9080/payments", "/payments*", "/healthz")
 	if got != "http://127.0.0.1:9080/payments/version" || !via {
@@ -72,9 +80,83 @@ func TestPublishedRouteURI(t *testing.T) {
 	if got := PublishedRouteURI(ExposureSpec{PathPrefix: "/"}, "http://gw/"); got != "/*" {
 		t.Fatalf("slash prefix should be catch-all, got %s", got)
 	}
+	// `/` 前缀就是根路由 ✓；不带 Host 时打站点根 ✓（裸 `/version` 会和别的服务撞车 ✗，见 A49 ✓）。
 	got, via := SelectGatewayCheck("http://127.0.0.1:9080/", PublishedRouteURI(ExposureSpec{PathPrefix: "/"}, "http://127.0.0.1:9080/"), "/healthz")
-	if got != "http://127.0.0.1:9080/version" || !via {
+	if got != "http://127.0.0.1:9080/" || !via {
 		t.Fatalf("slash prefix check url=%s via=%v", got, via)
+	}
+}
+
+// 集群内网关必须用**调用方给的传输** ✓（经集群 agent ✓）：真实踩到 —— 网关进集群后
+// 数据面地址是 `apisix.shipdeck-gateway.svc` ✗，平台本机解析不了 ⇒ 整块报"网关入口不可达" ✗（A43 ✓）。
+func TestExecuteGatewayCheckUsesGivenClient(t *testing.T) {
+	rt := &stubRoundTripper{}
+	got := ExecuteGatewayCheckCall(t.Context(), GatewayCheckCall{
+		URL:    "http://apisix.shipdeck-gateway.svc:9080/payments/version",
+		Host:   "pre.demo-payment-prod-slot-b.local",
+		Client: &http.Client{Transport: rt},
+	})
+	if !rt.used {
+		t.Fatal("必须用调用方给的传输（集群内网关 ⇒ 经集群 agent）")
+	}
+	if got.OK || got.StatusCode != 0 {
+		t.Fatalf("传输层被桩接管却拿到响应：%+v", got)
+	}
+	if !strings.Contains(got.Message, "网关入口不可达") {
+		t.Fatalf("传输失败仍应是「网关入口不可达」：%q", got.Message)
+	}
+}
+
+type stubRoundTripper struct{ used bool }
+
+func (s *stubRoundTripper) RoundTrip(*http.Request) (*http.Response, error) {
+	s.used = true
+	return nil, errors.New(`dial tcp: lookup apisix.shipdeck-gateway.svc: no such host`)
+}
+
+func TestGatewayCheckHostSkipsGrayClonedHost(t *testing.T) {
+	acc := &AccessView{URL: "http://apisix.shipdeck-gateway.svc:9080/payments", Host: "pre.demo-payment-prod-slot-b.local"}
+	gray := &DeployUnit{CreateDeployUnitSpec: CreateDeployUnitSpec{ReleaseShape: SHAPE_GRAY, SlotRole: SLOT_GRAY}}
+	if got := GatewayCheckHost(gray, acc); got != "" {
+		t.Fatalf("灰度槽不该带克隆来的 pre. 域名（会打到预发验证路由 ✗），got %q", got)
+	}
+	// 其余槽照旧带本槽域名 ✓（它们的路由就是按 Host 建的 ✓）。
+	if got := GatewayCheckHost(&DeployUnit{CreateDeployUnitSpec: CreateDeployUnitSpec{ReleaseShape: SHAPE_PRE_RELEASE}}, acc); got != "pre.demo-payment-prod-slot-b.local" {
+		t.Fatalf("预发槽应带本槽域名，got %q", got)
+	}
+	if got := GatewayCheckHost(&DeployUnit{}, acc); got != "pre.demo-payment-prod-slot-b.local" {
+		t.Fatalf("正式槽应带本槽域名，got %q", got)
+	}
+	if got := GatewayCheckHost(nil, nil); got != "" {
+		t.Fatalf("空入参应为空，got %q", got)
+	}
+}
+
+// 灰度槽的 host **不都是**克隆来的 ✓：`demo-shop-web-prod-gray` 的域名就是它自己的，
+// 而它在网关上的灰度路由本来就按这个 Host 建 ⇒ 不带 Host 就打不到它 ✗，
+// 反而命中别的服务的 `/version` 并回 200 ✗（假绿 ✗，见 A49 ✓）。
+func TestGatewayCheckHostKeepsGrayOwnHost(t *testing.T) {
+	acc := &AccessView{URL: "http://apisix.shipdeck-gateway.svc:9080/", Host: "demo-shop-web-prod.local"}
+	gray := &DeployUnit{CreateDeployUnitSpec: CreateDeployUnitSpec{ReleaseShape: SHAPE_GRAY, SlotRole: SLOT_GRAY}}
+	if got := GatewayCheckHost(gray, acc); got != "demo-shop-web-prod.local" {
+		t.Fatalf("灰度槽自己的域名要带上（否则打不到它的路由 ✗），got %q", got)
+	}
+}
+
+// 网关自己回的「没命中路由」不是"服务返回 404" ✗：报文必须说清楚 ✓。
+func TestAnnotateGatewayCheckExplainsRouteMiss(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error_msg":"404 Route Not Found"}`))
+	}))
+	defer srv.Close()
+	out := ExecuteGatewayCheck(context.Background(), srv.URL+"/", "", true)
+	if out.OK {
+		t.Fatal("404 不该算通")
+	}
+	if !strings.Contains(out.Message, "没有命中任何路由") {
+		t.Fatalf("应说明是网关没命中路由，got %q", out.Message)
 	}
 }
 
@@ -199,5 +281,61 @@ func TestAnnotateGatewayCheckPre(t *testing.T) {
 	AnnotateGatewayCheck(pre, &out)
 	if !strings.Contains(out.Message, "预发独立入口") {
 		t.Fatalf("message=%s", out.Message)
+	}
+}
+
+// 灰度槽打主路由 502 时，报文必须**指向正式槽** ✓、并给出"验证自己"的正确方式 ✓
+// （真实误判：灰度单元被误报成"自己不可达" ✗，其实是正式槽没部署 ✓）。
+func TestAnnotateGatewayCheckGray(t *testing.T) {
+	gray := NewDeployUnit(*NewCreateDeployUnitSpec())
+	gray.ReleaseShape = SHAPE_GRAY
+	out := GatewayCheckResult{StatusCode: 502, Message: "网关没有从该服务节点拿到正常响应"}
+	AnnotateGatewayCheck(gray, &out)
+	if !strings.Contains(out.Message, "正式槽") || !strings.Contains(out.Message, "灰度单元") {
+		t.Fatalf("message=%s", out.Message)
+	}
+	if !strings.Contains(out.Note, "带准入头") {
+		t.Fatalf("note=%s", out.Note)
+	}
+	// 成功时不得改动任何文案 ✓（只有失败+5xx 才注解 ✓）。
+	ok := GatewayCheckResult{StatusCode: 200, Message: "经网关访问本服务路由成功"}
+	AnnotateGatewayCheck(gray, &ok)
+	if ok.Message != "经网关访问本服务路由成功" || ok.Note != "" {
+		t.Fatalf("msg=%s note=%s", ok.Message, ok.Note)
+	}
+}
+
+// 2026-10-08 现场 ✓：网关搬进集群后记录收敛成 Service DNS ⇒ 正式槽**没建 Service** 时是
+// **503（解析不到）** ✗，而"上游在但实例全挂"才是 **502** ✓ —— 两种必须分开说 ✓，
+// 否则用户会把"槽还没部署"读成"网关/灰度坏了" ✗。
+func TestAnnotateGatewayCheckDistinguishes503And502(t *testing.T) {
+	gray := NewDeployUnit(*NewCreateDeployUnitSpec())
+	gray.ReleaseShape = SHAPE_GRAY
+
+	unavailable := GatewayCheckResult{StatusCode: 503}
+	AnnotateGatewayCheck(gray, &unavailable)
+	if !strings.Contains(unavailable.Message, "解析不到") || !strings.Contains(unavailable.Message, "Service") {
+		t.Fatalf("503 必须说清是解析不到上游，message=%s", unavailable.Message)
+	}
+	if !strings.Contains(unavailable.Message, "灰度单元") {
+		t.Fatalf("仍须声明与灰度自身无关，message=%s", unavailable.Message)
+	}
+
+	bad := GatewayCheckResult{StatusCode: 502}
+	AnnotateGatewayCheck(gray, &bad)
+	if strings.Contains(bad.Message, "解析不到") {
+		t.Fatalf("502 不得复用 503 的措辞，message=%s", bad.Message)
+	}
+	if !strings.Contains(bad.Message, "没有活实例") {
+		t.Fatalf("502 应指向连不上/没有活实例，message=%s", bad.Message)
+	}
+
+	// 正式槽自己 5xx ✓ 也要注解（以前只在灰度/预发分支处理 ✗ ⇒ 用户只看到裸报文 ✗）。
+	stable := NewDeployUnit(*NewCreateDeployUnitSpec())
+	stable.ReleaseShape = SHAPE_SINGLE
+	serving := GatewayCheckResult{StatusCode: 503, Message: "网关没有从该服务节点拿到正常响应"}
+	AnnotateGatewayCheck(stable, &serving)
+	if !strings.Contains(serving.Message, "正式入口的上游") {
+		t.Fatalf("稳定槽 5xx 必须给出人话结论，message=%s", serving.Message)
 	}
 }

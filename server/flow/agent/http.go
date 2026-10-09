@@ -31,7 +31,7 @@ func HTTPStatusOf(code string) int {
 		CodeDispatchNoSession, CodeDispatchNSMismatch,
 		CodeScheduleOccupancyFull, CodeScheduleNoCandidate, CodeScheduleWaitTimeout,
 		CodeEnvPaused, CodeAgentOccupancyReject, CodeAgentDraining,
-		CodeConfirmTimeout, CodeAgentOfflineActive, CodeAgentExecLost,
+		CodeConfirmTimeout, CodeTaskExecTimeout, CodeAgentOfflineActive, CodeAgentExecLost,
 		CodeAgentDeleted, CodeAgentStaleResult,
 		CodeCancelRequested, CodeCancelForce, CodeCancelGraceExpired:
 		return http.StatusConflict

@@ -133,7 +133,7 @@
                           </div>
                         </div>
                         <div class="detail-field">
-                          <div class="detail-field-label">灰度名单</div>
+                          <div class="detail-field-label">灰度白名单</div>
                           <div class="detail-field-value">
                             <router-link
                               class="primary-link"
@@ -143,7 +143,7 @@
                                 query: { ...route.query, tab: 'admit' },
                               }"
                             >
-                              打开灰度名单
+                              打开灰度白名单
                             </router-link>
                           </div>
                         </div>
@@ -214,7 +214,7 @@
                 </div>
               </a-tab-pane>
 
-              <a-tab-pane key="admit" title="灰度名单">
+              <a-tab-pane key="admit" title="灰度白名单">
                 <GatewayAdmitPanel v-if="activeTab === 'admit'" :gateway-id="String(route.params.id || '')" />
               </a-tab-pane>
 

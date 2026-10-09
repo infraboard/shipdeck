@@ -245,9 +245,20 @@ func (i *ArtifactServiceImpl) DescribeArtifact(ctx context.Context, in *artifact
 	if err := in.Validate(); err != nil {
 		return nil, exception.NewBadRequest("%s", err)
 	}
+	id := strings.TrimSpace(in.ArtifactId)
+	ns := strings.TrimSpace(in.Namespace)
+	// 仅「无 namespace 过滤」的读走请求级缓存 ✓（避免不同 ns 过滤互相污染 ✗）。
+	// 就绪核算会在同一制品上重复问（EvaluateQuality 顶部 + ListArtifactEvidence 内部 ✗），
+	// 同一读请求内只查一次 ✓。写路径不打开缓存 ⇒ 语义不变 ✓。
+	cache := artifact.QualityReadCacheFromCtx(ctx)
+	if cache != nil && ns == "" {
+		if art, ok := cache.Artifact(id); ok {
+			return art, nil
+		}
+	}
 	ins := &artifact.AppArtifact{}
-	query := datasource.DBFromCtx(ctx).Where("id = ?", strings.TrimSpace(in.ArtifactId))
-	if ns := strings.TrimSpace(in.Namespace); ns != "" {
+	query := datasource.DBFromCtx(ctx).Where("id = ?", id)
+	if ns != "" {
 		query = query.Where("namespace = ?", ns)
 	}
 	if err := query.First(ins).Error; err != nil {
@@ -255,6 +266,9 @@ func (i *ArtifactServiceImpl) DescribeArtifact(ctx context.Context, in *artifact
 			return nil, exception.NewNotFound("artifact %s not found", in.ArtifactId)
 		}
 		return nil, err
+	}
+	if cache != nil && ns == "" {
+		cache.PutArtifact(id, ins)
 	}
 	return ins, nil
 }

@@ -33,6 +33,12 @@
             </p>
           </div>
           <div class="detail-hero-actions">
+            <!-- 手动刷新：轮询是 5s 一跳，用户想立刻看结果（刚踢除/排空/重连后）时要有这个入口。
+                 用独立的 refreshing 而不是页面级 loading —— 后者会把整页切成骨架屏。 -->
+            <a-button :loading="refreshing" @click="handleRefresh">
+              <template #icon><icon-refresh /></template>
+              刷新
+            </a-button>
             <span class="hero-action-with-tip">
               <PermAction code="flow.agent:manage">
                 <template #default="{ disabled }">
@@ -410,7 +416,7 @@
 import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Message, Modal } from '@arco-design/web-vue'
-import { IconLeft, IconEdit } from '@arco-design/web-vue/es/icon'
+import { IconLeft, IconEdit, IconRefresh } from '@arco-design/web-vue/es/icon'
 import API from '@/api'
 import PermAction from '@/components/PermAction.vue'
 import HelpTip from '@/components/HelpTip.vue'
@@ -436,6 +442,7 @@ const kicking = ref(false)
 const draining = ref(false)
 const repairing = ref(false)
 const removing = ref(false)
+const refreshing = ref(false)
 const eventsPanelRef = ref(null)
 const metricsLoading = ref(false)
 const metricHistory = ref([])
@@ -530,7 +537,7 @@ const reloadMetrics = async () => {
   await loadMetrics()
 }
 
-const loadDetail = async ({ quiet = false } = {}) => {
+const loadDetail = async ({ quiet = false, keepOnError = false } = {}) => {
   try {
     if (!quiet) loading.value = true
     detail.value = await API.flow.AgentDetail(route.params.id)
@@ -538,14 +545,35 @@ const loadDetail = async ({ quiet = false } = {}) => {
     if (!quiet || activeTab.value === 'metrics') {
       await loadMetrics()
     }
-  } catch {
+  } catch (err) {
     if (!quiet) {
-      detail.value = null
-      runtime.value = null
-      metricHistory.value = []
+      // 已经有数据时（手动刷新 / 一次抖动）**不能**把页面清空成"Agent 不存在或已删除" ✗
+      // —— 那会把"刷新失败"误报成"被删了"，比不刷新更糟。只有一开始就取不到才按不存在处理。
+      if (keepOnError && detail.value) {
+        Message.error(err?.message || '刷新失败')
+      } else {
+        detail.value = null
+        runtime.value = null
+        metricHistory.value = []
+      }
     }
   } finally {
     if (!quiet) loading.value = false
+  }
+}
+
+/** 手动刷新：详情 + 运行快照；在「事件记录」Tab 时把事件列表一起刷。
+ * 指标不必在这里再拉一次 —— `loadDetail()`（非 quiet）本来就会刷指标，重复调用只是白跑一趟。 */
+const handleRefresh = async () => {
+  if (refreshing.value) return
+  refreshing.value = true
+  try {
+    await loadDetail({ keepOnError: true })
+    if (activeTab.value === 'events') {
+      eventsPanelRef.value?.reload?.()
+    }
+  } finally {
+    refreshing.value = false
   }
 }
 

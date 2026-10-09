@@ -245,6 +245,19 @@ func (h *ApplicationReleaseRestfulApiHandler) Init() error {
 		Writes(apprelease.ApplicationRelease{}).
 		Returns(200, "OK", apprelease.ApplicationRelease{}))
 
+	ws.Route(ws.GET("/{id}/stages/{stage_key}/tracks").To(h.ReadStageTracks).
+		Doc("读某阶段验证轨（默认折叠为每主体最新一条；include_history=true 取完整运行记录）").
+		Notes("详情首屏只下发焦点阶段的验证轨，且每条轨只留「每个主体最新一条未作废运行」（办结判据同源）。切焦点与「历次运行」回看都走这里按需取。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("id", "发版单 Id")).
+		Param(restful.PathParameter("stage_key", "阶段键")).
+		Param(restful.QueryParameter("include_history", "true 时返回完整追加记录（含作废轮次）").DataType("boolean")).
+		Writes(apprelease.StageTracksView{}).
+		Returns(200, "OK", apprelease.StageTracksView{}))
+
 	ws.Route(ws.PUT("/{id}/stages/{stage_key}/tracks").To(h.SetTracks).
 		Doc("配置阶段验证轨（整表替换）").
 		Metadata(restfulspec.KeyOpenAPITags, tags).

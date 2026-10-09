@@ -125,8 +125,9 @@ Pipeline 步骤: release_session.open
 |------|---------------------------|----------------------|
 | `direct` | 单次或多次 `deploy.roll`（含分批），可选确认后办结 | `single` |
 | `blue_green` | 对侧 +N → 观察 →（异常：对侧 -N）/（正常：主版本 -N）循环至主版本 0 | `blue_green` lane（双集群 + 共用 LB） |
-| `canary` | slot_b 升版 → **promote_weight** 渐进 → slot_a 升版 → 缩 slot_b | `multi_slot` lane（slot_a + slot_b） |
-| `gray` | 持久灰度槽 + 白名单验证（不切主流量）→ 同一会话进入正式方式再切流 | 灰度槽由发版单初始化，会话不临时建、办结不删 |
+| `canary` | `canary` 验证槽升版 → **promote_weight** 渐进 → `stable` 主版本池升版 → 缩 `canary` | `multi_slot` lane（`stable` + `canary`） |
+| `slot_rollout` | 另一对等槽升版（整版）→ **promote_weight** 0%→100% → 旧槽缩 0 | `multi_slot` lane（`slot_a` + `slot_b`，对等可交替） |
+| `gray` | 临时灰度验证槽 + 白名单（不切主流量）→ 同一会话进入正式方式再切流 | 发布**阶段**的灰度白名单验证载体，临时、可能回收 |
 | `sequential` | VM 逐台：`deploy.roll` + 多次 `deploy.continue_batch` → complete | `single` / VM |
 
 **禁止**
@@ -189,36 +190,45 @@ Pipeline 步骤: release_session.open
 | **预发** | 会话阶段 `pre` + 单元 `pre_release` | 全量副本、不接**主流量**。南北向独立 Host；东西向本阶段 chain_tag。不是主轴 `type=pre` 环境，也不是 Program 工作台 | 预发 |
 | **全链路工作台** | `ReleaseProgram` | 正式阶段多服务并进、入口白名单、再切全量 | 全链路 |
 | **全链路染色** | `release_tag` / 预发 `chain_tag_pre` | 注册 metadata + 透传 + 按标选实例 | 染色 |
-| **灰度阶段** | 会话 `release_phase=gray` | 持久灰度槽 + 网关白名单。已生效且槽可达才进入。完成灰度后只删规则、不删槽。不切主流量。`session_type` 仍是正式方式，进入正式后才写 | 灰度 |
-| **金丝雀放量** | `ReleaseSession(canary)` + `promote_weight` | slot_a stable + slot_b canary；权重渐进，收尾升 stable、缩 canary | 金丝雀发布 |
+| **灰度白名单验证（阶段）** | 会话 `release_phase=gray` + 单元 `release_shape=gray` | 临时验证槽 + 网关白名单。已生效且槽可达才进入。完成灰度后只删规则；验证槽临时、**可能回收**。不切主流量。`session_type` 仍是正式方式，开会话时就按正式槽档案写入 | 灰度白名单验证 |
+| **金丝雀放量** | `ReleaseSession(canary)` + `promote_weight` | 两槽**不对等**：`stable`（主版本池）+ `canary`（验证槽）；权重渐进，收尾升 stable、缩 canary | 金丝雀发布 |
+| **灰度滚动** | `ReleaseSession(slot_rollout)` + `promote_weight` | 两槽**对等、可交替**：`slot_a`/`slot_b`；另一槽先起完整新版本，权重 0%→100%，旧槽缩到 0。**最终发布状态** | 灰度滚动 |
 | **蓝绿分批** | `ReleaseSession(blue_green)` + 分批扩缩 + **Ready 驱动自动权重** | 人控每批 N；平台按就绪副本写网关；禁扩旧侧 | 蓝绿分批 |
 | **暗启动** | 会话内仅完成 expand，未 `switch_traffic` | 已扩容未接主流量 | 扩容验证 |
 | **泳道** | `lane_id` | 同一服务+环境下，多 DeployUnit 的逻辑分组 | 发布泳道 |
-| **槽位** | `slot_role` | 泳道内逻辑角色（蓝/绿/ABC…），lane 内唯一 | 槽位 |
+| **槽位** | `slot_role` | 泳道内**逻辑角色**，lane 内唯一。语义化：`stable`/`canary`（金丝雀，不对等）、`slot_a`/`slot_b`（灰度滚动，对等）、`blue`/`green`（蓝绿）、`pre_release`/`gray`（阶段验证） | 槽位 |
 | **发布会话** | `ReleaseSession` | 人工介入工作区；**发布会话动作**可多次；办结后 Pipeline 继续 | 发布会话 |
 | **发布会话动作** | `SESSION_ACTION` | 会话内用户触发的单步操作（扩缩批、逐台、切流、调权…） | 发布动作 |
 | **部署记录** | `ServiceDeploy` | 发布会话动作或直发时，**一次单批原子**部署审计 | 部署记录 |
 | **载体拓扑** | `platform` + `kind` | 基础设施如何承载（K8s Deployment、VM 双组…） | 运行形态 |
 | **发布档案** | `capacity_class` + `release_shape` + `slot_role` | 该单元在发布体系中的角色 | 发布类型 |
 
-**口语「灰度发布」映射规则：**
+**口语「灰度发布」映射规则（按三条正交轴判断）：**
 
-- **灰度阶段**（发版策略打开，不能单独新建）：打**已初始化的持久灰度槽**，不在会话里再建临时槽。会话写白名单；规则已生效且灰度槽可达后才验证。完成灰度、取消或失败只撤规则，不删槽。不切主流量。见 [gateway/DESIGN.md](./gateway/DESIGN.md) §9。  
-- 在**正式阶段**按百分比渐进放量 → `ReleaseSession(canary)`，`promote_weight`  
-- **预发阶段**打本环境 `pre_release` 槽，直发；主流量不切。人走独立 Host（§4.6.11.2）；多服务调用链走阶段染色（§4.6.11.3），不是正式全链路工作台。  
-- **不要**把灰度阶段与金丝雀渐进调权混为同一流程。
+发布体系有三条**互相正交**的轴，最容易混的是两个「灰度」，命名必须带全称：
+
+1. **发布阶段 `release_phase`**：`pre`（预发）→ `gray` → `formal`（正式）。阶段里的部署都是**验证性**的（预发槽、灰度白名单验证槽），临时、可能回收、不接主流量。
+2. **发布形态 `release_shape`**：泳道内槽位结构。`standard`：`single`/`blue_green`/`multi_slot`；`validation`：`pre_release`/`gray`。
+3. **正式方式 `session_type`**：正式阶段用什么方法发，**也是部署最终状态**：`direct`/`sequential`/`blue_green`/`canary`/`slot_rollout`。
+
+- **灰度白名单验证**（阶段/形态 `gray`，界面「灰度白名单验证」）：打**已初始化的持久灰度槽**，不在会话里再建临时槽。会话写白名单；规则已生效且灰度槽可达后才验证。完成灰度、取消或失败只撤规则。不切主流量。见 [gateway/DESIGN.md](./gateway/DESIGN.md) §9。
+- **灰度滚动**（正式方式 `slot_rollout`，界面「灰度滚动」）：A/B **对等**双槽交替，另一槽先起完整新版本，权重 0%→100%，旧槽缩到 0。**真切主流量、是最终发布状态**。
+- **金丝雀**（正式方式 `canary`）：`stable`（主版本池）+ `canary`（验证槽），两槽**不对等**，少部分流量抽检后升 stable、权重回 0%。
+- **预发阶段**打本环境 `pre_release` 槽，直发；主流量不切。人走独立 Host（§4.6.11.2）；多服务调用链走阶段染色（§4.6.11.3），不是正式全链路工作台。
+- **不要**把「灰度白名单验证（阶段）」与「灰度滚动 / 金丝雀（正式方式）」混为同一流程。禁止只写「灰度」。
 
 **`blue_green` 形态 vs `multi_slot` 形态选型：**
 
 | 选型 | 槽位 | 流量模式 | 典型场景 |
 |------|------|----------|----------|
 | `blue_green` | 固定 2 集群，对等 | 共用 LB；**副本驱动自动权重**（人控 +N/-N） | 网关、网络前置、四层/七层代理 |
-| `multi_slot` | 2–N（**P0 不设硬上限**） | 渐进权重（金丝雀，人控 %） | 2 槽小流量试 → 全量、多版本共存 |
+| `multi_slot` + `canary` | `stable` + `canary`，**不对等** | 权重渐进（人控 %）：`canary=w%`、`stable=100-w%` | 小流量抽检 → 升主版本池 → 收回 |
+| `multi_slot` + `slot_rollout` | `slot_a`/`slot_b`（可续 `slot_c`…），**对等可交替** | 权重渐进（人控 %）：候选槽 = `w%`（由 `deploy.roll` 落槽决定），另一槽 = 余量 | 整版新版本先起 → 0%→100% → 旧槽退场 |
 
-> **2 槽金丝雀**：`multi_slot` + `ReleaseSession(canary)`；用户在会话内晋升权重。  
+> **`multi_slot` 两种正式方式**：`canary`（金丝雀，`stable`+`canary`）与 `slot_rollout`（灰度滚动，`slot_a`+`slot_b`）。槽位角色语义化后，lane 用哪套角色即确定用哪种方式，**不再靠猜**。档案未声明时默认 `slot_rollout`（灰度滚动），因「整版先起再接量」比金丝雀更稳。
 > `release_shape=blue_green` 描述双槽载体；蓝绿**默认**由平台按 Ready 同步 Upstream 权重，见 [release_session/BLUE_GREEN_CAPACITY_TRAFFIC.md](./release_session/BLUE_GREEN_CAPACITY_TRAFFIC.md)。`switch_traffic` 仅为纠偏/逃生，不是每批必点。
 
-> `slot_role` 命名规约：`slot_{label}`（catalog 常用 `slot_a/b/c`，可按需扩展 `slot_d`…），**lane 内唯一**即可。
+> `slot_role` 命名规约：**语义化、lane 内唯一**。金丝雀用 `stable` / `canary`（不对等）；灰度滚动用 `slot_a` / `slot_b`（可扩展 `slot_c`…，对等）；蓝绿用 `blue` / `green`；阶段验证用 `pre_release` / `gray`。**lane 内角色集合必须与 `intended_session_type` 自洽**，否则 `lane_incomplete`。
 
 ### 1.7 范围外（本期及近端不做）
 
@@ -321,7 +331,8 @@ Pipeline 步骤: release_session.open
 |------|---------------------|----------------------|------|
 | K8s 蓝绿 | `k8s/deployment` × 2 单元 | `blue_green` | 两 Deployment，通过 Service/LB 切流 |
 | VM 蓝绿（双机组） | `vm/blue_green` 或 `vm/instance_group` × 2 | `blue_green` | `kind=blue_green` 是 VM **双组骨架**，≠ 一次切流策略 |
-| K8s 金丝雀 | `k8s/deployment` × N 单元 | `multi_slot` | 2 槽金丝雀用 `slot_a`/`slot_b` |
+| K8s 金丝雀 | `k8s/deployment` × 2 单元 | `multi_slot` + `intended_session_type=canary` | 两槽 `stable` + `canary`（不对等） |
+| K8s 灰度滚动 | `k8s/deployment` × 2 单元 | `multi_slot` + `intended_session_type=slot_rollout` | 两槽 `slot_a` + `slot_b`（对等可交替） |
 | 测试直发 | `k8s/deployment` | `single` | 单槽滚动 |
 | 有状态 | `k8s/statefulset` | `single` | 一般**不用**蓝绿；用 `rolling`，有序由 K8s 保证 |
 | 无服务器 | `aws/lambda` 等 | `single` | 无槽位/会话，一次发布即替换版本（载体特例） |
@@ -367,19 +378,20 @@ Pipeline 步骤: release_session.open
 |----------------|---------------|------|--------|
 | standard | `single` | 单版本 | 1 |
 | standard | `blue_green` | 蓝绿双版本 | 2（对等） |
-| standard | `multi_slot` | 多槽多版本 | ≥2（无硬上限） |
+| standard | `multi_slot` | 多槽多版本（金丝雀 / 灰度滚动） | 2（可扩展 ≥2） |
 | validation | `pre_release` | 预发验证 | 1 |
-| validation | `gray` | 灰度发布 | 1 |
+| validation | `gray` | 灰度白名单验证槽 | 1 |
 
-**槽位 `slot_role`（lane 内唯一）**
+**槽位 `slot_role`（lane 内唯一、语义化）**
 
-| release_shape | 允许 slot_role |
-|---------------|----------------|
-| `single` | `stable` |
-| `blue_green` | `blue`, `green` |
-| `multi_slot` | `slot_a`, `slot_b`, `slot_c` |
-| `pre_release` | `pre_release` |
-| `gray` | `gray` |
+| release_shape | 允许 slot_role | 语义 |
+|---------------|----------------|------|
+| `single` | `stable` | 单槽直发 |
+| `blue_green` | `blue`, `green` | 对等双集群 |
+| `multi_slot` + `canary` | `stable`, `canary` | 主版本池 / 金丝雀验证槽（**不对等**） |
+| `multi_slot` + `slot_rollout` | `slot_a`, `slot_b`（可续 `slot_c`…） | 对等槽（**可交替**） |
+| `pre_release` | `pre_release` | 预发验证槽 |
+| `gray` | `gray` | 灰度白名单验证槽 |
 
 ### 3.5 发布泳道 `lane_id`
 
@@ -394,7 +406,8 @@ Pipeline 步骤: release_session.open
 | `release_shape` | lane 内必须存在的 `slot_role` | 同一 lane 内一致字段 |
 |-----------------|------------------------------|----------------------|
 | `blue_green` | 恰好 `blue` + `green` 各 1 | `capacity_class`、`release_shape`、`platform`（`kind` 可同可异，通常相同） |
-| `multi_slot` | 金丝雀：**slot_a（stable）+ slot_b（canary）**；灰度：持久 slot_a + slot_b + 会话级灰度槽 | 同上 |
+| `multi_slot` + `canary` | 恰好 `stable` + `canary` 各 1（**不对等**） | `capacity_class`、`release_shape`、`platform`、`intended_session_type` |
+| `multi_slot` + `slot_rollout` | 恰好 `slot_a` + `slot_b`（可续 `slot_c`…，**对等可交替**） | 同上 |
 | `pre_release` / `gray`（持久） | **分 lane**：预发 1 槽独占验证泳道（独立 Host 入口）；灰度 1 槽不与预发共 lane（灰度走正式入口白名单） | `capacity_class=validation` |
 
 - 禁止同一 lane 内重复 `slot_role`。  
@@ -525,7 +538,7 @@ Pipeline 创建会话后**挂起等待**；用户在会话内执行部署动作�
 | 字段 | 说明 |
 |------|------|
 | `id` | 会话 ID |
-| `session_type` | `direct` / `blue_green` / `canary` / `gray` |
+| `session_type` | `direct` / `sequential` / `blue_green` / `canary`（金丝雀） / `slot_rollout`（灰度滚动） / `gray`（灰度白名单验证，阶段） |
 | `lane_id` | 泳道模式作用域（与 `deploy_unit_id` 互斥） |
 | `deploy_unit_id` | 直发简易模式：单单元快速部署（`direct`） |
 | `service_id` / `environment_id` | 冗余便于列表 |
@@ -594,10 +607,10 @@ awaiting_user → completed  → 回调 Pipeline 继续
 | `deploy.roll` | 子 `ServiceDeploy` | 全部 | 对指定 `deploy_unit_id` rolling/recreate/…；**可多次** = 分批 +N/-N |
 | `deploy.continue_batch` | 同条 ServiceDeploy `advance` | `sequential`、`direct`（VM 逐台） | 推进 sequential **下一批**；用户在会话内点击 |
 | `deploy.config_only` | 子 `ServiceDeploy` | 全部 | 仅配置（P0） |
-| `switch_traffic` | `TrafficOp` | `blue_green`, `gray` | 离散切流（蓝绿切槽；灰度发布在标准槽升版后切主流量） |
-| `promote_weight` | `TrafficOp` | `canary` | 调权一步；可多次直到 100% |
+| `switch_traffic` | `TrafficOp` | `blue_green`, `gray` | 离散切流（蓝绿切槽；灰度白名单验证阶段在标准槽升版后切主流量） |
+| `promote_weight` | `TrafficOp` | `canary`, `slot_rollout` | 调权一步；可多次直到 100% |
 | `apply_whitelist` | `TrafficOp` | `gray` | 旧实现：会话内填平台头并直送灰度槽。目标模型见 gateway §9：写入规则、盖标、按标签选槽 |
-| `ack_verify` | 会话 progress 更新 | `blue_green`, `canary`, `gray` | 人工确认验证通过（纯闸门） |
+| `ack_verify` | 会话 progress 更新 | `blue_green`, `canary`, `slot_rollout`, `gray` | 人工确认验证通过（纯闸门） |
 | `complete` | 会话 `completed` | 全部 | 办结，Pipeline 继续 |
 
 **容量分批 vs 逐台下一批**
@@ -621,24 +634,36 @@ awaiting_user → completed  → 回调 Pipeline 继续
 
 **示例**：主版本 20 → +2 验活 → -2 得 18+2 → 再 +2 → … → 0+20。
 
-**金丝雀会话（UI 指引）**
+**金丝雀会话（`stable` + `canary`，两槽不对等）（UI 指引）**
 
 | 推荐步骤 | 发布会话动作 | 说明 |
 |----------|--------------|------|
-| ① 拉起金丝雀 | `deploy.roll` → slot_b（v2，少量副本） | 容量轴 |
-| ② 渐进调权 | `promote_weight` 5%→20%→…→100% | slot_b=weight%，slot_a=余量 |
-| ③ 观察 | `ack_verify` / 指标 | 异常：`promote_weight` 0% + slot_b 缩容 |
-| ④ 主池升版 | `deploy.roll` → slot_a（v2） | 版本对齐 |
-| ⑤ 收尾 | `deploy.roll` → slot_b 缩至 0 | 清空金丝雀池 |
+| ① 拉起金丝雀 | `deploy.roll` → `canary` 验证槽（v2，少量副本） | 容量轴 |
+| ② 渐进调权 | `promote_weight` 5%→20%→…→100% | `canary=weight%`，`stable=余量` |
+| ③ 观察 | `ack_verify` / 指标 | 异常：`promote_weight` 0% + `canary` 缩容 |
+| ④ 主池升版 | `deploy.roll` → `stable` 主版本池（v2） | 版本对齐 |
+| ⑤ 收尾 | `deploy.roll` → `canary` 缩至 0（可选） | 清空金丝雀验证槽 |
 | ⑥ 办结 | `complete` | stable 全量承接 |
 
-**权重映射（定稿）**：`multi_slot` 金丝雀 lane 固定 **slot_a=stable（100-w%）**、**slot_b=canary（w%）**；不依赖 `is_active`。
+**权重映射（金丝雀，定稿）**：`stable=100-w%`、`canary=w%`；不依赖 `is_active`。
 
-**灰度阶段（UI 指引）**
+**灰度滚动会话（`slot_a` + `slot_b`，对等可交替）（UI 指引）**
 
 | 推荐步骤 | 发布会话动作 | 说明 |
 |----------|--------------|------|
-| ⓪ 自动验证槽 | 波次进入灰度 | 克隆当前主流量 slot_a/slot_b，provision `ephemeral_gray_unit_id` |
+| ① 起整版新槽 | `deploy.roll` → 另一对等槽（完整版本、全量副本） | 候选槽由落槽动态决定，**不假定 `slot_b`** |
+| ② 渐进放量 | `promote_weight` 0%→N%→…→100% | 候选槽=weight%，另一槽=余量 |
+| ③ 观察（可选） | `ack_verify` / 指标 | 异常：`promote_weight` 0% 收回 |
+| ④ 旧槽退场 | `deploy.roll`/`deploy.scale` → 旧槽缩到 0 | 办结要求候选槽 100% |
+| ⑤ 办结 | `complete` | 下一轮 A/B 对调 |
+
+**权重映射（灰度滚动，定稿）**：候选（新）槽 = `w%`，另一槽 = `100-w%`；候选槽由会话 `deploy.roll` 落在哪一槽决定（A/B 交替），不假定 `slot_b`。
+
+**灰度白名单验证阶段（UI 指引）**
+
+| 推荐步骤 | 发布会话动作 | 说明 |
+|----------|--------------|------|
+| ⓪ 自动验证槽 | 波次进入灰度 | 克隆当前主流量槽（金丝雀泳道克隆 `stable`；灰度滚动泳道克隆 `slot_a`/`slot_b` 中的主流量槽），provision `ephemeral_gray_unit_id` |
 | ① 验证槽升版 | `deploy.roll` → 临时验证槽 | 新版本。标准 A/B 槽不动 |
 | ② 白名单 | 选 key、填值，保存即写入网关规则 | 已生效且临时槽入口可达后，命中才进入该槽。槽不可达则留在线上并写明原因 |
 | ③ 完成灰度 | 标记删除规则 | 插件确认已删除后才能进正式。临时槽可留到会话办结或取消，确认删除后不再接流量 |
@@ -681,13 +706,35 @@ awaiting_user → completed  → 回调 Pipeline 继续
 |------|------|
 | 账本回滚（流量在错槽、版本已对） | 会话内 `switch_traffic` / `promote_weight`；办结后走会话「回滚」或补救只切流 |
 | 制品/配置回滚（有会话） | 办结后会话「回滚」内调 `RollbackDeployUnit`；进行中可 `deploy.roll` 钉旧版 |
-| 取消发布会话 | `cancel`：先收回基线接流，再清灰度规则并关会话；Pipeline 按失败/取消策略处理 |
+| 取消发布会话 | `cancel`：先收回基线接流，再回收验证类资源并关会话；Pipeline 按失败/取消策略处理 |
 | 办结后本服务回开场基线 | `POST /release_session/{id}/rollback` → `rolled_back` |
 | 发版单多服务 | 补救编排：优先转调各会话 rollback；否则按 Diff 调单元命令（apprelease §4.8） |
 
 - **仅配置发布（正向）**：P0，`deploy.config_only`。回滚到纯配置快照仍走单元回滚命令。  
 - **紧急热修**：`breakglass` + 可 `direct` 会话或直发。回滚 **不** 用破窗豁免封网。  
 - **发版单多服务**：见上表与 [RELEASE_ROLLBACK.md](../../docs/RELEASE_ROLLBACK.md)。
+
+### 4.7.1 会话关闭 · 资源回收（唯一入口）
+
+**规矩**：灰度白名单**规则**与灰度**验证槽**是**成对**的验证类资源，随会话活到关闭；回收只在会话关闭时发生，
+唯一入口 `reclaimSessionResources`（`release_session/impl/reclaim.go`），办结 / 取消 / 失败 / 办结后回滚四路都走它，幂等。
+
+| 资源 | 关闭动作 | 为什么 |
+|---|---|---|
+| 白名单规则 `gray_whitelist` | 标记删除 + 撤带标路由 | 关闭后带标请求不再进验证槽 |
+| 灰度验证槽 `gray_slot` | 持久槽**缩到 0**；临时槽（`ephemeral_gray`）删除 | 释放算力但保留档案；下次 `deploy.roll` 自动拉起 |
+| 网关染色 `gateway_tag` | 撤 `x-release-tag` 注入 | 不再给入口挂本场标签 |
+
+**关闭前可见** ✓：`ReleaseSession.ReclaimPlan`（读时计算，纯函数 `BuildReclaimPlan` + `ReclaimFacts`）
+给前端逐条渲染"撤什么 / 缩什么 / 删什么"，文案由**后端下发**（前端不维护枚举映射）。
+回收失败不阻断关闭，写 `progress.BlockReason` 供重试。
+
+**曾经的错（勿回归）**：旧逻辑在灰度阶段做完就删规则（`holdGrayUntilRuleDeleted`）却留着槽跑 ⇒
+「规则没了、算力还在占」。也不在发版单打开下一阶段时提前撤规则（已移除 `releaseFinishedGraySlots` 调用）。
+阶段推进 `pre → gray → formal` **不再**动白名单、**不再**缩槽。
+
+**边界**：预发验证槽归属发版单（同环境多会话共用，不在会话关闭时收）；正式流量槽归各自发布方式。
+详见 [release_session/README.md](./release_session/README.md#会话关闭--资源回收统一入口)。
 
 ### 4.8 API 汇总
 
@@ -743,17 +790,20 @@ type TrafficPolicy struct {
 
 | 字段 | 适用场景 | 不适用 |
 |------|----------|--------|
-| `is_active` | **`release_shape=blue_green` 离散主槽**（恰好一 true、一 false） | `multi_slot` + canary（多槽同时接流） |
-| `Policy`（白名单） | 旧字段。生效名单在网关规则清单（gateway §9） | 生产 serving 泳道金丝雀权重 |
-| 生产金丝雀权重 | `promote_weight` → **slot_b=w%，slot_a=100-w%**（lane 级 `BuildWeightSplit`） | `DeployUnit.Policy.WeightPercent`；`is_active` |
+| `is_active` | **`release_shape=blue_green` 离散主槽**（恰好一 true、一 false） | `multi_slot` 金丝雀/灰度滚动（多槽同时接流） |
+| `Policy`（白名单） | 旧字段。生效名单在网关规则清单（gateway §9） | 生产 serving 泳道调权 |
+| 生产金丝雀/灰度滚动权重 | `promote_weight` → lane 级 `BuildWeightSplit`（见下） | `DeployUnit.Policy.WeightPercent`；`is_active` |
 
-**金丝雀 `promote_weight` 槽位映射（P2 定稿）**
+**`promote_weight` 槽位映射（按语义角色，P2 定稿）**
 
-- 泳道内存在 `multi_slot` + `slot_a` + `slot_b`（均 `standard`）时：  
-  - `slot_a` = stable，权重 `100 - weightPercent`  
-  - `slot_b` = canary，权重 `weightPercent`  
+- **金丝雀**（泳道内 `multi_slot` + `stable` + `canary`，均 `standard`）：  
+  - `canary`（验证槽）= `weightPercent`  
+  - `stable`（主版本池）= `100 - weightPercent`  
+- **灰度滚动**（泳道内 `multi_slot` + `slot_a`/`slot_b` 这类对等槽，均 `standard`）：  
+  - 候选（新）槽 = `weightPercent`（候选槽由会话 `deploy.roll` 落在哪一槽决定，**不假定 `slot_b`**）  
+  - 另一槽 = `100 - weightPercent`  
 - 不依赖 `traffic_binding.is_active`（与蓝绿分批离散主槽区分）。  
-- 回滚：`promote_weight` 0% + `deploy.roll` 缩 slot_b。
+- 回滚：`promote_weight` 0%（金丝雀）+ 缩验证槽；灰度滚动 `promote_weight` 0% 收回。
 
 **默认 provider 与 `is_active`**（与 `DefaultTrafficBinding` 一致；serving 默认 **apisix**）
 
@@ -895,8 +945,9 @@ Pipeline / 人工
 |---------------|---------------------|-------------------|
 | single | `direct` | deploy.roll（可单批直发）→ complete |
 | blue_green | `blue_green` | 对侧 +N → 验活 → 主版本 -N（或异常对侧 -N）循环 → complete |
-| multi_slot | `canary` | 金丝雀槽 deploy → promote ×N → 标准槽升版 → 缩金丝雀槽 → complete |
-| multi_slot（A/B） | 灰度阶段（内部 `gray`） | 自动验证槽 → 白名单已生效且槽可达 → 完成灰度并等到规则已删除。不切主流量。正式方式另选（档案 `intended` 仅 `canary`；`shape=gray` 是灰度档案，**禁止**静默改成金丝雀；非生产未选时默认直发） |
+| multi_slot + `canary`（`stable`+`canary`） | `canary` | `canary` 验证槽 deploy → promote ×N → `stable` 主版本池升版 → 缩 `canary` → complete |
+| multi_slot + `slot_rollout`（`slot_a`/`slot_b`） | `slot_rollout` | 另一对等槽 deploy（整版）→ promote 0%→100% → 旧槽缩 0 → complete。A/B 交替 |
+| multi_slot（会话阶段） | 灰度白名单验证（内部 `gray`） | 自动验证槽 → 白名单已生效且槽可达 → 完成灰度并等到规则已删除。不切主流量。正式方式在开会话时按正式槽档案定下（档案 `intended` 为 `canary`/`slot_rollout`；`shape=gray` 是灰度档案，**禁止**静默改成金丝雀/灰度滚动；档案不明确时非生产默认直发） |
 | pre_release | `direct` | deploy.roll |
 | single（VM） | `sequential` | deploy.roll → continue_batch ×N → complete |
 
@@ -908,8 +959,9 @@ Pipeline / 人工
 |----------------|---------------|--------------|----------------|
 | 测试/开发直发 | single | `direct` + `deploy_unit_id` | deploy.roll（快速部署） |
 | 预发全量验证 | pre_release | `direct` | deploy.roll → complete |
-| 灰度阶段 | multi_slot（slot_a+B） | 会话阶段，内部 `gray` | 自动验证槽 → 按标签进入 → 规则已删除后才进正式。正式方式另选 |
-| 生产金丝雀 | multi_slot（slot_a+B） | `canary` | slot_b 升版 → promote ×N → slot_a 升版 → 缩 slot_b → complete |
+| 灰度白名单验证阶段 | multi_slot + `canary`/`slot_rollout` | 会话阶段，内部 `gray` | 自动验证槽 → 按标签进入 → 规则已删除后才进正式。正式方式开会话时已按正式槽档案定下 |
+| 生产金丝雀 | multi_slot + `canary`（`stable`+`canary`） | `canary` | `canary` 升版 → promote ×N → `stable` 升版 → 缩 `canary` → complete |
+| 生产灰度滚动 | multi_slot + `slot_rollout`（`slot_a`+`slot_b`） | `slot_rollout` | 另一对等槽升版（整版）→ promote 0%→100% → 旧槽缩 0 → complete |
 | 网关/网络前置蓝绿分批 | blue_green | `blue_green` | 对侧 +N 验活 → 主版本 -N，人控每批个数 |
 | VM 逐台 | single | `sequential` | deploy.roll → **deploy.continue_batch** ×N → complete |
 | 暗启动 | blue_green | `blue_green` | 仅扩 idle，未 switch |
@@ -982,3 +1034,4 @@ Pipeline / 人工
 | 2026-09-14 | **C14**：原生 k8s ExtraEnv 合并生效配置；`deploy.config_only` 沿用 live 镜像；auto_latest bind 保留成员 `config_release_no` |
 | 2026-09-15 | **切片 9**：单元版本回滚；独立 `deploy:rollback` + 审批；`deploy_intent` 预留成功率/回滚率。权威 [DEPLOY_UNIT_ROLLBACK.md](../../docs/DEPLOY_UNIT_ROLLBACK.md) / [DEPLOY_STATS.md](../../docs/DEPLOY_STATS.md) |
 | 2026-10-01 | **发布回滚**：§4.7 对齐 [RELEASE_ROLLBACK.md](../../docs/RELEASE_ROLLBACK.md)。办结会话可回开场基线；`completed` 不挡下一场；被后续发布覆盖则关闭路径 B |
+| 2026-10-09 | **会话关闭资源回收**：§4.7.1 新增。规则与灰度验证槽成对活到关闭；唯一入口 `reclaimSessionResources`（幂等）；`ReclaimPlan` 读时下发 + 关闭确认框逐条展示；移除阶段推进/发版单级的提前撤规则 |

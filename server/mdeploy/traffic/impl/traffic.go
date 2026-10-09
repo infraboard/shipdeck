@@ -113,7 +113,7 @@ func (i *TrafficServiceImpl) PromoteWeight(ctx context.Context, in *traffic.Prom
 	if err != nil {
 		return nil, err
 	}
-	weights := traffic.BuildWeightSplit(units, in.WeightPercent)
+	weights := traffic.BuildWeightSplitForLane(units, in.WeightPercent, deployunit.SLOT_ROLE(in.CandidateSlotRole))
 	executed, err := traffic.ExecuteSetWeights(ctx, route, weights)
 	if err != nil {
 		return nil, wrapAdapterErr("set weights", err)

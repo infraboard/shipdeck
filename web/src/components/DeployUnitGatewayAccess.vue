@@ -2,7 +2,7 @@
   <div v-if="show" class="du-access">
     <div class="du-access-line">
       <a
-        v-if="accessUrl && !slotProbe"
+        v-if="accessUrl && !slotProbe && !entryUnreachable"
         class="du-access-url"
         :href="accessUrl"
         target="_blank"
@@ -12,7 +12,7 @@
         {{ accessUrl }}
       </a>
       <a-button
-        v-if="accessUrl"
+        v-if="accessUrl && !entryUnreachable"
         size="mini"
         type="text"
         title="复制入口地址"
@@ -20,6 +20,18 @@
       >
         <template #icon><icon-copy /></template>
       </a-button>
+      <!-- 入口不可用（被接入环境 + 环境内地址）：**不**把打不开的地址渲染成入口 ✗，
+           而是说清原因并给出改法 ✓（见 CLUSTER_AGENT_ARCHITECTURE §10.0 / A43）。 -->
+      <template v-else-if="entryUnreachable">
+        <span class="du-access-problem">{{ entryUnreachable }}</span>
+        <a
+          class="du-access-url"
+          href="javascript:;"
+          @click.prevent="goFixGateway"
+        >
+          去看网关
+        </a>
+      </template>
       <span v-else-if="accessNotApplicable || slotProbe" class="is-muted">{{ slotProbe ? '还没有独立入口' : '无公网入口' }}</span>
       <a
         v-else-if="accessNeedsGateway"
@@ -67,6 +79,9 @@
     </div>
     <p v-if="trafficScopeHint" class="du-access-note" role="note">
       {{ trafficScopeHint }}
+    </p>
+    <p v-if="entryUnreachable" class="du-access-note" role="note">
+      这条地址是环境集群内的地址，浏览器打不开。「连通测试」仍可点：它由该环境的集群 agent 代发（通道 ≠ 对外入口）。
     </p>
     <p
       v-if="gatewayCheckResult && !checkVisible"
@@ -263,6 +278,8 @@ const checkingText = computed(() => {
 const show = computed(() => Boolean(props.unit && (access.value || props.slotProbe)))
 const accessUrl = computed(() => access.value?.url || '')
 const accessNotApplicable = computed(() => access.value?.blocker === 'not_applicable')
+// entry_unreachable：被接入环境的网关登记了环境内地址 ⇒ 用户打不开 ⇒ **不当入口展示** ✗。
+const entryUnreachable = computed(() => String(access.value?.entry_unreachable || '').trim())
 const accessNeedsGateway = computed(
   () => access.value?.blocker === 'gateway_missing' || access.value?.blocker === 'exposure_off',
 )
@@ -276,7 +293,11 @@ const checkURL = ref('')
 const isGrayHeaderCheck = computed(() => props.grayAdmit != null)
 const grayHeaderName = computed(() => String(props.grayAdmit?.key || '').trim())
 
+// `null` = 读不到（网关漂移/未接入）或本页不适用 ⇒ **保持 null**：
+// 早先 `Number(null)` 会把它变成 `0`，于是「未知」被当成「0% 未接流」✗
+//（实测：0 副本的正式槽被断言「网关不会把入口请求分到本单元」）。
 const trafficPct = computed(() => {
+  if (props.trafficPercent == null || props.trafficPercent === '') return null
   const n = Number(props.trafficPercent)
   if (!Number.isFinite(n)) return null
   return Math.min(100, Math.max(0, Math.round(n)))
@@ -312,7 +333,7 @@ const gatewayCheckBlock = computed(() => {
 })
 
 const grayHeaderExtra = computed(() => {
-  if (!grayHeaderName.value) return '网关还没有登记识别字段。先到网关的灰度名单里设置。'
+  if (!grayHeaderName.value) return '网关还没有登记识别字段。先到网关的灰度白名单里设置。'
   const saved = (props.grayAdmit?.values || []).filter(Boolean)
   if (!saved.length) return '先在会话「配置白名单」里保存这个头的值，再回到这里填同一个值。'
   return `白名单已保存：${saved.join('、')}`
@@ -355,7 +376,7 @@ const trafficScopeHint = computed(() => {
     return '预发还不经网关。点「预发测试」由控制面打预发 Pod。部署出独立入口后，同一按钮改为经预发 Host 打网关。'
   }
   if (isGrayHeaderCheck.value && accessUrl.value) {
-    return '本槽不接主流量。先在会话里保存白名单，再点「灰度测试」带上同一个头。不带头会落到当前线上。'
+    return '本槽不接主流量。先在会话里保存白名单，再点「灰度白名单测试」带上同一个头。不带头会落到当前线上。'
   }
   if (!props.sharedEntry || !accessUrl.value) return ''
   const w = trafficPct.value
@@ -553,6 +574,16 @@ const goAddGateway = () => {
   })
 }
 
+// 入口地址不可用时，直达**这套网关**的详情（比让用户自己找快 ✓）；没有设施 Id 才退回新建页。
+const goFixGateway = () => {
+  const id = String(access.value?.gateway_facility_id || '').trim()
+  if (id) {
+    router.push({ name: 'GatewayDetail', params: { id } })
+    return
+  }
+  goAddGateway()
+}
+
 // 复制入口地址：灰度/预发验证要把它带进 curl、工单或聊天 ✓
 async function copyAccessUrl() {
   const url = String(accessUrl.value || '')
@@ -588,6 +619,14 @@ async function copyAccessUrl() {
 
 .du-access-url:hover {
   text-decoration: underline;
+}
+
+/* 入口不可用（环境内地址）：说清原因，不用链接样式伪装成能打开 ✓。 */
+.du-access-problem {
+  min-width: 0;
+  color: rgb(var(--orange-6));
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .du-access-line :deep(.arco-btn) {

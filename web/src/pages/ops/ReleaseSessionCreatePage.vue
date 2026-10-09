@@ -312,7 +312,8 @@ import {
   findActiveWorkbenchReleaseSession,
   getSessionTypeGuide,
   isSessionTypeRecommended,
-  laneHasSlotABPair,
+  laneHasSlotPair,
+  laneMultiSlotMode,
   recommendSessionTypes,
   releaseSessionTypeLabel,
   sessionTypeDeployUnitSummary,
@@ -367,14 +368,16 @@ const activeGuide = computed(() =>
 const laneMatchesSessionType = (lane, sessionType) => {
   const units = lane?.units || []
   const shapes = new Set(units.map((u) => String(u.release_shape || '').trim()).filter(Boolean))
-  const classes = new Set(units.map((u) => String(u.capacity_class || '').trim()).filter(Boolean))
+  const mode = laneMultiSlotMode(units)
   switch (sessionType) {
     case 'blue_green':
       return shapes.has('blue_green')
     case 'canary':
-      return shapes.has('multi_slot') && laneHasSlotABPair(units)
+      return shapes.has('multi_slot') && mode === 'canary'
+    case 'slot_rollout':
+      return shapes.has('multi_slot') && mode === 'slot_rollout'
     case 'gray':
-      return shapes.has('multi_slot') && laneHasSlotABPair(units)
+      return shapes.has('multi_slot') && laneHasSlotPair(units)
     case 'sequential':
       return units.some((u) => {
         const platform = String(u.platform || '').toLowerCase()

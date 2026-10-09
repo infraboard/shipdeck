@@ -367,7 +367,7 @@ const goArtifactsFiltered = (record) => {
 const sessionTypeFromShape = (shape) => {
   if (shape === 'blue_green') return 'blue_green'
   if (shape === 'gray') return 'gray'
-  if (shape === 'multi_slot') return 'canary'
+  if (shape === 'multi_slot') return 'slot_rollout'
   return ''
 }
 
@@ -375,14 +375,15 @@ const inferMissingSlot = (units, shape) => {
   const have = new Set(
     (units || []).map((u) => String(u.slot || '').toLowerCase()).filter(Boolean),
   )
-  const need =
-    shape === 'blue_green'
-      ? ['blue', 'green']
-      : shape === 'gray'
-        ? ['stable', 'gray']
-        : shape === 'multi_slot'
-          ? ['slot_a', 'slot_b']
-          : []
+  let need = []
+  if (shape === 'blue_green') {
+    need = ['blue', 'green']
+  } else if (shape === 'gray') {
+    need = ['stable', 'gray']
+  } else if (shape === 'multi_slot') {
+    // 按已有角色判定泳道语义：金丝雀 stable+canary（不对等）；灰度滚动 slot_a+slot_b（对等）。
+    need = have.has('stable') || have.has('canary') ? ['stable', 'canary'] : ['slot_a', 'slot_b']
+  }
   return need.find((s) => !have.has(s)) || ''
 }
 

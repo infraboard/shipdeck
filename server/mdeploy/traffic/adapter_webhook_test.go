@@ -91,15 +91,41 @@ func TestBuildWeightSplit(t *testing.T) {
 func TestBuildWeightSplit_MultiSlotCanaryConvention(t *testing.T) {
 	units := []*deployunit.DeployUnit{
 		{CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{
-			SlotRole: deployunit.SLOT_A, ReleaseShape: deployunit.SHAPE_MULTI_SLOT, CapacityClass: deployunit.CAPACITY_STANDARD,
+			SlotRole: deployunit.SLOT_STABLE, ReleaseShape: deployunit.SHAPE_MULTI_SLOT, CapacityClass: deployunit.CAPACITY_STANDARD,
+			IntendedSessionType: "canary",
 		}},
 		{CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{
-			SlotRole: deployunit.SLOT_B, ReleaseShape: deployunit.SHAPE_MULTI_SLOT, CapacityClass: deployunit.CAPACITY_STANDARD,
+			SlotRole: deployunit.SLOT_CANARY, ReleaseShape: deployunit.SHAPE_MULTI_SLOT, CapacityClass: deployunit.CAPACITY_STANDARD,
+			IntendedSessionType: "canary",
 		}},
 	}
 	w := traffic.BuildWeightSplit(units, 30)
-	if w["slot_b"] != 30 || w["slot_a"] != 70 {
+	if w["canary"] != 30 || w["stable"] != 70 {
 		t.Fatalf("weights=%v", w)
+	}
+}
+
+// 灰度滚动：候选（新版本）槽由会话指定，A/B 交替，不能假设 slot_b 一定是新槽。
+func TestBuildWeightSplitForLane_SlotRolloutCandidate(t *testing.T) {
+	units := []*deployunit.DeployUnit{
+		{Id: "a", CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{
+			SlotRole: deployunit.SLOT_A, ReleaseShape: deployunit.SHAPE_MULTI_SLOT, CapacityClass: deployunit.CAPACITY_STANDARD,
+			IntendedSessionType: "slot_rollout",
+		}},
+		{Id: "b", CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{
+			SlotRole: deployunit.SLOT_B, ReleaseShape: deployunit.SHAPE_MULTI_SLOT, CapacityClass: deployunit.CAPACITY_STANDARD,
+			IntendedSessionType: "slot_rollout",
+		}},
+	}
+	// 新版本落在 slot_a：slot_a 接 30%，slot_b 接 70%。
+	w := traffic.BuildWeightSplitForLane(units, 30, deployunit.SLOT_A)
+	if w["slot_a"] != 30 || w["slot_b"] != 70 {
+		t.Fatalf("candidate=slot_a weights=%v", w)
+	}
+	// 交替后新版本落在 slot_b。
+	w = traffic.BuildWeightSplitForLane(units, 30, deployunit.SLOT_B)
+	if w["slot_b"] != 30 || w["slot_a"] != 70 {
+		t.Fatalf("candidate=slot_b weights=%v", w)
 	}
 }
 

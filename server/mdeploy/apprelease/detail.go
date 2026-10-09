@@ -2,6 +2,40 @@ package apprelease
 
 import "strings"
 
+// ApplyTrackReadProjection 详情响应的验证轨读投影（**唯一应用点** ✓，只读 ✓ 不改库 ✓）。
+//
+// 规则见 `ProjectTrackReads`：只有焦点阶段带验证轨、且每条轨只留「每个主体最新一条未作废运行」。
+// focusStageKey 为空时回落到发版单自己的 `current_stage_key`（= 前端默认焦点 ✓）；
+// 传入的阶段不存在时同样回落（陈旧 URL 不该把整页请求打成 400 ✗），并把**真正生效**的阶段回显在
+// `tracks_stage_key` 里让前端自证 ✓。
+func ApplyTrackReadProjection(out *ApplicationReleaseDetail, focusStageKey string) *ApplicationReleaseDetail {
+	if out == nil || out.ApplicationRelease == nil {
+		return out
+	}
+	rel := out.ApplicationRelease
+	key := strings.TrimSpace(focusStageKey)
+	if key == "" || !stageExists(rel, key) {
+		key = strings.TrimSpace(rel.CurrentStageKey)
+	}
+	proj := ProjectTrackReads(rel.Stages, key)
+	// 换壳：只把投影后的 Stages 放进响应副本，**不改写 rel**（写路径随后还要存它 ✓）。
+	shell := *rel
+	shell.Stages = proj.Stages
+	out.ApplicationRelease = &shell
+	out.TracksStageKey = proj.FocusStageKey
+	out.TracksFolded = proj.Folded
+	return out
+}
+
+func stageExists(rel *ApplicationRelease, stageKey string) bool {
+	for i := range rel.Stages {
+		if rel.Stages[i].StageKey == stageKey {
+			return true
+		}
+	}
+	return false
+}
+
 // ApplicationReleaseDetail 详情（含水合执行面 / 准入 Ticket）
 type ApplicationReleaseDetail struct {
 	*ApplicationRelease
@@ -9,6 +43,23 @@ type ApplicationReleaseDetail struct {
 	MemberExecutions []MemberExecutionView `json:"member_executions,omitempty" description:"成员执行面水合（按阶段×服务）"`
 	Admissions       []StageAdmissionView  `json:"admissions,omitempty" description:"阶段准入 Ticket 水合"`
 	Remediations     []*ReleaseRemediation `json:"remediations,omitempty" description:"本单补救单（新→旧）"`
+	// TracksStageKey 本次响应里带验证轨的阶段。其余阶段的 tracks 不下发，
+	// 前端切焦点时才走只读历史接口按需取（见 ProjectTrackReads）。
+	TracksStageKey string `json:"tracks_stage_key,omitempty" description:"本次下发验证轨的阶段"`
+	// TracksFolded 该阶段的验证轨是否被折叠过（只留每个主体最新一条未作废运行）。
+	// true ⇒ 库里有更多运行可供回看，前端才给「历次运行」入口。
+	TracksFolded bool `json:"tracks_folded,omitempty" description:"验证轨是否已折叠为每主体最新一条"`
+}
+
+// StageTracksView 某阶段的验证轨读结果。
+// Folded=true 表示库里有更多运行未下发（供前端给出「历次运行」入口 ✓）。
+type StageTracksView struct {
+	StageKey string              `json:"stage_key"`
+	Tracks   []ReleaseStageTrack `json:"tracks"`
+	// Phases 已废弃的 `phases[].tracks` 载体：切焦点时一并回填，避免老单的
+	// `phaseOpenBlock` 判断因为「只补了 tracks」而失据 ✓（新单为空）。
+	Phases []ReleasePhase `json:"phases,omitempty"`
+	Folded bool           `json:"folded,omitempty"`
 }
 
 // StageAdmissionView 单阶段准入 Ticket 摘要（不落库）

@@ -526,6 +526,21 @@ func sameUpstreamNodes(a, b apisix.Nodes) bool {
 	return true
 }
 
+// EnsureServing 按**账本**把 serving 泳道的数据面重渲染一遍（A40 ✓）。
+//
+// 语义与其它写路径里的 `ensureServing` **完全一致** ✓（同一函数 ✓，幂等 ✓：
+// 保留已调好的节点权重 ✓、只去掉账本里已经没有的地址 ✓、补上新地址 ✓）。
+// 单独暴露它的原因 ✗：`promote_weight` / `switch` / 挂 admit 插件都会**顺带**调用它 ✓，
+// 但三者都带**别的副作用** ✗（改权重 / 改准入）⇒ 账本收敛后想"只把数据面对齐"没有入口 ✗
+//（真实代价 ✓：`devops-server-pre-release` 账本已是 `…default.svc:80` ✓，数据面却一直停在旧地址 ✗）。
+func (a APISIXAdapter) EnsureServing(ctx context.Context, route *RouteContext) error {
+	cli, err := a.client(ctx, route)
+	if err != nil {
+		return err
+	}
+	return a.ensureServing(ctx, cli, route)
+}
+
 func (a APISIXAdapter) EnsurePreRelease(ctx context.Context, route *RouteContext) error {
 	cli, err := a.client(ctx, route)
 	if err != nil {

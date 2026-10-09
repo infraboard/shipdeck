@@ -21,12 +21,16 @@ var _ gateway.Service = (*GatewayServiceImpl)(nil)
 type GatewayServiceImpl struct {
 	ioc.ObjectImpl
 	log *zerolog.Logger
+	// graySlots 把插件 ack 触发的「确认后同步灰槽」按网关合并成周期性幂等收敛。
+	// 见 admit_reconcile.go 的注释：ack 是 6.6 次/秒的高频心跳，重活不能挂在它上面。
+	graySlots *graySlotReconciler
 }
 
 func (i *GatewayServiceImpl) Name() string { return gateway.APP_NAME }
 
 func (i *GatewayServiceImpl) Init() error {
 	i.log = log.Sub(i.Name())
+	i.graySlots = newGraySlotReconciler(graySlotReconcileInterval, graySlotReconcileTimeout, i.applyConfirmedGraySlots)
 	if datasource.Get().AutoMigrate {
 		if err := datasource.DB().AutoMigrate(&gateway.AdmitConfig{}, &gateway.AdmitRule{}, &gateway.AdmitInstance{}); err != nil {
 			i.log.Error().Msgf("auto migrate admit error, %s", err)

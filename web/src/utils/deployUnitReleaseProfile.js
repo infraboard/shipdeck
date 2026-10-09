@@ -18,6 +18,7 @@ import {
 export const RELEASE_PROFILE_SESSION_ORDER = [
   'direct',
   'blue_green',
+  'slot_rollout',
   'canary',
   'gray',
   'sequential',
@@ -68,6 +69,12 @@ const PROFILE_META = {
     supportedPlatforms: ['k8s', 'vm'],
   },
   canary: {
+    unitCount: 2,
+    platformDefault: 'k8s',
+    kindDefault: 'deployment',
+    supportedPlatforms: ['k8s', 'vm'],
+  },
+  slot_rollout: {
     unitCount: 2,
     platformDefault: 'k8s',
     kindDefault: 'deployment',
@@ -167,29 +174,55 @@ export function buildReleaseProfileUnitSpecs(opts) {
       })
       break
     case 'canary':
-      units.push({
-        key: 'slot_a',
-        name: `${prefix}-stable`,
-        slot_role: 'slot_a',
+    case 'slot_rollout': {
+      // multi_slot 的两个子形态，槽位角色语义化、互不混用：
+      //   - 金丝雀 canary：stable（主版本池）+ canary（金丝雀验证槽），两槽不对等；
+      //   - 灰度滚动 slot_rollout：slot_a + slot_b，对等、可交替。
+      const isCanary = sessionType === 'canary'
+      const intended = isCanary ? 'canary' : 'slot_rollout'
+      const base = {
         release_shape: 'multi_slot',
         capacity_class: 'standard',
-        intended_session_type: 'canary',
+        intended_session_type: intended,
         lane_id: servingLane,
-        traffic_binding: tb(false),
-        roleLabel: 'slot_a（stable 主版本池）',
-      })
-      units.push({
-        key: 'slot_b',
-        name: `${prefix}-canary`,
-        slot_role: 'slot_b',
-        release_shape: 'multi_slot',
-        capacity_class: 'standard',
-        intended_session_type: 'canary',
-        lane_id: servingLane,
-        traffic_binding: tb(false),
-        roleLabel: 'slot_b（canary 金丝雀池）',
-      })
+      }
+      if (isCanary) {
+        units.push({
+          ...base,
+          key: 'stable',
+          name: `${prefix}-stable`,
+          slot_role: 'stable',
+          traffic_binding: tb(true),
+          roleLabel: 'stable（主版本池）',
+        })
+        units.push({
+          ...base,
+          key: 'canary',
+          name: `${prefix}-canary`,
+          slot_role: 'canary',
+          traffic_binding: tb(false),
+          roleLabel: 'canary（金丝雀验证槽）',
+        })
+      } else {
+        units.push({
+          ...base,
+          key: 'slot_a',
+          name: `${prefix}-slot-a`,
+          slot_role: 'slot_a',
+          traffic_binding: tb(false),
+          roleLabel: 'slot_a（对等槽）',
+        })
+        units.push({
+          ...base,
+          key: 'slot_b',
+          name: `${prefix}-slot-b`,
+          slot_role: 'slot_b',
+          traffic_binding: tb(false),
+          roleLabel: 'slot_b（对等槽）',
+        })
+      }
       break
+    }
     case 'gray':
       units.push({
         key: 'gray',

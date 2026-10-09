@@ -80,7 +80,7 @@ func mountAdmitRoute(ctx context.Context, namespace, gatewayID, routeID string, 
 }
 
 // resolveAdmitUnit 按规则记下的入口路由 id 找回正式入口单元。
-// 写规则用的是 AdmitRouteID（gateway_ref 优先，否则 lane_id），这里必须同一口径：
+// 写规则用的是 ServingEntryRouteID（gateway_ref 优先 → lane_id → 单槽正式自己的名字），这里必须同一口径：
 // 先按 lane_id 找（泳道入口），再按 traffic_binding.gateway_ref 找（无泳道的正式入口）。
 // 只按 lane_id 找会让后者解析成空，插件挂不上、名单永远停在未生效。
 func resolveAdmitUnit(ctx context.Context, namespace, routeID string) (*deployunit.DeployUnit, error) {
@@ -88,7 +88,38 @@ func resolveAdmitUnit(ctx context.Context, namespace, routeID string) (*deployun
 	if err != nil || unit != nil {
 		return unit, err
 	}
-	return queryAdmitUnit(ctx, namespace, routeID, false)
+	unit, err = queryAdmitUnit(ctx, namespace, routeID, false)
+	if err != nil || unit != nil {
+		return unit, err
+	}
+	// 单槽正式单元：记录里 gateway_ref / lane_id 都可能是空的，路由 id 就是**单元名** ✓
+	//（`ServingEntryRouteID` 第 3 档 ✓）⇒ 这里必须能按名字找回来 ✓，否则插件挂到空路由上 ✗。
+	return queryAdmitUnitByName(ctx, namespace, routeID)
+}
+
+func queryAdmitUnitByName(ctx context.Context, namespace, name string) (*deployunit.DeployUnit, error) {
+	if strings.TrimSpace(name) == "" {
+		return nil, nil
+	}
+	q := deployunit.NewQueryDeployUnitRequest()
+	q.Namespace = namespace
+	q.PageSize = 100
+	set, err := deployunit.GetService().QueryDeployUnit(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	if set == nil {
+		return nil, nil
+	}
+	for _, u := range set.Items {
+		if u != nil && strings.EqualFold(strings.TrimSpace(u.Name), strings.TrimSpace(name)) {
+			if serving := deployunit.PickServingUnit([]*deployunit.DeployUnit{u}); serving != nil {
+				return serving, nil
+			}
+			return nil, nil
+		}
+	}
+	return nil, nil
 }
 
 func queryAdmitUnit(ctx context.Context, namespace, routeID string, byLane bool) (*deployunit.DeployUnit, error) {

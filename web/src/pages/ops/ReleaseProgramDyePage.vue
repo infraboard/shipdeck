@@ -54,7 +54,7 @@
             </a-form-item>
             <a-form-item label="这次放行的值" class="is-full" required>
               <a-textarea v-model="valuesText" placeholder="每行一个" :auto-size="{ minRows: 4, maxRows: 10 }" />
-              <template #extra>保存即写入入口路由。确认后只在入口盖 x-release-tag。下游只认这个标签选本场版本，不会再跑白名单，也不进灰度临时槽。</template>
+              <template #extra>保存即写入入口路由。确认后只在入口盖 x-release-tag。下游只认这个标签选本场版本，不会再跑白名单，也不进灰度白名单验证临时槽。</template>
             </a-form-item>
             <p v-for="item in warnings" :key="item.rule_id" class="form-block-reason">{{ item.message }}</p>
           </a-form>

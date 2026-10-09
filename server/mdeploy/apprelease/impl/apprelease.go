@@ -18,6 +18,7 @@ import (
 	servicedeploy "github.com/infraboard/shipdeck/server/mdeploy/service_deploy"
 	spacereleasepolicy "github.com/infraboard/shipdeck/server/mdeploy/space_release_policy"
 	mtraffic "github.com/infraboard/shipdeck/server/mdeploy/traffic"
+	"github.com/infraboard/shipdeck/server/pkg/reqcache"
 
 	"github.com/google/uuid"
 	"github.com/infraboard/mcube/v2/exception"
@@ -795,10 +796,10 @@ func (i *ApplicationReleaseServiceImpl) assertFullLinkAfterEarlyPhases(ctx conte
 			if memberArtifactLive(ctx, rel.Namespace, sid, stage.EnvironmentId, want) {
 				continue
 			}
-			return exception.NewBadRequest("全链路只在正式阶段。请先让每个服务走完预发和灰度")
+			return exception.NewBadRequest("全链路只在正式阶段。请先让每个服务走完预发和灰度白名单验证")
 		}
 		if !strings.EqualFold(strings.TrimSpace(sess.ReleasePhase), string(apprelease.RELEASE_PHASE_FORMAL)) {
-			return exception.NewBadRequest("全链路只在正式阶段。请先在各自会话里走完预发和灰度")
+			return exception.NewBadRequest("全链路只在正式阶段。请先在各自会话里走完预发和灰度白名单验证")
 		}
 	}
 	return nil
@@ -867,12 +868,12 @@ func (i *ApplicationReleaseServiceImpl) assignUnsetFormalMode(
 	} else {
 		sess.DeployUnitId = ""
 	}
-	sess.Message = "已选择正式方式"
+	sess.Message = releasesession.MessageFormalModeChosen
 	sess.Progress.PhaseHint = sess.Message
 	if err := datasource.DBFromCtx(ctx).Save(&sess).Error; err != nil {
 		return nil, false, err
 	}
-	return i.hydrateDetail(ctx, rel), true, nil
+	return i.detailResponse(ctx, rel), true, nil
 }
 
 func (i *ApplicationReleaseServiceImpl) openSingleExecution(
@@ -1088,10 +1089,11 @@ func (i *ApplicationReleaseServiceImpl) attachExistingSingleSession(
 		msg = "open-execution single session (force re-open)"
 	}
 	apprelease.RecordReleaseEvent(ctx, rel, apprelease.EventTypeExecutionOpened, msg, in.Operator, extras)
-	if phase != nil && phase.Phase != string(apprelease.RELEASE_PHASE_GRAY) {
-		i.releaseFinishedGraySlots(ctx, rel.Namespace, stage, in.Operator)
-	}
-	return i.hydrateDetail(ctx, rel), nil
+	// 灰度白名单规则不再在打开下一阶段（gray → formal）时提前撤 ✓。
+	// 旧实现调 `releaseFinishedGraySlots`（发版单级）撤规则，却把灰度验证槽留着跑 ✗
+	// ⇒「规则没了、槽还在占算力」。现在规则与验证槽成对活到**会话关闭**，
+	// 由 `reclaimSessionResources` 一次收干净（见 release_session/impl/reclaim.go）。
+	return i.detailResponse(ctx, rel), nil
 }
 
 func (i *ApplicationReleaseServiceImpl) openFullLinkExecution(
@@ -1211,10 +1213,8 @@ func (i *ApplicationReleaseServiceImpl) openFullLinkExecution(
 		flMsg = "open-execution full_link program (force re-open)"
 	}
 	apprelease.RecordReleaseEvent(ctx, rel, apprelease.EventTypeExecutionOpened, flMsg, in.Operator, flExtras)
-	if phase != nil && phase.Phase != string(apprelease.RELEASE_PHASE_GRAY) {
-		i.releaseFinishedGraySlots(ctx, rel.Namespace, stage, in.Operator)
-	}
-	return i.hydrateDetail(ctx, rel), nil
+	// 同上：不在打开正式阶段时提前撤灰度白名单，回收统一到会话关闭。
+	return i.detailResponse(ctx, rel), nil
 }
 
 func stageHasMemberSession(stage *apprelease.ReleaseStage) bool {
@@ -1259,7 +1259,7 @@ func (i *ApplicationReleaseServiceImpl) adoptFormalFullLink(
 			if memberArtifactLive(ctx, rel.Namespace, member.ServiceId, stage.EnvironmentId, member.ArtifactId) {
 				continue
 			}
-			return nil, exception.NewBadRequest("全链路只在正式阶段。请先让每个服务走完预发和灰度")
+			return nil, exception.NewBadRequest("全链路只在正式阶段。请先让每个服务走完预发和灰度白名单验证")
 		}
 		adopted = append(adopted, releaseprogram.AdoptMember{
 			ProgramMemberSpec: member,
@@ -1322,7 +1322,7 @@ func (i *ApplicationReleaseServiceImpl) adoptFormalFullLink(
 	}
 	attachForceOpenExtras(extras, in.Force, abandonedSession, abandonedProgram, in.CancelAbandoned)
 	apprelease.RecordReleaseEvent(ctx, rel, apprelease.EventTypeExecutionOpened, "open-execution full_link adopt", in.Operator, extras)
-	return i.hydrateDetail(ctx, rel), nil
+	return i.detailResponse(ctx, rel), nil
 }
 
 func (i *ApplicationReleaseServiceImpl) AdvanceStage(ctx context.Context, in *apprelease.AdvanceStageRequest) (*apprelease.ApplicationRelease, error) {
@@ -1981,25 +1981,29 @@ func (i *ApplicationReleaseServiceImpl) getById(ctx context.Context, id, ns stri
 		return nil, exception.NewBadRequest("application_release_id is required")
 	}
 	var ins apprelease.ApplicationRelease
-	q := datasource.DBFromCtx(ctx).Where("id = ?", id)
-	if namespace := strings.TrimSpace(ns); namespace != "" {
-		q = q.Where("namespace = ?", namespace)
-	}
-	if err := q.First(&ins).Error; err != nil {
-		if err == gorm.ErrRecordNotFound {
-			return nil, exception.NewNotFound("application release %s not found", id)
+	// 读请求内同一 (id, namespace) 只查一次 ✓（发版单详情里补救单逐成员回查同一发版单，实测 44 次 ✗）。
+	// 返回的发版单在请求内共享，**调用方必须只读** ✓（水合只写 Bindings/Members 等展示字段）。
+	return reqcache.Memo(ctx, reqcache.Join("apprelease.getById", id, strings.TrimSpace(ns)), func() (*apprelease.ApplicationRelease, error) {
+		q := datasource.DBFromCtx(ctx).Where("id = ?", id)
+		if namespace := strings.TrimSpace(ns); namespace != "" {
+			q = q.Where("namespace = ?", namespace)
 		}
-		return nil, err
-	}
-	if apprelease.FlattenLegacyRelease(&ins) {
-		touch(&ins)
-		if err := datasource.DBFromCtx(ctx).Where("id = ?", ins.Id).Save(&ins).Error; err != nil {
+		if err := q.First(&ins).Error; err != nil {
+			if err == gorm.ErrRecordNotFound {
+				return nil, exception.NewNotFound("application release %s not found", id)
+			}
 			return nil, err
 		}
-		i.backfillSessionRequiredPhases(ctx, &ins)
-	}
-	i.backfillChainTagPre(ctx, &ins)
-	return &ins, nil
+		if apprelease.FlattenLegacyRelease(&ins) {
+			touch(&ins)
+			if err := datasource.DBFromCtx(ctx).Where("id = ?", ins.Id).Save(&ins).Error; err != nil {
+				return nil, err
+			}
+			i.backfillSessionRequiredPhases(ctx, &ins)
+		}
+		i.backfillChainTagPre(ctx, &ins)
+		return &ins, nil
+	})
 }
 
 func (i *ApplicationReleaseServiceImpl) backfillSessionRequiredPhases(ctx context.Context, rel *apprelease.ApplicationRelease) {
@@ -2849,6 +2853,46 @@ func (i *ApplicationReleaseServiceImpl) SetStageTracks(ctx context.Context, in *
 	return rel, nil
 }
 
+// ReadStageTracks 读某阶段的验证轨（只读 ✓）。
+//
+// 为什么单独一个入口（一职责一入口 ✓）：详情首屏只下发**焦点阶段**的验证轨，
+// 且每条轨只留「每个主体最新一条未作废运行」（= 办结判据同源 ✓，见 `apprelease.ProjectTrackReads`）。
+// 其余阶段与旧运行都要等用户点开才取，所以必须有这个按需读入口：
+//   - 切焦点 ⇒ 默认折叠（与详情同一套规则 ✓，不把 174.8KB 的运行历史白传 ✗）；
+//   - 「历次运行」⇒ `include_history=true`（§570 旧运行只供回看 ✓）。
+func (i *ApplicationReleaseServiceImpl) ReadStageTracks(ctx context.Context, in *apprelease.StageTracksRequest) (*apprelease.StageTracksView, error) {
+	if in == nil {
+		return nil, exception.NewBadRequest("request is required")
+	}
+	if err := in.Validate(); err != nil {
+		return nil, exception.NewBadRequest("参数校验错误: %s", err)
+	}
+	rel, err := i.getById(ctx, in.ApplicationReleaseId, in.Namespace)
+	if err != nil {
+		return nil, err
+	}
+		stageKey := strings.TrimSpace(in.StageKey)
+		for si := range rel.Stages {
+			if rel.Stages[si].StageKey != stageKey {
+				continue
+			}
+			// 直接读库里的追加记录；不改写、不落库 ✓（只读接口 ✗ 无副作用）。
+			view := &apprelease.StageTracksView{
+				StageKey: stageKey,
+				Tracks:   append([]apprelease.ReleaseStageTrack(nil), rel.Stages[si].Tracks...),
+				Phases:   append([]apprelease.ReleasePhase(nil), rel.Stages[si].Phases...),
+			}
+			if !in.IncludeHistory {
+				view.Tracks, view.Folded = apprelease.FoldTrackRunHistory(view.Tracks)
+				for pi := range view.Phases {
+					view.Phases[pi].Tracks, _ = apprelease.FoldTrackRunHistory(view.Phases[pi].Tracks)
+				}
+			}
+			return view, nil
+		}
+		return nil, exception.NewBadRequest("阶段 %s 不在发版单 %s 上", stageKey, rel.Id)
+}
+
 func (i *ApplicationReleaseServiceImpl) DecideStageTrack(ctx context.Context, in *apprelease.DecideStageTrackRequest) (*apprelease.ApplicationRelease, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
@@ -3071,7 +3115,7 @@ func (i *ApplicationReleaseServiceImpl) buildMemberBaselineSnap(
 	units = formalMainUnits(units)
 	unit := pickPreferredDeployUnit(units)
 	if unit == nil && len(units) == 0 {
-		snap.Note = "没有正式主流量槽，回上一版不会打预发或灰度槽"
+		snap.Note = "没有正式主流量槽，回上一版不会打预发或灰度白名单验证槽"
 	}
 	if unit != nil {
 		snap.DeployUnitId = unit.Id
@@ -3203,19 +3247,14 @@ func (i *ApplicationReleaseServiceImpl) formalRollbackDeploy(
 }
 
 func findDeployUnitsForMember(ctx context.Context, duSvc deployunit.Service, namespace, serviceID, environmentID string) (*deployunit.DeployUnit, []*deployunit.DeployUnit, error) {
-	q := deployunit.NewQueryDeployUnitRequest()
-	q.Namespace = namespace
-	q.ServiceId = serviceID
-	q.EnvironmentId = environmentID
-	q.PageSize = 50
-	set, err := duSvc.QueryDeployUnit(ctx, q)
+	units, err := listUnitsForMemberCached(ctx, duSvc, namespace, serviceID, environmentID)
 	if err != nil {
 		return nil, nil, err
 	}
-	if set == nil || len(set.Items) == 0 {
+	if len(units) == 0 {
 		return nil, nil, nil
 	}
-	return pickPreferredDeployUnit(set.Items), set.Items, nil
+	return pickPreferredDeployUnit(units), units, nil
 }
 
 func findDeployUnitForMember(ctx context.Context, duSvc deployunit.Service, namespace, serviceID, environmentID string) (*deployunit.DeployUnit, error) {

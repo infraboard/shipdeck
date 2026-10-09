@@ -63,6 +63,7 @@
                 {{ envPurposeLabel(detail.purpose) }}
               </a-tag>
               <a-tag v-if="detail.is_production" color="orangered" size="medium">生产级</a-tag>
+              <a-tag v-if="detail.is_platform_env" color="purple" size="medium">Shipdeck 自身环境</a-tag>
             </div>
             <p class="detail-hero-desc">
               {{ heroSummary }}
@@ -365,6 +366,12 @@
                           <div class="detail-field-label">生产级</div>
                           <div class="detail-field-value">
                             {{ detail.is_production ? '是' : '否' }}
+                          </div>
+                        </div>
+                        <div class="detail-field">
+                          <div class="detail-field-label">Shipdeck 自身环境</div>
+                          <div class="detail-field-value">
+                            {{ detail.is_platform_env ? '是（网关算内部）' : '否（网关算外部）' }}
                           </div>
                         </div>
                         <div class="detail-field">

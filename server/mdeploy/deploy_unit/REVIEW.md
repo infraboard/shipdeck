@@ -37,8 +37,9 @@
 
 1. **直发 / single**：建单元 → 部署 → 观测 phase。  
 2. **蓝绿**：半泳道 `lane_integrity.complete=false` → 补齐 → Session switch → complete。  
-3. **金丝雀 multi_slot**：slot_a/b → promote_weight → 回退。  
-4. **灰度 gray**：validation + whitelist → switch → complete。  
+3. **金丝雀 multi_slot**：`stable` + `canary`（不对等）→ promote_weight → 回退。  
+3b. **灰度滚动 multi_slot**：`slot_a` + `slot_b`（对等交替）→ promote_weight 0%→100% → 旧槽缩 0。  
+4. **灰度白名单验证 gray**：validation + whitelist → switch → complete。  
 5. **办结可见性**：Describe 仍有 traffic_ops / unit_snapshots。  
 6. **网关面**：gateway register/probe + traffic observe。  
 7. **ReleaseProgram / AppRelease**：共享 tag 入口染色 + 发版单 full_link。

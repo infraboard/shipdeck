@@ -79,6 +79,18 @@ func FindGrayUnit(units []*DeployUnit) *DeployUnit {
 	return nil
 }
 
+// ServingLaneID 正式接流泳道（PickServingUnit 所在泳道）。
+//
+// 会话可以在预发阶段建单（direct：钉部署单元、不带泳道），推进到灰度/正式后才按泳道执行；
+// 这时必须回到正式接流泳道，否则 promote_weight / switch_traffic / 回滚会因为拿不到 lane_id 失败。
+// 取不到正式槽时返回空，由调用方决定是报错还是先放行。
+func ServingLaneID(units []*DeployUnit) string {
+	if u := PickServingUnit(units); u != nil {
+		return strings.TrimSpace(u.LaneId)
+	}
+	return ""
+}
+
 // PreReleaseNameFromServing 正式槽名去掉槽位后缀，再加 -pre。
 func PreReleaseNameFromServing(name string) string {
 	base := strings.TrimSpace(name)

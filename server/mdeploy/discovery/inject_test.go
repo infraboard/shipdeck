@@ -8,7 +8,7 @@ import (
 	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"
 )
 
-func TestResolveReleaseTagForUnit_CanarySlotB(t *testing.T) {
+func TestResolveReleaseTagForUnit_CanaryVerifySlot(t *testing.T) {
 	sess := &releasesession.ReleaseSession{
 		CreateReleaseSessionSpec: releasesession.CreateReleaseSessionSpec{},
 		Status:                   releasesession.SESSION_STATUS_AWAITING_USER,
@@ -17,14 +17,14 @@ func TestResolveReleaseTagForUnit_CanarySlotB(t *testing.T) {
 	sess.SessionType = releasesession.SESSION_CANARY
 	unit := &deployunit.DeployUnit{
 		CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{
-			SlotRole: deployunit.SLOT_B,
+			SlotRole: deployunit.SLOT_CANARY,
 		},
 	}
 	if got := discovery.ResolveReleaseTagForUnit(sess, unit); got != "rs-test-1" {
 		t.Fatalf("tag=%q", got)
 	}
 	stable := &deployunit.DeployUnit{
-		CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{SlotRole: deployunit.SLOT_A},
+		CreateDeployUnitSpec: deployunit.CreateDeployUnitSpec{SlotRole: deployunit.SLOT_STABLE},
 	}
 	if got := discovery.ResolveReleaseTagForUnit(sess, stable); got != discovery.StableReleaseTag {
 		t.Fatalf("stable tag=%q", got)

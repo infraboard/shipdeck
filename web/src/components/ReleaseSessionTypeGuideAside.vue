@@ -141,7 +141,8 @@
 
         <p class="guide-pre-release-note">
           <strong>预发槽</strong>（validation / pre_release）不是独立会话类型，属于可选部署单元。
-          预发全量验证请用<strong>直发</strong>对准预发单元。白名单验证是发版会话里的灰度阶段，不在这里单选。
+          预发全量验证请用<strong>直发</strong>对准预发单元。白名单验证是发版会话里的<strong>灰度白名单验证阶段</strong>，不在这里单选；
+          正式方式的「灰度」是<strong>灰度滚动</strong>（slot_rollout，A/B 对等双槽）。
         </p>
       </template>
     </div>
@@ -156,8 +157,6 @@ import {
   releaseSessionTypeLabel,
 } from '@/utils/releaseSession'
 
-const SESSION_TYPE_ORDER = ['direct', 'blue_green', 'canary', 'sequential']
-
 const props = defineProps({
   guide: { type: Object, default: null },
   sessionType: { type: String, default: '' },
@@ -170,14 +169,15 @@ const emit = defineEmits(['pick'])
 
 const typeLabel = computed(() => releaseSessionTypeLabel(props.sessionType))
 
+// 顺序与文案以 catalog 为唯一来源（`disabled` 的「灰度白名单验证」是发布**阶段**，不是可选会话类型，故不列出）。
 const typeGuideRows = computed(() =>
-  SESSION_TYPE_ORDER.map((st) => {
+  RELEASE_SESSION_TYPE_OPTIONS.filter((opt) => !opt.disabled).map((opt) => {
+    const st = opt.value
     const g = RELEASE_SESSION_TYPE_GUIDES.find((x) => x.session_type === st)
-    const opt = RELEASE_SESSION_TYPE_OPTIONS.find((x) => x.value === st)
     return {
       session_type: st,
-      label: opt?.label || releaseSessionTypeLabel(st),
-      tagline: g?.tagline || opt?.description || opt?.hint || '',
+      label: opt.label || releaseSessionTypeLabel(st),
+      tagline: g?.tagline || opt.description || opt.hint || '',
       countSummary: g?.deploy_unit_spec?.count_summary || '',
       whenToUse: g?.when_to_use || [],
     }
@@ -187,6 +187,7 @@ const typeGuideRows = computed(() =>
 const decisionMatrix = computed(() => [
   { need: '单槽滚动、测试/热修/预发单元', type: 'direct', label: releaseSessionTypeLabel('direct') },
   { need: '人控每批实例个数（先 +N 验活，再 -N）', type: 'blue_green', label: releaseSessionTypeLabel('blue_green') },
+  { need: '另一槽整版就绪后放量到 100%、再退旧槽', type: 'slot_rollout', label: releaseSessionTypeLabel('slot_rollout') },
   { need: '按流量权重渐进（5% → 100%）', type: 'canary', label: releaseSessionTypeLabel('canary') },
   { need: 'VM / 主机逐台替换', type: 'sequential', label: releaseSessionTypeLabel('sequential') },
 ])

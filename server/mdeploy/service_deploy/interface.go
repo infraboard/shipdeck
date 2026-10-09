@@ -23,6 +23,12 @@ type Service interface {
 	CancelServiceDeploy(context.Context, *CancelServiceDeployRequest) (*ServiceDeploy, error)
 	RollbackServiceDeploy(context.Context, *RollbackServiceDeployRequest) (*ServiceDeploy, error)
 	RollbackDeployUnit(context.Context, *RollbackDeployUnitRequest) (*ServiceDeploy, error)
+	// RedeployDeployUnit 把部署单元的**当前期望态**重新下发一遍（重建工作负载 + Service）。
+	//
+	// 与 `deploy.roll` 的分工见 `redeploy.go` 顶部：版本推进走会话，期望态重下发走这里；
+	// 两者共用同一个实现 `CreateServiceDeploy`。它与会话阶段**解耦** ⇒ 会话走过
+	// `gray`/`pre` 后仍能修该槽的 Service 形态漂移（A56）。
+	RedeployDeployUnit(context.Context, *RedeployDeployUnitRequest) (*ServiceDeploy, error)
 	DescribeRollbackPlan(context.Context, *DescribeRollbackPlanRequest) (*RollbackPlan, error)
 	QueryServiceDeploy(context.Context, *QueryServiceDeployRequest) (*types.Set[*ServiceDeploy], error)
 	DescribeServiceDeploy(context.Context, *DescribeServiceDeployRequest) (*ServiceDeploy, error)

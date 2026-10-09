@@ -39,17 +39,14 @@ func gatewayProbeURL(adminURL, healthcheckPath string) string {
 // 于是被误判为"不存在" → 走创建 → 撞唯一键报错（本模块真实踩过这个坑）。
 const listAllPageSize = 500
 
+// 系统组件「受管设施」标签：**值定义在 facility 包** ✓（单一来源）。
+// 这里保留同包别名，既让本模块内的调用与用例不必改 ✓，又与
+// `deployunit.GatewayPlacementInCluster`（判"网关是否在集群内"也读它 ✓）**同源** ✓
+// —— 值一旦漂移，"受管"识别会静默失效 ✗（见 facility/managed.go ✓）。
 const (
-	// LabelManagedComponent 标记该设施由哪个系统组件管理。
-	// 重新安装时的「接管语义」靠它判断：标签在且等于组件 id → 平台管理，可更新；
-	// 否则视为人工登记/已接管，**只报告不覆盖**（决策 D2）。
-	LabelManagedComponent = "shipdeck.io/managed-component"
-	// LabelManagedByInstall 记录最近一次创建它的安装记录 Id。
-	LabelManagedByInstall = "shipdeck.io/managed-by-install"
-	// LabelManagedAddressDigest 记录**平台自己上次写入的地址摘要**（标签值限 63 字符，故用摘要）。
-	// 靠它才能准确判断"地址被人改过"：单看地址变化无法区分
-	// 「人工接管」与「这次安装确实换了暴露方式」。
-	LabelManagedAddressDigest = "shipdeck.io/managed-address-digest"
+	LabelManagedComponent     = facility.LabelManagedComponent
+	LabelManagedByInstall     = facility.LabelManagedByInstall
+	LabelManagedAddressDigest = facility.LabelManagedAddressDigest
 )
 
 // RegisterResult 设施登记结果。
@@ -120,6 +117,16 @@ func RegisterGatewayFacility(ctx context.Context, installId string) (*RegisterRe
 	host, port, err := spec.HostPort()
 	if err != nil {
 		return nil, err
+	}
+
+	// 对外入口必须与该环境的网关归属一致 ✓（§10.0 ✓）：被接入环境**不许**登记环境内地址 ✗。
+	// 在**派生地址之后、探活之前**判 ✓ —— 早于任何写入 ✓，且和"设施地址从哪来"同一处 ✓（不另开一处 ✗）。
+	// 这里能拿到**声明的暴露方式** ✓ ⇒ 连 ClusterIP 那种形态也能精确拦住 ✓（不靠嗅探 ✗）。
+	if reason := gateway.EntryProblemForEnv(
+		ctx, rec.EnvironmentId, dataURL,
+		systemcomponent.EXPOSURE_MODE(strings.TrimSpace(params["exposure_mode"])) == systemcomponent.EXPOSURE_CLUSTER_IP,
+	); reason != "" {
+		return nil, fmt.Errorf("网关对外入口不可用：%s", reason)
 	}
 
 	// 凭证：**统一从组件声明的密钥取密** ✓（唯一入口，见 credential.go ✓）。

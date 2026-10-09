@@ -154,13 +154,31 @@ func (p *Service) ListWaitQueues(ctx context.Context) ([]WaitQueue, error) {
 	return out, nil
 }
 
+func (p *Service) WaitRank(ctx context.Context, namespace, env, taskID string) (bool, error) {
+	taskID = strings.TrimSpace(taskID)
+	if taskID == "" {
+		return false, nil
+	}
+	_, err := redis.Client().ZScore(ctx, waitKey(namespace, env), taskID).Result()
+	if err == goredis.Nil {
+		return false, nil
+	}
+	if err != nil {
+		return false, wrapUnavailable(err)
+	}
+	return true, nil
+}
+
+// parseWaitKey 解析 `agent:wait:<ns>:<env>`。**env 允许为空** ✓：集群 agent 服务一整个集群、
+// 无唯一环境归属 ✓ ⇒ 其排队键就是 `agent:wait:<ns>:`。旧实现把空 env 判为非法键 ✗ ⇒
+// `ListWaitQueues` 看不见这类队列 ✗，看门狗也就永远唤不醒它们 ✗（真实事故 A37 的一半成因 ✓）。
 func parseWaitKey(key string) (ns, env string, ok bool) {
 	rest := strings.TrimPrefix(key, "agent:wait:")
 	if rest == key || rest == "" {
 		return "", "", false
 	}
 	i := strings.LastIndex(rest, ":")
-	if i <= 0 || i == len(rest)-1 {
+	if i <= 0 {
 		return "", "", false
 	}
 	return rest[:i], rest[i+1:], true

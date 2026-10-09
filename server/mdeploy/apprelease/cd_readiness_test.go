@@ -9,21 +9,40 @@ func TestAssessCDReadinessMissingUnit(t *testing.T) {
 	}
 }
 
-func TestAssessCDReadinessMultiSlotAmbiguous(t *testing.T) {
+func TestAssessCDReadinessMultiSlotDefaultsSlotRollout(t *testing.T) {
+	// 双槽档案没声明放量方式：开会话即定型，默认「灰度」(slot_rollout)，其次「金丝雀」。
+	// 不再报 session_type_ambiguous（用户可在创建页显式改选）。
 	row := AssessCDReadiness("svc", "env", CDReadinessSnapshot{
 		Units:        []CDUnitBrief{{Id: "u1", Shape: "multi_slot"}},
 		Shape:        "multi_slot",
 		NeedsTraffic: true,
 		HasArtifact:  true,
 	})
-	found := false
 	for _, b := range row.Blockers {
 		if b.Code == BlockerSessionTypeAmbiguous {
-			found = true
+			t.Fatalf("multi_slot must not be ambiguous now, got %+v", row.Blockers)
 		}
 	}
-	if !found {
-		t.Fatalf("want session_type_ambiguous, got %+v", row.Blockers)
+	want := []string{"slot_rollout", "canary"}
+	if len(row.AllowedSessionTypes) != len(want) {
+		t.Fatalf("allowed=%v want %v", row.AllowedSessionTypes, want)
+	}
+	for i, v := range want {
+		if row.AllowedSessionTypes[i] != v {
+			t.Fatalf("allowed=%v want %v", row.AllowedSessionTypes, want)
+		}
+	}
+}
+
+func TestAssessCDReadinessMultiSlotIntendedCanary(t *testing.T) {
+	row := AssessCDReadiness("svc", "env", CDReadinessSnapshot{
+		Units:               []CDUnitBrief{{Id: "u1", Shape: "multi_slot"}},
+		Shape:               "multi_slot",
+		IntendedSessionType: "canary",
+		HasArtifact:         true,
+	})
+	if len(row.AllowedSessionTypes) != 1 || row.AllowedSessionTypes[0] != "canary" {
+		t.Fatalf("allowed=%v", row.AllowedSessionTypes)
 	}
 }
 

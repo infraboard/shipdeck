@@ -21,6 +21,26 @@ import (
 	"gorm.io/gorm"
 )
 
+// orphanReclaimGrace 孤儿回收宽限：`log_upload_done_at` 之后必须再等这么久才判定"结果帧不会来了" ✓。
+// Agent 时序是「日志结束 → 结果帧」✓，且 F0 的结果回写重试可能跨若干秒 ✓ ⇒ 宽限必须大于重试总时长 ✓。
+// 30s 远大于正常回写（毫秒级 ✓）与重试窗口 ✓，又远小于排队/人工排障时长 ✓（见 ReclaimOrphanRunningTasks）。
+const orphanReclaimGrace = 30 * time.Second
+
+// orphanReclaimCutoff 孤儿回收的时间阈值（纯函数 ✓，可单测 ✓）：`log_upload_done_at` 早于该时刻才可判死 ✓。
+func orphanReclaimCutoff(now time.Time) time.Time {
+	return now.Add(-orphanReclaimGrace)
+}
+
+// orphanIsReclaimable 单条"可判死"判定（纯函数 ✓，可单测 ✓）——
+// **这是规则的唯一定义** ✓：SQL 里的比较只是索引友好的预筛 ✓，循环里再用它把一道关 ✓。
+// `log_upload_done_at` 为空 ⇒ 与孤儿无关 ✗；未过宽限 ⇒ 结果帧可能仍在路上 ✗。
+func orphanIsReclaimable(logDoneAt *time.Time, now time.Time) bool {
+	if logDoneAt == nil {
+		return false
+	}
+	return !logDoneAt.After(orphanReclaimCutoff(now))
+}
+
 // RunTask implements task.Service.
 func (i *TaskServiceImpl) RunTask(ctx context.Context, in *task.Task) (*task.Task, error) {
 	// 验证任务配置，强制要求 Agent 模式
@@ -694,11 +714,23 @@ func (i *TaskServiceImpl) SaveTask(ctx context.Context, in *task.Task) error {
 
 // ReclaimOrphanRunningTasks 回收日志已 EOF、状态仍为运行中的任务。
 // 典型原因：Agent 脚本失败时只上报了无 task_id 的合成结果，服务端无法终态。
+//
+// ⚠️ **必须带 grace**（真实事故 A37 的"结果丢失"根因 ✓，有线上证据 ✓）：
+// Agent 的正常时序是「先发日志结束指令 ✓ → 再发结果帧 ✓」（见 agent 侧 task_log.go / read_message.go ✓），
+// 所以 `log_upload_done_at` 一落库，**结果帧还没到** ✗ 是一个必然存在的窗口 ✓。
+// 旧实现只判 `log_upload_done_at IS NOT NULL` ✗ ⇒ 谁在这个窗口里跑一次回收，谁就把**活着的任务判死** ✗
+// （实测：20 并发突发下约 5% 任务被误判为「任务结果回写缺失」✗，而 Agent 侧 `executed_command`
+// 显示它其实成功执行完了 ✓）。F0 的结果回写重试还要跨若干秒 ✓，所以 grace 必须大于重试总时长 ✓。
+//
+// ⚠️ **唯一入口 = 看门狗**（`@every 1m` ✓）：旧实现在 `RunTask` 每次下发时也调一次 ✗ ⇒
+// 既在热点路径上做全表扫描 ✗，又把上面的竞态触发概率放大到"每次调度一次" ✗（日志里同一批
+// task_id 被反复回收 ✓）。释放槽位的兜底职责收敛到看门狗一处 ✓。
 func (i *TaskServiceImpl) ReclaimOrphanRunningTasks(ctx context.Context) (int, error) {
+	now := time.Now()
 	var tasks []*task.Task
 	err := datasource.DBFromCtx(ctx).Model(&task.Task{}).
 		Where("status IN ?", task.ActiveStatuses()).
-		Where("log_upload_done_at IS NOT NULL").
+		Where("log_upload_done_at IS NOT NULL AND log_upload_done_at <= ?", orphanReclaimCutoff(now)).
 		Find(&tasks).Error
 	if err != nil {
 		return 0, err
@@ -706,6 +738,10 @@ func (i *TaskServiceImpl) ReclaimOrphanRunningTasks(ctx context.Context) (int, e
 	reclaimed := 0
 	for _, t := range tasks {
 		if t == nil || t.Id == "" {
+			continue
+		}
+		// 与 SQL 预筛同一把尺 ✓（`orphanIsReclaimable` 是规则的唯一定义 ✓，SQL 只是索引友好的预筛 ✓）
+		if !orphanIsReclaimable(t.LogUploadDoneAt, now) {
 			continue
 		}
 		t.Failedf("任务结果回写缺失，已按日志结束回收（释放 Agent 并发槽位）")

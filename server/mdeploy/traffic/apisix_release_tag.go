@@ -109,7 +109,15 @@ func patchRouteReleaseTagWithDye(existing *apisix.Route, tag string, dyeInner ma
 		plugins[dye.PluginNameShipdeckDye] = nil
 	}
 	if plugins == nil {
-		// APISIX Admin PATCH：用 plugins.proxy-rewrite=null 删除插件；勿把 null 放在顶层。
+		if !hadRewrite && !hadDye {
+			// 本来就没有任何插件 ⇒ **不该发 plugins patch** ✗。
+			// 真实踩到（`APISIX_K8S_MIGRATION.md` §4.10 / A40 收敛 `devops-server-prod-validate` ✗）：
+			// 对一条**没有** proxy-rewrite 的路由 PATCH `plugins.proxy-rewrite=null`，
+			// APISIX 直接 400 `invalid plugin conf "userdata: NULL" for plugin [proxy-rewrite]` ✗
+			// ⇒ 预发路由整条更新失败（上游已改、路由没改 ⇒ 账本与数据面**半对齐** ✗）。
+			return map[string]any{}
+		}
+		// APISIX Admin PATCH：用 plugins.proxy-rewrite=null 删除已存在的插件；勿把 null 放在顶层。
 		return map[string]any{
 			"plugins": map[string]any{
 				proxyRewritePlugin: nil,
