@@ -31,12 +31,14 @@
 
 > 截图是演示环境的界面，不包含真实密钥或生产地址。个人水印和开发调试浮层已在采集时隐藏；为便于公开展示，演示主机名做了脱敏。
 
+README 的四宫格使用 `console-application-releases-preview.png`、`console-release-sessions-preview.png`、`console-assistant-preview.png`、`console-deploy-units-preview.png` 四张等高预览（1200 × 750，从对应完整页面顶部按 8:5 裁切）。点击预览仍会打开对应的完整页面截图。
+
 ### 更新截图时
 
 1. 使用浅色主题和当前版本控制台，建议 1440 逻辑宽度、2x 设备像素比。
 2. 控制台的内容区在 `.scrollable-content` 中内部滚动，`fullPage: true` 只能截到当前视口。采集前要测量其 `scrollHeight`，把浏览器视口高度扩到至少 `当前高度 + (scrollHeight - clientHeight)`，等待页面状态稳定后再截图；不要只截上半页。
 3. 隐藏个人水印（`.arco-watermark` 下带 `pointer-events` 的覆盖层）和 Vue DevTools 浮层；不要拍入密钥、Token、个人主机名或内网地址。
-4. 覆盖上述同名文件，并同步检查 [`README.md`](../../README.md) 和 [`产品说明.md`](../产品说明.md) 中的引用与说明。
+4. 覆盖上述同名文件，并从四张完整页面的顶部按 8:5 重新生成 1200 × 750 的 `*-preview.png`；同步检查 [`README.md`](../../README.md) 和 [`产品说明.md`](../产品说明.md) 中的引用与说明。
 
 ## 架构图（来自 archify）
 

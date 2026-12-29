@@ -72,11 +72,13 @@ AI 默认只能看，不能改。想让它修改配置、触发重跑或执行�
   <sub>工作台：把项目、交付和维护放在同一条主线上</sub>
 </p>
 
+四张关键页面使用等高预览，点击图片可以查看完整页面：
+
 | 应用发布 | 发布会话 |
 |:---:|:---:|
-| <a href="./docs/images/console-application-releases.png"><img src="./docs/images/console-application-releases.png" alt="应用发布" width="430" /></a><br/><sub>一张发版单，串起服务、环境和下一步</sub> | <a href="./docs/images/console-release-sessions.png"><img src="./docs/images/console-release-sessions.png" alt="发布会话" width="430" /></a><br/><sub>阶段、进度和流量，都在同一个工作区</sub> |
+| <a href="./docs/images/console-application-releases.png"><img src="./docs/images/console-application-releases-preview.png" alt="应用发布" width="430" /></a><br/><sub>一张发版单，串起服务、环境和下一步</sub> | <a href="./docs/images/console-release-sessions.png"><img src="./docs/images/console-release-sessions-preview.png" alt="发布会话" width="430" /></a><br/><sub>阶段、进度和流量，都在同一个工作区</sub> |
 | **页内助手** | **服务部署** |
-| <a href="./docs/images/console-assistant.png"><img src="./docs/images/console-assistant.png" alt="页内助手：带着发布会话上下文解释" width="430" /></a><br/><sub>问一句“现在到哪了”，它会带着上下文回答</sub> | <a href="./docs/images/console-deploy-units.png"><img src="./docs/images/console-deploy-units.png" alt="服务部署" width="430" /></a><br/><sub>每个环境里跑着什么、是否健康，一眼看清</sub> |
+| <a href="./docs/images/console-assistant.png"><img src="./docs/images/console-assistant-preview.png" alt="页内助手：带着发布会话上下文解释" width="430" /></a><br/><sub>问一句“现在到哪了”，它会带着上下文回答</sub> | <a href="./docs/images/console-deploy-units.png"><img src="./docs/images/console-deploy-units-preview.png" alt="服务部署" width="430" /></a><br/><sub>每个环境里跑着什么、是否健康，一眼看清</sub> |
 
 更多页面见 [截图索引](./docs/images/README.md)。
 
