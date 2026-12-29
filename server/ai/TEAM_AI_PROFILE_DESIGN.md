@@ -1,6 +1,6 @@
 # 空间 AI 资源中心
 
-> **状态**：**已拍板**（2026-09-13）。落地前以本文为准。  
+> **状态**：**已落地**（P0～P13，2026-09）。本文为设计说明与语义依据。
 > **冻结**：空间中央托管；MCP 接入后自然语言检索/安装；规范按作业角色分发；**角色基线（通用）+ 空间覆盖（专用），空间赢**；不把正文写入 IAM `Role`。  
 > **上位**：产品说明（日常在 IDE 跟 AI 交付；关键时刻人确认）· [AI_INTEGRATION_DESIGN.md](../../docs/AI_INTEGRATION_DESIGN.md)  
 > **身份**：[AI_AGENT_AUTHZ_DESIGN.md](./AI_AGENT_AUTHZ_DESIGN.md) · [AI_READER_SETUP.md](./AI_READER_SETUP.md)  

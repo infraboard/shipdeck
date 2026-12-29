@@ -1,6 +1,6 @@
 # ShipDeck 架构说明
 
-> 配套总览见根目录 [README](../README.md)；产品叙事见 [产品说明](./产品说明.md)。  
+> 配套总览见根目录 [README](../README.md)；产品叙事见 [产品说明](./产品说明.md)。
 > 可交互图：[`archify/`](./archify/)（浏览器直接打开 HTML）。
 
 ## 1. 设计原则
@@ -14,7 +14,7 @@
 4. **环境与设施是一等公民**  
    发布「投到哪里」来自 CMDB，而不是文档里的集群名约定。
 5. **人和 AI 共用同一执法面**  
-   页内助手走用户会话；外部 Agent 走空间 SA + API Key。默认只读、授权可写、写必审计。交互可以生成，权限与状态机不能。产品叙事见 [产品说明 §3](./产品说明.md)。  
+   页内助手走用户会话；外部 Agent 走空间 SA + API Key。默认只读、授权可写、写必审计。交互可以生成，权限与状态机不能。产品叙事见 [产品说明](./产品说明.md)。
    **CD 一等用户与 demo 全覆盖**（I1–V6 已闭环，C7 环境缺口）：[AI_CD_FIRST_CLASS.md](./AI_CD_FIRST_CLASS.md)。
 
 ## 2. 逻辑架构
@@ -31,7 +31,7 @@
 | flow | `server/flow` | Job 物化、DAG 编排、制品登记 | 发版状态机细节 |
 | mdeploy | `server/mdeploy` | 部署单元、发布会话/全链路、流量动作 | 替代 CI；DNS 权威与 RR 同步 |
 | cmdb | `server/cmdb` | 环境生命周期、设施登记、资源盘点、**域名/DNS 纳管**（`cmdb/domain`） | 跑任务；L7 切流 |
-| agent | `agent/` | 接任务、执行、回传日志/结果 | 决策放量策略 |
+| agent | `agent/` | 接任务、执行、回传日志/结果；集群内探测/执行/观测 | 决策放量策略 |
 | ai | `server/ai` | 页内助手、Context Pack、MCP、机器身份档位 | 自建 TSDB / 托管模型运行时 |
 
 ## 3. 关键数据流
@@ -83,6 +83,8 @@ Agent 出站注册 → Presence
     → 多副本时 Fabric 转发
     → 可 Drain / Rebalance（见接入看板）
 ```
+
+集群内的探测、执行和观测由绑定到该集群的执行 Agent 完成；平台不直接连接集群内部。详见 [集群任务执行架构](./CLUSTER_AGENT_ARCHITECTURE.md)。
 
 ## 4. 部署拓扑（典型）
 

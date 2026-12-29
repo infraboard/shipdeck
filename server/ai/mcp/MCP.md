@@ -3,7 +3,7 @@
 > 产品上位：[产品说明](../../../docs/产品说明.md) — 日常在 IDE 跟 AI 完成交付；要人点头时，再打开控制台。  
 > 设计：[AI_INTEGRATION_DESIGN.md](../../../docs/AI_INTEGRATION_DESIGN.md) §8  
 > Key 开通：[AI_READER_SETUP.md](../AI_READER_SETUP.md)  
-> 空间资源：[TEAM_AI_PROFILE_DESIGN.md](../TEAM_AI_PROFILE_DESIGN.md)（中央托管 + 接入后检索/安装，待落地）  
+> 空间资源：[TEAM_AI_PROFILE_DESIGN.md](../TEAM_AI_PROFILE_DESIGN.md)（中央托管 + 接入后检索/安装，已落地）
 > 适用客户端：Cursor、GitHub Copilot、Codex、Claude Desktop 等支持 MCP 的 Agent 平台（模型在客户端）。
 
 ## 产品边界

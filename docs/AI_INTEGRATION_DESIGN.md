@@ -2,17 +2,18 @@
 
 > **状态**：**工程主线已闭合**（2026-09-09）— P0～P3 + MCP + Runbook + 告警握手 + ChatOps ingress + 空间配额/LLM CRUD + 前端「AI / 助手」Tab。  
 > **设计增强（P4）**：**评审结论已冻结** — 见 [`AI_AGENT_AUTHZ_DESIGN.md`](../server/ai/AI_AGENT_AUTHZ_DESIGN.md)；P4 主线已落地。  
+> **空间 AI 资源中心**：[`TEAM_AI_PROFILE_DESIGN.md`](../server/ai/TEAM_AI_PROFILE_DESIGN.md) 的 P0～P13 已落地，包含项目 AI 资源、作业规范和共享资源安装计划。
 > **CD 一等用户**：[AI_CD_FIRST_CLASS.md](./AI_CD_FIRST_CLASS.md) I1–V6 已闭环（C7 环境缺口）。  
 > **状态栏「明确不做」修订**：无审计写仍禁止；**有审计的高危写改由项目授权 + 醒目提醒**，平台不代决策。Bot 长连接托管；现场 A5-3；P5 用户委托。Secret / 自管 Key / chat 对 API Key 仍硬禁。
 > 归属：跨域 — **`server/ai`**（assistant / provider / mcp / …）+ `mcenter` + `flow` + `mdeploy` + `web`。  
-> 相关：[产品说明 §3](./产品说明.md)、[AUTHZ_DESIGN.md](../server/mcenter/AUTHZ_DESIGN.md)、[artifact DESIGN](../server/flow/artifact/DESIGN.md)、[mdeploy DESIGN](../server/mdeploy/DESIGN.md)、[OBJECT_STORAGE_DESIGN.md](../server/cmdb/facility/OBJECT_STORAGE_DESIGN.md)、[AI_AGENT_AUTHZ_DESIGN.md](../server/ai/AI_AGENT_AUTHZ_DESIGN.md)、[TEAM_AI_PROFILE_DESIGN.md](../server/ai/TEAM_AI_PROFILE_DESIGN.md)（空间 AI 资源中心，已拍板，待落地）。
+> 相关：[产品说明](./产品说明.md)、[AUTHZ_DESIGN.md](../server/mcenter/AUTHZ_DESIGN.md)、[artifact DESIGN](../server/flow/artifact/DESIGN.md)、[mdeploy DESIGN](../server/mdeploy/DESIGN.md)、[OBJECT_STORAGE_DESIGN.md](../server/cmdb/facility/OBJECT_STORAGE_DESIGN.md)、[AI_AGENT_AUTHZ_DESIGN.md](../server/ai/AI_AGENT_AUTHZ_DESIGN.md)、[TEAM_AI_PROFILE_DESIGN.md](../server/ai/TEAM_AI_PROFILE_DESIGN.md)（空间 AI 资源中心）。
 
 ## 产品定调（上位，不在本文另起叙事）
 
 ShipDeck 是 **人和 AI 一起交付** 的平台：日常在 IDE 跟 AI 完成交付；要人点头时，再打开控制台。  
 控制台给人审批、开钥匙、值班；面向 AI 的能力目录才是日常主路径。页面可以按问题来展示，权限和上线规则不能随聊天改写。
 
-本文只回答工程问题：身份怎么分、Pack 怎么裁、MCP/OpenAPI 怎么开、写怎么审计。产品「为什么」见 [产品说明 §3](./产品说明.md)。
+本文只回答工程问题：身份怎么分、Pack 怎么裁、MCP/OpenAPI 怎么开、写怎么审计。产品「为什么」见 [产品说明](./产品说明.md)。
 
 ## 一句话
 

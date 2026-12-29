@@ -2,7 +2,7 @@
 
 > 设计：[AI_INTEGRATION_DESIGN.md](../../docs/AI_INTEGRATION_DESIGN.md) §3  
 > 扩权：[AI_AGENT_AUTHZ_DESIGN.md](./AI_AGENT_AUTHZ_DESIGN.md)  
-> 空间资源：[TEAM_AI_PROFILE_DESIGN.md](./TEAM_AI_PROFILE_DESIGN.md)（空间 AI 资源中心，待落地）  
+> 空间资源：[TEAM_AI_PROFILE_DESIGN.md](./TEAM_AI_PROFILE_DESIGN.md)（空间 AI 资源中心，已落地）
 > 默认起步角色：内置 `ai_reader`（「AI 只读」）
 
 用于 **Cursor / GitHub Copilot / Codex / Claude Desktop / 告警入站 / ChatOps** 等 **Agent 客户端** 的项目机器身份。  

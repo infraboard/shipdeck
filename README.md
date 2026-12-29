@@ -1,254 +1,118 @@
 # ShipDeck
 
-**人和 AI 一起交付** — 让软件交付进入 AI 时代。先进，强大，始终可控  
-*Software delivery for the AI era. Advanced. Powerful. Always in control.*
+**把软件交付，做成一条看得见的线。**
 
-> 流水线只负责把东西做出来，发布账本只负责上线放量。  
-> 研发、测试、运维的日常在 Cursor；控制台只做审批、授权、值班。  
-> 人和 AI 走同一套权限：先只能看，授权后才能改，做过的都能查。
+ShipDeck 是一个开源、可自托管的软件交付平台。写代码、跑流水线、等门禁、过预发、切流量、盯上线——这些环节现在放在同一个地方：版本走到哪了、现在该做什么、能不能回退，打开就能看见。AI 也可以参与，但只在被允许的范围内。
 
 [![Go](https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![Vue](https://img.shields.io/badge/Vue-3-42b883?logo=vuedotjs&logoColor=white)](https://vuejs.org/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](./LICENSE)
 [![Status](https://img.shields.io/badge/status-active%20development-orange)](https://github.com/infraboard/shipdeck)
 
----
-
-## 为什么需要 ShipDeck？
-
-很多团队的 DevOps「看起来齐了」，实际却是：
-
-| 你看到的 | 真实代价 |
-|----------|----------|
-| Jenkins 跑构建，脚本散落在节点 | 权限靠人，审计靠猜，节点一扩就崩 |
-| GitLab CI 管流水线，发布另开工单 | **构建成功 ≠ 能上线**；放量靠口头对齐 |
-| Argo / 手工 kubectl 管部署 | CMDB、密钥、灰度、审批各自为政 |
-| 人用一套权限，机器 Key 另开旁路 | 空间隔离靠约定，越权难发现 |
-| 给流水线挂了 Copilot | AI 没有机器身份，写操作不可审计 |
-
-**第一道断裂：构建、发布、环境、权限，长期不是同一个系统。**  
-**第二道断裂：平台按人点按钮设计，AI 只是外挂聊天，进不了「谁能做什么」这套规则。**
-
-ShipDeck 把这四件事收成一套规则，人和 AI 都能用——不是又一个 CI 插件集，也不是在旧流水线上外挂聊天框。
-
----
-
-## 产品亮点
-
-### 1. 刻意分治：CI ≠ CD
-
-| 域 | 回答的问题 | 典型对象 |
-|----|------------|----------|
-| **flow** | 这次构建/任务怎么跑完？ | Job、Template、Pipeline、Artifact |
-| **mdeploy** | 这次发什么、如何放量/回滚？ | ApplicationRelease、Session、Program |
-| **cmdb** | 投到哪里？环境与设施真相 | Environment、Facility |
-| **mcenter** | 谁（人或机器）被允许做这件事？ | Token、Role、Namespace、API Key |
-
-研发改流水线不会「顺手改掉发布策略」；运维调流量不会「重写构建脚本」。
-
-### 2. 渐进式发布是一等公民
-
-发布会话一次办结服务升级，原生支持：
-
-- **直发 / 滚动**
-- **蓝绿分批**
-- **金丝雀**
-- **灰度（含 Header 染色）**
-- **逐台**
-- **全链路 Program**（多服务协同放量）
-
-流量切面可对接 **APISIX**；不是脚本堆出来的 PPT 灰度。
-
-### 3. Agent 出站：为内网而生
-
-- Agent **主动**连控制面（出站 WebSocket），机房防火墙友好  
-- 任务帧走 **DAGP**（Run / Confirm / Log / Result）  
-- 多副本：Presence + Fabric，可再均衡、可排空  
-
-像 Jenkins Node，但协议、占用、多副本调度是一等公民。
-
-### 4. 人机凭证分流，默认偏生产
-
-- 人：会话 / PAT  
-- 机器：Service Account + **作用域 API Key**  
-- **API Key 无超管旁路**；鉴权挂在统一入口  
-
-### 5. AI 交互是主路径（亮点）
-
-研发、测试、运维在 Cursor 里把构建、测试、发布推进做完：问失败原因、看门禁、看灰度。  
-模型和对话留在 IDE；平台提供数据、权限和审计。
-
-### 6. 控制台是人介入（基础）
-
-开钥匙、设档位、发生产审批、切流量、回滚、值班对账。  
-列表和详情要稳定可复述。赢面不在「更好看的表单」，也不在天天点页面做软件。
-
----
-
-## 控制台一览
-
 <p align="center">
-  <img src="docs/images/console-release-sessions.png" alt="发布会话" width="860" />
-  <br/>
-  <sub>发布会话：直发 / 蓝绿 / 金丝雀 / 灰度 / 全链路</sub>
+  <img src="./docs/images/product-scenario.png" alt="ShipDeck 产品场景：一次版本发布，从 AI 查原因、质量门禁到小流量上线" width="1200" />
+</p>
+<p align="center">
+  <sub>一次版本发布：AI 帮你查原因，质量门禁把好关，你确认每一步，平台留下完整记录。</sub>
 </p>
 
-| 插件市场 | Agent 接入看板 |
-|:---:|:---:|
-| <img src="docs/images/console-plugin-market.png" alt="插件市场" width="420" /> | <img src="docs/images/console-agent-gateway.png" alt="Agent 接入看板" width="420" /> |
-
-| 环境管理 | 应用管理 |
-|:---:|:---:|
-| <img src="docs/images/console-environments.png" alt="环境管理" width="420" /> | <img src="docs/images/console-apps.png" alt="应用管理" width="420" /> |
-
-更多截图见 [`docs/images`](./docs/images)。
-
 ---
 
-## 架构总览
+## 交付，不该是一路追问
 
-架构图来自 [`docs/archify`](./docs/archify)（可交互 HTML，浏览器本地打开）。
+- “这次构建为什么失败？”
+- “发到哪个环境了？”
+- “门禁还差哪一项？”
+- “现在切了多少流量，要不要回滚？”
+
+这些答案，常常散在流水线日志、发布单、聊天窗口和某个人的记忆里。
+
+ShipDeck 想做的事很具体：**让你随时知道版本走到哪了，也能放心让 AI 帮上忙。**
+
+## 一个版本，四个时刻
+
+**写代码时**
+
+在 Cursor 里问一句“这次为什么失败”，AI 会带着失败步骤和日志摘要回答；需要的话，授权后重跑。
+
+**准备上线时**
+
+选一个通过质量门禁的制品，创建应用发布。选哪些服务、按什么顺序走、要过哪些验证，一张发版单里都写清楚。
+
+**真正发布时**
+
+预发、小流量、正式。进度、流量比例和下一步提示都在同一个发布会话里；发现问题，可以回到上一版。
+
+**上线以后**
+
+服务健康、实例、配置和每次发布的记录都在。下一次升级，不用再翻聊天记录找答案。
+
+## 让 AI 帮忙，也把决定权留给你
+
+ShipDeck 支持两种与 AI 协作的方式：
+
+- **在控制台里**：点顶栏的「助手」，或在失败页、发布页、制品页点「问助手」。它会读到当前的失败步骤、日志摘要、门禁结论、发布进度和团队知识，给出有来源的回答。
+- **在你的 IDE 里**：在项目空间开通「项目智能体」，把专属 Key 配到 Cursor、Claude、Codex 或 GitHub Copilot 的 MCP 客户端。你的模型和对话留在自己的工具里。
+
+AI 默认只能看，不能改。想让它修改配置、触发重跑或执行发布，需要你在项目里单独授权；高风险动作可以要求人工确认，所有写入都会留下记录。密钥和服务账号管理这类能力不会交给 AI。它也可以读懂团队自己的规范和运维知识，不用每次从通用答案开始。
+
+> 想了解如何开通和接入，见 [项目智能体接入指南](./server/ai/AI_READER_SETUP.md) 和 [MCP 接入说明](./server/ai/mcp/MCP.md)。
+
+## 你可能还在意
+
+- **需要把集群暴露到公网吗？** 不需要。执行 Agent 从目标环境主动连接平台，只开出站就能运行构建、探测和集群内任务。
+- **AI 会不会乱改东西？** 默认只读。权限由项目管理员按需授予，高风险操作可转人工审批，写操作可审计。
+- **只能用某一家的模型吗？** 不用。页内助手可以接 OpenAI 兼容模型，外部客户端可以用自己的模型；模型密钥由平台密钥管理保存。
+- **数据在哪里？** ShipDeck 是开源、可自托管的产品，数据和运行环境都在你自己的基础设施里。
+
+## 真实界面
 
 <p align="center">
-  <a href="./docs/archify/devops-runtime.html">
-    <img src="docs/images/arch-runtime.png" alt="ShipDeck 运行时架构" width="900" />
-  </a>
-  <br/>
-  <sub>运行时架构 · <a href="./docs/archify/devops-runtime.html">打开交互图</a></sub>
+  <a href="./docs/images/console-dashboard.png"><img src="./docs/images/console-dashboard.png" alt="ShipDeck 工作台" width="900" /></a><br/>
+  <sub>工作台：把项目、交付和维护放在同一条主线上</sub>
 </p>
 
-| 发布中心 | 权限管理 |
+| 应用发布 | 发布会话 |
 |:---:|:---:|
-| <a href="./docs/archify/mdeploy-release.html"><img src="docs/images/arch-release.png" alt="发布中心架构" width="420" /></a> | <a href="./docs/archify/mcenter-authz.html"><img src="docs/images/arch-authz.png" alt="权限管理架构" width="420" /></a> |
-| [mdeploy 发布 · 交互图](./docs/archify/mdeploy-release.html) | [mcenter 授权 · 交互图](./docs/archify/mcenter-authz.html) |
+| <a href="./docs/images/console-application-releases.png"><img src="./docs/images/console-application-releases.png" alt="应用发布" width="430" /></a><br/><sub>一张发版单，串起服务、环境和下一步</sub> | <a href="./docs/images/console-release-sessions.png"><img src="./docs/images/console-release-sessions.png" alt="发布会话" width="430" /></a><br/><sub>阶段、进度和流量，都在同一个工作区</sub> |
+| **页内助手** | **服务部署** |
+| <a href="./docs/images/console-assistant.png"><img src="./docs/images/console-assistant.png" alt="页内助手：带着发布会话上下文解释" width="430" /></a><br/><sub>问一句“现在到哪了”，它会带着上下文回答</sub> | <a href="./docs/images/console-deploy-units.png"><img src="./docs/images/console-deploy-units.png" alt="服务部署" width="430" /></a><br/><sub>每个环境里跑着什么、是否健康，一眼看清</sub> |
 
-| Pipeline 执行 | Agent 调度 |
-|:---:|:---:|
-| <a href="./docs/archify/pipeline-run.workflow.html"><img src="docs/images/arch-pipeline.png" alt="Pipeline 工作流" width="420" /></a> | <a href="./docs/archify/agent-dispatch.sequence.html"><img src="docs/images/arch-agent-dispatch.png" alt="Agent 调度时序" width="420" /></a> |
-| [Pipeline 工作流 · 交互图](./docs/archify/pipeline-run.workflow.html) | [Agent 调度 · 交互图](./docs/archify/agent-dispatch.sequence.html) |
+更多页面见 [截图索引](./docs/images/README.md)。
 
-| 组件 | 路径 | 职责 |
-|------|------|------|
-| 身份与授权 | `server/mcenter` | 会话 / PAT / SA·API Key · 权限声明 |
-| 交付流水线 | `server/flow` | Job · Template · Pipeline DAG · Artifact · Application |
-| 发布与流量 | `server/mdeploy` | DeployUnit · Session/Program · 网关放量 |
-| 环境与设施 | `server/cmdb` | Env · Facility（K8s / 网关等） |
-| 边缘 Agent | `agent` | 出站接入 · Docker/K8s 等 Runner（CI，不是大模型 Agent） |
-| AI 出口 | `server/ai` | 页内助手 · Context Pack · MCP / OpenAPI |
-| 控制台 | `web` | Vue 3 + Arco Design |
+## 第一次看控制台？先认识四个词
 
-详细说明：[架构说明](./docs/ARCHITECTURE.md) · [产品说明](./docs/产品说明.md)
+- **制品**：一次构建的结果，比如一个带版本号的镜像。
+- **应用发布（发版单）**：这次要发什么、按什么顺序走、要过哪些验证。
+- **发布会话**：一次实际发布的工作区，在这里看进度、切流量、确认验证或回滚。
+- **服务部署（部署单元）**：一个服务在某个环境里的运行载体，记录它的配置、实例和发布历史。
 
----
+更完整的概念、发布方式和场景说明，见 [产品说明](./docs/产品说明.md)。
 
-## 和常见方案比什么
+## 开始使用
 
-| 维度 | ShipDeck | Jenkins | GitLab CI | Argo CD | Spinnaker |
-|------|----------|---------|-----------|---------|-----------|
-| CI / CD 边界 | **硬分治** | 常混在 Job | 偏构建 | 几乎无 CI | CD 强 |
-| 渐进式发布 | Session/Program + 网关 | 脚本自建 | 弱 | 插件化 | 强但重 |
-| 内网执行 | **出站 Agent** | SSH/Agent | Runner | 集群内 | Provider 重 |
-| 身份 | 人机分流 + 作用域 Key | 粗 | 跟 Git | K8s RBAC | 强但重 |
-| 自托管成本 | 中：领域清晰 | 低入门高债 | 低 | 中 | 高 |
-
-差异化不是「功能更多」，也不是「我们也有助手」，而是：**构建和发布分开，AI 能干活，但谁能做什么由平台管住。**
-
----
-
-## 快速开始
-
-> **日常开发请在本仓库目录进行**：`/Users/yumaojun/Projects/infraboard/shipdeck`（或你 clone 的路径）。  
-> 旧目录 `go-course/.../devops` 仅作归档，勿再双开改代码。
-
-> 需要 Go 1.26+、Node 22+。基础设施（MySQL / Redis / NATS / Vault / MinIO / Registry）用 Docker，见 [`docs/DEV_DEPS.md`](./docs/DEV_DEPS.md)。
+需要 Go 1.26+、Node 22.18+（或 24.12+）和 Docker。MySQL、Redis、NATS、Vault、MinIO 和 Registry 可以用仓库里的 Compose 配置启动，详见 [本地依赖](./docs/DEV_DEPS.md)。
 
 ```bash
 git clone https://github.com/infraboard/shipdeck.git
 cd shipdeck
 
-# 依赖（已运行则重建，等到 healthy）
-make deps-up
-
-# 控制面
-make run-server
-
-# 边缘 Agent（另开终端）
-make run-agent
-
-# 控制台
-make run-web
-# 默认 http://localhost:5173
+make deps-up      # 启动本地依赖
+make run-server   # 控制面
+make run-agent    # 执行 Agent（另开一个终端）
+make run-web      # 控制台，默认打开 http://localhost:5173
 ```
 
-Makefile 已设置 `GOWORK=off`，避免被上层目录的 `go.work` 干扰。若你刻意要用 workspace 联调 `mcube` 等，可临时：
+想先看一次完整的发布过程，可以配合 [infraboard/examples](https://github.com/infraboard/examples) 里的演示应用使用。
 
-```bash
-GOWORK=auto make run-server
-# 或在上级 go.work 中保留 use ./shipdeck
-```
+## 更多资料
 
-Go module：`github.com/infraboard/shipdeck`
-
-### 演示应用
-
-样例服务已独立仓库：[infraboard/examples](https://github.com/infraboard/examples)（本地 `../examples`），含 7 个**无数据库**服务（商城 / 订单 / 支付 / 库存 / 网关 / Worker），镜像：
-
-`registry.cn-hangzhou.aliyuncs.com/godev/demo-*`
-
-用于走通：应用创建 → 制品 → 部署单元 → 发布会话 / 全链路 / Webhook 触发。
-
-```bash
-git clone git@github.com:infraboard/examples.git
-cd examples
-make build-all TAG=v1.0.0
-make push-all  TAG=v1.0.0
-```
----
-
-## 仓库结构
-
-```text
-shipdeck/
-├── server/          # 控制面（mcenter / flow / mdeploy / cmdb …）
-├── agent/           # 边缘执行 Agent
-├── plugins/         # Job 插件（Docker 镜像，与 server/agent 平级）
-├── web/             # 管理控制台
-├── docs/            # 产品说明、架构图、截图（演示样例见 infraboard/examples）
-├── proxy/           # 辅助代理
-└── Makefile
-```
-
----
-
-## 文档索引
-
-| 文档 | 说明 |
-|------|------|
-| [产品说明](./docs/产品说明.md) | 定位、**为什么是 AI 时代的 DevOps**、场景、竞品、一页纸 |
-| [架构说明](./docs/ARCHITECTURE.md) | 域边界、数据流、部署拓扑 |
-| [AI 集成设计](./docs/AI_INTEGRATION_DESIGN.md) | 域 `server/ai`：页内助手、IDE/MCP、授权档位、告警握手 |
-| [示例应用](https://github.com/infraboard/examples) | 全场景发布演练样例（独立仓） |
-| [本地依赖](./docs/DEV_DEPS.md) | Docker Compose：MySQL / Redis / NATS / Vault / MinIO / Registry |
-| [贡献指南](./CONTRIBUTING.md) | 如何提 Issue / PR |
-
----
-
-## 状态
-
-项目处于 **积极开发** 阶段，API 与控制台仍可能演进。欢迎试用、提 Issue、贡献插件 Job 与文档。
-
----
-
-## 贡献
-
-见 [CONTRIBUTING.md](./CONTRIBUTING.md)。欢迎：
-
-- Bug 报告与复现路径  
-- 文档与架构图改进  
-- 可复用 Job / Runner 插件  
-- 发布场景与演示样例  
-
----
+- [产品说明](./docs/产品说明.md)：核心概念、典型场景、发布方式、AI 能力
+- [截图索引](./docs/images/README.md)：全部当前版本界面截图
+- [架构说明](./docs/ARCHITECTURE.md)：系统如何组成、数据如何流动
+- [AI 集成设计](./docs/AI_INTEGRATION_DESIGN.md)：页内助手、项目智能体、上下文和授权模型
+- [项目智能体接入指南](./server/ai/AI_READER_SETUP.md) · [MCP 接入说明](./server/ai/mcp/MCP.md)
+- [贡献指南](./CONTRIBUTING.md)
 
 ## License
 

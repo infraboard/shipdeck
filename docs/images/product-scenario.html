@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>ShipDeck 产品场景</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; width: 1800px; height: 1180px; overflow: hidden; }
+  body {
+    font-family: "Avenir Next", "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+    color: #211A36;
+    background: #FAF9FD;
+    -webkit-font-smoothing: antialiased;
+  }
+  .canvas {
+    position: relative;
+    width: 1800px;
+    height: 1180px;
+    overflow: hidden;
+    background:
+      radial-gradient(1100px 670px at -8% -8%, rgba(137, 89, 226, .15), transparent 62%),
+      radial-gradient(900px 620px at 106% 112%, rgba(28, 162, 142, .11), transparent 64%),
+      linear-gradient(140deg, #FBFAFE 0%, #F7F4FD 48%, #F8F6FC 100%);
+  }
+  .dots {
+    position: absolute; inset: 0;
+    background-image: radial-gradient(rgba(103, 73, 165, .16) 1.25px, transparent 1.25px);
+    background-size: 28px 28px;
+    mask-image: linear-gradient(to bottom, rgba(0,0,0,.65), transparent 80%);
+    -webkit-mask-image: linear-gradient(to bottom, rgba(0,0,0,.65), transparent 80%);
+  }
+
+  /* ---------- header ---------- */
+  .header {
+    position: absolute; left: 72px; right: 72px; top: 42px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .brand { display: flex; align-items: center; gap: 14px; }
+  .logo {
+    width: 44px; height: 44px; border-radius: 13px;
+    display: grid; place-items: center;
+    background: #722ED1; color: #fff;
+    font-size: 25px; font-weight: 700; line-height: 1;
+    box-shadow: 0 8px 16px rgba(114, 46, 209, .22);
+  }
+  .wordmark { font-size: 25px; font-weight: 700; letter-spacing: -.4px; }
+  .brand-divider { width: 1px; height: 18px; background: #D5CCE6; margin: 0 4px 0 3px; }
+  .brand-slogan { font-size: 16px; color: #7F7895; letter-spacing: .3px; }
+  .scene-pill {
+    display: inline-flex; align-items: center; gap: 9px;
+    padding: 10px 17px 11px; border-radius: 999px;
+    background: rgba(255,255,255,.75); border: 1px solid rgba(114,46,209,.18);
+    color: #6D558F; font-size: 16px; font-weight: 500;
+    box-shadow: 0 5px 16px rgba(71, 42, 120, .05);
+    backdrop-filter: blur(8px);
+  }
+  .scene-pill .pin { width: 7px; height: 7px; border-radius: 50%; background: #E88731; box-shadow: 0 0 0 4px rgba(232,135,49,.12); }
+
+  /* ---------- intro ---------- */
+  .intro { position: absolute; left: 72px; top: 128px; width: 1140px; }
+  h1 {
+    margin: 0; font-size: 63px; line-height: 1.18; letter-spacing: -1.7px;
+    font-weight: 700; color: #1D1432;
+  }
+  h1 .mark {
+    display: inline-block; position: relative; z-index: 1; color: #5D28B6;
+  }
+  h1 .mark::after {
+    content: ""; position: absolute; z-index: -1; left: -2px; right: -4px; bottom: 4px; height: 21px;
+    background: linear-gradient(90deg, rgba(195,163,247,.66), rgba(237,222,255,.52));
+    border-radius: 8px 13px 9px 12px; transform: rotate(-1.1deg);
+  }
+  .sub {
+    margin: 22px 0 0; font-size: 21px; line-height: 1.75; color: #6D6585; letter-spacing: .1px;
+  }
+  .sub b { color: #33274C; font-weight: 600; }
+
+  /* ---------- flow ---------- */
+  .flow {
+    position: absolute; left: 72px; top: 388px; width: 1656px;
+    display: grid; grid-template-columns: 372px 390px 400px 352px; gap: 44px 47px;
+    align-items: start;
+  }
+  .card {
+    position: relative; padding: 25px 25px 22px;
+    background: rgba(255,255,255,.95);
+    border: 1px solid rgba(114, 81, 171, .16);
+    border-radius: 27px;
+    box-shadow: 0 24px 50px rgba(71, 43, 127, .09), 0 3px 10px rgba(43, 27, 74, .035);
+  }
+  .card:nth-child(2) { margin-top: 22px; }
+  .card:nth-child(3) { margin-top: 6px; border-color: rgba(114, 46, 209, .30); box-shadow: 0 28px 60px rgba(84, 37, 152, .15), 0 3px 10px rgba(43, 27, 74, .035); }
+  .card:nth-child(4) { margin-top: 27px; }
+  .card-arrow {
+    position: absolute; z-index: 2; top: 221px; width: 43px; height: 43px; border-radius: 50%;
+    background: #fff; border: 1px solid rgba(114, 46, 209, .16);
+    box-shadow: 0 6px 15px rgba(75, 44, 132, .10);
+    display: grid; place-items: center; color: #6D38C6;
+  }
+  .card-arrow svg { width: 18px; height: 18px; }
+  .arrow-1 { left: 382px; }
+  .arrow-2 { left: 819px; }
+  .arrow-3 { left: 1263px; }
+
+  .card-head { display: flex; align-items: center; justify-content: space-between; }
+  .step { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 600; color: #514567; letter-spacing: .3px; }
+  .step-no {
+    font-family: "Avenir Next", "Helvetica Neue", sans-serif;
+    font-size: 13px; font-weight: 700; letter-spacing: .6px; color: #6B39C3;
+    background: #F0E8FD; border-radius: 999px; padding: 4px 9px 5px;
+  }
+  .who { font-size: 12.5px; font-weight: 600; padding: 5px 10px 6px; border-radius: 999px; white-space: nowrap; }
+  .who-purple { color: #6531BD; background: #F2EBFE; }
+  .who-teal { color: #087D6B; background: #E5F7F1; }
+  .who-orange { color: #AA5A16; background: #FFF0DE; }
+  .who-green { color: #1D8050; background: #E7F8ED; }
+
+  .icon-box {
+    width: 45px; height: 45px; border-radius: 14px;
+    display: grid; place-items: center; margin-top: 22px;
+  }
+  .icon-box svg { width: 25px; height: 25px; }
+  .icon-purple { background: #F1E9FE; color: #6B32C6; }
+  .icon-teal { background: #E5F6F1; color: #128D7A; }
+  .icon-orange { background: #FFF0DE; color: #CE7625; }
+  .icon-green { background: #E7F8ED; color: #12834B; }
+
+  h2 { margin: 12px 0 17px; font-size: 24px; line-height: 1.35; font-weight: 650; letter-spacing: -.25px; color: #211A36; }
+  .card-foot { margin-top: 16px; padding-top: 13px; border-top: 1px dashed #E8E0F1; font-size: 13.5px; line-height: 1.45; color: #88809C; }
+
+  /* card 01 chat */
+  .chat { display: flex; flex-direction: column; gap: 10px; }
+  .bubble { max-width: 94%; padding: 12px 15px; font-size: 15.5px; line-height: 1.55; border-radius: 17px; }
+  .bubble-me { align-self: flex-end; color: #fff; background: #6F32CB; border-bottom-right-radius: 6px; box-shadow: 0 5px 12px rgba(107, 50, 198, .16); }
+  .bubble-ai { align-self: flex-start; display: flex; gap: 10px; color: #504666; background: #F6F3FC; border-bottom-left-radius: 6px; }
+  .ai-star { flex: 0 0 auto; width: 24px; height: 24px; border-radius: 8px; display: grid; place-items: center; color: #6E33C8; background: #EADFFD; }
+  .ai-star svg { width: 13px; height: 13px; }
+  .source { display: inline-flex; align-items: center; gap: 6px; margin-top: 1px; font-size: 12px; color: #8A7E9D; }
+  .source .src-dot { width: 5px; height: 5px; border-radius: 50%; background: #A78AE2; }
+  .tiny-rule { margin-top: 16px; padding: 10px 12px; border-radius: 12px; background: #FBF9FE; border: 1px solid #EEE7F7; font-size: 13px; color: #72688A; display: flex; gap: 8px; align-items: center; }
+  .tiny-rule svg { width: 15px; height: 15px; flex: 0 0 auto; color: #8351D0; }
+
+  /* card 02 gate */
+  .artifact { display: flex; align-items: center; gap: 11px; padding: 12px 13px; border-radius: 15px; background: #F8FAFA; border: 1px solid #E4EEEC; }
+  .art-glyph { flex: 0 0 auto; width: 35px; height: 35px; border-radius: 10px; background: #E6F6F2; color: #0E9580; display: grid; place-items: center; }
+  .art-glyph svg { width: 19px; height: 19px; }
+  .art-name { font-size: 15.5px; font-weight: 650; color: #201B32; line-height: 1.25; }
+  .art-ver { margin-top: 3px; font-size: 12.5px; color: #8C849D; font-family: "SFMono-Regular", Menlo, monospace; }
+  .ok-pill { margin-left: auto; align-self: flex-start; font-size: 11.5px; font-weight: 600; color: #167448; background: #E7F8ED; border-radius: 999px; padding: 5px 8px; white-space: nowrap; }
+  .checks { list-style: none; display: grid; gap: 9px; margin: 17px 0 0; padding: 0; }
+  .checks li { display: flex; align-items: center; gap: 9px; font-size: 14.5px; color: #544A68; }
+  .checks li b { margin-left: auto; font-weight: 600; color: #1D7752; font-size: 13px; }
+  .checks li .check { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #E6F8EE; color: #138455; }
+  .checks li .check svg { width: 11px; height: 11px; }
+  .gate-hint { margin-top: 15px; font-size: 12.5px; color: #9389A4; }
+
+  /* card 03 release */
+  .stages { display: flex; align-items: center; gap: 6px; }
+  .stage { flex: 1; text-align: center; padding: 9px 4px 10px; border-radius: 11px; font-size: 13px; font-weight: 600; background: #F4F1F9; color: #8B819D; white-space: nowrap; }
+  .stage.done { background: #E7F8EE; color: #1C7D51; }
+  .stage.now { background: #722ED1; color: #fff; box-shadow: 0 4px 11px rgba(114,46,209,.20); }
+  .stage small { display: block; margin-top: 2px; font-size: 10px; font-weight: 500; opacity: .82; }
+  .flow-arrow { flex: 0 0 auto; color: #B9AECF; font-size: 15px; }
+  .weight-row { display: flex; align-items: center; gap: 11px; margin-top: 18px; }
+  .weight-label { font-size: 13.5px; color: #8A7F9D; }
+  .weight-num { margin-left: auto; font-size: 25px; font-weight: 650; line-height: 1; color: #5D28B6; letter-spacing: -.5px; }
+  .weight-num small { font-size: 13px; font-weight: 500; color: #927FB5; letter-spacing: 0; margin-left: 2px; }
+  .bar { height: 8px; flex: 1; border-radius: 99px; background: #EEE9F7; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 20%; border-radius: inherit; background: linear-gradient(90deg, #8150DA, #722ED1); }
+  .weight-hint { margin-top: 8px; font-size: 13px; color: #8A7E9D; }
+  .action-row { display: flex; align-items: center; gap: 14px; margin-top: 19px; }
+  .btn-primary { border-radius: 12px; background: #722ED1; color: #fff; font-size: 14.5px; font-weight: 600; padding: 11px 19px; box-shadow: 0 8px 16px rgba(114,46,209,.20); }
+  .rollback { font-size: 13.5px; color: #6D5A8C; }
+  .stats-line { display: flex; gap: 14px; margin-top: 16px; font-size: 12.5px; color: #9A90AD; }
+  .stats-line b { color: #5B4B76; font-weight: 600; }
+
+  /* card 04 running */
+  .success { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; font-size: 15px; font-weight: 650; color: #1D7A4B; }
+  .success .success-dot { width: 8px; height: 8px; border-radius: 50%; background: #1DA660; box-shadow: 0 0 0 4px rgba(29,166,96,.12); }
+  .success small { margin-left: auto; font-size: 12px; font-weight: 400; color: #9C93AC; }
+  .services { list-style: none; padding: 0; margin: 0; display: grid; gap: 9px; }
+  .services li { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border: 1px solid #EBE8F1; border-radius: 13px; background: #FCFBFF; font-size: 14.5px; color: #4F4562; }
+  .services .svc-mark { width: 25px; height: 25px; border-radius: 8px; display: grid; place-items: center; background: #F0E9FB; color: #6A3BB5; }
+  .services .svc-mark svg { width: 14px; height: 14px; }
+  .services .svc-health { margin-left: auto; font-size: 12.5px; color: #188552; font-weight: 600; }
+  .back-link { display: inline-flex; align-items: center; gap: 6px; margin-top: 15px; font-size: 13px; color: #6A4A9A; }
+  .back-link svg { width: 14px; height: 14px; }
+  .mini-chart { position: absolute; right: 26px; bottom: 60px; opacity: .65; }
+
+  /* ---------- trust band ---------- */
+  .band {
+    position: absolute; left: 72px; right: 72px; top: 952px; height: 112px;
+    display: flex; align-items: center; gap: 0;
+    padding: 0 22px; border-radius: 24px;
+    color: #fff;
+    background: linear-gradient(100deg, #241737 0%, #2F1A50 50%, #33205A 100%);
+    box-shadow: 0 20px 42px rgba(46, 24, 80, .18);
+  }
+  .trust { display: flex; align-items: center; gap: 13px; padding: 0 25px; flex: 1; border-left: 1px solid rgba(255,255,255,.13); }
+  .trust:first-child { border-left: 0; padding-left: 8px; }
+  .trust-icon { flex: 0 0 auto; width: 40px; height: 40px; border-radius: 13px; display: grid; place-items: center; }
+  .trust-icon svg { width: 21px; height: 21px; }
+  .ti-ai { background: rgba(174, 126, 255, .22); color: #D9BDFF; }
+  .ti-human { background: rgba(255, 183, 110, .19); color: #FFD29D; }
+  .ti-record { background: rgba(80, 209, 186, .18); color: #8BE3D5; }
+  .trust b { display: block; font-size: 16.5px; font-weight: 600; letter-spacing: .1px; }
+  .trust span { display: block; margin-top: 5px; font-size: 12.5px; color: #C7BBD9; }
+
+  /* ---------- footer ---------- */
+  .footer { position: absolute; left: 76px; right: 76px; top: 1104px; display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: #9A91AC; }
+  .footer strong { color: #6C5C85; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="canvas">
+  <div class="dots"></div>
+
+  <header class="header">
+    <div class="brand">
+      <div class="logo">D</div>
+      <span class="wordmark">ShipDeck</span>
+      <span class="brand-divider"></span>
+      <span class="brand-slogan">人和 AI 一起交付</span>
+    </div>
+    <div class="scene-pill"><span class="pin"></span>示例场景：商城的 v1.1.0 发布</div>
+  </header>
+
+  <section class="intro">
+    <h1>一次版本发布，<br><span class="mark">每一步都看得见。</span></h1>
+    <p class="sub">
+      从写代码、过质量门禁，到小流量验证和全量上线。<br>
+      AI 帮你查原因、给建议，<b>关键决定由你来确认</b>。
+    </p>
+  </section>
+
+  <section class="flow">
+    <article class="card card-1">
+      <div class="card-head">
+        <div class="step"><span class="step-no">01</span><span>写代码</span></div>
+        <span class="who who-purple">你 + AI</span>
+      </div>
+      <div class="icon-box icon-purple">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3Z"/><path d="M19 14l.8 2.2L22 17l-2.2.8L19 20l-.8-2.2L16 17l2.2-.8L19 14Z"/></svg>
+      </div>
+      <h2>先问清，再动手</h2>
+      <div class="chat">
+        <div class="bubble bubble-me">这次构建为什么失败了？</div>
+        <div class="bubble bubble-ai">
+          <span class="ai-star"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.8l2.7 7.5 7.5 2.7-7.5 2.7L12 22.2l-2.7-7.5L1.8 12l7.5-2.7L12 1.8Z"/></svg></span>
+          <div>卡在依赖安装：镜像源超时。<br>可以先重试这一步。</div>
+        </div>
+        <div class="source"><span class="src-dot"></span>引用：失败步骤 · 日志摘要</div>
+      </div>
+      <div class="tiny-rule">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 11V7a5 5 0 0110 0v4"/><rect x="4" y="11" width="16" height="10" rx="2"/></svg>
+        只读查看 · 授权后可重跑
+      </div>
+      <div class="card-foot">从“我猜是这里”，到“这里有依据”。</div>
+    </article>
+
+    <article class="card card-2">
+      <div class="card-head">
+        <div class="step"><span class="step-no">02</span><span>构建</span></div>
+        <span class="who who-teal">平台自动</span>
+      </div>
+      <div class="icon-box icon-teal">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="M4.3 7.8L12 12l7.7-4.2M12 12v9"/></svg>
+      </div>
+      <h2>合格，才走到下一步</h2>
+      <div class="artifact">
+        <span class="art-glyph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 10h8M8 14h5"/></svg></span>
+        <div>
+          <div class="art-name">demo-shop-api</div>
+          <div class="art-ver">v1.1.0 · 已登记</div>
+        </div>
+        <span class="ok-pill">可发布</span>
+      </div>
+      <ul class="checks">
+        <li><span class="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg></span>单元测试 <b>通过</b></li>
+        <li><span class="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg></span>覆盖率 <b>82%</b></li>
+        <li><span class="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg></span>安全检查 <b>通过</b></li>
+        <li><span class="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg></span>镜像扫描 <b>通过</b></li>
+      </ul>
+      <div class="gate-hint">12 / 12 步完成</div>
+      <div class="card-foot">质量门禁：证据齐全，才放行。</div>
+    </article>
+
+    <article class="card card-3">
+      <div class="card-head">
+        <div class="step"><span class="step-no">03</span><span>发布</span></div>
+        <span class="who who-orange">你确认</span>
+      </div>
+      <div class="icon-box icon-orange">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h11a4 4 0 010 8H7"/><path d="M9 11l-3 3 3 3"/><path d="M20 17h-3"/></svg>
+      </div>
+      <h2>先小流量，再全量</h2>
+      <div class="stages">
+        <div class="stage done">预发<small>已通过</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="stage now">小流量<small>20%</small></div>
+        <span class="flow-arrow">→</span>
+        <div class="stage">正式<small>待确认</small></div>
+      </div>
+      <div class="weight-row">
+        <span class="weight-label">当前流量</span>
+        <div class="bar"><i></i></div>
+        <span class="weight-num">20<small>%</small></span>
+      </div>
+      <div class="weight-hint">下一步：看观察结果，确认后继续放量。</div>
+      <div class="action-row">
+        <span class="btn-primary">确认验证</span>
+        <span class="rollback">↩ 回到上一版</span>
+      </div>
+      <div class="stats-line"><span><b>4</b> 次部署</span><span><b>1</b> 次切流</span><span><b>全程</b> 留痕</span></div>
+      <div class="card-foot">每一步都可以确认、暂停或回退。</div>
+    </article>
+
+    <article class="card card-4">
+      <div class="card-head">
+        <div class="step"><span class="step-no">04</span><span>上线</span></div>
+        <span class="who who-green">随时可查</span>
+      </div>
+      <div class="icon-box icon-green">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7.5 3.2v5.3c0 4.6-3 7.7-7.5 9.5-4.5-1.8-7.5-4.9-7.5-9.5V6.2L12 3Z"/><path d="M8.5 12l2.3 2.3 4.7-4.7"/></svg>
+      </div>
+      <h2>上线了，也心里有数</h2>
+      <div class="success"><span class="success-dot"></span>发布成功<small>刚刚</small></div>
+      <ul class="services">
+        <li><span class="svc-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 8h14v9H5zM8 5h8v3H8z"/></svg></span>商城 API <span class="svc-health">2 / 2 就绪</span></li>
+        <li><span class="svc-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 7h14v11H5zM9 7V5h6v2M5 12h14"/></svg></span>支付服务 <span class="svc-health">1 / 1 就绪</span></li>
+        <li><span class="svc-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16v11H4zM8 20h8M12 17v3"/></svg></span>商城前端 <span class="svc-health">1 / 1 就绪</span></li>
+      </ul>
+      <div class="back-link">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 12h10M11 8l-4 4 4 4"/></svg>
+        回看这次发布的每一步
+      </div>
+      <div class="card-foot">实例、配置和每次发布，都留在这里。</div>
+    </article>
+
+    <div class="card-arrow arrow-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 6l6 6-6 6"/></svg></div>
+    <div class="card-arrow arrow-2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 6l6 6-6 6"/></svg></div>
+    <div class="card-arrow arrow-3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 6l6 6-6 6"/></svg></div>
+  </section>
+
+  <section class="band">
+    <div class="trust">
+      <span class="trust-icon ti-ai"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.5L19 10l-5.2 1.5L12 17l-1.8-5.5L5 10l5.2-1.5L12 3Z"/><path d="M19 15l.7 2.1L22 18l-2.3.9L19 21l-.7-2.1L16 18l2.3-.9L19 15Z"/></svg></span>
+      <div><b>AI 帮忙，但不越界</b><span>能读什么、能改什么，都按项目授权来。</span></div>
+    </div>
+    <div class="trust">
+      <span class="trust-icon ti-human"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21a9 9 0 100-18 9 9 0 000 18Z"/><path d="M8.5 12.2l2.4 2.4 4.7-4.8"/></svg></span>
+      <div><b>人做关键决定</b><span>授权、审批、上线和回滚，由你拍板。</span></div>
+    </div>
+    <div class="trust">
+      <span class="trust-icon ti-record"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg></span>
+      <div><b>平台留下记录</b><span>谁做了什么、结果如何，随时能回查。</span></div>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <span><strong>ShipDeck</strong> · 把一个版本，从提交送到线上。</span>
+    <span>产品场景示意</span>
+  </footer>
+</div>
+</body>
+</html>
