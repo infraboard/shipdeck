@@ -145,3 +145,12 @@ P1b 详细设计 + 本计划先 review；review 通过后才开始步骤 1。若
 2. 在 snapshot 成功索引后按 evidence recorded_at 记录 / 更新 earliest / latest；失败只记录日志。
 3. baseline 创建时填 entries 的 `first_seen_at`，summary 算 `oldest_first_seen_at`；页面显示。
 4. 用 sqlite 集成测试覆盖最早 / 最近 / 旧证据回填；全量 Go + 前端验证。
+
+---
+
+# P2a DAST 默认验证轨实施计划
+
+1. `DefaultTracksForEnv`：将 high + 已配置 DAST location 的 security 轨改为 required。
+2. `TracksForPhase`：pre 阶段在 high/critical 且已配置 security location 时生成 pre 的 required security 轨；热修不生成。
+3. 更新并新增 `tracks_test.go` / `phases_test.go` 的 default 行为断言。
+4. 全量测试、type-check、build；review 记录明确它只影响新建发版单的默认轨，不改已存在发版单。

@@ -415,3 +415,24 @@
 
 - 单元测试：first-seen 记录使用 evidence 时间；后到的 snapshot 只更新 last_seen；更早证据可把 first_seen 前移；已有 baseline 的 first_seen 读取 / 空值不伪造。
 - 回归：`go test ./server/flow/artifact/...`、`go test ./...`、`npm type-check`、`build-only`。
+
+---
+
+# P2a：DAST 默认验证轨与阶段门禁
+
+状态：详细设计 + 实施（进度项）。目标：把已有 `security/dast` 验证轨从「可选接入点」变成对高关键服务的默认检查。
+
+## 规则
+
+- 只在部署位置已经配置了 `security`（DAST）套件位置时新增 / 要求对应轨，不让没有 DAST 目标的核心/高服务凭空出现一个做不到的必选轨（现有核心测试环境例外保持原规则）。
+- 测试环境的 `security` 轨：核心（critical）必选；高（high）且配了 DAST 位置 → 改为必选（原来可选）。中 / 低仍不因配置位置自动必选。
+- 预发阶段（phase=pre）：高 / 核心且配了 DAST 位置时，新增 `security` 轨，`step=pre`、`required=true`；未配位置不加轨，灰度 / 正式原有轨不变。热修路径不加。
+- 通过复用现有验证轨门禁：`required` 轨 pending / failed 时不能进入下一阶段；不改 `verify_plan` 的判定规则。
+- 保持渐进：没有 DAST 位置的高 / 中 / 低服务不受影响；核心的事实门槛仍由现有 `DefaultTracksForEnv` 承担。
+
+## 改动
+
+- `server/mdeploy/apprelease/tracks.go`：`DefaultTracksForEnv` 的 security 轨 required 对 high + located 也成立；注释更新。
+- `server/mdeploy/apprelease/phases.go`：`TracksForPhase` 的 `pre` 分支按上述规则生成 `security` 轨。
+- 新增 tests：high located → required；pre located + high/critical → required security；pre 无 location / medium → 没有 security；热修不生成。
+- 不做：不改验证轨执行器，不改 DAST 扫描器 / 报告格式；不把未配置位置的服务变成必选。

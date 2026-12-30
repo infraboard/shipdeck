@@ -290,3 +290,21 @@ func TestResolveOpenReleasePhase(t *testing.T) {
 		t.Fatalf("default %s", got)
 	}
 }
+
+func TestTracksForPhasePreSecurityDefaults(t *testing.T) {
+	t.Parallel()
+	located := map[string]bool{"security": true}
+	got := TracksForPhase(PATH_PROFILE_STANDARD, "prod", "pre", "high", located)
+	if len(got) != 1 || got[0].TrackKey != "security" || got[0].Step != TRACK_STEP_PRE || !got[0].Required {
+		t.Fatalf("pre high DAST: %#v", got)
+	}
+	if got := TracksForPhase(PATH_PROFILE_STANDARD, "prod", "pre", "critical", nil); len(got) != 0 {
+		t.Fatalf("pre critical without DAST location should stay empty: %#v", got)
+	}
+	if got := TracksForPhase(PATH_PROFILE_STANDARD, "prod", "pre", "medium", located); len(got) != 0 {
+		t.Fatalf("pre medium must not add DAST: %#v", got)
+	}
+	if got := TracksForPhase(PATH_PROFILE_HOTFIX, "test", "pre", "high", located); len(got) != 0 {
+		t.Fatalf("hotfix must not add DAST: %#v", got)
+	}
+}

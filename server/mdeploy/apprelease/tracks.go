@@ -233,7 +233,7 @@ func trackLocated(located map[string]bool, key TRACK_KEY) bool {
 // DefaultTracksForEnv 创建阶段时的验证轨。热修、开发、生产、预发不按测试表预填。
 // located 表示哪些种类已经配了套件位置；nil 表示都没配（套件位置尚未落地时的调用）。
 // 测试环境：配了位置或成员达到核心才出现 E2E / 集成，且必选。接口在有位置或核心时出现，仅核心必选。
-// 功能只在配了位置时出现，可选。压测和安全：高且配了位置时可选；核心时必选，没位置也出现。
+// 功能只在配了位置时出现，可选。压测：高且配了位置时可选；安全：高且配了位置 / 核心时必选，核心没位置也出现。
 func DefaultTracksForEnv(pathProfile PATH_PROFILE, envType, maxCriticality string, located map[string]bool) []ReleaseStageTrack {
 	if pathProfile == "" {
 		pathProfile = PATH_PROFILE_STANDARD
@@ -263,7 +263,7 @@ func DefaultTracksForEnv(pathProfile PATH_PROFILE, envType, maxCriticality strin
 		tracks = append(tracks, pendingStageTrack(TRACK_KEY_LOADTEST, critical))
 	}
 	if critical || (crit == "high" && trackLocated(located, TRACK_KEY_SECURITY)) {
-		tracks = append(tracks, pendingStageTrack(TRACK_KEY_SECURITY, critical))
+		tracks = append(tracks, pendingStageTrack(TRACK_KEY_SECURITY, true))
 	}
 	return tracks
 }

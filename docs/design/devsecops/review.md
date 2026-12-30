@@ -369,3 +369,28 @@ Review 日期：2026-12-30
 ## 结论
 
 **通过（P1e）。** 首次发现时间已记录并在 baseline 摘要中可读；它不改变门禁结论。
+
+---
+
+# P2a DAST 默认验证轨 Review
+
+阶段：详细设计 + 实施（P2a）
+
+## Review 发现与加固
+
+- 现有 `DefaultTracksForEnv` 中 high + located 的 security 轨是 `required=false`，与「进阶：Critical/High 阻断进入正式」不符；已改为 required=true。
+- `TracksForPhase` 的 pre 原本没有任何轨；现在仅在 high/critical 且配置了 security location 时生成 required 的 pre security 轨，避免给没有 DAST 目标的服务强加必选轨。
+- required 轨失败阻断下一阶段已由现有验证轨门禁实现，本轮没有另造门禁。
+- 热修路径不自动加安全轨；中 / 低不因配置 location 变成必选。
+- 只影响新建 / 重新预填验证轨的发版单，已存在发版单的不回填。
+
+## 验证
+
+- `go test ./server/mdeploy/apprelease/...`：通过
+- 全量 `go test ./...`：通过
+- `npm --prefix web run type-check`、`build-only`：通过（UI 无变更，保持回归）
+- 未执行：真实发版单创建后的验证轨流转冒烟。
+
+## 结论
+
+**通过（P2a）。** DAST 的默认 pre 轨和 high 必选规则已落地；这是可配置位置前提下的默认策略，不改变无 DAST 配置的服务。

@@ -70,9 +70,20 @@ func TracksForRequiredPhases(profile PATH_PROFILE, envType string, phases []stri
 	return tracks
 }
 
-// TracksForPhase 预发不预填。灰度固定一条端到端。正式在测试环境用 §4.6.3，其它环境不预填。
+// TracksForPhase 预发仅在已配置 DAST 位置且高 / 核心时预填 security 轨；灰度固定一条端到端；正式在测试环境用 §4.6.3，其它环境不预填。
 func TracksForPhase(profile PATH_PROFILE, envType, phase string, maxCriticality string, located map[string]bool) []ReleaseStageTrack {
 	switch RELEASE_PHASE(strings.ToLower(strings.TrimSpace(phase))) {
+	case RELEASE_PHASE_PRE:
+		if profile == PATH_PROFILE_HOTFIX {
+			return nil
+		}
+		crit := StrictestCriticality([]string{maxCriticality})
+		if (crit == "critical" || crit == "high") && trackLocated(located, TRACK_KEY_SECURITY) {
+			t := pendingStageTrack(TRACK_KEY_SECURITY, true)
+			t.Step = TRACK_STEP_PRE
+			return []ReleaseStageTrack{t}
+		}
+		return nil
 	case RELEASE_PHASE_GRAY:
 		return []ReleaseStageTrack{{
 			TrackKey: string(TRACK_KEY_E2E),

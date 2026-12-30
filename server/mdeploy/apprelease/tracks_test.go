@@ -236,3 +236,20 @@ func TestInvalidateVerificationAfterArtifactChange(t *testing.T) {
 		t.Fatal("skipped track should stay")
 	}
 }
+
+func TestDefaultTracksHighSecurityRequiredWhenLocated(t *testing.T) {
+	t.Parallel()
+	got := apprelease.DefaultTracksForEnv(apprelease.PATH_PROFILE_STANDARD, "test", "high", map[string]bool{"security": true})
+	found := false
+	for _, track := range got {
+		if track.TrackKey == string(apprelease.TRACK_KEY_SECURITY) {
+			found = true
+			if !track.Required {
+				t.Fatalf("high located DAST must be required: %#v", track)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("high located DAST track missing: %#v", got)
+	}
+}
