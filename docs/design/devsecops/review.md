@@ -1118,3 +1118,12 @@ OPA/Rego、本地 Dex + Vault JWT、Kubernetes Job runner、test/dev 环境 IaC 
   - 无证据 → 失败
 - 说明可用该 plugin quality rule 实现高安全档「缺 provenance 不合格」；但默认四档仍未强制该规则，需显式配置（避免误挡未接入 provenance 的环境）。
 - 验证：artifact 定向测试通过。
+
+---
+
+# 本地 DevSecOps 一键验收脚本 Review
+
+- 新增 `server/scripts/devsecops-local-check.sh`：顺序运行 `go test ./...`、`go vet ./...`、
+  6 个插件模块测试、OPA Rego tests、Vault Transit provenance smoke，以及 web type-check / build-only（有 node_modules 时）。
+- 实测通过；脚本不修改集群、不需要启动 server（服务/DB E2E 仍按 runbook 手动跑）。
+- 用于本机回归和证明每个阶段验证可复现。
