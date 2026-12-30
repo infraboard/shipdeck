@@ -275,6 +275,16 @@ const router = createRouter({
           },
         },
         {
+          path: ':id/service-accounts/:saId/workload-identities',
+          name: 'ServiceAccountWorkloadIdentities',
+          component: () => import('@/pages/project/ServiceAccountWorkloadIdentitiesPage.vue'),
+          meta: {
+            title: 'OIDC 工作负载身份',
+            parentTitle: '项目管理',
+            activeMenu: 'ProjectList',
+          },
+        },
+        {
           path: ':id/service-accounts/:saId/api-keys/create',
           name: 'ServiceAccountApiKeyCreate',
           component: () => import('@/pages/project/ServiceAccountApiKeyFormPage.vue'),

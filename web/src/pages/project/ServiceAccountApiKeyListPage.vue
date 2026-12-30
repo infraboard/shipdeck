@@ -53,6 +53,7 @@
               </a-button>
             </span>
           </a-tooltip>
+          <a-button type="outline" @click="goWorkloadIdentities">OIDC 绑定</a-button>
           <a-button v-if="isAgentSa" type="outline" @click="goAiTab">返回 AI</a-button>
         </div>
       </section>
@@ -570,6 +571,13 @@ const goCredentialsHub = () => {
     name: 'ProjectDetail',
     params: { id: nsId.value },
     query: { tab: 'credentials' },
+  })
+}
+
+function goWorkloadIdentities() {
+  router.push({
+    name: 'ServiceAccountWorkloadIdentities',
+    params: { id: route.params.id, saId: route.params.saId },
   })
 }
 

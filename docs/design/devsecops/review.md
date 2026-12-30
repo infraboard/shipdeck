@@ -1080,3 +1080,13 @@ OPA/Rego、本地 Dex + Vault JWT、Kubernetes Job runner、test/dev 环境 IaC 
 - Release detail UI 不再固定显示「monitor」：enforce 时显示「策略阻断」，monitor 时仍显示「策略监控」；tooltip 对应动态文案。
 - 避免发布详情对用户误报当前是否处于阻断态。
 - 验证：apprelease 包测试、前端 type-check / build-only。
+
+---
+
+# OIDC Workload Identity 绑定 UI Review
+
+- 新增页面 `/project/.../service-accounts/:saId/workload-identities`（路由名 ServiceAccountWorkloadIdentities）：
+  列出 OIDC subject 绑定，支持添加（subject/description）与删除确认，请求已有 workload_identities API。
+- 服务账号 API Key 页面头增加「OIDC 绑定」入口；显示实际绑定条目及 enabled 状态。
+- 前端 API wrapper 新增 ServiceAccountWorkloadIdentities / Create / Delete；未改后端权限。
+- 验证：`npm --prefix web run type-check`、`build-only` 通过。

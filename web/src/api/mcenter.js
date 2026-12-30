@@ -163,6 +163,17 @@ var MCENTER_API = {
   DeleteServiceAccount: (nsId, saId) => {
     return client.delete(`/api/devops-server/v1/namespace/${nsId}/service_accounts/${saId}`)
   },
+  ServiceAccountWorkloadIdentities: (nsId, saId) => {
+    return client.get(`/api/devops-server/v1/namespace/${nsId}/service_accounts/${saId}/workload_identities`)
+  },
+  CreateServiceAccountWorkloadIdentity: (nsId, saId, data) => {
+    return client.post(`/api/devops-server/v1/namespace/${nsId}/service_accounts/${saId}/workload_identities`, data)
+  },
+  DeleteServiceAccountWorkloadIdentity: (nsId, saId, bindingId) => {
+    return client.delete(
+      `/api/devops-server/v1/namespace/${nsId}/service_accounts/${saId}/workload_identities/${bindingId}`,
+    )
+  },
   ServiceAccountAPIKeyList: (nsId, saId) => {
     return client.get(`/api/devops-server/v1/namespace/${nsId}/service_accounts/${saId}/api_keys`)
   },
