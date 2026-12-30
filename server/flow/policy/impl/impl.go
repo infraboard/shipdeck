@@ -149,21 +149,45 @@ func (i *PolicyServiceImpl) EvaluatePolicy(ctx context.Context, in *policy.Evalu
 	}
 	digest := policyDecisionInputDigest(in.Action, in.Input)
 	dec := &policy.PolicyDecision{
-		Id:           uuid.NewString(),
-		Namespace:    in.Namespace,
-		BundleId:     bundle.Id,
-		BundleDigest: bundle.Digest,
-		Action:       in.Action,
-		InputDigest:  digest,
-		Result:       result,
-		RuleId:       ruleID,
-		Message:      message,
-		EvaluatedAt:  time.Now(),
+		Id:            uuid.NewString(),
+		Namespace:     in.Namespace,
+		BundleId:      bundle.Id,
+		BundleVersion: bundle.Version,
+		BundleDigest:  bundle.Digest,
+		Action:        in.Action,
+		InputDigest:   digest,
+		Result:        result,
+		RuleId:        ruleID,
+		Message:       message,
+		EvaluatedAt:   time.Now(),
 	}
 	if err := db.Create(dec).Error; err != nil {
 		return nil, err
 	}
 	return dec, nil
+}
+
+func (i *PolicyServiceImpl) QueryPolicyDecisions(ctx context.Context, in *policy.QueryPolicyDecisionsRequest) (*policy.PolicyDecisionSet, error) {
+	if in == nil {
+		return nil, exception.NewBadRequest("request is required")
+	}
+	in.Normalize()
+	if err := in.Validate(); err != nil {
+		return nil, err
+	}
+	q := datasource.DBFromCtx(ctx).Model(&policy.PolicyDecision{}).Where("namespace = ?", in.Namespace)
+	if in.Action != "" {
+		q = q.Where("action = ?", in.Action)
+	}
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return nil, err
+	}
+	items := make([]*policy.PolicyDecision, 0)
+	if err := q.Order("evaluated_at DESC").Limit(in.Limit).Find(&items).Error; err != nil {
+		return nil, err
+	}
+	return &policy.PolicyDecisionSet{Total: int(total), Items: items}, nil
 }
 
 func policyDecisionInputDigest(action string, input map[string]any) string {

@@ -58,16 +58,17 @@ type PolicyBundle struct {
 func (b *PolicyBundle) TableName() string { return "mflow_devsecops_policy_bundles" }
 
 type PolicyDecision struct {
-	Id           string        `json:"id" gorm:"column:id;type:varchar(64);primaryKey"`
-	Namespace    string        `json:"namespace" gorm:"column:namespace;type:varchar(100);index"`
-	BundleId     string        `json:"bundle_id" gorm:"column:bundle_id;type:varchar(64);index"`
-	BundleDigest string        `json:"bundle_digest,omitempty" gorm:"column:bundle_digest;type:varchar(64)"`
-	Action       string        `json:"action" gorm:"column:action;type:varchar(128);index"`
-	InputDigest  string        `json:"input_digest" gorm:"column:input_digest;type:varchar(64)"`
-	Result       POLICY_EFFECT `json:"result" gorm:"column:result;type:varchar(32)"`
-	RuleId       string        `json:"rule_id,omitempty" gorm:"column:rule_id;type:varchar(128)"`
-	Message      string        `json:"message,omitempty" gorm:"column:message;type:varchar(1000)"`
-	EvaluatedAt  time.Time     `json:"evaluated_at" gorm:"column:evaluated_at"`
+	Id            string        `json:"id" gorm:"column:id;type:varchar(64);primaryKey"`
+	Namespace     string        `json:"namespace" gorm:"column:namespace;type:varchar(100);index"`
+	BundleId      string        `json:"bundle_id" gorm:"column:bundle_id;type:varchar(64);index"`
+	BundleVersion string        `json:"bundle_version,omitempty" gorm:"column:bundle_version;type:varchar(64)"`
+	BundleDigest  string        `json:"bundle_digest,omitempty" gorm:"column:bundle_digest;type:varchar(64)"`
+	Action        string        `json:"action" gorm:"column:action;type:varchar(128);index"`
+	InputDigest   string        `json:"input_digest" gorm:"column:input_digest;type:varchar(64)"`
+	Result        POLICY_EFFECT `json:"result" gorm:"column:result;type:varchar(32)"`
+	RuleId        string        `json:"rule_id,omitempty" gorm:"column:rule_id;type:varchar(128)"`
+	Message       string        `json:"message,omitempty" gorm:"column:message;type:varchar(1000)"`
+	EvaluatedAt   time.Time     `json:"evaluated_at" gorm:"column:evaluated_at"`
 }
 
 func (d *PolicyDecision) TableName() string { return "mflow_devsecops_policy_decisions" }
@@ -193,6 +194,30 @@ type PolicyBundleSet struct {
 type PolicyDecisionSet struct {
 	Total int               `json:"total"`
 	Items []*PolicyDecision `json:"items"`
+}
+
+type QueryPolicyDecisionsRequest struct {
+	Namespace string `json:"-"`
+	Action    string `json:"action"`
+	Limit     int    `json:"limit"`
+}
+
+func (r *QueryPolicyDecisionsRequest) Normalize() {
+	r.Namespace = strings.TrimSpace(r.Namespace)
+	r.Action = strings.TrimSpace(r.Action)
+	if r.Limit <= 0 {
+		r.Limit = 100
+	}
+	if r.Limit > 500 {
+		r.Limit = 500
+	}
+}
+
+func (r *QueryPolicyDecisionsRequest) Validate() error {
+	if r == nil || r.Namespace == "" {
+		return exception.NewBadRequest("namespace is required")
+	}
+	return nil
 }
 
 func PolicyBundleDigest(rules []PolicyRule) string {

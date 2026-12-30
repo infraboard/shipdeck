@@ -15,4 +15,5 @@ type Service interface {
 	QueryPolicyBundles(context.Context, *QueryPolicyBundlesRequest) (*PolicyBundleSet, error)
 	ActivatePolicyBundle(context.Context, *ActivatePolicyBundleRequest) (*PolicyBundle, error)
 	EvaluatePolicy(context.Context, *EvaluatePolicyRequest) (*PolicyDecision, error)
+	QueryPolicyDecisions(context.Context, *QueryPolicyDecisionsRequest) (*PolicyDecisionSet, error)
 }

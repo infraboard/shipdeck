@@ -526,3 +526,12 @@ Review 日期：2026-12-30
 ## 结论
 
 **通过（P2c 基础切片）。** 策略包 / 评估 / 决策日志入口已可独立运行；不等于 OPA/Kyverno 集成完成，更不等于统一策略已经接管现有门禁。
+
+---
+
+# P2c 追加 Review：策略决策查询
+
+- 决策查询只做 namespace 下的只读列表；补 `bundle_version` 便于审计定位，不复制输入或报告。
+- 复用现有评估决策记录，不新增表 / 写接口；handler 沿用 token namespace。
+- 验证：`go test ./server/flow/policy/...`、全量 `go test ./...`、`go vet ./server/flow/policy/...`、前端回归。
+- 结论：**通过（P2c 追加）**。OPA/Rego 接入和门禁接入仍未做。

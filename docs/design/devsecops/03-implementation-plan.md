@@ -203,3 +203,9 @@ P1b 详细设计 + 本计划先 review；review 通过后才开始步骤 1。若
 3. API：`/devsecops_policy/policy-bundles`、`.../{id}/activate`、`.../evaluate`；read 与 namespace-manage 权限、写操作 audit。
 4. 注册到 flow registry；测试 expr 求值 / 校验 / handler；全量回归。
 5. 明确不接现有 gate，不声称 OPA；后续另行接入。
+
+## P2c 追加：决策日志查询
+
+- 新增 `QueryPolicyDecisions` 服务方法与 `GET /api/devops-server/v1/devsecops_policy/decisions`（namespace + action 过滤，按 evaluated_at 倒序，limit 默认 100 / 最大 500）。
+- 决策记录增加 `bundle_version`，保留已有 `bundle_id` / `bundle_digest`。
+- 权限复用 `flow.artifact:read`；只读，不改评估结果。
