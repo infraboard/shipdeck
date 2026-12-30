@@ -145,7 +145,7 @@
 - 新增 `plugins/artifact_evidence/sbom_components` Job：读取 SBOM 报告（sbom-data / CycloneDX / SPDX），解析组件并作为
   `PluginEvidence`（schema `devsecops/sbom_components@v1`）上报 `components` + `component_count`。
 - 核心 `IndexArtifactSBOM` 优先读取该 schema 最新成功的 PluginEvidence 的 metrics；有组件时直接建索引，不再读原报告。
-- 若没有该 plugin evidence，保留原 `sbom` 报告解析作为兼容 fallback；旧的 core parser `ParseSBOMComponents` 仍存在，是待删除迁移债。
-- `ReportEvidence(kind=plugin, schema=devsecops/sbom_components@v1)` 成功后自动触发该制品 SBOM 组件索引重建。
-- 插件独立 `go mod` / Dockerfile / README / parser 单测；核心增加 `SBOMComponentsFromPluginMetrics` 测试。
-- 仍缺：彻底删除 core SBOM parser、旧 sbom 插件直接输出组件（目前是独立解析 Job）、完整 UI 入口和真实环境冒烟。
+- **v4（2026-12-31）已删除 core SBOM parser 及旧 `sbom` 报告 fallback**：`IndexArtifactSBOM` 现在只认 `devsecops/sbom_components@v1` 的插件证据；没有插件证据返回 400。旧制品需要重新运行 `sbom_components` 插件才能建立索引。
+- `ReportEvidence(kind=plugin, schema=devsecops/sbom_components@v1)` 成功后自动触发该制品 SBOM 组件索引重建；`ReportEvidence(kind=sbom)` 不再自动解析报告建索引。
+- 插件独立 `go mod` / Dockerfile / README / parser 单测；核心仅保留 `SBOMComponentsFromPluginMetrics` 读取结构化组件并建索引。
+- 仍缺：SAST/SCA/镜像解析迁出、完整 UI 入口和真实环境冒烟。

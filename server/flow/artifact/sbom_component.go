@@ -2,8 +2,6 @@ package artifact
 
 import (
 	"encoding/json"
-	"regexp"
-	"sort"
 	"strings"
 	"time"
 
@@ -63,119 +61,6 @@ type ArtifactSBOMComponent struct {
 func (c *ArtifactSBOMComponent) TableName() string { return "mflow_artifact_sbom_components" }
 
 const SBOMComponentsSchema = "devsecops/sbom_components@v1"
-
-var sbomDataScriptRe = regexp.MustCompile(`(?is)<script[^>]*id=["']sbom-data["'][^>]*>([\s\S]*?)</script>`)
-
-type rawSBOMComponent struct {
-	Name     string          `json:"name"`
-	Version  string          `json:"version"`
-	Type     string          `json:"type"`
-	Purl     string          `json:"purl"`
-	Supplier json.RawMessage `json:"supplier"`
-	Hashes   []struct {
-		Content string `json:"content"`
-	} `json:"hashes"`
-}
-
-type rawSBOMPayload struct {
-	BOMFormat  string             `json:"bomFormat"`
-	Components []rawSBOMComponent `json:"components"`
-	Packages   []struct {
-		Name        string `json:"name"`
-		VersionInfo string `json:"versionInfo"`
-	} `json:"packages"`
-	SPDXVersion string `json:"spdxVersion"`
-}
-
-// ParseSBOMComponents 解析平台 sbom-data 锚点、CycloneDX 或 SPDX JSON。
-// ok=false 表示正文里没有可识别的 SBOM 结构；解析器只读 JSON，不执行脚本。
-func ParseSBOMComponents(text string) ([]SBOMComponent, bool) {
-	body := strings.TrimSpace(text)
-	if m := sbomDataScriptRe.FindStringSubmatch(text); len(m) > 1 {
-		body = strings.TrimSpace(m[1])
-	}
-	var raw rawSBOMPayload
-	if err := json.Unmarshal([]byte(body), &raw); err != nil {
-		return nil, false
-	}
-	if len(raw.Components) == 0 && len(raw.Packages) == 0 && raw.SPDXVersion == "" && raw.BOMFormat == "" {
-		return nil, false
-	}
-	out := make([]SBOMComponent, 0, len(raw.Components)+len(raw.Packages))
-	seen := map[string]bool{}
-	for _, c := range raw.Components {
-		name := strings.TrimSpace(c.Name)
-		if name == "" {
-			continue
-		}
-		comp := SBOMComponent{
-			Name:     name,
-			Version:  strings.TrimSpace(c.Version),
-			Type:     strings.TrimSpace(c.Type),
-			Purl:     strings.TrimSpace(c.Purl),
-			Supplier: sbomSupplier(c.Supplier),
-		}
-		for _, h := range c.Hashes {
-			if h.Content != "" {
-				comp.Hashes = append(comp.Hashes, h.Content)
-			}
-		}
-		if sbomComponentSeen(seen, comp) {
-			continue
-		}
-		out = append(out, comp)
-	}
-	for _, p := range raw.Packages {
-		name := strings.TrimSpace(p.Name)
-		if name == "" {
-			continue
-		}
-		comp := SBOMComponent{Name: name, Version: strings.TrimSpace(p.VersionInfo), Type: "library"}
-		if sbomComponentSeen(seen, comp) {
-			continue
-		}
-		out = append(out, comp)
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].Name != out[j].Name {
-			return out[i].Name < out[j].Name
-		}
-		if out[i].Version != out[j].Version {
-			return out[i].Version < out[j].Version
-		}
-		return out[i].Purl < out[j].Purl
-	})
-	return out, true
-}
-
-func sbomComponentSeen(seen map[string]bool, c SBOMComponent) bool {
-	k := strings.TrimSpace(c.Purl)
-	if k == "" {
-		k = c.Name + "\x00" + c.Version
-	}
-	if seen[k] {
-		return true
-	}
-	seen[k] = true
-	return false
-}
-
-func sbomSupplier(raw json.RawMessage) string {
-	if len(raw) == 0 {
-		return ""
-	}
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		return strings.TrimSpace(s)
-	}
-	var obj struct {
-		Name string `json:"name"`
-	}
-	if json.Unmarshal(raw, &obj) == nil {
-		return strings.TrimSpace(obj.Name)
-	}
-	return ""
-}
 
 type QuerySBOMComponentsRequest struct {
 	Namespace     string `json:"-" form:"-"`

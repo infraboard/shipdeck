@@ -653,3 +653,14 @@ Review 日期：2026-12-30
 - 插件模块 `go test ./...`：通过
 - 核心 `go test ./...`：通过
 - `npm --prefix web run type-check`、`build-only`：通过
+
+---
+
+# 删除核心 SBOM 报告解析 Review
+
+- 已删除 `artifact.ParseSBOMComponents` 与 `IndexArtifactSBOM` 的报告读取 fallback；核心不再解析 SBOM 正文。
+- `IndexArtifactSBOM` 现在只读取 `schema=devsecops/sbom_components@v1` 的 PluginEvidence.metrics.components；没有插件证据返回 400 并提示先运行 Job。
+- `ReportEvidence(kind=sbom)` 不再隐式触发索引；索引只由 `schema=devsecops/sbom_components@v1` 的插件 evidence 或显式 `POST /artifact/{id}/sbom-index` 触发。
+- 旧制品的 SBOM 索引需要重新运行 `sbom_components` 插件；这是迁移影响，已在插件 README / 架构文档写明。
+- 验证：artifact 包测试 / handler 测试 / 全量 `go test ./...` / 前端回归通过。
+- 结论：**通过（原生 SBOM 解析已迁出）**；SAST/SCA/image parser 仍在核心，继续作为迁移债处理。

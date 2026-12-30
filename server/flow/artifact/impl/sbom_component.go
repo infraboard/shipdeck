@@ -2,7 +2,6 @@ package impl
 
 import (
 	"context"
-	"io"
 	"time"
 
 	"github.com/google/uuid"
@@ -32,47 +31,21 @@ func (i *ArtifactServiceImpl) IndexArtifactSBOM(ctx context.Context, in *artifac
 	if err != nil {
 		return nil, err
 	}
-	// 插件优先：Job 插件按 schema 提交归一化 components；核心不再要求读原报告解析。
 	var pluginEv artifact.PluginEvidence
 	perr := datasource.DBFromCtx(ctx).
 		Where("artifact_id = ? AND schema = ? AND status = ?", art.Id, artifact.SBOMComponentsSchema, artifact.EVIDENCE_STATUS_SUCCEEDED).
 		Order("recorded_at DESC").First(&pluginEv).Error
-	if perr == nil {
-		if components, ok := artifact.SBOMComponentsFromPluginMetrics(pluginEv.Metrics); ok {
-			return i.replaceSBOMComponents(ctx, art, pluginEv.Id, components)
-		}
+	if perr == gorm.ErrRecordNotFound {
+		return nil, exception.NewBadRequest("no successful SBOM components plugin evidence; register manifest and run the shipdeck-sbom-components Job first")
 	}
-	if perr != nil && perr != gorm.ErrRecordNotFound {
+	if perr != nil {
 		return nil, perr
 	}
-
-	bundle, err := i.ListArtifactEvidence(ctx, &artifact.ListArtifactEvidenceRequest{
-		ArtifactId: art.Id,
-		Namespace:  art.Namespace,
-	})
-	if err != nil {
-		return nil, err
-	}
-	ev := bundle.Latest[string(artifact.EVIDENCE_SBOM)]
-	if ev == nil || ev.Status != artifact.EVIDENCE_STATUS_SUCCEEDED {
-		return nil, exception.NewBadRequest("artifact has no successful sbom evidence")
-	}
-
-	body, _, _, _, err := i.OpenEvidenceReport(ctx, ev.Id)
-	if err != nil {
-		return nil, exception.NewBadRequest("open sbom report: %s", err.Error())
-	}
-	defer body.Close()
-	raw, readErr := io.ReadAll(io.LimitReader(body, sbomReportMaxBytes))
-	if readErr != nil {
-		return nil, exception.NewInternalServerError("read sbom report: %s", readErr.Error())
-	}
-	components, ok := artifact.ParseSBOMComponents(string(raw))
+	components, ok := artifact.SBOMComponentsFromPluginMetrics(pluginEv.Metrics)
 	if !ok {
-		return nil, exception.NewBadRequest("sbom report has no parseable components; need sbom-data, CycloneDX or SPDX JSON")
+		return nil, exception.NewBadRequest("SBOM components plugin evidence has no valid components metric")
 	}
-
-	return i.replaceSBOMComponents(ctx, art, ev.Id, components)
+	return i.replaceSBOMComponents(ctx, art, pluginEv.Id, components)
 }
 
 // replaceSBOMComponents 在事务里替换某制品的组件索引；调用方已经确认 components 解析成功。

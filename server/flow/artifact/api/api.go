@@ -315,7 +315,7 @@ func (h *ArtifactRestfulApiHandler) Init() error {
 
 	ws.Route(ws.POST("/{id}/sbom-index").To(h.IndexArtifactSBOM).
 		Doc("重建制品 SBOM 组件索引").
-		Notes("读取制品最新成功 sbom 证据的报告（sbom-data / CycloneDX / SPDX），重建该制品的组件索引。报告不可解析时保留旧索引。需制品管理权限。").
+		Notes("按最新成功的 SBOM components Job 插件证据（schema devsecops/sbom_components@v1）重建该制品组件索引。没有插件证据时返回 400；不读原报告解析。需制品管理权限。").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactManage)).

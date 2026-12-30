@@ -100,16 +100,7 @@ func (i *ArtifactServiceImpl) ReportEvidence(ctx context.Context, in *artifact.R
 		if err := upsertEvidence(db, row, row.Id, in.IdempotencyKey, in.Reports); err != nil {
 			return nil, err
 		}
-		out, err := finishEvidence(db, summarizeSbom(row), in.Reports)
-		if err == nil && row.ArtifactId != "" {
-			if _, ierr := i.IndexArtifactSBOM(ctx, &artifact.IndexArtifactSBOMRequest{
-				ArtifactId: row.ArtifactId,
-				Namespace:  row.Namespace,
-			}); ierr != nil && i.log != nil {
-				i.log.Warn().Err(ierr).Str("artifact_id", row.ArtifactId).Msg("index sbom components failed")
-			}
-		}
-		return out, err
+		return finishEvidence(db, summarizeSbom(row), in.Reports)
 	case artifact.EVIDENCE_SIGNATURE:
 		row := &artifact.SignatureEvidence{}
 		in.ApplyMeta(&row.EvidenceMeta)

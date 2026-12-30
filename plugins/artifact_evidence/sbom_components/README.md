@@ -26,4 +26,4 @@
 2. 以 `kind=plugin` 上报 `plugin_name=shipdeck-sbom-components`、`schema=devsecops/sbom_components@v1`；
 3. 核心自动按 schema 重建该制品的 SBOM 组件索引，之后可在 `GET /artifact/sbom-components` 反查。
 
-这不代替扫描或 SBOM 生成；只是把报告解析从核心迁到 Job 插件。旧 `IndexArtifactSBOM` 的报告解析路径保留为兼容 fallback。
+这不代替扫描或 SBOM 生成；只是把报告解析从核心迁到 Job 插件。核心旧的 SBOM 报告解析路径已删除；旧制品需重新运行本插件后才能建立索引。
