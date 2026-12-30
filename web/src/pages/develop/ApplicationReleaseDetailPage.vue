@@ -1031,6 +1031,17 @@
                                   · {{ (row.gate_quality_eval.reasons || []).length }} 条原因
                                 </div>
                               </a-tooltip>
+                              <a-tooltip
+                                v-if="row.gate_policy_monitor"
+                                :content="gatePolicyMonitorText(row.gate_policy_monitor)"
+                              >
+                                <div class="svc-sub gate-eval-meta">
+                                  策略监控 {{ row.gate_policy_monitor.result || '-' }}
+                                  <template v-if="row.gate_policy_monitor.rule_id">
+                                    · {{ row.gate_policy_monitor.rule_id }}
+                                  </template>
+                                </div>
+                              </a-tooltip>
                               <span v-if="!row.gate_label" class="is-muted">—</span>
                             </td>
                             <td class="col-ops">
@@ -3257,10 +3268,22 @@ const stageServiceRows = (stage) => {
       gate_color: gateColor,
       gate_blocked: gateBlocked,
       gate_quality_eval: gate?.quality_eval || null,
+      gate_policy_monitor: gate?.policy_monitor || null,
       block_reason: humanizeMemberBlock(phaseMember?.block_reason || ''),
       next_hint: nextHint,
     }
   })
+}
+
+function gatePolicyMonitorText(decision) {
+  if (!decision) return ''
+  const parts = [
+    `策略监控（当前 monitor，不阻断）：${decision.result || '-'}`,
+    decision.engine ? `引擎：${decision.engine}` : '',
+    decision.rule_id ? `规则：${decision.rule_id}` : '',
+    decision.message || '',
+  ]
+  return parts.filter(Boolean).join('\n')
 }
 
 function gateEvalDetailText(qualityEval) {

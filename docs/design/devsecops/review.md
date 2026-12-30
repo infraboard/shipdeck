@@ -997,3 +997,12 @@ OPA/Rego、本地 Dex + Vault JWT、Kubernetes Job runner、test/dev 环境 IaC 
   明确标注 Docker Desktop CNI 可能不执行 NetworkPolicy，真实 egress 验证需 kind+Calico。
 - 仅做 `kubectl create --dry-run=client` schema 校验通过；没有 apply，没有创建 Job/NetworkPolicy（遵守 k8s 只读约定）。
 - 仍未实现平台 API 自动创建这类 Job；仍需把 guard/apply/Job 模板接入正式 pipeline。
+
+---
+
+# OPA 策略 Monitor UI Review
+
+- ApplicationRelease 详情阶段服务门禁列增加 policy_monitor 展示（tooltip 显示 result / engine / rule_id / message）。
+- 文案明确「策略监控（当前 monitor，不阻断）」，避免用户误以为已启用 enforce。
+- 数据来自 gate_snapshot.items[].policy_monitor；不新增 API。
+- 验证：`npm --prefix web run type-check`、`build-only` 通过。
