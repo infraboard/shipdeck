@@ -617,3 +617,12 @@ Review 日期：2026-12-30
 - 单测：metrics JSON 解析 / 非法 JSON 拒绝；独立模块 `go test ./...` 通过。
 - 全量核心测试与前端回归保持不变。
 - 结论：**通过（样板）**；下一步选 SBOM 组件或 SAST 解析迁出作为第一个真实 Job 插件。
+
+---
+
+# PluginEvidence 多插件 latest 选择加固 Review
+
+- 复查发现通用 `plugin` kind 与 `ArtifactEvidenceBundle.Latest` 的「每 kind 一条」冲突：多个插件会互相覆盖。已修复评估路径：按 `plugin_name + schema` 独立读取最新成功证据，QualityRule 增加 `plugin_schema`。
+- 指定 plugin schema 后缺证据必须失败，不能回退到别的插件的 `latest["plugin"]`。
+- SQLite / 单测覆盖多 schema 选择与缺失行为；全量 Go / 前端回归通过。
+- 结论：**通过（加固）**。这仍不改变「插件只回传事实、核心决定阈值」的边界。

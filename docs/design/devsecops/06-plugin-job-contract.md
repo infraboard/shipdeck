@@ -126,3 +126,10 @@
 - 输出：`POST /artifact/evidence/plugin`，核心按 manifest 校验并落 PluginEvidence；不运行任何真实安全检查。
 - README 写明必须先注册 manifest、哪些 metrics 键会受白名单校验、样例运行方式。
 - 有独立的 `go.mod` / Dockerfile / 单测；仍未迁移旧 SAST/SCA/SBOM 解析器，未接 pipeline 导入模板。
+
+## 加固：多插件共用 kind=plugin 时的 latest 选择
+
+- 发现 `ArtifactEvidenceBundle.Latest` 按 `kind` 只保留一条，多个 Job 插件都写 `EVIDENCE_PLUGIN` 时会被覆盖。
+- 修复：评估前把每个 `plugin_name + schema` 的最新成功 PluginEvidence 作为额外 key 放进 `effectiveLatest`；`QualityRule` 增加 `plugin_schema`，与 `plugin_name` 一起选择证据。
+- 指定了 plugin_name/schema 但找不到对应证据时返回缺失：不再退回可能属于别的插件的 `latest["plugin"]`。
+- 单测覆盖：同一 kind 下多个 schema 的证据选择、指定 schema 缺证据必须失败。

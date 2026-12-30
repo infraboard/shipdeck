@@ -287,6 +287,9 @@ func (i *ArtifactServiceImpl) EvaluateQuality(ctx context.Context, in *artifact.
 		return nil, berr
 	}
 	eval.FindingBaselines = baselineSummaries
+	// 通用 plugin evidence 同一个 kind=plugin 下会有多个 plugin/schema；把每个 schema 的最新成功证据
+	// 作为额外 key 放进 effectiveLatest，避免只有“最后一个 plugin”参与门禁。
+	i.expandPluginLatest(ctx, art, effectiveLatest)
 	profilePass, kindResults := artifact.EvaluateAgainstProfile(profile, effectiveLatest)
 	for idx := range kindResults {
 		if summary, ok := appliedBaselines[kindResults[idx].Kind]; ok {

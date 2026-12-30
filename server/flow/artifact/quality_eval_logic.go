@@ -13,13 +13,40 @@ func EvaluateAgainstProfile(profile *ArtifactQualityProfile, latest map[string]*
 	}
 	profilePass = true
 	for _, rule := range profile.Rules {
-		reason := evaluateRule(rule, latest[string(rule.Kind)])
+		reason := evaluateRule(rule, ruleEvidence(rule, latest))
 		kindResults = append(kindResults, reason)
 		if !reason.Passed {
 			profilePass = false
 		}
 	}
 	return profilePass, kindResults
+}
+
+func ruleEvidence(rule QualityRule, latest map[string]*EvidenceSummary) *EvidenceSummary {
+	if rule.Kind != EVIDENCE_PLUGIN {
+		return latest[string(rule.Kind)]
+	}
+	for _, ev := range latest {
+		if ev == nil || ev.Kind != EVIDENCE_PLUGIN {
+			continue
+		}
+		name := metricString(ev.Metrics, "plugin_name")
+		schema := metricString(ev.Metrics, "schema")
+		if rule.PluginName != "" && name != rule.PluginName {
+			continue
+		}
+		if rule.PluginSchema != "" && schema != rule.PluginSchema {
+			continue
+		}
+		if rule.PluginName != "" || rule.PluginSchema != "" {
+			return ev
+		}
+	}
+	// 指定了 plugin_name/schema 但没有匹配证据：不能退回被别的插件覆盖的通用 plugin key。
+	if rule.PluginName != "" || rule.PluginSchema != "" {
+		return nil
+	}
+	return latest[string(rule.Kind)]
 }
 
 func evaluateRule(rule QualityRule, ev *EvidenceSummary) QualityEvalReason {

@@ -29,6 +29,7 @@ type QualityRule struct {
 	MaxCritical       *int                     `json:"max_critical,omitempty" description:"允许严重漏洞上限"`
 	MaxHigh           *int                     `json:"max_high,omitempty" description:"允许高危漏洞上限"`
 	PluginName        string                   `json:"plugin_name,omitempty" description:"仅对指定 plugin_name 的 plugin evidence 生效；空表示任意"`
+	PluginSchema      string                   `json:"plugin_schema,omitempty" description:"仅对指定 schema 的 plugin evidence 生效；需与 plugin_name 配合"`
 	MetricThresholds  []QualityMetricThreshold `json:"metric_thresholds,omitempty" description:"EVIDENCE_PLUGIN 的声明式指标阈值"`
 }
 
