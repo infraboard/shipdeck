@@ -886,3 +886,20 @@ OPA/Rego、本地 Dex + Vault JWT、Kubernetes Job runner、test/dev 环境 IaC 
 - 新增 `deploy/devsecops/opa/gate.rego` 与 Rego 测试；新增 `server/scripts/devsecops-opa-up.sh` 启动本地 OPA 容器。
 - 实测：`opa test` 3/3 PASS；本地 OPA 服务对 blocked 输入返回 `deny / gate.quality_blocked`，pass 输入返回 allow。
 - 仍未到 enforce：仅 monitor；未接 OIDC/Dex、runner 等。不冒充完成。
+
+---
+
+# 本地 OIDC：Kubernetes ServiceAccount -> Vault JWT 验证 Review
+
+- Dex 镜像在本地 pull 超时挂起，改用本地 Kubernetes 已有的 OIDC issuer（docker-desktop）作为工作负载身份：
+  `/.well-known/openid-configuration` issuer = `https://kubernetes.default.svc.cluster.local`，RS256。
+- 使用 `kubectl -n shipdeck-system create token shipdeck-agent --audience=shipdeck --duration=10m` 铸造测试 JWT；
+  `kubectl get --raw /openid/v1/jwks` 的 RSA 公钥转换为 PEM。
+- Vault（dev）已启用 `auth/jwt` 并配置：
+  - `jwt_issuer` / `bound_issuer` = `https://kubernetes.default.svc.cluster.local`
+  - `jwt_validation_pubkeys` = 集群 OIDC 公钥，RS256
+  - 角色 `shipdeck-agent`：bound_audience=shipdeck、bound_subject=system:serviceaccount:shipdeck-system:shipdeck-agent
+  - policy `shipdeck-devsecops-runner`：只读 `secret/data/devops/mflow/*`
+- 实测：JWT 登录 Vault 200，lease 900s；允许路径 secret 读取 200；禁止路径 403 permission denied。
+- 仍属于本地身份链验证；未接 ShipDeck runtime token 发行、未做云 STS、未做 OIDC 用户登录流程。
+- 本地默认：不需要 Dex，直接用 K8s SA OIDC -> Vault JWT；生产可按同一 token 验证模型换云 OIDC。
