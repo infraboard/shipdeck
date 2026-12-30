@@ -33,6 +33,19 @@
 
 README 的四宫格使用 `console-application-releases-preview.png`、`console-release-sessions-preview.png`、`console-assistant-preview.png`、`console-deploy-units-preview.png` 四张等高预览（1200 × 750，从对应完整页面顶部按 8:5 裁切）。点击预览仍会打开对应的完整页面截图。
 
+### 安全页面示例
+
+README 的「DevSecOps 页面示例」使用以下四张 1440 × 900 首屏截图（2x，8:5，等高展示）：
+
+| 文件 | 页面 | 说明 |
+|------|------|------|
+| [`console-security-quality-gate.png`](./console-security-quality-gate.png) | 质量门禁 | 核心服务档位的证据阈值与检查项 |
+| [`console-security-release-control.png`](./console-security-release-control.png) | 发布管控 | 生产直发限制、变更窗口与破窗审计 |
+| [`console-security-approval.png`](./console-security-approval.png) | 执行审批 | 批准不等于执行，由发起人确认执行或放弃 |
+| [`console-security-project-credentials.png`](./console-security-project-credentials.png) | 项目凭证 | 服务账号、API Key 与数据密钥的分域管理 |
+
+这四张是安全相关页面的首屏示例，不是完整页面截图；其他完整页面见上表。
+
 ### 更新截图时
 
 1. 使用浅色主题和当前版本控制台，建议 1440 逻辑宽度、2x 设备像素比。

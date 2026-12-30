@@ -2,12 +2,13 @@
 
 **把软件交付，做成一条看得见的线。**
 
-ShipDeck 是一个开源、可自托管的软件交付平台。写代码、跑流水线、等门禁、过预发、切流量、盯上线——这些环节现在放在同一个地方：版本走到哪了、现在该做什么、能不能回退，打开就能看见。AI 也可以参与，但只在被允许的范围内。
+ShipDeck 是一个开源、可自托管的 DevSecOps 软件交付平台。写代码、跑流水线、等门禁、过预发、切流量、盯上线——这些环节现在放在同一个地方：版本走到哪了、现在该做什么、能不能回退，打开就能看见。AI 也可以参与，但只在被允许的范围内。
 
 [![Go](https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![Vue](https://img.shields.io/badge/Vue-3-42b883?logo=vuedotjs&logoColor=white)](https://vuejs.org/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](./LICENSE)
 [![Status](https://img.shields.io/badge/status-active%20development-orange)](https://github.com/infraboard/shipdeck)
+![DevSecOps](https://img.shields.io/badge/DevSecOps-security%20built--in-722ED1)
 
 <p align="center">
   <img src="./docs/images/product-scenario.png" alt="ShipDeck 产品场景：一次版本发布，从 AI 查原因、质量门禁到小流量上线" width="1200" />
@@ -65,6 +66,27 @@ AI 默认只能看，不能改。想让它修改配置、触发重跑或执行�
 - **只能用某一家的模型吗？** 不用。页内助手可以接 OpenAI 兼容模型，外部客户端可以用自己的模型；模型密钥由平台密钥管理保存。
 - **数据在哪里？** ShipDeck 是开源、可自托管的产品，数据和运行环境都在你自己的基础设施里。
 
+## DevSecOps：安全，是每一步的默认设置
+
+ShipDeck 把安全能力放进构建、发布、权限和审计里，而不是留到上线前再补一道检查。
+
+- **质量门禁跟着服务重要程度走。** 核心、高、中、低四档服务使用不同的检查标准，覆盖单元测试、覆盖率、代码质量、SAST、SCA、镜像扫描、SBOM、签名校验等。系统维护四档基线，项目可沿用或加严，环境决定告警、阻断还是关闭；不合格的制品会被拦在发布之前。
+- **权限按最小范围给。** 空间隔离资源，权限在统一入口判断，前端按钮和后端接口使用同一套能力点。人用登录会话，机器用项目服务账号和带作用域的 API Key。Key 不会超过所属账号的权限，也没有超级管理员旁路。
+- **高风险操作单独审批。** 需要审批的接口，不论来自人、脚本还是 AI，都会先进入「执行审批」。批准只表示允许，发起人还要回到原页面执行或放弃；审批人不能代为执行，同一把 API Key 不能自批。关键服务还可以开启职责分离（SoD），让审批和执行由不同角色完成。
+- **生产变更有护栏。** 发布管控可以按环境类型禁止直发、限制发布方式、要求配置先发布，并设置封网和变更窗口。紧急破窗必须写明原因并留下记录。
+- **密钥有分级、有边界、有生命周期。** 交付密钥和运维密钥分域管理，页面不回显明文；支持应用内加密或 Vault、访问白名单、跨空间授权、到期提醒和手动/自动轮转。API Key 在库内只保存哈希。
+- **做过什么都能回查。** 操作记录会留下谁、用哪把 Key、对什么资源、做了什么；API Key 的写操作强制审计，AI 的写操作也进入同一份记录。
+
+这些规则同样适用于页内助手和项目智能体：默认只读，授权可写，写操作有审计。
+
+### DevSecOps 页面示例
+
+| 质量门禁 | 发布管控 |
+|:---:|:---:|
+| <a href="./docs/images/console-security-quality-gate.png"><img src="./docs/images/console-security-quality-gate.png" alt="质量门禁：按服务重要程度设置检查阈值" width="430" /></a><br/><sub>核心、高、中、低四档服务分别设置检查标准</sub> | <a href="./docs/images/console-security-release-control.png"><img src="./docs/images/console-security-release-control.png" alt="发布管控：生产发布策略、变更窗口与破窗审计" width="430" /></a><br/><sub>按环境类型约束直发、封网和紧急破窗</sub> |
+| **执行审批** | **项目凭证** |
+| <a href="./docs/images/console-security-approval.png"><img src="./docs/images/console-security-approval.png" alt="执行审批：批准不代表执行" width="430" /></a><br/><sub>批准只代表允许，由发起人回到原页面执行或放弃</sub> | <a href="./docs/images/console-security-project-credentials.png"><img src="./docs/images/console-security-project-credentials.png" alt="项目凭证：服务账号、API Key 与数据密钥" width="430" /></a><br/><sub>服务账号、API Key 与数据密钥分开管理</sub> |
+
 ## 真实界面
 
 <p align="center">
@@ -89,7 +111,7 @@ AI 默认只能看，不能改。想让它修改配置、触发重跑或执行�
 - **发布会话**：一次实际发布的工作区，在这里看进度、切流量、确认验证或回滚。
 - **服务部署（部署单元）**：一个服务在某个环境里的运行载体，记录它的配置、实例和发布历史。
 
-更完整的概念、发布方式和场景说明，见 [产品说明](./docs/产品说明.md)。
+更完整的概念、发布方式、安全设计和场景说明，见 [产品说明](./docs/产品说明.md)。
 
 ## 开始使用
 
@@ -109,7 +131,7 @@ make run-web      # 控制台，默认打开 http://localhost:5173
 
 ## 更多资料
 
-- [产品说明](./docs/产品说明.md)：核心概念、典型场景、发布方式、AI 能力
+- [产品说明](./docs/产品说明.md)：核心概念、典型场景、发布方式、AI 能力与安全设计
 - [截图索引](./docs/images/README.md)：全部当前版本界面截图
 - [架构说明](./docs/ARCHITECTURE.md)：系统如何组成、数据如何流动
 - [AI 集成设计](./docs/AI_INTEGRATION_DESIGN.md)：页内助手、项目智能体、上下文和授权模型
