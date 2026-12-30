@@ -49,14 +49,14 @@ func QualityOnFailOptions() []*catalog.Option {
 
 // ArtifactQualityEnvSettings 环境级门禁模式（不配六项数字）。
 type ArtifactQualityEnvSettings struct {
-	Id            string         `json:"id" gorm:"column:id;type:varchar(64);primaryKey" description:"资源 Id"`
-	EnvironmentId string         `json:"environment_id" gorm:"column:environment_id;type:varchar(64);uniqueIndex" description:"环境 Id"`
-	Namespace     string         `json:"namespace,omitempty" gorm:"column:namespace;type:varchar(100);index" description:"所属空间 code"`
-	GateEnabled   bool           `json:"gate_enabled" gorm:"column:gate_enabled" description:"是否启用门禁"`
+	Id            string          `json:"id" gorm:"column:id;type:varchar(64);primaryKey" description:"资源 Id"`
+	EnvironmentId string          `json:"environment_id" gorm:"column:environment_id;type:varchar(64);uniqueIndex" description:"环境 Id"`
+	Namespace     string          `json:"namespace,omitempty" gorm:"column:namespace;type:varchar(100);index" description:"所属空间 code"`
+	GateEnabled   bool            `json:"gate_enabled" gorm:"column:gate_enabled" description:"是否启用门禁"`
 	OnFail        QUALITY_ON_FAIL `json:"on_fail" gorm:"column:on_fail;type:varchar(16)" description:"失败策略"`
-	UpdateBy      string         `json:"update_by,omitempty" gorm:"column:update_by;type:varchar(60)" description:"更新人"`
-	UpdateAt      *time.Time     `json:"update_at,omitempty" gorm:"column:update_at" description:"更新时间"`
-	CreateAt      time.Time      `json:"create_at" gorm:"column:create_at" description:"创建时间"`
+	UpdateBy      string          `json:"update_by,omitempty" gorm:"column:update_by;type:varchar(60)" description:"更新人"`
+	UpdateAt      *time.Time      `json:"update_at,omitempty" gorm:"column:update_at" description:"更新时间"`
+	CreateAt      time.Time       `json:"create_at" gorm:"column:create_at" description:"创建时间"`
 }
 
 func (s *ArtifactQualityEnvSettings) TableName() string { return "mflow_artifact_quality_env_settings" }
@@ -119,11 +119,16 @@ func (r *UpdateQualityEnvSettingsRequest) Validate() error {
 
 // QualityEvalReason 单项比对失败/告警原因。
 type QualityEvalReason struct {
-	Kind     EVIDENCE_KIND `json:"kind" description:"类型/形态"`
-	Message  string        `json:"message" description:"说明信息"`
-	Actual   string        `json:"actual,omitempty" description:"actual"`
-	Expected string        `json:"expected,omitempty" description:"expected"`
-	Passed   bool          `json:"passed" description:"passed"`
+	Kind            EVIDENCE_KIND `json:"kind" description:"类型/形态"`
+	Message         string        `json:"message" description:"说明信息"`
+	Actual          string        `json:"actual,omitempty" description:"actual"`
+	Expected        string        `json:"expected,omitempty" description:"expected"`
+	Passed          bool          `json:"passed" description:"passed"`
+	Waived          bool          `json:"waived,omitempty" description:"是否被质量门禁例外豁免"`
+	WaiverId        string        `json:"waiver_id,omitempty" description:"命中的例外 Id"`
+	WaiverOwner     string        `json:"waiver_owner,omitempty" description:"例外负责人"`
+	WaiverReason    string        `json:"waiver_reason,omitempty" description:"例外原因"`
+	WaiverExpiresAt *time.Time    `json:"waiver_expires_at,omitempty" description:"例外到期时间"`
 }
 
 // ArtifactQualityEval 评估结果（可即时计算，不强制落库）。
@@ -142,6 +147,7 @@ type ArtifactQualityEval struct {
 	Blocked       bool                `json:"blocked" description:"是否阻断部署（on_fail=block 且 fail）"`
 	Reasons       []QualityEvalReason `json:"reasons" description:"失败原因列表"`
 	KindResults   []QualityEvalReason `json:"kind_results" description:"各证据类型逐项结果（含通过）"`
+	WaivedCount   int                 `json:"waived_count,omitempty" description:"被质量门禁例外豁免的失败项数量"`
 	EvaluatedAt   time.Time           `json:"evaluated_at" description:"评估时间"`
 }
 
@@ -179,6 +185,7 @@ type QualityEvalSummary struct {
 	Criticality string              `json:"criticality,omitempty" description:"criticality"`
 	OnFail      QUALITY_ON_FAIL     `json:"on_fail,omitempty" description:"on fail"`
 	ReasonCount int                 `json:"reason_count,omitempty" description:"reason count"`
+	WaivedCount int                 `json:"waived_count,omitempty" description:"质量门禁例外豁免的失败项数量"`
 }
 
 type BatchEvaluateQualityRequest struct {

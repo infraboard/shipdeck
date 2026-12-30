@@ -75,7 +75,16 @@
             <span class="gate-stat is-pass">通过 {{ gateStats.passed }}</span>
             <span class="gate-stat is-warn">缺失 {{ gateStats.missing }}</span>
             <span class="gate-stat is-fail">未过 {{ gateStats.failed }}</span>
+            <span v-if="gateStats.waived" class="gate-stat is-warn">已豁免 {{ gateStats.waived }}</span>
           </div>
+          <a-button
+            v-if="canManageWaivers && failedGateReasons.length"
+            type="outline"
+            size="small"
+            @click="openWaiverDialog"
+          >
+            申请例外
+          </a-button>
           <a-button type="text" size="small" @click="activeTab = 'evidence'">查看证据</a-button>
         </section>
 
@@ -309,6 +318,39 @@
                           </span>
                         </a-tooltip>
                       </div>
+
+                      <div v-if="waivedGateReasons.length" class="reason-chips tone-warn">
+                        <a-tooltip
+                          v-for="(r, idx) in waivedGateReasons"
+                          :key="`waived-${idx}`"
+                          :content="waiverTooltip(r)"
+                        >
+                          <span class="reason-chip">
+                            <strong>{{ evidenceKindLabel(r.kind) }}</strong>
+                            <span class="gate-expect">已豁免</span>
+                          </span>
+                        </a-tooltip>
+                      </div>
+
+                      <section v-if="activeWaivers.length" class="waiver-list">
+                        <div class="waiver-list-head">当前生效的质量门禁例外</div>
+                        <div v-for="w in activeWaivers" :key="w.id" class="waiver-row">
+                          <span class="waiver-kind">{{ evidenceKindLabel(w.kind) }}</span>
+                          <span class="waiver-meta">
+                            {{ w.owner }} · 至 {{ formatWaiverTime(w.expires_at) }}
+                          </span>
+                          <span class="waiver-reason">{{ w.reason }}</span>
+                          <a-button
+                            v-if="canManageWaivers"
+                            size="mini"
+                            type="text"
+                            status="danger"
+                            @click="revokeQualityWaiver(w)"
+                          >
+                            撤销
+                          </a-button>
+                        </div>
+                      </section>
 
                       <section v-if="coverageEvidence" class="coverage-diff-callout">
                         <div class="coverage-diff-callout-main">
@@ -763,13 +805,59 @@
         </dl>
       </template>
     </a-drawer>
+
+    <a-modal
+      v-model:visible="waiverDialogVisible"
+      title="申请质量门禁例外"
+      :ok-loading="waiverSubmitting"
+      :on-before-ok="submitQualityWaiver"
+    >
+      <a-form layout="vertical">
+        <p class="waiver-dialog-hint">
+          例外只放宽当前服务在本环境下的指定检查项，不修改证据，也不改变门禁阈值；到期自动失效。
+        </p>
+        <a-form-item label="检查项" required>
+          <a-select v-model="waiverForm.kind" placeholder="选择要豁免的检查项">
+            <a-option
+              v-for="kind in waiverKindOptions"
+              :key="kind"
+              :value="kind"
+              :label="evidenceKindLabel(kind)"
+            />
+          </a-select>
+        </a-form-item>
+        <a-form-item label="负责人" required>
+          <a-input v-model="waiverForm.owner" placeholder="谁对这个例外负责" />
+        </a-form-item>
+        <a-form-item label="到期时间" required>
+          <a-date-picker
+            v-model="waiverForm.expiresAt"
+            show-time
+            format="YYYY-MM-DD HH:mm:ss"
+            value-format="YYYY-MM-DD HH:mm:ss"
+            placeholder="最长 90 天"
+            style="width: 100%"
+          />
+        </a-form-item>
+        <a-form-item label="原因" required>
+          <a-textarea
+            v-model="waiverForm.reason"
+            placeholder="例如：存量高危漏洞在修复中，计划两周内升级依赖"
+            :auto-size="{ minRows: 3, maxRows: 6 }"
+          />
+        </a-form-item>
+        <a-form-item label="工单 / 审批链接">
+          <a-input v-model="waiverForm.ticket" placeholder="可选，例如 SEC-123" />
+        </a-form-item>
+      </a-form>
+    </a-modal>
   </div>
 </template>
 
 <script setup>
-import { computed, defineComponent, h, onMounted, ref, watch } from 'vue'
+import { computed, defineComponent, h, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Message } from '@arco-design/web-vue'
+import { Message, Modal } from '@arco-design/web-vue'
 import { IconBulb, IconCopy, IconLeft, IconRefresh, IconStorage } from '@arco-design/web-vue/es/icon'
 import API from '@/api'
 import VerifyReportBody from '@/components/VerifyReportBody.vue'
@@ -784,6 +872,7 @@ import { useAssistant } from '@/composables/useAssistant'
 import { useFootprintBack } from '@/composables/useFootprintBack'
 import { useTabAnchor } from '@/composables/useTabAnchor'
 import token from '@/stores/token'
+import { hasPerm } from '@/utils/perm'
 import {
   ARTIFACT_EVIDENCE_KIND_OPTIONS,
   artifactStatusColor,
@@ -898,6 +987,17 @@ const evalLoading = ref(false)
 const detail = ref(null)
 const evidenceBundle = ref(null)
 const evalResult = ref(null)
+const activeWaivers = ref([])
+const waiverDialogVisible = ref(false)
+const waiverSubmitting = ref(false)
+const waiverForm = reactive({
+  kind: '',
+  owner: '',
+  expiresAt: '',
+  reason: '',
+  ticket: '',
+})
+const canManageWaivers = computed(() => hasPerm('mcenter.namespace:manage'))
 const coverageDiffVisible = ref(false)
 const coverageReportName = ref('')
 const unitTestVisible = ref(false)
@@ -1039,8 +1139,142 @@ const kindResultMap = computed(() => {
 })
 
 const failedGateReasons = computed(() =>
-  (evalResult.value?.reasons || []).filter((r) => r && r.passed === false),
+  (evalResult.value?.reasons || []).filter((r) => r && r.passed === false && !r.waived),
 )
+const waivedGateReasons = computed(() =>
+  (evalResult.value?.reasons || []).filter((r) => r && r.waived === true),
+)
+const waiverKindOptions = computed(() => {
+  const seen = new Set()
+  const out = []
+  for (const r of failedGateReasons.value) {
+    if (!r?.kind || seen.has(r.kind)) continue
+    seen.add(r.kind)
+    out.push(r.kind)
+  }
+  return out
+})
+
+function formatWaiverTime(value) {
+  if (!value) return '-'
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return String(value)
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+function waiverTooltip(r) {
+  if (!r) return ''
+  const owner = r.waiver_owner ? `负责人：${r.waiver_owner}` : '已豁免'
+  const expires = r.waiver_expires_at ? `至 ${formatWaiverTime(r.waiver_expires_at)}` : ''
+  const reason = r.waiver_reason ? `\n${r.waiver_reason}` : ''
+  return `${owner}${expires ? ` · ${expires}` : ''}${reason}`
+}
+
+function defaultWaiverExpiry() {
+  const d = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+}
+
+async function loadQualityWaivers() {
+  const art = detail.value
+  if (!art?.service_id || !art?.environment_id) {
+    activeWaivers.value = []
+    return
+  }
+  try {
+    const resp = await API.flow.ArtifactQualityWaivers({
+      service_id: art.service_id,
+      environment_id: art.environment_id,
+      active_only: true,
+    })
+    activeWaivers.value = resp?.items || []
+  } catch {
+    activeWaivers.value = []
+  }
+}
+
+function openWaiverDialog() {
+  if (!canManageWaivers.value) return
+  const failed = failedGateReasons.value
+  if (!failed.length) {
+    Message.info('当前没有可豁免的门禁失败项')
+    return
+  }
+  waiverForm.kind = failed[0].kind
+  waiverForm.owner = waiverForm.owner || token.value?.user_name || ''
+  waiverForm.expiresAt = defaultWaiverExpiry()
+  waiverForm.reason = ''
+  waiverForm.ticket = ''
+  waiverDialogVisible.value = true
+}
+
+async function submitQualityWaiver() {
+  const art = detail.value
+  if (!art) return false
+  if (!waiverForm.kind) {
+    Message.warning('请选择要豁免的检查项')
+    return false
+  }
+  if (!String(waiverForm.owner || '').trim()) {
+    Message.warning('请填写例外负责人')
+    return false
+  }
+  if (!waiverForm.expiresAt) {
+    Message.warning('请选择到期时间')
+    return false
+  }
+  if (!String(waiverForm.reason || '').trim()) {
+    Message.warning('请填写豁免原因')
+    return false
+  }
+  const expires = new Date(String(waiverForm.expiresAt).replace(' ', 'T'))
+  if (Number.isNaN(expires.getTime())) {
+    Message.warning('到期时间格式不正确')
+    return false
+  }
+  waiverSubmitting.value = true
+  try {
+    await API.flow.ArtifactQualityWaiverCreate({
+      service_id: art.service_id,
+      environment_id: art.environment_id,
+      artifact_id: art.id,
+      kind: waiverForm.kind,
+      owner: String(waiverForm.owner).trim(),
+      reason: String(waiverForm.reason).trim(),
+      ticket: String(waiverForm.ticket || '').trim(),
+      expires_at: expires.toISOString(),
+    })
+    Message.success('已创建质量门禁例外')
+    waiverDialogVisible.value = false
+    await Promise.all([refreshEval(), loadQualityWaivers()])
+    return true
+  } catch (e) {
+    Message.error(e?.message || '申请质量门禁例外失败')
+    return false
+  } finally {
+    waiverSubmitting.value = false
+  }
+}
+
+function revokeQualityWaiver(w) {
+  if (!w?.id) return
+  Modal.warning({
+    title: '撤销质量门禁例外',
+    content: `撤销后，${evidenceKindLabel(w.kind)} 的门禁判断将立即恢复。`,
+    hideCancel: false,
+    onOk: async () => {
+      try {
+        await API.flow.ArtifactQualityWaiverRevoke(w.id)
+        Message.success('已撤销质量门禁例外')
+        await Promise.all([refreshEval(), loadQualityWaivers()])
+      } catch (e) {
+        Message.error(e?.message || '撤销质量门禁例外失败')
+      }
+    },
+  })
+}
 
 function gateComparePairs(r) {
   if (!r || r.passed) return []
@@ -1118,6 +1352,7 @@ const gateStats = computed(() => {
   let passed = 0
   let failed = 0
   let missing = 0
+  let waived = 0
   for (const kind of evidenceKindOrder.value) {
     const kr = kindResultMap.value[kind]
     const hasEvidence = !!latestByKind.value[kind]
@@ -1125,11 +1360,13 @@ const gateStats = computed(() => {
       missing += 1
       continue
     }
-    if (kr?.passed === false) failed += 1
-    else if (kr?.passed === true) passed += 1
+    if (kr?.passed === false) {
+      if (kr?.waived) waived += 1
+      else failed += 1
+    } else if (kr?.passed === true) passed += 1
     else if (hasEvidence) passed += 1
   }
-  return { passed, failed, missing }
+  return { passed, failed, missing, waived }
 })
 
 function evidenceCardClass(kind) {
@@ -1315,6 +1552,7 @@ async function loadEvidence() {
   try {
     evidenceBundle.value = await API.flow.ArtifactEvidenceList(id, { history: true })
     evalResult.value = await API.flow.ArtifactQualityEval(id)
+    await loadQualityWaivers()
   } catch (e) {
     Message.error(e?.message || '加载证据失败')
   } finally {
@@ -1330,6 +1568,8 @@ async function refreshEval() {
     evalResult.value = await API.flow.ArtifactQualityEvalRun(id, {})
     if (activeTab.value === 'evidence') {
       await loadEvidence()
+    } else {
+      await loadQualityWaivers()
     }
     Message.success('已重算门禁')
   } catch (e) {
@@ -1381,6 +1621,7 @@ watch(
     if (!id || id === prev) return
     evidenceBundle.value = null
     evalResult.value = null
+    activeWaivers.value = []
     detail.value = null
     await bootstrap()
   },
@@ -1924,6 +2165,55 @@ watch(
 }
 .coverage-diff-cta-wrap {
   display: inline-block;
+}
+
+.waiver-list {
+  margin: 12px 0 16px;
+  padding: 10px 14px;
+  border: 1px solid #ffd8a8;
+  background: #fff8ed;
+}
+
+.waiver-list-head {
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-2);
+}
+
+.waiver-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+  font-size: 12px;
+  border-top: 1px dashed #ffe0b2;
+}
+
+.waiver-row:first-of-type {
+  border-top: 0;
+}
+
+.waiver-kind {
+  font-weight: 600;
+  color: var(--color-text-1);
+}
+
+.waiver-meta {
+  color: var(--color-text-3);
+}
+
+.waiver-reason {
+  flex: 1 1 240px;
+  color: var(--color-text-2);
+}
+
+.waiver-dialog-hint {
+  margin: 0 0 14px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--color-text-3);
 }
 
 .muted {

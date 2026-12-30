@@ -507,3 +507,60 @@ func (h *ArtifactRestfulApiHandler) BatchEvaluateQuality(r *restful.Request, w *
 	}
 	response.Success(w, out)
 }
+
+func (h *ArtifactRestfulApiHandler) ListQualityWaivers(r *restful.Request, w *restful.Response) {
+	req := &artifact.QueryArtifactQualityWaiversRequest{
+		ServiceId:     r.QueryParameter("service_id"),
+		EnvironmentId: r.QueryParameter("environment_id"),
+		Kind:          artifact.EVIDENCE_KIND(r.QueryParameter("kind")),
+	}
+	if v := r.QueryParameter("active_only"); v != "" {
+		activeOnly, err := strconv.ParseBool(v)
+		if err != nil {
+			response.Failed(w, err)
+			return
+		}
+		req.ActiveOnly = activeOnly
+	}
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		req.Namespace = tk.CurrentNamespace()
+	}
+	out, err := h.svc.ListQualityWaivers(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
+}
+
+func (h *ArtifactRestfulApiHandler) CreateQualityWaiver(r *restful.Request, w *restful.Response) {
+	req := &artifact.CreateArtifactQualityWaiverRequest{}
+	if err := r.ReadEntity(req); err != nil {
+		response.Failed(w, err)
+		return
+	}
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		req.Namespace = tk.CurrentNamespace()
+		req.CreatedBy = tk.UserName
+	}
+	out, err := h.svc.CreateQualityWaiver(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
+}
+
+func (h *ArtifactRestfulApiHandler) RevokeQualityWaiver(r *restful.Request, w *restful.Response) {
+	req := &artifact.RevokeArtifactQualityWaiverRequest{Id: r.PathParameter("id")}
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		req.Namespace = tk.CurrentNamespace()
+		req.RevokedBy = tk.UserName
+	}
+	out, err := h.svc.RevokeQualityWaiver(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
+}

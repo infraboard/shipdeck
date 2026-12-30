@@ -1,7 +1,7 @@
 # DevSecOps 概要设计 Review
 
-阶段：概要设计  
-设计依据：`docs/design/devsecops/01-overview-design.md`  
+阶段：概要设计
+设计依据：`docs/design/devsecops/01-overview-design.md`
 Review 日期：2026-12-30
 
 ## 概要设计检查
@@ -46,14 +46,117 @@ Review 日期：2026-12-30
 - 变更内容：补齐领域边界与数据归属、接口草图、约束与不变量、风险与待决定事项；正文移到标准设计目录；非目标标题显式化。
 - 原因：满足 mcube-app-dev 的概要设计门禁，给详细设计和实施计划提供可检查的输入。
 - 影响范围：仅设计文档与文档链接，无代码、API、数据或运行行为变更。
-- 遗留决定：§14 的问题需要在详细设计评审前关闭；其中建议 P1 首个切片为「Finding baseline + 例外 + 质量门禁决策」。
+- 遗留决定：§14 的问题需要在详细设计评审前关闭；其中 P1 首个切片已确定为「质量门禁例外（P1a）」，Finding baseline 归入 P1b。
 
 ## 验证
 
 - 命令：检查设计稿章节（`grep '^## ' docs/design/devsecops/01-overview-design.md`）、Markdown 本地链接检查、`git diff --check`。
 - 结果：概要设计所需章节齐全；本地链接 0 缺失；`git diff --check` 通过；本轮没有代码改动，因此未执行 Go 测试。
-- 人工确认状态：尚未记录。以上为 AI 对概要设计的自检；进入实施前仍需项目负责人确认 §14 的待决定事项。
+- 人工确认状态：2026-12-30 用户确认按计划开始实施；P1a 取「质量门禁例外」，Finding baseline 放到后续切片。
 
 ## 结论
 
 **修改后通过。** 可以进入详细设计与实施计划阶段；详细设计必须先关闭 §14 中的待决定事项，并继续遵守渐进式、默认不阻断的约束。
+
+
+---
+
+# 详细设计 Review
+
+阶段：详细设计
+设计依据：`docs/design/devsecops/02-detailed-design.md`
+
+## 检查结果
+
+| 检查项 | 结果 |
+|--------|------|
+| 范围是否对应概要设计 | 通过。P1a 只做质量门禁例外；Finding baseline、策略引擎、provenance 等明确不做 |
+| 对象与概念 | 通过。新增 `ArtifactQualityWaiver`；扩展 `QualityEvalReason` / `ArtifactQualityEval`，未造同义 DTO |
+| 公共组件 | 通过。使用 mcube `datasource`、`exception`、restful response、`RequiredAudit`；没有新增第三方依赖，没有重复实现权限 / 审计 |
+| 接口边界 | 通过。3 个接口的入参、查询参数、权限、错误语义和空列表语义已写清 |
+| 失败路径 | 通过。缺少字段、非法 kind、过期 / 超 90 天、artifact 不属于服务环境都有 400；撤销不存在 404 |
+| 数据与迁移 | 通过。新表、索引、AutoMigrate；不删除 / 改写旧列 |
+| 并发与一致性 | 通过。创建 / 撤销是单条写入；评估使用只读快照；多个命中时匹配规则确定 |
+| 测试 | 通过。领域纯函数和校验有单元测试计划；handler 测试列为后续补充 |
+| 与现有质量门禁的兼容 | 通过。`passed` 不改，只有 `waived` / `blocked` 表达放行，原 `on_fail` 规则不变 |
+
+## 偏差
+
+| 设计依据 | 本阶段落地 | 判断 | 处理 |
+|----------|------------|------|------|
+| 概要设计把 P1 描述为 Finding baseline + 例外 + 门禁决策 | 详细设计拆出首个垂直切片 P1a：只做质量门禁例外；Finding 指纹需统一报告解析，放到 P1b | 设计变更 | 更新 overview §14 的 P1 首个切片说明；在 02 / 03 中明确本切片边界 |
+| 例外需要 owner、范围、到期、审批留痕 | 本轮用 `owner + reason + expires_at + RequiredAudit`，不接执行审批流 | 设计变更 | 在 02 §9 中列为 P1a 不做、后续合规要求再接入 |
+
+## 对象与概念
+
+- 新增：`ArtifactQualityWaiver`（质量门禁例外），拥有独立生命周期：创建 → 生效 → 到期 / 撤销；审计里可追到创建人 / 撤销人。
+- 修改：`QualityEvalReason` 增加 `waived` 与例外来源字段；`ArtifactQualityEval` / `QualityEvalSummary` 增加 `waived_count`。`passed` 保持原始事实。
+- 边界：例外不修改证据、阈值、环境开关或权限，不创建新的 Finding / policy 对象。复用 `flow/artifact` 现有门禁调用链。
+
+## 公共组件
+
+- 使用：`github.com/infraboard/mcube/v2/ioc/config/datasource`、`exception`、`http/restful/response`；API 权限用 `mcenter` 已有 `PermFlowArtifactRead` / `PermMcenterNamespaceManage`，审计用已有 `RequiredAudit`。
+- 重复实现：无；没有自建 SQL 日志、鉴权、错误 JSON 或审计存储。
+
+## 设计变更
+
+- 变更内容：P1 拆为 P1a（质量门禁例外）与 P1b（Finding baseline）；例外首版不接执行审批流。
+- 原因：P1a 即可解决"不关整个门禁、也不改所有服务阈值"的存量放行痛点，且依赖面小、可独立验证。
+- 影响范围：新增门禁例外对象和 3 条 API，扩展评估输出；不影响已有证据、阈值、发布审批。
+
+## 验证
+
+- 命令：`grep '^## ' docs/design/devsecops/02-detailed-design.md`、本地链接检查、`git diff --check`。
+- 结果：章节和接口表齐全，链接无缺失；本阶段仍为设计，无代码验证。
+- 结论：**通过**。可以进入实施计划。
+
+---
+
+# 实施计划 Review
+
+阶段：实施计划
+设计依据：`docs/design/devsecops/03-implementation-plan.md`
+
+- 步骤顺序：领域模型 → 持久化 / 服务 → 评估集成 → API → 页面 → 文档 review；先契约后页面，依赖顺序清楚。
+- 验证命令：每步都有 `go test` 或前端 `type-check` / `build-only`，最后全量回归。
+- 风险与回退：权限过宽、例外被误用、同范围多条例外、无审批流均有说明；回退为停用新路由 / 页面入口，保留表用于调查。
+- 人工确认：用户已确认按计划开始；权限采用更严格的 `mcenter.namespace:manage`，90 天有效期写为常量，审批流留待后续。
+- 结论：**通过**，按计划开始 P1a 实施。
+
+---
+
+# 实施 Review（P1a）
+
+阶段：实施
+设计依据：`docs/design/devsecops/02-detailed-design.md`、`03-implementation-plan.md`
+
+## 实际落地
+
+- 领域：`server/flow/artifact/quality_waiver.go`、`quality_waiver_test.go`
+- 服务：`server/flow/artifact/impl/quality_waiver.go`，`quality_eval.go` 接入例外匹配，`impl.go` AutoMigrate
+- 接口：`server/flow/artifact/api/api.go`、`handlers.go` 新增 3 条路由；接口权限 / 审计 metadata
+- 页面：`web/src/api/flow.js`、`web/src/pages/develop/AppArtifactDetailPage.vue`
+- 文档：`01-overview-design.md`、`02-detailed-design.md`、`03-implementation-plan.md`、本 `review.md`
+
+## 偏差
+
+| 设计 | 实际落地 | 判断 | 处理 |
+|------|----------|------|------|
+| 待决定事项中 P1 首个切片包含 Finding baseline | 先实施质量门禁例外 P1a；Finding baseline 留在 P1b | 设计变更 | 已在详细设计 review 记录并更新 overview §14 |
+| 例外 range 包含 artifact 级和服务×环境级 | 页面申请默认写 `artifact_id=当前制品`；服务×环境级通过 API 传空 `artifact_id` | 设计变更 | 03 已写明；不自动扩大成更宽范围 |
+| 测试要覆盖接口 | 当前新增纯领域测试，未新增 httptest handler 测试 | 实现问题 | 列为后续；本轮用 type-check、build 与现有全量测试验证 |
+| 例外创建 / 撤销审计 | 路由带 `RequiredAudit(true)`；没有接入执行审批流 | 设计变更 | 与详细设计一致，本轮不做审批流，owner / 到期 / 审计已生效 |
+
+## 验证
+
+- `go test ./server/flow/artifact/...`：通过
+- `go test ./server/mdeploy/apprelease/... ./server/mdeploy/service_deploy/...`：通过
+- `go test ./...`：通过
+- `go vet ./server/flow/artifact/...`：通过
+- `npm --prefix web run type-check`：通过
+- `npm --prefix web run build-only`：通过（构建只有依赖自身的 chunk 大小 / pure annotation 警告）
+- 未执行：连接真实数据库 / 服务器的浏览器冒烟测试；本轮没有新增真实环境 fixture。
+
+## 结论
+
+**通过（P1a）。** 质量门禁例外的领域逻辑、API、页面接入与评审记录已落地；Finding 指纹 baseline 和策略引擎是后续切片，不是本轮完成项。

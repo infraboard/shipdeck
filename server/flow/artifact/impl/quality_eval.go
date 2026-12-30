@@ -280,6 +280,16 @@ func (i *ArtifactServiceImpl) EvaluateQuality(ctx context.Context, in *artifact.
 	}
 
 	profilePass, kindResults := artifact.EvaluateAgainstProfile(profile, latest)
+	now := eval.EvaluatedAt
+	waivedCount := 0
+	if !profilePass {
+		waivers, werr := i.listActiveQualityWaiversForEval(ctx, art.Namespace, art.ServiceId, envID, now)
+		if werr != nil {
+			return nil, werr
+		}
+		waivedCount = artifact.ApplyQualityWaivers(kindResults, waivers, art.Id, now)
+	}
+	eval.WaivedCount = waivedCount
 	eval.KindResults = kindResults
 	for _, kr := range kindResults {
 		if !kr.Passed {
@@ -289,6 +299,20 @@ func (i *ArtifactServiceImpl) EvaluateQuality(ctx context.Context, in *artifact.
 
 	if profilePass {
 		eval.Result = artifact.QUALITY_EVAL_PASS
+		eval.Blocked = false
+		return eval, nil
+	}
+
+	hasUnwaivedFailure := false
+	for _, kr := range kindResults {
+		if !kr.Passed && !kr.Waived {
+			hasUnwaivedFailure = true
+			break
+		}
+	}
+	if !hasUnwaivedFailure {
+		// 所有失败项都有生效例外：保留告警含义，但不阻断。
+		eval.Result = artifact.QUALITY_EVAL_WARN
 		eval.Blocked = false
 		return eval, nil
 	}
@@ -340,6 +364,7 @@ func (i *ArtifactServiceImpl) BatchEvaluateQuality(ctx context.Context, in *arti
 			Criticality: eval.Criticality,
 			OnFail:      eval.OnFail,
 			ReasonCount: len(eval.Reasons),
+			WaivedCount: eval.WaivedCount,
 		})
 	}
 	return out, nil

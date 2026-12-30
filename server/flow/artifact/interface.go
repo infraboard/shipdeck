@@ -52,6 +52,9 @@ type Service interface {
 	UpdateQualityEnvSettings(ctx context.Context, in *UpdateQualityEnvSettingsRequest) (*ArtifactQualityEnvSettings, error)
 	EvaluateQuality(ctx context.Context, in *EvaluateQualityRequest) (*ArtifactQualityEval, error)
 	BatchEvaluateQuality(ctx context.Context, in *BatchEvaluateQualityRequest) (*BatchEvaluateQualityResponse, error)
+	CreateQualityWaiver(ctx context.Context, in *CreateArtifactQualityWaiverRequest) (*ArtifactQualityWaiver, error)
+	ListQualityWaivers(ctx context.Context, in *QueryArtifactQualityWaiversRequest) (*ArtifactQualityWaiverSet, error)
+	RevokeQualityWaiver(ctx context.Context, in *RevokeArtifactQualityWaiverRequest) (*ArtifactQualityWaiver, error)
 	QueryArtifactAnalytics(ctx context.Context, in *QueryArtifactAnalyticsRequest) (*ArtifactAnalytics, error)
 
 	DescribeSpaceQualityPolicy(ctx context.Context, namespace string) (*SpaceQualityPolicy, error)

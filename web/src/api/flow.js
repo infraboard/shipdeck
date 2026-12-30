@@ -381,6 +381,12 @@ const FLOW_API = {
     client.post(`/api/devops-server/v1/artifact/${id}/quality-eval`, data || {}),
   ArtifactQualityEvalBatch: (data) =>
     client.post('/api/devops-server/v1/artifact/quality-eval/batch', data),
+  ArtifactQualityWaivers: (params) =>
+    client.get('/api/devops-server/v1/artifact/quality-waivers', { params }),
+  ArtifactQualityWaiverCreate: (data) =>
+    client.post('/api/devops-server/v1/artifact/quality-waivers', data),
+  ArtifactQualityWaiverRevoke: (id) =>
+    client.post(`/api/devops-server/v1/artifact/quality-waivers/${id}/revoke`),
   ArtifactQualityProfiles: () => client.get('/api/devops-server/v1/artifact/quality-profiles'),
   ArtifactQualityProfileGet: (criticality) =>
     client.get(`/api/devops-server/v1/artifact/quality-profiles/${criticality}`),

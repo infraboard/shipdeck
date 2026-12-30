@@ -390,7 +390,7 @@ rule_id + resource/scope + 负责人 + 原因 + 工单 + 生效时间 + 到期�
 | 策略包存放与所有权 | 独立 Git 仓库或项目内 `policies/` | 需明确评审、签名和发布流程 |
 | Finding baseline 的维度 | 服务 × 环境 × finding 指纹，或全局基线 | 要能回答"这版新增了什么" |
 | 例外审批人 | 空间管理员 / 安全管理员 / 双人审批 | 高风险规则是否要求二人复核 |
-| P1 首个切片 | 建议先做 Finding baseline + 例外 + 质量门禁决策 | 暂不做 provenance / OIDC / runner |
+| P1 首个切片 | 先做质量门禁例外（P1a）；随后 Finding baseline（P1b） | 暂不做 provenance / OIDC / runner |
 | IaC 支持范围 | 先 Terraform / OpenTofu plan，再其它工具 | 不影响 overview，但决定工作量 |
 | 合规证据包格式 | JSON + 可读 HTML / 只读导出 | 不宣称任何认证 |
 
