@@ -240,11 +240,11 @@ func (i *ResourceServiceImpl) stampResourceSyncMeta(ctx context.Context, ins *re
 	db := datasource.DBFromCtx(ctx)
 	// 标量字段用列名 map；labels 走结构体 serializer，避免 map Updates 丢 JSON
 	if err := db.Model(&resource.Resource{}).Where("id = ?", ins.Id).Updates(map[string]any{
-		"sync_by":            ins.SyncBy,
-		"sync_at":            ins.SyncAt,
-		"update_at":          ins.UpdateAt,
-		"last_sync_job":      ins.LastSyncJob,
-		"last_sync_task_id":  ins.LastSyncTaskId,
+		"sync_by":           ins.SyncBy,
+		"sync_at":           ins.SyncAt,
+		"update_at":         ins.UpdateAt,
+		"last_sync_job":     ins.LastSyncJob,
+		"last_sync_task_id": ins.LastSyncTaskId,
 	}).Error; err != nil {
 		return nil, err
 	}
@@ -273,7 +273,10 @@ func (i *ResourceServiceImpl) ListResourceSyncTasks(ctx context.Context, in *res
 	}
 
 	q := task.NewQueryTaskRequest()
-	q.PageRequest = *in.PageRequest
+	// Do not copy PageRequest by value: it embeds proto message state (sync.Mutex).
+	q.PageSize = in.PageSize
+	q.PageNumber = in.PageNumber
+	q.Offset = in.Offset
 	q.Namespace = environment.SystemJobNamespace()
 	q.SetLabel(environment.AssetSyncLabelResourceID, ins.Id)
 	return task.GetService().QueryTask(ctx, q)

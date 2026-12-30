@@ -1060,3 +1060,14 @@ OPA/Rego、本地 Dex + Vault JWT、Kubernetes Job runner、test/dev 环境 IaC 
   OPA monitor、K8s OIDC → Vault JWT → runtime token、持久 workload binding、MinIO、IaC guard、Vault Transit provenance、runner 模板。
 - 写明默认 object storage 是 dev 的 shipdeck-minio，test 旧 dev-minio 因 secret 元数据缺失不可用；写清 smoke 对象残留和未完成的强制接线。
 - 这是本地 runbook 与事实清单，不是完成声明；整体 review 仍不通过。
+
+---
+
+# 最终本地验证 + 全量 vet 修正
+
+- 全量 `go vet ./...` 首次失败：`server/cmdb/resource/impl/sync.go` 复制 `request.PageRequest` 值（内含 protobuf sync.Mutex）。
+  已改为逐字段复制 PageSize / PageNumber / Offset，不改业务语义。
+- 修后全量 `go vet ./...` 通过。
+- 6 个新插件模块（sbom_components / finding_normalizer / plugin_sample / iac_plan_normalizer / iac_apply_guard / provenance_verifier）独立 go test 全通过。
+- OPA policy test 3/3 PASS；Vault Transit provenance smoke signed=true / verified=true / tampered=false。
+- 仍需完成 see 05 Review 5：OPA enforce E2E、pipeline guard 强制、runner 平台创建、cosign keyless、浏览器/Job E2E。
