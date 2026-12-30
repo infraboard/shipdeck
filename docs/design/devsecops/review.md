@@ -1044,3 +1044,10 @@ OPA/Rego、本地 Dex + Vault JWT、Kubernetes Job runner、test/dev 环境 IaC 
 - 真实 MySQL 冒烟：创建 binding → exchange 200 返回 token → 删除 binding → 同 JWT exchange 403。
 - 列表/创建/删除与 enabled 检查走 DB；表自动迁移通过。仍未做 binding 审批、scope 白名单字段或云 STS。
 - 单测：SQLite CRUD + hasWorkloadBinding after delete；全量 Go/前端回归通过。
+
+---
+
+# 整体完成度 Review 5
+
+- 补齐 OIDC exchange + 持久化 workload binding 后再次复核；仍未全部完成，阻断项已聚焦到 OPA enforce 默认、pipeline apply 强制接线、runner Job 平台创建、cosign keyless、E2E。
+- 详见 05-overall-review。

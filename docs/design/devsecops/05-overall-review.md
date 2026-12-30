@@ -157,3 +157,31 @@
 
 **整体 review 仍不通过，不能宣称全部完成。** 本地默认栈已验证可实现：OPA、Vault、MinIO、K8s OIDC、provenance 签名；
 剩下主要是强制接线与生产级替换（OIDC exchange、cosign keyless、pipeline apply guard、平台 Job 调度/E2E）。
+
+---
+
+# 整体完成度 Review 5（OIDC exchange 完成后）
+
+日期：2026-12-31
+
+## 新增已确认
+
+- OIDC workload exchange：K8s SA OIDC → Vault JWT → ShipDeck 短期 Runtime Token，已有真实 API 成功/越权/失效路径验证。
+- OIDC workload binding 持久化到 `mcenter_workload_identity_bindings`，有 GET/POST/DELETE 管理 API；删除 binding 后同 JWT 立即 403。
+- Env-only workload binding 保留为 fallback；exchange 路径不再依赖 env 才能用。
+- provenance verifier Job、IaC apply precheck + guard Job、OPA monitor/enforce switch 与 UI 已在前轮 review。
+- 本地插件 manifest（sbom / findings / iac / provenance）已注册，MinIO 上传到 SBOM 索引链路已跑通。
+
+## 仍未完成（整体 review 仍不通过）
+
+1. OPA 的默认仍是 monitor，且没有真实发版 enforce E2E。
+2. IaC guard 尚未强制接到正式 pipeline apply 任务/模板；guard Job 是独立样板。
+3. Runner 仅有 Kubernetes Job、NetworkPolicy 模板，平台 API 尚未自动创建 runner Job；本地 CNI 对 NetworkPolicy 执行未验证。
+4. Provenance 是 Vault Transit 固定 dev key，非 cosign keyless；默认质量策略尚未要求 provenance。
+5. 浏览器 UI、Job 容器、完整发版流的 End-to-End 仍未执行；插件 job catalog 导入未完成。
+6. Production 侧 OIDC issuer/cloud STS、密钥轮换、审计/告警等仍未定义。
+
+## 结论
+
+仍不可宣称「全部完成」。当前已达到：本地可实现的 OIDC/OPA/MinIO/IaC guard/provenance 基础闭环；
+剩余主要是**production 接线与强制约束**。目标保持 active。
