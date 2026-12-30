@@ -934,3 +934,18 @@ OPA/Rego、本地 Dex + Vault JWT、Kubernetes Job runner、test/dev 环境 IaC 
 - 单测用 httptest 验证请求 path / bearer auth / plan_digest / allowed 与 denied fail-close。
 - 仍未把它强制绑定到正式 pipeline 模板：必须在 pipeline 将 guard 设为 apply 任务的依赖；README 明确说明绕过风险。
 - 结论：**通过（guard Job 样板）**，但“平台级强制”仍待 pipeline 模板接线。
+
+---
+
+# 本地 Provenance 签名 / 验签冒烟（Vault Transit 固定 dev key）
+
+- 本地无 cosign 二进制/镜像（未做 cosign keyless），本轮先用本地已存在的 **Vault Transit** 做固定 dev key 的签名验证。
+- 新增 `server/scripts/devsecops-provenance-vault-smoke.py`：
+  - 启用 transit（如未启用）
+  - 创建 `shipdeck-provenance` ed25519 密钥
+  - 构建 in-toto Statement（predicateType `https://slsa.dev/provenance/v1`，builder `shipdeck-dev-builder@local`）
+  - Vault Transit sign → verify
+  - 篡改新 payload 后 verify 必须为 false
+- 实测输出：signed=true，verified=true，tampered_verified=false；subject_digest 为 sha256 计算。
+- 仍是本地密码学验证冒烟，尚未写成 `provenance_verifier` Job 回传 `devsecops/provenance@v1` / `verified` 门禁；
+  cosign 与 keyless 属于生产候选，下一步再替换/接入。
