@@ -9,6 +9,7 @@ import (
 	_ "github.com/infraboard/shipdeck/server/flow/event/api"
 	_ "github.com/infraboard/shipdeck/server/flow/job/api"
 	_ "github.com/infraboard/shipdeck/server/flow/pipeline/api"
+	_ "github.com/infraboard/shipdeck/server/flow/policy/api"
 	_ "github.com/infraboard/shipdeck/server/flow/secret/api"
 	_ "github.com/infraboard/shipdeck/server/flow/space_build_policy/api"
 	_ "github.com/infraboard/shipdeck/server/flow/task/api"
@@ -30,6 +31,7 @@ import (
 	// notify：挂载 pipeline.AfterParkedEscalation → FLOW_ESCALATION_WEBHOOK_URL
 	_ "github.com/infraboard/shipdeck/server/flow/notify"
 	_ "github.com/infraboard/shipdeck/server/flow/pipeline/impl"
+	_ "github.com/infraboard/shipdeck/server/flow/policy/impl"
 	_ "github.com/infraboard/shipdeck/server/flow/scheduler/impl"
 	_ "github.com/infraboard/shipdeck/server/flow/secret/impl"
 	_ "github.com/infraboard/shipdeck/server/flow/space_build_policy/impl"

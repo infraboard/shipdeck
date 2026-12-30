@@ -499,3 +499,30 @@ Review 日期：2026-12-30
 ## 结论
 
 **通过（P3c）。** 发版合规证据包 JSON 导出已提供；未做 HTML / 签名归档 / 时间窗批量。
+
+---
+
+# P2c 策略包评估入口 Review
+
+阶段：详细设计 + 实施（P2c）
+
+## 检查与加固
+
+- 不伪造 OPA：本切片使用仓库已有 `expr-lang/expr` 表达式，明确不是 Rego / Kyverno；不改现有质量门禁的判定链。
+- 默认安全：无 active bundle、无规则命中、非匹配一律 allow，绝不默认 deny；只有显式命中的 deny / enforce 才阻断，但本入口目前只是评估，未侵入发布链路。
+- 每次评估写 `PolicyDecision`，带 bundle id + digest + action + input digest + rule id；不保存完整 input，避免敏感数据入日志。
+- 激活在事务里退休旧 active，再激活目标版本；同一 namespace 只有一个 active（服务层）。
+- 规则编译校验；表达式错误、重复 rule id、缺字段返回 400；写接口权限 + audit，读接口 artifact read。
+- 新增包 / 表 / API，无第三方新依赖（expr 已在 go.mod）。
+
+## 验证
+
+- `go test ./server/flow/policy/...`：通过（expr 规则 / 校验 / handler）
+- `go test ./...`：通过
+- `go vet ./server/flow/policy/...`：通过
+- `npm --prefix web run type-check`、`build-only`：通过
+- 未执行：OPA/Rego 接入、质量门禁与发布管控接入、策略包 Git 导入与 UI 决策查询。
+
+## 结论
+
+**通过（P2c 基础切片）。** 策略包 / 评估 / 决策日志入口已可独立运行；不等于 OPA/Kyverno 集成完成，更不等于统一策略已经接管现有门禁。

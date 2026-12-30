@@ -530,3 +530,38 @@ apply 的阻断点在流水线执行器 / 部署编排；当前仓库没有 plan
 - 不是合规认证；不替代审计师判断。
 - `warnings` 暴露数据缺口而不是把缺失当通过；不复制报告正文、不隐藏审批失败。
 - 时间窗批量聚合尚未做；目前按单次发版导出。
+
+---
+
+# P2c：统一策略包与评估入口（表达引擎首批）
+
+状态：详细设计 + 实施（P2 策略入口的第一批基建；**尚未**接 OPA/Kyverno 或替换现有质量门禁）。
+
+## 为什么先做
+
+先把「版本化策略包 → 启用版本 → 评估输入 → 不可变决策记录」跑通，策略评估才有一个可复用的入口；在引入 OPA/Kyverno 前，不直接侵入现有质量/发布门禁。
+
+## 对象
+
+- `PolicyBundle`：namespace 内策略包版本；`name / version / digest / source / source_commit / rules / status(draft|active|retired)`。同一 namespace 同时只有一个 active，启用新版本自动把旧 active 标记 retired。
+- `PolicyRule`：`id / when / effect / message`；`when` 用仓库已有 `expr-lang/expr` 表达式（可访问 `action` 与 `input`），空等于 true；`effect` 是 `allow|warn|deny|needs_approval`。
+- `PolicyDecision`：追加记录 `bundle_id / bundle_digest / action / input_digest / result / rule_id / message / evaluated_at`；不保存完整输入，避免敏感上下文入库。
+- 评估取当前 active bundle 按规则求值；多个 rule 命中时取最强 effect（deny > needs_approval > warn > allow），无匹配默认 allow（绝不默认 deny）；没有 active bundle 也返回 allow 并在 message 说明。
+- **边界**：这是统一评估接口与决策日志基础；现有质量门禁 / 发布管控仍按原生逻辑，不依赖本引擎，尚无 OPA / Kyverno / Rego 兼容层。规则是 expr DSL，不是 Rego。
+
+## API / 权限
+
+基路径：`/api/devops-server/v1/devsecops_policy`。
+
+- `GET /policy-bundles`（read）：列出当前空间策略包
+- `POST /policy-bundles`（namespace manage + audit）：创建 draft；返回 digest
+- `POST /policy-bundles/{id}/activate`（namespace manage + audit）：启用并把旧 active 退休
+- `POST /evaluate`（artifact read）：按 active bundle 计算并写 PolicyDecision
+- 没有 active bundle / 无规则命中都默认 allow；bundle 的 digest 覆盖规则内容，决策记录带 digest + 输入摘要
+
+## 测试
+
+- expr 规则：deny > warn、无命中 allow；
+- 校验：非法表达式、重复 rule id、缺字段；
+- handler：token namespace 透传、action/input 解析；
+- 后续（未做）：OPA/Rego 接入、与现有门禁共享决策调用、决策查询 UI / 导出、策略 Git 导入。

@@ -193,3 +193,13 @@ P1b 详细设计 + 本计划先 review；review 通过后才开始步骤 1。若
 3. API：`GET /application_release/{id}/evidence-package`，read 权限；handler 测试 token namespace 透传。
 4. 不新增表 / 不新增写接口；文档说明不包含 HTML / 签名证书 / 时间窗批量导出。
 5. 全量 Go 与前端回归。
+
+---
+
+# P2c 策略包评估入口实施计划
+
+1. 新包 `server/flow/policy`：PolicyBundle / PolicyRule / PolicyDecision 与 expr 规则纯求值。
+2. 服务：创建 / 查询 / 启用（namespace 唯一 active） / 评估并写决策；AutoMigrate 两表。
+3. API：`/devsecops_policy/policy-bundles`、`.../{id}/activate`、`.../evaluate`；read 与 namespace-manage 权限、写操作 audit。
+4. 注册到 flow registry；测试 expr 求值 / 校验 / handler；全量回归。
+5. 明确不接现有 gate，不声称 OPA；后续另行接入。
