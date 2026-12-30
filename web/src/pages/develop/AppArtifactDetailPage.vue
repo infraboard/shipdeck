@@ -371,6 +371,9 @@
                             <span class="waiver-meta">
                               已接受 {{ b.accepted }} · 新增 {{ b.new }}（严重 {{ b.new_critical }} / 高危 {{ b.new_high }}）
                             </span>
+                            <span v-if="b.oldest_first_seen_at" class="waiver-meta">
+                              最早发现 {{ formatWaiverTime(b.oldest_first_seen_at) }}
+                            </span>
                           </template>
                           <span v-else class="waiver-reason">{{ b.warning }}</span>
                           <a-button

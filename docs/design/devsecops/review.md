@@ -342,3 +342,30 @@ Review 日期：2026-12-30
 ## 结论
 
 **通过（P1d）。** `GateSnapshotItem.quality_eval` 固定了决策时的策略、证据引用、原因、baseline 和 waiver；旧快照仍可读。
+
+---
+
+# P1e Finding 首次发现时间 Review
+
+阶段：详细设计 + 实施（P1e）
+
+## 检查与加固
+
+- 首见时间使用 **evidence.recorded_at**，不是第一次懒索引时间；更早证据补索引时 first_seen 会前移。
+- first-seen 只是追溯字段，不参与是否新增、blocked 或 baseline 抵扣；避免把展示字段变成第二套判断逻辑。
+- snapshot 的 `recorded_at` 缺失 / first-seen 记录失败不把门禁评估打挂；失败只记日志，baseline / evidence 仍保留。
+- first-seen 记录按 `scope + firstseen fingerprint + version` 唯一；当前 fingerprint 规则 v1，旧版本不会串。
+- baseline entries 没查到首见时留空，不伪造时间；页面对空值不展示。
+- 测试：sqlite 覆盖首见 / 最近 / 旧证据前移；全量 Go / 前端 type-check / build。
+
+## 验证
+
+- `go test ./server/flow/artifact/...`：通过
+- `go test ./...`：通过
+- `npm --prefix web run type-check`：通过
+- `npm --prefix web run build-only`：通过
+- 未执行：真实对象存储 / 数据库的发现时间冒烟（同 P1b / P1c 遗留）。
+
+## 结论
+
+**通过（P1e）。** 首次发现时间已记录并在 baseline 摘要中可读；它不改变门禁结论。

@@ -25,6 +25,7 @@ type ArtifactFindingSnapshot struct {
 	Status        FindingSnapshotStatus `json:"status" gorm:"column:status;type:varchar(16);index" description:"succeeded|unsupported|error"`
 	Error         string                `json:"error,omitempty" gorm:"column:error;type:varchar(1000)" description:"索引失败原因"`
 	Findings      []Finding             `json:"findings" gorm:"column:findings;serializer:json;type:json" description:"归一化 finding"`
+	RecordedAt    time.Time             `json:"recorded_at" gorm:"column:recorded_at" description:"证据上报时间，作为 first_seen 的候选时间"`
 	IndexedAt     time.Time             `json:"indexed_at" gorm:"column:indexed_at" description:"索引时间"`
 	CreateAt      time.Time             `json:"create_at" gorm:"column:create_at" description:"首次索引时间"`
 }

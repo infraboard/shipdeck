@@ -69,6 +69,17 @@ func (i *ArtifactServiceImpl) applyFindingBaselines(
 			continue
 		}
 
+		var oldestSeen *time.Time
+		for _, entry := range baseline.Entries {
+			if entry.FirstSeenAt == nil {
+				continue
+			}
+			t := *entry.FirstSeenAt
+			if oldestSeen == nil || t.Before(*oldestSeen) {
+				oldestSeen = &t
+			}
+		}
+		summary.OldestFirstSeenAt = oldestSeen
 		delta := artifact.CompareFindingsToBaseline(snap.Findings, baseline, now)
 		summary.Accepted = delta.Accepted
 		summary.New = delta.New

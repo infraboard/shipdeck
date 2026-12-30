@@ -391,3 +391,27 @@
 - 只追加 JSON 字段。old release 没有 `quality_eval` 时页面显示原标签，不报错。
 - 策略更新（`profile_updated_at` 变化）后旧阶段仍有当时的 `quality_eval`，不会被当前 profile 覆盖；`GateSnapshot.CapturedAt` 仍为捕获时间。
 - 本轮不做策略 Git 版本、决策日志分表、签名；它们属于 P2。
+
+---
+
+# P1e：Finding 首次发现时间
+
+状态：详细设计 + 实施（P1d 后补齐）；依据：`01-overview-design.md` P1「finding 指纹、首次发现时间、baseline 和例外对象」。
+
+## 设计
+
+- 新增 `ArtifactFindingFirstSeen`（表 `mflow_artifact_finding_first_seen`），按 `namespace + service_id + environment_id + kind + fingerprint_version + fingerprint` 唯一。
+  - `first_seen_at`：最早出现；`last_seen_at`：最近出现；`create_at`。
+- snapshot 增加 `recorded_at`（取 `EvidenceMeta.RecordedAt` 的证据时间，不是索引时间）。
+- snapshot 成功索引后记录 / 更新 first-seen：
+  - 同一个 fingerprint 先看已有行：证据时间更早则更新 first_seen，更晚则更新 last_seen；
+  - 先用 evidence 的 recorded_at，避免懒索引顺序晚于扫描时间导致时间错。
+  - 这是辅助追溯，记录失败只写日志，不影响门禁结论。
+- `FindingBaselineEntry` 增加 `first_seen_at`；创建 baseline 时从 first-seen 表填入（miss 则为空，不伪造时间）。
+- `FindingBaselineSummary` 增加 `oldest_first_seen_at`，页面 baseline 摘要显示「最早发现」。
+- **是否新增仍由 baseline 的 accepted_count 决定，first_seen 不参与门禁**；同一个 fingerprint 跨 severity 的首次发现是同一行。
+
+## 验证
+
+- 单元测试：first-seen 记录使用 evidence 时间；后到的 snapshot 只更新 last_seen；更早证据可把 first_seen 前移；已有 baseline 的 first_seen 读取 / 空值不伪造。
+- 回归：`go test ./server/flow/artifact/...`、`go test ./...`、`npm type-check`、`build-only`。

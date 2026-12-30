@@ -20,17 +20,18 @@ const (
 )
 
 type FindingBaselineEntry struct {
-	Fingerprint        string   `json:"fingerprint"`
-	FingerprintVersion string   `json:"fingerprint_version"`
-	Severity           string   `json:"severity"`
-	AcceptedCount      int      `json:"accepted_count"`
-	RuleId             string   `json:"rule_id,omitempty"`
-	Title              string   `json:"title,omitempty"`
-	File               string   `json:"file,omitempty"`
-	Package            string   `json:"package,omitempty"`
-	Module             string   `json:"module,omitempty"`
-	InstalledVersion   string   `json:"installed_version,omitempty"`
-	CveIds             []string `json:"cve_ids,omitempty"`
+	Fingerprint        string     `json:"fingerprint"`
+	FingerprintVersion string     `json:"fingerprint_version"`
+	Severity           string     `json:"severity"`
+	AcceptedCount      int        `json:"accepted_count"`
+	RuleId             string     `json:"rule_id,omitempty"`
+	Title              string     `json:"title,omitempty"`
+	File               string     `json:"file,omitempty"`
+	Package            string     `json:"package,omitempty"`
+	Module             string     `json:"module,omitempty"`
+	InstalledVersion   string     `json:"installed_version,omitempty"`
+	CveIds             []string   `json:"cve_ids,omitempty"`
+	FirstSeenAt        *time.Time `json:"first_seen_at,omitempty" description:"该 fingerprint 首次发现时间（若已记录）"`
 }
 
 // ArtifactFindingBaseline 是服务 × 环境 × 证据类型的一组存量 finding 有期限接受快照。
@@ -42,7 +43,7 @@ type ArtifactFindingBaseline struct {
 	Namespace        string                 `json:"namespace" gorm:"column:namespace;type:varchar(100);index" description:"所属空间 code"`
 	ServiceId        string                 `json:"service_id" gorm:"column:service_id;type:varchar(64);index" description:"服务 Id"`
 	EnvironmentId    string                 `json:"environment_id" gorm:"column:environment_id;type:varchar(64);index" description:"环境 Id"`
-	Kind             EVIDENCE_KIND          `json:"kind" gorm:"column:kind;type:varchar(32);index" description:"证据类型：sast|sca"`
+	Kind             EVIDENCE_KIND          `json:"kind" gorm:"column:kind;type:varchar(32);index" description:"证据类型：sast|sca|image_scan"`
 	SourceArtifactId string                 `json:"source_artifact_id" gorm:"column:source_artifact_id;type:varchar(64)" description:"来源制品 Id"`
 	SourceEvidenceId string                 `json:"source_evidence_id" gorm:"column:source_evidence_id;type:varchar(64)" description:"来源证据 Id"`
 	Entries          []FindingBaselineEntry `json:"entries" gorm:"column:entries;serializer:json;type:json" description:"接受的 finding 指纹快照"`
@@ -194,15 +195,16 @@ type ArtifactFindingBaselineSet struct {
 
 // FindingBaselineSummary 是质量门禁评估里的 baseline 应用摘要（给页面展示，不重新计算）。
 type FindingBaselineSummary struct {
-	Kind        EVIDENCE_KIND `json:"kind"`
-	BaselineId  string        `json:"baseline_id,omitempty"`
-	Owner       string        `json:"owner,omitempty"`
-	ExpiresAt   *time.Time    `json:"expires_at,omitempty"`
-	Accepted    int           `json:"accepted"`
-	New         int           `json:"new"`
-	NewCritical int           `json:"new_critical"`
-	NewHigh     int           `json:"new_high"`
-	Warning     string        `json:"warning,omitempty"`
+	Kind              EVIDENCE_KIND `json:"kind"`
+	BaselineId        string        `json:"baseline_id,omitempty"`
+	Owner             string        `json:"owner,omitempty"`
+	ExpiresAt         *time.Time    `json:"expires_at,omitempty"`
+	Accepted          int           `json:"accepted"`
+	New               int           `json:"new"`
+	NewCritical       int           `json:"new_critical"`
+	NewHigh           int           `json:"new_high"`
+	OldestFirstSeenAt *time.Time    `json:"oldest_first_seen_at,omitempty" description:"本 baseline 条目中最早的首次发现时间"`
+	Warning           string        `json:"warning,omitempty"`
 }
 
 // FindingBaselineDelta 表示一次 baseline 比较的结果；Accepted + New = 当前（可匹配）finding 总数。

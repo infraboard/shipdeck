@@ -43,6 +43,7 @@ func (i *ArtifactServiceImpl) ensureFindingSnapshot(ctx context.Context, evidenc
 		EnvironmentId: "", // 环境从证据所关联的制品补齐，保证 baseline 作用范围一致。
 		Kind:          row.Kind,
 		Tool:          row.Meta.Tool,
+		RecordedAt:    row.Meta.RecordedAt,
 		CreateAt:      now,
 		IndexedAt:     now,
 	}
@@ -97,6 +98,9 @@ func (i *ArtifactServiceImpl) ensureFindingSnapshot(ctx context.Context, evidenc
 	snap.Findings = findings
 	if err := db.Save(snap).Error; err != nil {
 		return nil, err
+	}
+	if err := i.recordFindingFirstSeen(ctx, snap, snap.RecordedAt); err != nil && i.log != nil {
+		i.log.Warn().Err(err).Str("evidence_id", snap.EvidenceId).Msg("record finding first seen failed")
 	}
 	return snap, nil
 }

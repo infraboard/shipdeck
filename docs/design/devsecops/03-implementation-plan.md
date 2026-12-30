@@ -136,3 +136,12 @@ P1b 详细设计 + 本计划先 review；review 通过后才开始步骤 1。若
 3. 应用发版详情门禁列显示策略摘要，tooltip 展示完整 reasons / baseline / waiver / evidence。
 4. Review 重点：decision snapshot 不丢失败原因、策略更新后旧快照不被覆盖、旧 release JSON 兼容。
 5. 验证：`go test ./server/flow/artifact/... ./server/mdeploy/apprelease/...`、全量 `go test ./...`、`npm type-check`、`build-only`。
+
+---
+
+# P1e 首次发现时间实施计划
+
+1. 新增 `ArtifactFindingFirstSeen` 模型与 AutoMigrate；snapshot 增加 `recorded_at`。
+2. 在 snapshot 成功索引后按 evidence recorded_at 记录 / 更新 earliest / latest；失败只记录日志。
+3. baseline 创建时填 entries 的 `first_seen_at`，summary 算 `oldest_first_seen_at`；页面显示。
+4. 用 sqlite 集成测试覆盖最早 / 最近 / 旧证据回填；全量 Go + 前端验证。

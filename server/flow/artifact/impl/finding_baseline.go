@@ -68,6 +68,13 @@ func (i *ArtifactServiceImpl) CreateFindingBaseline(ctx context.Context, in *art
 	if len(entries) == 0 {
 		return nil, exception.NewBadRequest("source artifact has no %s findings to accept", in.Kind)
 	}
+	firstSeen, ferr := i.findingFirstSeenTimes(ctx, in.Namespace, in.ServiceId, in.EnvironmentId, in.Kind)
+	if ferr != nil {
+		return nil, ferr
+	}
+	for idx := range entries {
+		entries[idx].FirstSeenAt = firstSeenForEntry(firstSeen, entries[idx])
+	}
 	b := artifact.NewFindingBaselineFromRequest(in, now)
 	b.SourceEvidenceId = latest.Id
 	b.Entries = entries
