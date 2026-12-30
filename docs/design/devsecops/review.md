@@ -903,3 +903,9 @@ OPA/Rego、本地 Dex + Vault JWT、Kubernetes Job runner、test/dev 环境 IaC 
 - 实测：JWT 登录 Vault 200，lease 900s；允许路径 secret 读取 200；禁止路径 403 permission denied。
 - 仍属于本地身份链验证；未接 ShipDeck runtime token 发行、未做云 STS、未做 OIDC 用户登录流程。
 - 本地默认：不需要 Dex，直接用 K8s SA OIDC -> Vault JWT；生产可按同一 token 验证模型换云 OIDC。
+
+## 本地 OIDC 配置可复现化
+
+- 新增 `server/scripts/devsecops-k8s-oidc-setup.sh`：读取本地 Kubernetes OIDC JWKS → 转 PEM → 幂等启用/配置 Vault `auth/jwt` → 建只读 policy `shipdeck-devsecops-runner` → 建 `shipdeck-agent` 角色（bound_audience=shipdeck，bound_subject=shipdeck-system/shipdeck-agent）。
+- 脚本只做本地 dev 配置，不铸造永久凭据；已实际运行成功，Vault 配置完成。
+- 未做：ShipDeck runtime token exchange API / 云 STS / 生产角色。
