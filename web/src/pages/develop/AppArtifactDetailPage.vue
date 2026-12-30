@@ -755,6 +755,30 @@
                   </a-spin>
                 </div>
               </a-tab-pane>
+              <a-tab-pane key="sbom" title="SBOM 组件">
+                <div class="page-panel">
+                  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px">
+                    <span class="muted">
+                      来自 SBOM components Job 插件 · 显示 {{ sbomComponents.length }} / {{ sbomTotal }} 个组件
+                    </span>
+                    <a-button size="small" :loading="sbomLoading" @click="loadSBOM">刷新</a-button>
+                  </div>
+                  <a-spin :loading="sbomLoading">
+                    <a-empty v-if="!sbomComponents.length" description="暂无 SBOM 组件索引，请先运行 shipdeck-sbom-components Job" />
+                    <div v-else class="waiver-list">
+                      <div
+                        v-for="c in sbomComponents"
+                        :key="c.purl || `${c.name}:${c.version || ''}`"
+                        class="waiver-row"
+                      >
+                        <span class="waiver-kind">{{ c.name }}</span>
+                        <span class="waiver-meta">{{ c.version || '-' }} · {{ c.type || '-' }}</span>
+                        <span class="waiver-reason">{{ c.purl || c.supplier || '' }}</span>
+                      </div>
+                    </div>
+                  </a-spin>
+                </div>
+              </a-tab-pane>
             </a-tabs>
           </div>
         </div>
@@ -1081,7 +1105,7 @@ const goPipelineRun = () => {
   if (!id) return
   router.push({ name: 'PipelineTaskDetail', params: { id } })
 }
-const { activeTab } = useTabAnchor(['basic', 'evidence'])
+const { activeTab } = useTabAnchor(['basic', 'evidence', 'sbom'])
 
 const loading = ref(false)
 const evidenceLoading = ref(false)
@@ -1091,6 +1115,9 @@ const evidenceBundle = ref(null)
 const evalResult = ref(null)
 const activeWaivers = ref([])
 const pendingWaivers = ref([])
+const sbomComponents = ref([])
+const sbomTotal = ref(0)
+const sbomLoading = ref(false)
 const waiverDialogVisible = ref(false)
 const waiverSubmitting = ref(false)
 const waiverForm = reactive({
@@ -1318,6 +1345,25 @@ async function loadQualityWaivers() {
   } catch {
     activeWaivers.value = []
     pendingWaivers.value = []
+  }
+}
+
+async function loadSBOM() {
+  const art = detail.value
+  if (!art?.id) {
+    sbomComponents.value = []
+    sbomTotal.value = 0
+    return
+  }
+  sbomLoading.value = true
+  try {
+    const resp = await API.flow.ArtifactSBOMComponents({ artifact_id: art.id, limit: 200 })
+    sbomComponents.value = resp?.items || []
+    sbomTotal.value = resp?.total || 0
+  } catch (e) {
+    Message.error(e?.message || '加载 SBOM 组件失败')
+  } finally {
+    sbomLoading.value = false
   }
 }
 
@@ -1793,6 +1839,8 @@ async function refreshEval() {
     evalResult.value = await API.flow.ArtifactQualityEvalRun(id, {})
     if (activeTab.value === 'evidence') {
       await loadEvidence()
+    } else if (activeTab.value === 'sbom') {
+      await loadSBOM()
     } else {
       await loadQualityWaivers()
     }
@@ -1819,6 +1867,7 @@ function goEnvArtifacts() {
 
 watch(activeTab, (tab) => {
   if (tab === 'evidence') loadEvidence()
+  if (tab === 'sbom') loadSBOM()
 })
 
 async function bootstrap() {
@@ -1848,6 +1897,8 @@ watch(
     evalResult.value = null
     activeWaivers.value = []
     pendingWaivers.value = []
+    sbomComponents.value = []
+    sbomTotal.value = 0
     detail.value = null
     await bootstrap()
   },

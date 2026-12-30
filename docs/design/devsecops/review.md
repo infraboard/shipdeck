@@ -761,3 +761,13 @@ Review 日期：2026-12-30
 - 阈值语义仍由后端 `EvaluateAgainstProfile` 决定（lte/lt/gte/gt/eq/ne）。
 - 验证：`npm --prefix web run type-check`、`build-only`。
 - 结论：**通过（UI 补齐）**。
+
+---
+
+# SBOM 组件详情 UI Review
+
+- 修复 UI gap 的一部分：制品详情新增「SBOM 组件」Tab，调用 `GET /artifact/sbom-components?artifact_id=`，展示组件名 / 版本 / 类型 / purl。
+- 空态提示先运行 `shipdeck-sbom-components` Job；刷新按钮重新加载索引；切换 Tab / 切换制品重置。
+- 仍没有跨制品 / 全服务的全局 SBOM 搜索页；只补齐了制品详情入口。
+- 验证：`npm --prefix web run type-check`、`build-only`。
+- 结论：**通过（制品 SBOM 详情 UI 补齐）**。
