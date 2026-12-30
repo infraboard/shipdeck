@@ -36,6 +36,7 @@ type Service interface {
 	RevokeAPIKey(context.Context, *RevokeAPIKeyRequest) error
 	RotateAPIKey(context.Context, *RotateAPIKeyRequest) (*APIKeyCreated, error)
 	IssueRuntimeToken(context.Context, *IssueRuntimeTokenRequest) (*APIKeyCreated, error)
+	ExchangeWorkloadToken(context.Context, *ExchangeWorkloadTokenRequest) (*APIKeyCreated, error)
 	// API Key 应用层加密（MLE）
 	GetAPIKeyEncryption(context.Context, *DescribeAPIKeyRequest) (*APIKeyEncryptionView, error)
 	PutAPIKeyEncryption(context.Context, *PutAPIKeyEncryptionRequest) (*APIKeyEncryptionView, error)
@@ -53,8 +54,8 @@ type CreateRequest struct {
 	// AgentClient 可选；项目智能体目标客户端，写入 User.Extras[agent_client]。
 	AgentClient string `json:"agent_client,omitempty" description:"目标客户端 cursor|copilot|codex|claude|other"`
 	// AuditReads 可选；开启后该 SA 的 API Key 读请求也记操作审计（W2，默认 false）。
-	AuditReads bool `json:"audit_reads,omitempty" description:"读也记审计"`
-	CreateBy    uint64 `json:"-"`
+	AuditReads bool   `json:"audit_reads,omitempty" description:"读也记审计"`
+	CreateBy   uint64 `json:"-"`
 }
 
 type UpdateRequest struct {
@@ -221,13 +222,13 @@ type APIKeyEncryptionView struct {
 
 // PutAPIKeyEncryptionRequest 注册或更新加密公钥。
 type PutAPIKeyEncryptionRequest struct {
-	ServiceAccountId      uint64 `json:"service_account_id" description:"service account Id"`
-	CredentialId          uint64 `json:"credential_id" description:"credential Id"`
-	Namespace             string `json:"namespace" description:"所属空间 code"`
-	PublicJWK             string `json:"public_jwk" description:"RSA 公钥 JWK JSON"`
-	ForceSealedSensitive  bool   `json:"force_sealed_sensitive" description:"强制敏感读密封"`
-	AckPrivateKeyOffline  bool   `json:"ack_private_key_offline" description:"确认私钥仅客户端保存"`
-	OperatorId            uint64 `json:"-"`
+	ServiceAccountId     uint64 `json:"service_account_id" description:"service account Id"`
+	CredentialId         uint64 `json:"credential_id" description:"credential Id"`
+	Namespace            string `json:"namespace" description:"所属空间 code"`
+	PublicJWK            string `json:"public_jwk" description:"RSA 公钥 JWK JSON"`
+	ForceSealedSensitive bool   `json:"force_sealed_sensitive" description:"强制敏感读密封"`
+	AckPrivateKeyOffline bool   `json:"ack_private_key_offline" description:"确认私钥仅客户端保存"`
+	OperatorId           uint64 `json:"-"`
 }
 
 // TestAPIKeyEncryptionRequest 联调密封。
@@ -255,11 +256,11 @@ type APIKeyCreated struct {
 
 // APIKeyScopeOptions 创建 API Key 时的产品化选项（含说明、开放接口、场景预设）。
 type APIKeyScopeOptions struct {
-	ServiceAccount *View                 `json:"service_account" description:"service account"`
-	Namespace      string                `json:"namespace" description:"所属空间 code"`
-	Items          []*APIKeyScopeOption  `json:"items" description:"列表项"`
-	Presets        []*APIKeyScopePreset  `json:"presets" description:"预置列表"`
-	Usage          *APIKeyUsageGuide     `json:"usage" description:"usage"`
+	ServiceAccount *View                `json:"service_account" description:"service account"`
+	Namespace      string               `json:"namespace" description:"所属空间 code"`
+	Items          []*APIKeyScopeOption `json:"items" description:"列表项"`
+	Presets        []*APIKeyScopePreset `json:"presets" description:"预置列表"`
+	Usage          *APIKeyUsageGuide    `json:"usage" description:"usage"`
 }
 
 type APIKeyScopeOption struct {

@@ -1013,3 +1013,20 @@ OPA/Rego、本地 Dex + Vault JWT、Kubernetes Job runner、test/dev 环境 IaC 
 
 - 复核本地默认方案推进：OPA monitor/enforce 开关、K8s OIDC → Vault JWT、IaC precheck/guard、provenance verifier、runner 模板。
 - 结论仍为**整体 review 不通过**，不能宣称全部完成；剩余是强制接线 / 生产级替换 / E2E，详见 05-overall-review。
+
+---
+
+# OIDC 工作负载 → ShipDeck Runtime Token Exchange Review
+
+- 新增 `ServiceAccountService.ExchangeWorkloadToken` 与公开路由（JWT 即凭证）：
+  `POST /api/devops-server/v1/namespace/{namespaceId}/service_accounts/{saId}/workload_token`。
+- 流程：Vault JWT auth 验证 K8s OIDC JWT → 读 sub → 对照显式
+  `SHIPDECK_OIDC_WORKLOAD_BINDINGS` (JSON: subject -> namespace/service_account_id) →
+  校验 scopes ⊆ SA 有效权限 → `IssueRuntimeToken` 签发，默认 30min / 最长 1h；验证用 Vault token 用完 revoke。
+- 真实 MySQL 冒烟（本地 server + Kubernetes JWT + Vault JWT auth）：
+  - `namespace 1 / sa 9` + scope `ai.assistant:read` exchange 200；
+  - issued runtime token 调 `/ai_knowledge/` 200；
+  - 越权接口 `/artifact` 403；
+  - 非法 JWT 401。
+- 绑定当前通过进程环境变量 JSON 注入（本地默认）；还没有持久化 binding 管理 API / table；未做云 STS。
+- 新增 lookup/verify 单测（Vault mock）；全量 Go/前端回归通过。

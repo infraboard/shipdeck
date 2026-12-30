@@ -233,6 +233,16 @@ func (h *NamespaceRestfulApiHandler) registerServiceAccountRoutes(ws *restful.We
 		Param(restful.PathParameter("key_id", "Credential Id")).
 		Returns(200, "OK", serviceaccount.APIKeyCreated{}))
 
+	ws.Route(ws.POST("/{id}/service_accounts/{sa_id}/workload_token").To(h.ExchangeServiceAccountWorkloadToken).
+		Doc("用 OIDC 工作负载身份换取 SA Runtime Token").
+		Notes("请求携带 Kubernetes ServiceAccount OIDC JWT，经 Vault JWT auth 验证并匹配显式 workload binding 后签发短时 Runtime Token；不注入长期 API Key。JWT 是唯一凭证，本接口不要求平台会话。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(false)).
+		Param(restful.PathParameter("id", "Namespace Id")).
+		Param(restful.PathParameter("sa_id", "SA Id")).
+		Reads(serviceaccount.ExchangeWorkloadTokenRequest{}).
+		Returns(200, "OK", serviceaccount.APIKeyCreated{}))
+
 	ws.Route(ws.POST("/{id}/service_accounts/{sa_id}/runtime_token").To(h.IssueServiceAccountRuntimeToken).
 		Doc("签发 SA Runtime Token").
 		Notes("签发短时 Runtime Token（默认 30 分钟，最长 1 小时），用于流水线/插件临时调用开放 API，避免注入长期 API Key。scopes 必填。明文仅一次回显。").
@@ -1177,4 +1187,31 @@ func operatorUserID(r *restful.Request) uint64 {
 		return tk.UserId
 	}
 	return 0
+}
+
+func (h *NamespaceRestfulApiHandler) ExchangeServiceAccountWorkloadToken(r *restful.Request, w *restful.Response) {
+	// JWT in body is the only credential on this route (Auth(false)); no operator token required.
+	ns, err := h.loadNamespaceByPathID(r)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	saID, err := h.parseSAID(r)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	req := &serviceaccount.ExchangeWorkloadTokenRequest{}
+	if err := r.ReadEntity(req); err != nil {
+		response.Failed(w, exception.NewBadRequest("invalid body: %s", err))
+		return
+	}
+	req.Namespace = ns.Code
+	req.ServiceAccountId = saID
+	out, err := h.saSvc.ExchangeWorkloadToken(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
 }
