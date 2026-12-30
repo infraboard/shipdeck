@@ -984,3 +984,16 @@ OPA/Rego、本地 Dex + Vault JWT、Kubernetes Job runner、test/dev 环境 IaC 
 - 默认不设置时行为完全保持 monitor；enforce 时把策略 message 写入 blocker 文案。
 - 仍使用 OPA 优先、expr fallback；没有改变本地默认（本轮未启用 enforce）。
 - 验证：apprelease / policy 包测试、全量测试与前回归通过。
+
+---
+
+# Ephemeral Plugin Runner 模板 Review
+
+- 新增 `deploy/devsecops/runner/plugin-job.example.yaml` 与 `egress.example.yaml` + README。
+- Job 安全基线：单任务 Job、Never/ttl、`automountServiceAccountToken=false` +
+  projected SA token (audience=shipdeck, 600s)、非 root、readOnlyRootFilesystem、drop ALL caps、无 hostPath/hostNetwork、
+  资源 request/limit。
+- Egress 模板：只用 label `shipdeck.devsecops/egress: plugin` 选中插件 Pod，default-deny + DNS；
+  明确标注 Docker Desktop CNI 可能不执行 NetworkPolicy，真实 egress 验证需 kind+Calico。
+- 仅做 `kubectl create --dry-run=client` schema 校验通过；没有 apply，没有创建 Job/NetworkPolicy（遵守 k8s 只读约定）。
+- 仍未实现平台 API 自动创建这类 Job；仍需把 guard/apply/Job 模板接入正式 pipeline。

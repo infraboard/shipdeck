@@ -1,0 +1,73 @@
+# 临时插件 Job 模板（本地 docker-desktop 验证用；未 apply，需经平台流程创建）
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: shipdeck-plugin-sample
+  namespace: shipdeck-system
+  labels:
+    app.kubernetes.io/part-of: shipdeck-devsecops-runner
+    shipdeck.devsecops/egress: plugin
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        shipdeck.devsecops/egress: plugin
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      serviceAccountName: shipdeck-agent
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: plugin
+          image: local-registry:5001/shipdeck-plugin-sample:dev
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: server_url
+              value: http://host.docker.internal:8080
+            - name: api_token
+              valueFrom:
+                secretKeyRef:
+                  name: devsecops-plugin-smoke
+                  key: api_token
+            - name: artifact_id
+              value: replace-with-artifact-id
+            - name: plugin_name
+              value: plugin_sample
+            - name: plugin_schema
+              value: devsecops/plugin_sample@v1
+            - name: plugin_metrics
+              value: '{"items":0}'
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: oidc-token
+              mountPath: /var/run/shipdeck-oidc
+              readOnly: true
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: oidc-token
+          projected:
+            defaultMode: 0400
+            sources:
+              - serviceAccountToken:
+                  audience: shipdeck
+                  expirationSeconds: 600
+                  path: token
