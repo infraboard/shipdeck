@@ -1,7 +1,7 @@
 # DevSecOps 详细设计
 
-阶段：详细设计（P1a 首个可验证切片）  
-设计依据：`docs/design/devsecops/01-overview-design.md`  
+阶段：详细设计（P1a 首个可验证切片）
+设计依据：`docs/design/devsecops/01-overview-design.md`
 范围：质量门禁例外（Quality Gate Waiver）。Finding 指纹基线、策略即代码、K8s admission、provenance 等不在本切片。
 
 ## 1. 为什么先做质量门禁例外
@@ -189,3 +189,145 @@
 - Finding 指纹、漏洞 baseline、增量 diff；这需要统一 finding 模型和报告解析。
 - 策略包、OPA / Kyverno、IaC plan 扫描、provenance、SBOM 索引、OIDC / runner。
 - 例外审批流；本轮用空间管理权限 + 必填负责人 / 到期 + 审计，后续若合规要求再接入执行审批。
+
+---
+
+# P1b：Finding baseline 详细设计
+
+状态：详细设计，待阶段 review。依据：`01-overview-design.md` 的「先看得见，再收紧」「Finding baseline」；P1a 的质量门禁例外已落地。
+
+## 1. 目标与本切片边界
+
+**目标**：让「本轮新引入的 Critical / High」重新决定质量门禁，而不是让服务的全部存量问题永久挡住所有发布。
+
+本切片只覆盖：
+
+- `sast`、`sca` 两类有结构化明细的 finding；`image_scan` 等没有服务端解析器，放到后续；
+- 质量门禁里的 `MaxCritical` / `MaxHigh`：有生效 baseline 时，改为比较**未接受的新增 finding 数**；其它指标和阈值不变；
+- 手动「接受当前 finding 为 baseline」的动作，带 owner、原因、到期和撤销；不做自动分类、自动修复、自动接受。
+
+不在本切片：finding 的漏洞生命周期管理、误报标记、趋势统计、跨服务 / 跨环境合并、历史 first_seen 展示、image_scan / SBOM 指纹。
+
+## 2. 对象与概念
+
+### 2.1 Finding（领域值对象，不单独建表）
+
+从结构化报告中提取的一条归一化发现。它不是「新门禁数字」：原始计数仍来自证据专有列；Finding 只提供 fingerprint、严重级和定位，用于 baseline 比对。
+
+| 字段 | 说明 |
+|------|------|
+| `kind` | `sast` / `sca` |
+| `fingerprint` | sha256，见 §2.2；同类同版本 |
+| `fingerprint_version` | 指纹规则版本，P1b 固定 `v1`；规则变化必须升版本，避免旧 baseline 误匹配 |
+| `severity` | CRITICAL / HIGH / MEDIUM / LOW |
+| `rule_id` | SAST 规则；SCA 用 `osv_id`（为空时用排序后的 CVE 列表回退）|
+| `title`, `file`, `line`, `column` | 定位与展示；`line/column` 不进入指纹；代码片段只用于算指纹，不写入快照 |
+| `package`, `installed_version`, `fixed_version`, `cve_ids` | SCA 字段 |
+
+**指纹规则（version = v1）**：
+
+- SAST：`sha256("sast/v1\u0000" + tool + "\u0000" + rule_id + "\u0000" + normalize(file) + "\u0000" + normalize(code))`；不含 line / column，文件移到别的行后仍是同一指纹。
+- SCA：`sha256("sca/v1\u0000" + tool + "\u0000" + osv_id + "\u0000" + module + "\u0000" + package + "\u0000" + installed_version)`；不包含报告里的 file / line。
+- 归一化：路径统一 `/`、去掉 `./` 和行尾空白；代码只按块内去掉首尾空白并统一换行；不包含可变的行号。
+- 同一指纹在一个 evidence 内可能有多条（重复代码片段），所以 baseline 记录的是 `fingerprint + severity` 的**接受数量**，而不是只记录一个集合。当前数量减去已接受数量，才是新增数。
+- 严重级变化按新问题处理（fail-safe）：baseline 的 `severity` 必须与当前一致才按 accepted_count 抵扣；升级 / 降级都需重新接受。
+
+### 2.2 ArtifactFindingSnapshot（新增）
+
+同一个 evidence 的归一化 finding 快照，报告正文仍在对象存储；快照只缓存解析结果，不当门禁数字的来源。
+
+表：`mflow_artifact_finding_snapshots`
+
+| 字段 | 说明 |
+|------|------|
+| `id` / `evidence_id` | 一个 evidence 对应一行快照 |
+| `namespace`, `service_id`, `environment_id`, `artifact_id` | 范围和隔离 |
+| `kind` | `sast` / `sca` |
+| `status` | `succeeded` / `unsupported` / `error` |
+| `error` | 解析失败时一句话原因；不包含报告原文 |
+| `findings` | JSON：归一化 `Finding[]`；只有这份 evidence 的当前解析结果 |
+| `indexed_at` | 本次索引时间 |
+
+生命周期：同一个 evidence 重新索引时替换旧快照；报告不存在 / 不可解析时写 `unsupported/error`，不丢证据。旧 evidence 没有快照时**不默认按 0 个处理**，必须先索引成功才能使用 baseline。索引逻辑会复用现有 SAST / SCA 报告解析器（从 `server/ai/assistant` 抽成可复用的纯解析函数，助手和 baseline 共用一份，避免两套解析规则）。报告只在内存中按 JSON 解析，不执行脚本，保持现有 12 MiB 上限。
+
+**对旧设计边界的显式修订**：`server/flow/artifact/DESIGN.md` §12.4 之前规定报告正文只用于查看、不从正文得到门禁数字。P1b 仍不改变原始证据计数，但会从正文抽取 finding 索引，再把其中「未被 baseline 接受的数量」用于门禁。这是有意扩展报告正文的用途；实施时必须同步修订该设计文档并说明原因，不能让两套规则并存。
+
+### 2.3 ArtifactFindingBaseline（新增）
+
+**是什么**：一个服务在当前环境下，对某一类证据的存量 finding 的有期限接受快照。
+
+**不是什么**：不是 QualityWaiver（后者按证据类型豁免整个失败项，不知道指纹）；不是自动漏洞生命周期状态；不能改变证据阈值。
+
+表：`mflow_artifact_finding_baselines`
+
+| 字段 | 说明 |
+|------|------|
+| `id`, `namespace`, `service_id`, `environment_id`, `kind` | scope；同一个 scope 只允许一个 active baseline |
+| `source_artifact_id`, `source_evidence_id` | 从哪个 success evidence 接受，便于追溯 |
+| `entries` | JSON：`{fingerprint, fingerprint_version, severity, accepted_count, rule_id, title, file, package, installed_version}` |
+| `owner`, `reason`, `ticket` | 同 QualityWaiver，必填 owner / reason |
+| `expires_at` | 必填，最长 90 天；到期后不再减少新问题计数 |
+| `created_by`, `create_at` | 创建人 / 时间 |
+| `revoked_by`, `revoked_at` | 撤销；撤销后立即不参与评估 |
+| `status` | 读取时计算 `active / expired / revoked`，不落库 |
+
+同一 scope 只能有一个 active baseline；创建时若已有 active 的，返回 400，要求先撤销。旧的 expired / revoked 记录保留作历史。baseline 的 entries 只存指纹、严重级、接受数量和展示定位的**快照**；不复制原始报告，也不覆盖历史 finding。
+
+### 2.4 扩展现有评估类型
+
+- `QualityEvalReason` 增加 `baseline_id`、`baseline_accepted`（本 kind 接受的存量数量）、`baseline_new`（未接受、参与门禁的新增数量）。`passed` 仍表示评估结果；`waived` 仍由 P1a 的例外最后覆盖。
+- `ArtifactQualityEval` 增加 `finding_baselines` 摘要（kind、baseline id、owner、expires_at、accepted / new 数、warning），页面不重新计算。
+
+## 3. 数据流与质量门禁算法
+
+1. 现有流程取得各证据最新的 success 摘要 `latest`，先照常评估 profile，知道哪些 kind 不过（原因保持实际证据事实）。
+2. 对 `sast` / `sca`，读取当前服务 × 环境的 active baseline。若没有，完全沿用当前行为。
+3. 若有 baseline：确保 latest evidence 有成功快照（没有则尝试按现有报告解析并写快照）。读快照中的 findings，按 `fingerprint + severity` 聚合数量；对比 baseline 的 accepted_count，把未被接受的差额加总为 `new`。严重级与 baseline 不同也属于未接受。
+   - 对 `MaxCritical`：比较 `new` 中的 CRITICAL 数量；`MaxHigh` 同理比较 HIGH。
+   - 其它规则（`require`、覆盖率、unit test 等）不变。
+   - baseline 到期 / 撤销、或无有效快照时，`new` 回退为当前全量计数（fail-safe：不会因基线失效而误放行）。
+4. 用「有效计数」重算后，如果仍失败，再应用 P1a 的 `QualityWaiver`：waiver 是更窄的、按 kind 的最终例外，评估顺序必须是 **baseline → waiver**。
+5. 若快照解析不支持 / 失败 / evidence 没报告：baseline 不生效，`warning` 写清原因；门禁仍按原始计数。不得把无法解析当成 0 个 finding。
+
+**执行性能**：评估是读路径，快照一旦成功就按 `evidence_id` 复用；没有快照时最多一次解析并写回。批量评估打开 request 级缓存，避免同一 evidence 在同一请求中被重复解析。不能每次读页面都读对象存储。
+
+## 4. 接口
+
+沿用 `devops-server/v1/artifact`。写接口权限与 P1a 一致：`mcenter.namespace:manage` + `RequiredAudit(true)`。
+
+- `POST /finding-baselines`：body `{service_id, environment_id, kind, source_artifact_id, owner, reason, ticket, expires_at}`。服务端从 source artifact 的 latest success evidence（必须属于该服务和环境）读取 / 索引 findings，创建 baseline；`entries` 由服务端生成，客户端不能伪造。
+  - 400：字段缺失、kind 非 sast/sca、无可用证据 / 无报告、当前 scope 已有 active baseline、到期超 90 天；
+  - 404：artifact 不在当前空间或不匹配服务 / 环境。
+- `GET /finding-baselines`：query `service_id` / `environment_id` / `kind` / `active_only`；返回 baseline 与 entry 数量。
+- `POST /finding-baselines/{id}/revoke`：立即撤销；已撤销 400，找不到 404。
+- 读接口 `flow.artifact:read`；创建 / 撤销默认不对 API Key 开放。列表不返回 report 正文。
+
+## 5. 迁移、并发与可观测性
+
+- 新表 AutoMigrate；旧证据无 snapshot 时保持旧门禁结果，不新增阻断，迁移可回退。
+- 同一 scope 的创建检查 + 插入由服务层保护；并发重复由后续唯一约束兜底（实现时加 DB unique 或事务复查，不能只靠前端）。baseline 的评估读取是快照；撤销 / 到期后下一次评估生效。
+- 快照解析的耗时、成功 / 失败和 finding 数可在现有日志中记录；报告正文不写日志。
+- baseline 不可解析 / 报告缺失的 warning 必须显示给用户；解析失败导致仍阻断是预期行为，需要重新扫描或修报告。
+
+## 6. 测试计划
+
+- 指纹：行号移动不变、rule / file / code 变化会变；SCA 版本变化会变；同一 evidence 重复片段按数量计。
+- baseline 计数：存量 + 新增、严重级升级、到期 / 撤销、重复数量、无 baseline / 无快照回退。
+- 解析：复用现有 SAST / SCA 报告 fixture，覆盖报告缺锚点、空 findings、异常 JSON、大小上限。
+- API / handler：权限、参数、用 fake service 验证 namespace / token、400 / 404。
+- 回归：`go test ./server/flow/artifact/... ./server/ai/assistant/...`、全量 `go test ./...`、`npm --prefix web run type-check` / `build-only`。
+
+## 7. 页面
+
+- 制品详情的「质量证据」页：在 SAST / SCA 门禁结果旁显示 `finding_baselines` 摘要（已接受存量 / 新增数量 / 到期时间）；快照 warning 直接用红色提示，不隐藏。
+- 空间管理员在 SAST / SCA 失败项旁看到「接受当前问题为基线」；弹窗填 owner、原因、工单和到期时间，source 默认当前制品。创建成功重新评估；已有 active baseline 时提示先撤销。
+- 本页显示当前服务 × 环境的 active baseline，可撤销；沿用 P1a 的列表样式和权限判断，不新建独立管理页。
+- 没有 baseline 时页面不显示「已接受」，保持原有门禁提示；不把原始 finding 数包装成通过。
+
+## 8. 风险与待决定事项
+
+- 指纹碰撞 / 过宽：用 canonical fields + v1 版本；先由测试固定；后续调整必须升 fingerprint version。
+- 旧报告缺结构化明细：baseline 无法生效，门禁回退为全量计数；不偷偷放行。
+- 解析成本和对象存储：snapshot 缓存 + request 缓存；不允许每次评估重读报告。
+- P1b 不含 `image_scan` / SBOM 的 finding baseline；如果业务要求，单独评估解析器和指纹定义。
+- 是否要给 baseline 接入执行审批流：本轮保持 owner / 到期 / 审计，不引入审批对象。

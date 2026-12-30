@@ -172,3 +172,61 @@ Review 日期：2026-12-30
 ## 结论
 
 **通过（P1a）。** 质量门禁例外的领域逻辑、API、页面接入与评审记录已落地；Finding 指纹 baseline 和策略引擎是后续切片，不是本轮完成项。
+
+---
+
+# P1b Finding baseline 详细设计 Review
+
+阶段：详细设计（P1b）
+设计依据：`docs/design/devsecops/02-detailed-design.md` 的 P1b 补充
+
+## 检查结果
+
+| 检查项 | 结果 |
+|--------|------|
+| 复用 / 新增边界 | 通过。`Finding` 是值对象；`ArtifactFindingSnapshot` 只缓存解析结果；`ArtifactFindingBaseline` 有独立生命周期，不能塞进 QualityWaiver |
+| 指纹定义 | 通过（修订后）。SAST 纳入 tool / rule_id / file / code，不含行号；SCA 纳入 tool / osv_id / module / package / installed_version；标明 v1 |
+| 新 / 存量语义 | 通过。baseline 存 `fingerprint + severity + accepted_count`；只看新增数量，severity 变化按新问题处理；无 baseline 不改变原结论 |
+| 失败回退 | 通过。无报告 / 解析失败 / 过期 / 撤销均回退全量计数（fail-safe），不当 0，并显式 warning |
+| 数据归属 / 迁移 | 通过。三个对象归 `flow/artifact`；新表 AutoMigrate，旧证据不自动生成快照；不移动 / 删除旧表 |
+| 权限与审计 | 通过。写 baseline 为空间管理员 + RequiredAudit；不开放 API Key 旁路 |
+| 性能 | 通过。快照按 evidence 复用；request 级缓存避免重复解析；评估路径不重复读报告 |
+| 页面 | 通过。复用 P1a 的区域和样式，只加 baseline 摘要 / 接受 / 撤销 |
+| 测试 | 通过。指纹稳定性、数量差、severity 变化、失败回退、解析 fixture、API handler 均有计划 |
+
+## Review 发现与加固
+
+1. **与旧设计冲突**：`server/flow/artifact/DESIGN.md` §12.4 规定不从报告正文得到门禁数字。原 P1b 草案没写这一点。已把它改为显式设计变更：报告只生成 finding 索引与新增计数，原证据数字不改；实施时必须同步修订 DESIGN.md。
+2. **指纹缺少 tool 维度**：同 rule / file / code 的不同工具可能碰撞；已在 SAST / SCA 指纹输入加入 tool。
+3. **快照可能保存源码片段**：会多存一份可能敏感的代码；已决定代码只用于算指纹，不写入快照，只存 fingerprint 与定位元数据。
+4. **severity 变化语义含糊**：已明确基准 severity 必须一致才可抵扣，升级或降级都按未接受处理，避免悄悄接受更严重问题。
+5. **页面操作未说明**：已补 §7：页面复用 P1a 模式，空间管理员接受当前 findings 为 baseline 并可撤销，warning 必须显示。
+
+## 偏差 / 设计变更
+
+| 设计依据 | 本阶段决定 | 判断 | 处理 |
+|----------|------------|------|------|
+| 旧设计：报告正文只用于查看 | 允许由报告正文生成 finding 索引，并用于 baseline 的新增量 | 设计变更 | 在 P1b 详细设计明文修订；实施时同步 DESIGN.md |
+| 本切片只做 SAST / SCA | image_scan / SBOM finding baseline 延后，因为它们暂无服务端解析器 | 设计变更 | P1b 边界；后续另行详细设计 |
+| 同一个 scope 只允许一个 active baseline | 不允许同时存在多个 baseline；创建前必须先撤销旧的 | 设计变更 | 写入对象规则与并发说明 |
+
+## 验证
+
+- 命令：P1b 章节检查、本地链接检查、`git diff --check`。
+- 结果：设计覆盖目标 / 对象 / 指纹 / 计数 / API / 页面 / 测试 / 回退；无缺失链接；本轮没有 P1b 代码。
+- 结论：**修改后通过**。可以进入 P1b 实施计划；实施计划 review 通过前不开始代码。
+
+---
+
+# P1b Finding baseline 实施计划 Review
+
+阶段：实施计划（P1b）
+设计依据：`docs/design/devsecops/03-implementation-plan.md` 的 P1b 补充
+
+- 依赖顺序：解析器抽取 → Finding 指纹 → 快照 → baseline → 评估 → API → 页面 → 同步旧设计。没有跳步。
+- 每一步有具体文件和验证命令；明确解析器只能一份，不复制两份。
+- 回归范围包含 assistant 的现有报告解析、artifact 包、mdeploy 的质量门禁消费方、全量 Go 测试与前端 type-check / build。
+- 失败回退明确：无 baseline / 无快照 / 解析失败退回全量计数；停用路由即可回退。
+- 实施前风险已列出：path 是否稳定、重复 rule+file、解析器行为回归；发现后回设计，不直接改。
+- review 发现：计划写出的 `fingerprint_version` 字段名称还没有进入 P1b 的字段表；否则后续指纹规则变化会混淆历史。**已补进 02 §2.1 Finding 与 §2.3 baseline entries，固定 v1。**
+- 结论：**通过**。开始第 1 步；实施前先复核 `fingerprint_version` 与现有 baseline 记录的兼容。

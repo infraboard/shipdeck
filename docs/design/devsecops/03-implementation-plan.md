@@ -1,6 +1,6 @@
 # DevSecOps 实施计划（P1a：质量门禁例外）
 
-设计依据：`docs/design/devsecops/02-detailed-design.md`  
+设计依据：`docs/design/devsecops/02-detailed-design.md`
 约束：默认观察 / 告警，不开启全局阻断；例外必须有 owner、原因、到期时间；不修改证据或阈值。
 
 ## 步骤
@@ -54,3 +54,65 @@
 - 风险：例外被误用。缓解：默认制品级范围、必填原因 / 负责人 / 期限、页面显式显示 waived、撤销入口、审计。
 - 风险：同范围多条例外导致歧义。缓解：确定性匹配：制品级优先，通用按最新创建优先；后续可加唯一约束。
 - 回退：停用三条新 API 路由并撤销页面入口即可恢复旧行为；新表可保留用于调查。禁止把例外设置为永久。
+
+---
+
+# P1b Finding baseline 实施计划
+
+设计依据：`02-detailed-design.md` 的「P1b：Finding baseline 详细设计」。
+开始条件：P1b 详细设计 review 通过。开始前不写 P1b 代码。
+
+## 步骤
+
+1. **解析器复用与 Finding 归一化**
+   - 把 `server/ai/assistant` 的 SAST / SCA 报告 JSON 解析抽成 `flow/artifact` 可复用的纯函数；assistant 改为调用同一份，行为不变。
+   - 新增 `ArtifactFinding` 值对象和 fingerprint v1 计算；SAST 指纹用 `tool + rule_id + file + code`，SCA 用 `tool + osv_id + module + package + installed_version`，不含行号。
+   - 单测：行号移动不变、字段变化会变、SCA 版本变化会变、重复片段按数量处理。
+   - 验证：`go test ./server/ai/assistant/... ./server/flow/artifact/...`。
+
+2. **Finding 快照**
+   - 新表 `mflow_artifact_finding_snapshots`；按 evidence 存解析结果（不存代码片段、不存报告正文），记录 `succeeded / unsupported / error`。
+   - 懒索引：创建 baseline 或评估遇到无快照的 evidence 时，通过现有报告读取路径解析并写入；同一 evidence 复用快照；失败不丢证据，不把失败当 0。
+   - 成功快照按 evidence 幂等替换；同一请求内用缓存避免重复解析。
+   - 验证：解析 fixture、空结果、无报告、异常 JSON、12 MiB 上限；`go test`。
+
+3. **Baseline 对象与服务**
+   - 新表 `mflow_artifact_finding_baselines`；entries JSON 存 `fingerprint + severity + accepted_count` 和展示定位快照；同一服务×环境×kind 只允许一个 active baseline。
+   - `CreateFindingBaseline`：只读 source artifact 的 latest success evidence，生成 entries（客户端不能传 entries）；`List`；`Revoke`。
+   - 有效期 90 天，owner / reason 必填；写入审计（沿用现有 `RequiredAudit`）。
+   - 验证：领域校验、fake / handler 测试、同名范围冲突、过期 / 撤销；`go test`。
+
+4. **评估接入**
+   - 读取 active baseline；为 latest evidence 取快照；按 `fingerprint + severity` 的 accepted_count 计算 new；用 new 的 critical / high 数送给原 `EvaluateAgainstProfile` 的对应阈值；其他规则不变。
+   - `sast` / `sca` 的 reason 加 baseline 字段，`ArtifactQualityEval` 加 `finding_baselines` 摘要；无 baseline / 无快照继续原全量计数（fail-safe）。
+   - 保留顺序：baseline → profile 评估 → P1a waiver；waiver 仍可覆盖剩余失败项。
+   - 审计路径只读评估不能写大量记录；快照写只在缺失时发生。
+   - 验证：纯函数表驱动测试覆盖存量+新增、severity 变化、多数量、到期 / 撤销、快照失败；`go test ./server/flow/artifact/... ./server/mdeploy/...`。
+
+5. **API**
+   - `POST /artifact/finding-baselines`、`GET /artifact/finding-baselines`、`POST /artifact/finding-baselines/{id}/revoke`；路由放在 `/{id}` 之前。
+   - 读 `flow.artifact:read`；写 `mcenter.namespace:manage` + `RequiredAudit(true)`；不开放 API Key 写入。
+   - handler 测试：query / path / token namespace 和 user 透传，400 / 404。
+   - 验证：`go test ./server/flow/artifact/...`。
+
+6. **页面**
+   - 制品详情质量证据页：展示 baseline 摘要（已接受 / 新增 / 到期 / warning）；空间管理员可「接受当前问题为基线」并撤销；复用 P1a 的 modal / list 样式。
+   - 无 baseline 不改变当前 UI；有 baseline 但无法解析时显式提示且继续按原始计数。
+   - 验证：`npm --prefix web run type-check`、`build-only`。
+
+7. **同步旧设计、review**
+   - 更新 `server/flow/artifact/DESIGN.md` §12.4：允许「从报告正文生成 finding 索引」，并写清不影响原证据计数；否则 P1b 与原设计冲突。
+   - 写 P1b 详细设计 / 实施计划 / 实施 review 和验证证据；未通过前不进入下一步。
+   - 不再新增无关的 policy / OPA / provenance 工作。
+
+## 依赖与风险
+
+- Step 1 必须先把解析器抽好再做 snapshot；否则会复制一套解析逻辑。
+- 指纹 v1 是对外可见语义，测试固定后不可无记录修改；需要改动时升 `fingerprint_version`。
+- 读取报告在评估路径上只允许一次懒索引；失败时保持 fail-safe（原始计数、不阻塞解析），并显示 warning。
+- 工期不确定项：各语言 SAST / SCA 报告的 `file` 是否稳定、是否存在多个相同 rule+file 的片段；实现前用 fixture 验证，若不稳定在当前切片记录处理方式。
+- 回退：停用 baseline 路由和页面入口，保留快照表；评估无 active baseline 即回到 P1a 行为。
+
+## 停止点
+
+P1b 详细设计 + 本计划先 review；review 通过后才开始步骤 1。若 step 1 发现解析器抽取会改变 assistant 原来行为，回详细设计修订，不直接改。
