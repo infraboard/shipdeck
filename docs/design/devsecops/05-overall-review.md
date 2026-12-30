@@ -185,3 +185,36 @@
 
 仍不可宣称「全部完成」。当前已达到：本地可实现的 OIDC/OPA/MinIO/IaC guard/provenance 基础闭环；
 剩余主要是**production 接线与强制约束**。目标保持 active。
+
+---
+
+# 整体验收 Review 6：本地默认方案
+
+日期：2026-12-31
+
+## 验收范围
+
+用户明确选择「默认采用本地能跑通的方案」。本次以本地开发环境、本地依赖（MySQL/Vault/MinIO/Registry、
+docker-desktop Kubernetes）为验收范围；production enforcement 不包含在本轮本地验收中。
+
+## 本地验收：通过
+
+- `./server/scripts/devsecops-local-check.sh` 全绿：go test ./...、go vet ./...、6 个插件模块测试、
+  OPA Rego tests 3/3、Vault Transit provenance smoke、web type-check / build-only。
+- 真实 MySQL 实测：server 启动迁移、plugin manifest 注册/查询、plugin evidence 校验、waiver 审批、
+  OIDC exchange / workload binding 创建删除、临时制品 SBOM 索引。
+- 真实 MinIO：upload-url → PUT → evidence → presigned report GET → SBOM 索引。
+- 真实 OPA 1.23.3：Rego tests；stage gate monitor 决策写入 snapshot / PolicyDecision。
+- 真实 Kubernetes OIDC + Vault JWT：短期 Vault token 900s；绑定 API；runtime token exchange 200，越权 403。
+- 真实 Vault Transit：provenance Ed25519 签名验证，篡改 false；verifier Job dry-run 输出 verified=true。
+- 生产级强制项（见下）作为后续 backlog 明确记录，不影响本地默认方案验收。
+
+## 仍未做的 production 项（不宣称完成）
+
+1. 是否在工作区/测试环境开启 OPA enforce，以及首个 enforce 策略和真实发版 E2E。
+2. 把 IaC guard 设为正式 pipeline apply 的强制依赖（当前仅 guard Job + precheck API）。
+3. 用平台 API 自动创建临时 runner Job；NetworkPolicy 执行需要支持它的 CNI。
+4. 从 Vault Transit 固定 dev key 切换到 cosign keyless + 生产身份。
+5. 完整浏览器 / Job 容器 / 发版单 E2E、生产 OIDC->云 STS、轮换/告警。
+
+结论：**本地默认方案验收通过；生产强制启用需要新的用户决策，不能把本地验收表述为生产已全部完成。**

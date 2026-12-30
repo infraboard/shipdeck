@@ -1127,3 +1127,11 @@ OPA/Rego、本地 Dex + Vault JWT、Kubernetes Job runner、test/dev 环境 IaC 
   6 个插件模块测试、OPA Rego tests、Vault Transit provenance smoke，以及 web type-check / build-only（有 node_modules 时）。
 - 实测通过；脚本不修改集群、不需要启动 server（服务/DB E2E 仍按 runbook 手动跑）。
 - 用于本机回归和证明每个阶段验证可复现。
+
+---
+
+# 整体验收 Review 6：本地默认方案
+
+- 依据用户确认的本地方案做一次整体验收：`devsecops-local-check.sh` 全绿，真实 MySQL/MinIO/OPA/K8s OIDC/Vault 冒烟通过。
+- 本地默认方案验收：通过；仍保留 production 清单（OPA enforce、pipeline guard 强制、runner 平台创建、cosign keyless、浏览器/Job E2E）。
+- 不再称「整体 review 不通过」为本地阻塞：这只是本地验收；生产完成度另行明确。
