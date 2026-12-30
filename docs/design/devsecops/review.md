@@ -821,3 +821,26 @@ Review 日期：2026-12-30
 - 复核最新验证：真实 MySQL `PluginEvidence -> SBOM 索引` 成功 + 删除清理；json.Number 修复；UI 缺口补强。
 - 结论仍是 **整体 review 不通过**，目标不能标记 complete：OPA/Rego、OIDC、runner、IaC apply 强制、provenance 验签、MinIO/浏览器/Job 端到端仍未闭环。
 - 这些项依赖用户选择 / 外部身份与基础设施；已完成为当前条件下可做部分，目标标记 blocked。
+
+---
+
+# 本地默认方案确认 + MinIO 上传冒烟
+
+用户 2026-12-31 确认：默认采用本地能跑通的方案。后续按已给建议的本地选型继续：
+OPA/Rego、本地 Dex + Vault JWT、Kubernetes Job runner、test/dev 环境 IaC plan 前置、cosign 本地 dev key + SLSA provenance v1、本地 MinIO/Registry。
+
+## MinIO 实测结果
+
+- 先试 test 环境的 `dev-minio` 设施：`GET upload-url` 404，`secret fde9e10d-... not found`。
+  查 `mflow_secrets` 也没有该 id 的元数据记录（只有 Vault KV 值不够）；Vault 侧补写 value 后仍找不到。
+  这说明该旧设施当前不可直接用于本地冒烟。
+- 改用 dev 环境已有的 Kubernetes MinIO 设施 `shipdeck-minio-shipdeck-minio`（`127.0.0.1:29000`）。
+  首次 PUT 404 是 `NoSuchBucket`；用 MinIO S3 API 创建 `shipdeck-reports` bucket 后，链路成功：
+  - `POST /artifact/evidence/upload-url` → 200，facility `shipdeck-minio...`
+  - PUT 报告 → 200
+  - `POST /artifact/evidence/plugin` 带 `reports` raw_ref → 200
+  - `GET /artifact/evidence/{id}/report-url?mode=presign` → 200，GET 返回 37 字节原文
+  - `GET /artifact/sbom-components?artifact_id=` → total=1
+  - 删除临时制品 → 200
+- 临时制品删除后，上传到 MinIO 的 smoke 对象未单独清理（未验证是否被删除）；本地 MinIO bucket 新建属于环境准备。
+- 下次本地默认的 object storage 应使用 **dev 环境的 shipdeck-minio 设施**，不要再用 test 的旧 dev-minio 设施（除非修复其 secret 元数据）。

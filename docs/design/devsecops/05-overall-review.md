@@ -120,3 +120,9 @@
 6. MinIO 对象存储、浏览器 UI、Job 容器端到端测试环境。
 
 在这些外部前提明确前，不再宣称「全部完成」；目标应保持 blocked，等待上述决策 / 环境。
+
+## 本地默认方案确认（2026-12-31）
+
+- 用户确认默认采用本地可跑通方案：OPA/Rego、Dex + Vault JWT OIDC、Kubernetes Job runner、IaC plan apply 前置、cosign dev key + SLSA provenance v1、本地 MinIO / Registry。
+- MinIO 实测：test 的旧 `dev-minio` 设施因缺少 secret 元数据不可用；dev 环境的 `shipdeck-minio` 设施在创建 `shipdeck-reports` bucket 后已跑通预签名上传、证据上报、报告 presign GET 和 SBOM 索引。
+- 本节只是解除外部选型阻塞，不代表 OPA/OIDC/runner/IaC apply/provenance 已实施；整体完成度仍需继续验证。
