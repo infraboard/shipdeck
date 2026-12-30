@@ -157,3 +157,11 @@
 - 核心 `ensureFindingSnapshot` 只查询对应 schema 最新成功 PluginEvidence（recorded_at 不早于原证据），从 metrics 取结构化 findings 并计算 fingerprint；**旧 core finding report fallback 已删除**。没有插件证据时 snapshot 报错并提示运行 Job。
 - 插件输出原始 finding 字段，fingerprint 仍在核心计算，避免每个插件各自维护哈希口径。
 - SAST/SCA/image 的 payload 解析器移回 `server/ai/assistant` 仅用于报告明细查看；`artifact` 不再解析报告正文、不再有 finding fallback。AI 明细路径不参与 baseline。
+
+## 实现进度 v5：IaC Normalizer Job
+
+- 新增 `plugins/artifact_evidence/iac_plan_normalizer`：读取 Trivy config JSON（必需）和可选 Terraform plan JSON，输出通用 PluginEvidence。
+- metrics：critical / high / medium / low / findings_count / plan_digest / plan_changes / target；schema `devsecops/iac_plan@v1`。
+- 核心无需新增 Go 类型：manifest 注册后用 `kind=plugin` + `plugin_schema` + `metric_thresholds` 设阈值。
+- 空 Results 的 Trivy 报告拒绝输出零 finding（避免误通过）；plan_digest 为 sha256。
+- 仍未实现：`plan 通过才允许 apply` 的流水线强制约束、真实 Trivy/plan 端到端；README 不把它说成完整 IA C 落地。

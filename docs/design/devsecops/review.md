@@ -732,3 +732,14 @@ Review 日期：2026-12-30
 - 结论：**通过（例外审批补齐）**。
 
 真实 MySQL 复验：重启 server 后 healthz 200；`/artifact/quality-waivers?...&active_only=true` 200（无历史数据，返回 0 条），证明 approval_status 字段迁移 + 新查询在 MySQL 可用。测试服务器已停止。
+
+---
+
+# IaC Normalizer Job 插件 Review
+
+- 新增独立 Job `iac_plan_normalizer`，只做 Trivy config + Terraform plan 归一化，输出 plugin schema `devsecops/iac_plan@v1`。
+- 空 Results / 非法 JSON 拒绝输出（不会把没有扫描当成 0 finding 通过）；plan digest 用 sha256 真实内容。
+- 门禁仍在核心：manifest metrics 白名单 + `kind=plugin`/`plugin_schema`/`metric_thresholds`；不新增 typed evidence 分支。
+- 测试：Trivy 严重级别聚合 / 空 Results 拒绝 / plan digest 与 resource_changes 计数；模块独立 go test。
+- 仍未实现 plan 通过才允许 apply 的 pipeline 约束；这是剩余 P2 缺口。
+- 结论：**通过（IaC 证据归一化插件接入）**；不宣称完整 IaC 必过约束。
