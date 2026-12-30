@@ -62,3 +62,34 @@
 - 已验证登录、plugin manifest 注册 / 查询、plugin evidence 的 metric 白名单 / 类型拒绝路径。
 - 仍未验证：MinIO 上传、浏览器 UI、真实 Job 容器端到端；MySQL 之外的其余真实环境缺口仍在，整体 review 仍不通过。
 - 2026-12-31 补 P1f：质量门禁例外改为 pending → 另一名空间管理员 approve，禁止自批；MySQL 重启迁移通过，waiver list active_only 接口 200。
+
+---
+
+# 整体完成度 Review 2（插件架构调整后，仍不通过）
+
+日期：2026-12-31
+
+## 本轮后新增的进展
+
+- 外部接入边界确立为 **ShipDeck core + Job 插件契约**；新增 `PluginEvidence`、`PluginManifest`、metrics 白名单 / 类型校验、通用 plugin metrics 门禁。
+- 已迁出 SBOM 组件解析与 SAST / SCA / image finding 报告解析：核心不再读这些报告，只接收插件归一化后的证据。
+- 新增 Job 插件：`sbom_components`、`finding_normalizer`、`iac_plan_normalizer`、`plugin_sample`。
+- P1f：质量门禁例外增加 pending → 另一名空间管理员 approve，禁止自批；UI 显示待审批。
+- 真实 MySQL：server AutoMigrate / 登录 / plugin manifest 注册查询 / plugin evidence 拒绝路径实测；
+  修复 SBOM `purl` 索引超 3072 bytes 和 `schema` 为 MySQL 保留字两个真实问题。
+- 补 Finding Snapshot 插件路径集成测试、waiver 审批测试、插件 manifest/指标类型测试。
+
+## 仍不能通过整体 review
+
+1. **OPA / Rego 正式策略引擎未接入**：仍是 expr 内部原型，未接既有门禁，无 Git 策略导入 / 回滚。
+2. **OIDC / 短时云凭证未实现**：无 IdP / STS 对接。
+3. **临时隔离 runner 与出站白名单未实现**。
+4. **IaC 仍不是强约束**：有 `iac_plan_normalizer` Job 和 core 阈值规则基础，但流水线「plan 通过才允许 apply」未实现。
+5. **provenance 密码学验签未实现**：仍是结构化 evidence + verified 字段，没有 cosign / in-toto 实际签名验签。
+6. **真实环境仍不全**：MySQL 已做局部冒烟；MinIO 上传、浏览器 UI、Job 容器端到端未验证。
+7. **UI 缺口**：SBOM 组件查询、策略包 / 决策查询、manifest 管理尚未提供完整页面。
+
+## 结论
+
+**整体 review 仍不通过。** 当前核心已完成插件化分层与 P1 收尾，不再是「外部集成塞进进程」的状态；
+但 P2/P3 的高安全能力仍需要策略引擎选型、OIDC / runner 基础设施、真实环境与后续插件实现。不能宣称全部完成。

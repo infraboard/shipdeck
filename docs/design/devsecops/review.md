@@ -743,3 +743,11 @@ Review 日期：2026-12-30
 - 测试：Trivy 严重级别聚合 / 空 Results 拒绝 / plan digest 与 resource_changes 计数；模块独立 go test。
 - 仍未实现 plan 通过才允许 apply 的 pipeline 约束；这是剩余 P2 缺口。
 - 结论：**通过（IaC 证据归一化插件接入）**；不宣称完整 IaC 必过约束。
+
+---
+
+# 整体完成度 Review 2（插件架构调整后）
+
+- 在 [`05-overall-review.md`](05-overall-review.md) 追加插件化后的完成度复核：确认 core / Job 插件边界、解析器迁出、P1f 审批、真实 MySQL 发现修复已落地。
+- 重新按四层验收标准检查：OPA/Rego、OIDC、runner、IaC apply 强制、provenance 验签、MinIO/浏览器/Job E2E 仍未完成；
+  整体 review 仍不通过，不能宣称全部完成。
