@@ -803,3 +803,13 @@ Review 日期：2026-12-30
 - `go test ./server/flow/artifact/...`、全量 Go、前端 type-check / build-only；
 - MySQL 真实 API：创建/插件证据/SBOM 查询/删除，GC dry-run。
 - 结论：**通过（真实插件证据路径 + 清理修复）**。
+
+---
+
+# Job 插件契约只读 UI Review
+
+- 新增 `/develop/artifacts/plugin-manifests` 页面，调用 `GET /artifact/plugin-manifests` 展示 plugin_name / schema / version / description / metrics / enabled。
+- 支持按 plugin_name、schema 过滤；应用制品列表页增加「插件契约」入口。
+- 只读：注册 / 启停继续走受平台系统配置权限保护的 API；未新增写 UI。
+- 验证：`npm --prefix web run type-check`、`build-only` 通过。
+- 结论：**通过（manifest UI gap 补齐只读部分）**。

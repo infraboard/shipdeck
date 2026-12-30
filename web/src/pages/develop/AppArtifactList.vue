@@ -19,6 +19,10 @@
           <template #icon><icon-search /></template>
           SBOM 组件
         </a-button>
+        <a-button @click="goPluginManifests">
+          <template #icon><icon-code /></template>
+          插件契约
+        </a-button>
         <a-button type="primary" @click="openCreate">
           <template #icon><icon-plus /></template>
           登记可用版本
@@ -696,6 +700,10 @@ function onYank(record) {
 
 function goSbomSearch() {
   router.push({ name: 'ArtifactSBOMSearch' })
+}
+
+function goPluginManifests() {
+  router.push({ name: 'ArtifactPluginManifest' })
 }
 
 function goAnalytics() {
