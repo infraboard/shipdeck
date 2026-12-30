@@ -79,7 +79,7 @@ ShipDeck 把安全能力放进构建、发布、权限和审计里，而不是�
 
 安全要求因团队而异，这些能力可以按「观察 → 告警 → 新增高危阻断 → 强约束」逐步打开；初次接入和存量应用默认不会被阻断。
 
-这些规则同样适用于页内助手和项目智能体：默认只读，授权可写，写操作有审计。完整的四层安全模型、现状盘点和补全路线见 [DevSecOps 设计](./docs/DEVSECOPS_DESIGN.md)。
+这些规则同样适用于页内助手和项目智能体：默认只读，授权可写，写操作有审计。完整的四层安全模型、现状盘点和补全路线见 [DevSecOps 设计](./docs/design/devsecops/01-overview-design.md)。
 
 ### DevSecOps 页面示例
 
@@ -136,7 +136,7 @@ make run-web      # 控制台，默认打开 http://localhost:5173
 - [产品说明](./docs/产品说明.md)：核心概念、典型场景、发布方式、AI 能力与安全设计
 - [截图索引](./docs/images/README.md)：全部当前版本界面截图
 - [架构说明](./docs/ARCHITECTURE.md)：系统如何组成、数据如何流动
-- [DevSecOps 设计](./docs/DEVSECOPS_DESIGN.md)：四层安全模型、现状盘点与补全路线
+- [DevSecOps 设计](./docs/design/devsecops/01-overview-design.md)：四层安全模型、现状盘点与补全路线
 - [AI 集成设计](./docs/AI_INTEGRATION_DESIGN.md)：页内助手、项目智能体、上下文和授权模型
 - [项目智能体接入指南](./server/ai/AI_READER_SETUP.md) · [MCP 接入说明](./server/ai/mcp/MCP.md)
 - [贡献指南](./CONTRIBUTING.md)

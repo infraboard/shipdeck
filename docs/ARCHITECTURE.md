@@ -108,7 +108,7 @@ Agent 出站注册 → Presence
 - 发布约束：生产直发限制、变更窗口/封网、破窗留痕与关键服务职责分离（SoD）
 - AI：默认只读；Secret / 自管 Key 等平台硬禁；AI 写操作进入统一审计
 
-更完整的安全设计与页面说明见 [产品说明](./产品说明.md)；四层 DevSecOps 模型见 [DevSecOps 设计](./DEVSECOPS_DESIGN.md)。
+更完整的安全设计与页面说明见 [产品说明](./产品说明.md)；四层 DevSecOps 模型见 [DevSecOps 设计](./design/devsecops/01-overview-design.md)。
 
 图源：[`archify/mcenter-authz.html`](./archify/mcenter-authz.html)
 
