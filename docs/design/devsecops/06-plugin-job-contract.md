@@ -110,3 +110,11 @@
 
 `EVIDENCE_PLUGIN` 是新增外部插件的默认接入方式；现有 `sast / sca / image_scan / sbom / provenance / iac_plan` 仍用原 typed 结构作兼容读取。
 不再为每个新工具添加新 kind；旧 typed 只做迁移，不扩张。
+
+## 实现进度 v1：Manifest / Schema 注册
+
+- 新增平台级 `PluginManifest` 表 `mflow_artifact_plugin_manifests`：`plugin_name + schema` 唯一；字段 `description / plugin_version / metrics / inputs / scopes / enabled / created_by / created_at / updated_at`。
+- API：`GET /artifact/plugin-manifests`（read）与 `POST /artifact/plugin-manifests`（平台系统配置权限 + audit；按 `plugin_name + schema` upsert，可启停）。
+- `plugin` evidence 上报校验：manifest 必须存在且 enabled；`plugin_metrics` 的每个键必须在 manifest 的 `metrics` 白名单中（manifest 未声明 metrics 时允许任意键）。
+- evidence 的 `plugin_version` 继续随记录上报用于溯源；manifest 的 `schema` 是稳定契约键，不随工具版本变。
+- 已接入 artifact Service 接口、AutoMigrate、API handler；测试 SQLite 校验 manifest 启停与未声明 metric 拒绝。

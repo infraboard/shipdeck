@@ -60,6 +60,8 @@ type Service interface {
 	RevokeFindingBaseline(ctx context.Context, in *RevokeFindingBaselineRequest) (*ArtifactFindingBaseline, error)
 	IndexArtifactSBOM(ctx context.Context, in *IndexArtifactSBOMRequest) (*SBOMIndexResult, error)
 	QuerySBOMComponents(ctx context.Context, in *QuerySBOMComponentsRequest) (*SBOMComponentHitSet, error)
+	RegisterPluginManifest(ctx context.Context, in *RegisterPluginManifestRequest) (*PluginManifest, error)
+	QueryPluginManifests(ctx context.Context, in *QueryPluginManifestsRequest) (*PluginManifestSet, error)
 	QueryArtifactAnalytics(ctx context.Context, in *QueryArtifactAnalyticsRequest) (*ArtifactAnalytics, error)
 
 	DescribeSpaceQualityPolicy(ctx context.Context, namespace string) (*SpaceQualityPolicy, error)

@@ -662,3 +662,49 @@ func (h *ArtifactRestfulApiHandler) IndexArtifactSBOM(r *restful.Request, w *res
 	}
 	response.Success(w, out)
 }
+
+func (h *ArtifactRestfulApiHandler) QueryPluginManifests(r *restful.Request, w *restful.Response) {
+	req := &artifact.QueryPluginManifestsRequest{
+		PluginName: r.QueryParameter("plugin_name"),
+		Schema:     r.QueryParameter("schema"),
+	}
+	if v := r.QueryParameter("enabled"); v != "" {
+		enabled, err := strconv.ParseBool(v)
+		if err != nil {
+			response.Failed(w, err)
+			return
+		}
+		req.Enabled = &enabled
+	}
+	if v := r.QueryParameter("limit"); v != "" {
+		limit, err := strconv.Atoi(v)
+		if err != nil {
+			response.Failed(w, err)
+			return
+		}
+		req.Limit = limit
+	}
+	out, err := h.svc.QueryPluginManifests(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
+}
+
+func (h *ArtifactRestfulApiHandler) RegisterPluginManifest(r *restful.Request, w *restful.Response) {
+	req := &artifact.RegisterPluginManifestRequest{}
+	if err := r.ReadEntity(req); err != nil {
+		response.Failed(w, err)
+		return
+	}
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		req.CreatedBy = tk.UserName
+	}
+	out, err := h.svc.RegisterPluginManifest(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
+}

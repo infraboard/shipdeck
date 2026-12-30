@@ -219,3 +219,13 @@ P1b 详细设计 + 本计划先 review；review 通过后才开始步骤 1。若
 3. `QualityRule` 增加 `plugin_name` 与 `metric_thresholds`；`evaluateRule` 对 EVIDENCE_PLUGIN 通用求值。
 4. 测试：阈值 pass/fail、plugin_name 隔离；全量回归。
 5. 下一步：manifest / schema 注册、UI 阈值编辑、首个旧 parser 迁出样板。
+
+---
+
+# P2e PluginManifest / Schema 注册（已完成）
+
+1. `PluginManifest`（plugin_name + schema 唯一）与 Register / Query 请求模型。
+2. `RegisterPluginManifest` / `QueryPluginManifests` 服务、AutoMigrate；`POST/GET /artifact/plugin-manifests`。
+3. ReportEvidence 的 `EVIDENCE_PLUGIN` 校验 manifest enabled 与 metric 白名单。
+4. 测试 SQLite manifest upsert / validate / disabled；全量回归。
+5. 下一步：UI 注册入口、manifest 的 schema 版本兼容策略、把第一个旧 parser 迁出为 Job 插件。

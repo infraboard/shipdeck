@@ -323,6 +323,31 @@ func (h *ArtifactRestfulApiHandler) Init() error {
 		Writes(artifact.SBOMIndexResult{}).
 		Returns(200, "OK", artifact.SBOMIndexResult{}))
 
+	ws.Route(ws.GET("/plugin-manifests").To(h.QueryPluginManifests).
+		Doc("Job 插件 manifest 列表").
+		Notes("列出已注册的外部 Job 插件输出契约；可按 plugin_name / schema / enabled 过滤。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.QueryParameter("plugin_name", "插件名").DataType("string")).
+		Param(restful.QueryParameter("schema", "输出 schema").DataType("string")).
+		Param(restful.QueryParameter("enabled", "只看启用 / 停用").DataType("boolean")).
+		Param(restful.QueryParameter("limit", "最多返回条数").DataType("integer")).
+		Writes(artifact.PluginManifestSet{}).
+		Returns(200, "OK", artifact.PluginManifestSet{}))
+
+	ws.Route(ws.POST("/plugin-manifests").To(h.RegisterPluginManifest).
+		Doc("注册 / 更新 Job 插件 manifest").
+		Notes("按 plugin_name + schema 幂等 upsert；manifest 声明允许的 metrics 键，plugin evidence 上报时校验。属平台级元数据。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMcenterSysconfigManage)).
+		Metadata(middleware.RequiredAudit(true)).
+		Reads(artifact.RegisterPluginManifestRequest{}).
+		Writes(artifact.PluginManifest{}).
+		Returns(200, "OK", artifact.PluginManifest{}))
+
 	ws.Route(ws.GET("").To(h.Query).
 		Doc("制品列表").
 		Notes("制品列表。支持分页与筛选（见 Query 参数）。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").

@@ -580,3 +580,29 @@ Review 日期：2026-12-30
 ## 结论
 
 **通过（PluginEvidence v0）。** 这是 Job 插件方向的第一个核心契约，不代表插件 manifest / 旧解析迁移完成。
+
+---
+
+# PluginManifest / Schema 注册 Review
+
+阶段：核心契约实施（2026-12-31）
+
+## 检查与加固
+
+- manifest 是平台级元数据，按 `plugin_name + schema` 唯一；upsert 可更新描述 / metrics / 启停，不新增第二份插件表。
+- `plugin` evidence 上报前强制 manifest 存在且 enabled；manifest 的 metrics 白名单不允许未声明键。未声明 metrics 的 manifest 暂时允许任意键（兼容 schema 较宽的插件）。
+- schema 作为契约键；`plugin_version` 仅溯源展示，不与 manifest 版本强绑，避免工具小版本导致假失败。
+- 使用 `mcenter.sysconfig:manage` 注册（平台级配置），写接口 audit；读接口 artifact read。
+- 仍未做：manifest UI、Golang / JSON schema 的严格结构校验（当前 metrics 白名单只做键校验）；旧 parser 迁出样板。这些是下一步，不宣称完成。
+
+## 验证
+
+- `go test ./server/flow/artifact/...`：通过（manifest 注册 / 白名单 / 禁用校验）
+- 全量 `go test ./...`：通过
+- `go vet ./server/flow/artifact/...`：通过
+- `npm --prefix web run type-check`、`build-only`：通过
+- 未执行：真实 Job 插件通过 manifest 注册 -> evidence 上报的端到端冒烟。
+
+## 结论
+
+**通过（PluginManifest v1）。** manifest/schema 注册可用，插件 evidence 受白名单约束；结构校验与 UI 留待后续。

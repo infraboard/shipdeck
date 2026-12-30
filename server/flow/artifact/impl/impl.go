@@ -41,6 +41,7 @@ func (i *ArtifactServiceImpl) Init() error {
 			&artifact.ProvenanceEvidence{},
 			&artifact.IacPlanEvidence{},
 			&artifact.PluginEvidence{},
+			&artifact.PluginManifest{},
 			&artifact.MiscEvidence{},
 			&artifact.EvidenceReport{},
 			&artifact.ArtifactQualityProfile{},

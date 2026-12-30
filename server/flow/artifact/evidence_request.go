@@ -172,6 +172,14 @@ func (r *ReportEvidenceRequest) Validate() error {
 	if r.Kind == EVIDENCE_MISC && r.MiscKind == "" {
 		return exception.NewBadRequest("misc_kind is required for kind=misc")
 	}
+	if r.Kind == EVIDENCE_PLUGIN {
+		if r.PluginName == "" {
+			return exception.NewBadRequest("plugin_name is required for kind=plugin")
+		}
+		if r.Schema == "" {
+			return exception.NewBadRequest("schema is required for kind=plugin")
+		}
+	}
 	if err := r.validateReports(); err != nil {
 		return err
 	}

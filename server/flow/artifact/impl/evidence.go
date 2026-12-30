@@ -23,6 +23,11 @@ func (i *ArtifactServiceImpl) ReportEvidence(ctx context.Context, in *artifact.R
 	if err := i.bindReportEvidenceScope(ctx, in); err != nil {
 		return nil, err
 	}
+	if in.Kind == artifact.EVIDENCE_PLUGIN {
+		if err := i.validatePluginEvidence(ctx, in); err != nil {
+			return nil, err
+		}
+	}
 	if in.Kind == artifact.EVIDENCE_PROVENANCE {
 		if in.SubjectDigest == "" {
 			in.SubjectDigest = in.Digest
