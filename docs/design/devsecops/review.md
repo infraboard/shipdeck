@@ -1,5 +1,7 @@
 # DevSecOps 概要设计 Review
 
+> 阶段门禁：每阶段产物完成后先 review、对发现项加固复验，结论通过后才进入下一阶段；不把已知问题留到后续阶段。
+
 阶段：概要设计
 设计依据：`docs/design/devsecops/01-overview-design.md`
 Review 日期：2026-12-30
@@ -134,7 +136,7 @@ Review 日期：2026-12-30
 
 - 领域：`server/flow/artifact/quality_waiver.go`、`quality_waiver_test.go`
 - 服务：`server/flow/artifact/impl/quality_waiver.go`，`quality_eval.go` 接入例外匹配，`impl.go` AutoMigrate
-- 接口：`server/flow/artifact/api/api.go`、`handlers.go` 新增 3 条路由；接口权限 / 审计 metadata
+- 接口：`server/flow/artifact/api/api.go`、`handlers.go` 新增 3 条路由；接口权限 / 审计 metadata；`server/flow/artifact/api/quality_waiver_test.go` 覆盖参数绑定与 token 透传
 - 页面：`web/src/api/flow.js`、`web/src/pages/develop/AppArtifactDetailPage.vue`
 - 文档：`01-overview-design.md`、`02-detailed-design.md`、`03-implementation-plan.md`、本 `review.md`
 
@@ -144,7 +146,7 @@ Review 日期：2026-12-30
 |------|----------|------|------|
 | 待决定事项中 P1 首个切片包含 Finding baseline | 先实施质量门禁例外 P1a；Finding baseline 留在 P1b | 设计变更 | 已在详细设计 review 记录并更新 overview §14 |
 | 例外 range 包含 artifact 级和服务×环境级 | 页面申请默认写 `artifact_id=当前制品`；服务×环境级通过 API 传空 `artifact_id` | 设计变更 | 03 已写明；不自动扩大成更宽范围 |
-| 测试要覆盖接口 | 当前新增纯领域测试，未新增 httptest handler 测试 | 实现问题 | 列为后续；本轮用 type-check、build 与现有全量测试验证 |
+| 测试要覆盖接口 | 初次 review 时只有纯领域测试，缺 handler 测试 | 实现问题 | 已补 `httptest` handler 测试：查询参数、创建 / 撤销、namespace / user 透传；已复验 |
 | 例外创建 / 撤销审计 | 路由带 `RequiredAudit(true)`；没有接入执行审批流 | 设计变更 | 与详细设计一致，本轮不做审批流，owner / 到期 / 审计已生效 |
 
 ## 验证
@@ -156,6 +158,16 @@ Review 日期：2026-12-30
 - `npm --prefix web run type-check`：通过
 - `npm --prefix web run build-only`：通过（构建只有依赖自身的 chunk 大小 / pure annotation 警告）
 - 未执行：连接真实数据库 / 服务器的浏览器冒烟测试；本轮没有新增真实环境 fixture。
+
+## 复审加固（2026-12-30）
+
+初次实施 review 登记了「缺 handler 测试」这一实现问题，没有当作后置项。已按 review → 加固 → 复验补做：
+
+- 新增 `server/flow/artifact/api/quality_waiver_test.go`，用 stub 覆盖 3 个 handler 的参数绑定、token 上下文（namespace / user）和成功响应；
+- 重新执行 `gofmt`、`go test ./server/flow/artifact/...`，接口测试通过；
+- 未发现新的未关闭问题。
+
+**复审结论：通过（P1a）。** 以后的每个阶段都按同样顺序执行：产物 → 阶段 review → 发现项加固 → 复验通过 → 等待确认进入下一阶段。
 
 ## 结论
 
