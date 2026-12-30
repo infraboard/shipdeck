@@ -118,6 +118,11 @@ func (i *ArtifactServiceImpl) loadEvidenceMetaByID(ctx context.Context, evidence
 			err := db.Where("id = ?", evidenceID).First(&row).Error
 			return row.EvidenceMeta, err
 		}},
+		{artifact.EVIDENCE_PROVENANCE, func() (artifact.EvidenceMeta, error) {
+			var row artifact.ProvenanceEvidence
+			err := db.Where("id = ?", evidenceID).First(&row).Error
+			return row.EvidenceMeta, err
+		}},
 		{artifact.EVIDENCE_SIGNATURE, func() (artifact.EvidenceMeta, error) {
 			var row artifact.SignatureEvidence
 			err := db.Where("id = ?", evidenceID).First(&row).Error

@@ -464,3 +464,27 @@
 - 解析：平台 sbom-data HTML、CycloneDX（supplier/hash）、SPDX；非 SBOM HTML 拒绝。
 - 查询：SQLite 中两个制品使用同组件，按 name+version 返回 2 条；按 artifact 过滤正确；namespace 隔离。
 - API handler：query 参数 / token namespace / 路径 id 透传。
+
+---
+
+# P3b：Provenance 证据类型
+
+状态：详细设计 + 实施（首批供应链结构）。目标：让 SLSA / in-toto 风格的构建来源有独立的证据入口，而不是混在普通 signature 里。
+
+## 设计
+
+- 新增 `EVIDENCE_KIND = "provenance"`、`ProvenanceEvidence` 表 `mflow_artifact_provenances`，挂现有 `EvidenceMeta` 信封。
+- 专有字段：
+  - `subject_digest`：被证明的制品 digest；空则回填 artifact digest，非空时必须等于 artifact digest；
+  - `predicate_type`、`builder_id`、`build_type`；
+  - `materials[]`：`uri / digest / name`，标识源码、基础镜像、依赖锁等输入；
+  - `verified`：是否已通过外部验签（沿用 signature 的 `verified` 语义）。
+- 证据上报沿用 `POST /artifact/evidence/provenance`（body 是现有信封 + 上述字段）；`ReportEvidence` 写入并生成 EvidenceSummary metrics；不新增独立表 / API 之外的概念。
+- 门禁：基础规则 `require` 控制是否存在；`require_gate_passed` 时检查 `verified == true`（沿用现有 QualityRule 字段），不修改默认四档阈值；团队显式加规则才生效。
+- 查询 / 门禁缺检使用现有证据目录与 EvidenceTable 映射；UI 可从 catalog 得到新 kind，列表无需新页面。
+- 边界：本轮只做结构化 provenance 证据、digest 绑定与 verified 可被门禁检查；**不在平台内实现密码学签名 / 验签 / 密钥管理**，也不自动设置默认阻断。后续可将外部 in-toto/cosign 的验证结果接入此接口。
+
+## 与现有 signature 的关系
+
+- `signature` 继续表示制品签名校验结果（scheme / identity / verified）。
+- `provenance` 表示构建来源证明的内容索引（subject / builder / materials / predicate）。两者可同时存在、各自被规则要求；不合并、不互相替代。

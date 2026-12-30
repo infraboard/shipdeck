@@ -8,15 +8,16 @@ type EVIDENCE_KIND string
 func (k EVIDENCE_KIND) String() string { return string(k) }
 
 const (
-	EVIDENCE_UNIT_TEST     EVIDENCE_KIND = "unit_test"
-	EVIDENCE_COVERAGE      EVIDENCE_KIND = "coverage"
-	EVIDENCE_CODE_QUALITY  EVIDENCE_KIND = "code_quality"
-	EVIDENCE_SAST          EVIDENCE_KIND = "sast"
-	EVIDENCE_SCA           EVIDENCE_KIND = "sca"
-	EVIDENCE_IMAGE_SCAN    EVIDENCE_KIND = "image_scan"
-	EVIDENCE_SBOM          EVIDENCE_KIND = "sbom"
-	EVIDENCE_SIGNATURE     EVIDENCE_KIND = "signature"
-	EVIDENCE_MISC          EVIDENCE_KIND = "misc"
+	EVIDENCE_UNIT_TEST    EVIDENCE_KIND = "unit_test"
+	EVIDENCE_COVERAGE     EVIDENCE_KIND = "coverage"
+	EVIDENCE_CODE_QUALITY EVIDENCE_KIND = "code_quality"
+	EVIDENCE_SAST         EVIDENCE_KIND = "sast"
+	EVIDENCE_SCA          EVIDENCE_KIND = "sca"
+	EVIDENCE_IMAGE_SCAN   EVIDENCE_KIND = "image_scan"
+	EVIDENCE_SBOM         EVIDENCE_KIND = "sbom"
+	EVIDENCE_SIGNATURE    EVIDENCE_KIND = "signature"
+	EVIDENCE_PROVENANCE   EVIDENCE_KIND = "provenance"
+	EVIDENCE_MISC         EVIDENCE_KIND = "misc"
 )
 
 // EVIDENCE_STATUS 工具执行/上报态（非门禁结论、非业务校验结论）。
@@ -42,7 +43,7 @@ func ValidEvidenceKind(k string) bool {
 	switch EVIDENCE_KIND(k) {
 	case EVIDENCE_UNIT_TEST, EVIDENCE_COVERAGE, EVIDENCE_CODE_QUALITY,
 		EVIDENCE_SAST, EVIDENCE_SCA, EVIDENCE_IMAGE_SCAN,
-		EVIDENCE_SBOM, EVIDENCE_SIGNATURE, EVIDENCE_MISC:
+		EVIDENCE_SBOM, EVIDENCE_SIGNATURE, EVIDENCE_PROVENANCE, EVIDENCE_MISC:
 		return true
 	default:
 		return false
@@ -69,6 +70,7 @@ func EvidenceKindOptions() []*catalog.Option {
 		catalog.Opt(string(EVIDENCE_IMAGE_SCAN), "镜像扫描"),
 		catalog.Opt(string(EVIDENCE_SBOM), "SBOM", catalog.Desc("供应链物料清单")),
 		catalog.Opt(string(EVIDENCE_SIGNATURE), "签名校验", catalog.Desc("如 cosign verified")),
+		catalog.Opt(string(EVIDENCE_PROVENANCE), "构建来源", catalog.Desc("SLSA / in-toto provenance；需显式启用门禁规则")),
 		catalog.Opt(string(EVIDENCE_MISC), "其它证据", catalog.Desc("长尾兜底；列级阈值请升级分型表")),
 	}
 }

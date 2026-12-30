@@ -74,6 +74,13 @@ type ReportEvidenceRequest struct {
 	Identity string `json:"identity" description:"签名身份"`
 	Verified *bool  `json:"verified" description:"是否验签通过"`
 
+	// provenance
+	SubjectDigest string               `json:"subject_digest" description:"被证明的制品 digest（空则取 digest）"`
+	PredicateType string               `json:"predicate_type" description:"SLSA provenance / in-toto predicate 类型"`
+	BuilderId     string               `json:"builder_id" description:"构建器身份"`
+	BuildType     string               `json:"build_type" description:"构建类型"`
+	Materials     []ProvenanceMaterial `json:"materials" description:"构建输入引用"`
+
 	// misc
 	MiscKind string         `json:"misc_kind" description:"杂项证据子类型"`
 	Title    string         `json:"title" description:"杂项标题"`
@@ -114,6 +121,10 @@ func (r *ReportEvidenceRequest) Normalize() {
 	r.Format = strings.ToLower(strings.TrimSpace(r.Format))
 	r.Scheme = strings.TrimSpace(r.Scheme)
 	r.Identity = strings.TrimSpace(r.Identity)
+	r.SubjectDigest = strings.TrimSpace(r.SubjectDigest)
+	r.PredicateType = strings.TrimSpace(r.PredicateType)
+	r.BuilderId = strings.TrimSpace(r.BuilderId)
+	r.BuildType = strings.TrimSpace(r.BuildType)
 	r.MiscKind = strings.TrimSpace(r.MiscKind)
 	r.Title = strings.TrimSpace(r.Title)
 	if r.IdempotencyKey == "" && r.PipelineTaskId != "" && r.Kind != "" {

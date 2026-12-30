@@ -164,3 +164,13 @@ P1b 详细设计 + 本计划先 review；review 通过后才开始步骤 1。若
 3. API：`GET /artifact/sbom-components`（read）、`POST /artifact/{id}/sbom-index`（manage）；添加 handler 测试。
 4. 测试：parser / SQLite query / handler；全量 Go 与前端回归。
 5. 已知边界写出：插件产品报告 500 条上限、尚未做运行实例关联 / UI 入口。
+
+---
+
+# P3b Provenance 证据实施计划
+
+1. 增加 `EVIDENCE_PROVENANCE` 到 evidence kind 枚举、catalog、EvidenceTable；增加 `ProvenanceEvidence` 模型和 `ProvenanceMaterial` 值对象。
+2. `ReportEvidenceRequest` 增加 subject_digest / predicate_type / builder_id / build_type / materials；`ReportEvidence` 校验 subject 与 artifact digest 一致并落表。
+3. 接入 EvidenceSummary / listAllEvidenceKinds / object storage 查找 / delete/gc / AutoMigrate / QualityRule.RequireGatePassed 的 verified 判断。
+4. 测试：kind / table 映射、verified false/true 的门禁结果；全量 Go 与前端回归。
+5. 不给默认四档加 provenance 规则、不实现内置签名或验签；将签署器 / 校验器列为后续外部接口。

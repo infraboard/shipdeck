@@ -23,6 +23,14 @@ func (i *ArtifactServiceImpl) ReportEvidence(ctx context.Context, in *artifact.R
 	if err := i.bindReportEvidenceScope(ctx, in); err != nil {
 		return nil, err
 	}
+	if in.Kind == artifact.EVIDENCE_PROVENANCE {
+		if in.SubjectDigest == "" {
+			in.SubjectDigest = in.Digest
+		}
+		if in.SubjectDigest != "" && in.Digest != "" && in.SubjectDigest != in.Digest {
+			return nil, exception.NewBadRequest("provenance subject_digest does not match artifact digest")
+		}
+	}
 
 	db := datasource.DBFromCtx(ctx)
 	switch in.Kind {
@@ -108,6 +116,19 @@ func (i *ArtifactServiceImpl) ReportEvidence(ctx context.Context, in *artifact.R
 			return nil, err
 		}
 		return finishEvidence(db, summarizeSignature(row), in.Reports)
+	case artifact.EVIDENCE_PROVENANCE:
+		row := &artifact.ProvenanceEvidence{}
+		in.ApplyMeta(&row.EvidenceMeta)
+		row.SubjectDigest, row.PredicateType = in.SubjectDigest, in.PredicateType
+		row.BuilderId, row.BuildType = in.BuilderId, in.BuildType
+		row.Materials = in.Materials
+		if in.Verified != nil {
+			row.Verified = *in.Verified
+		}
+		if err := upsertEvidence(db, row, row.Id, in.IdempotencyKey, in.Reports); err != nil {
+			return nil, err
+		}
+		return finishEvidence(db, summarizeProvenance(row), in.Reports)
 	case artifact.EVIDENCE_MISC:
 		row := &artifact.MiscEvidence{}
 		in.ApplyMeta(&row.EvidenceMeta)
@@ -322,6 +343,7 @@ func listAllEvidenceKinds(db *gorm.DB, art *artifact.AppArtifact, limit int, suc
 	out = append(out, listImageScan(db, art, limit, succeededOnly)...)
 	out = append(out, listSbom(db, art, limit, succeededOnly)...)
 	out = append(out, listSignature(db, art, limit, succeededOnly)...)
+	out = append(out, listProvenance(db, art, limit, succeededOnly)...)
 	out = append(out, listMisc(db, art, limit, succeededOnly)...)
 	return out
 }
@@ -471,6 +493,16 @@ func listSignature(db *gorm.DB, art *artifact.AppArtifact, limit int, succeededO
 	return out
 }
 
+func listProvenance(db *gorm.DB, art *artifact.AppArtifact, limit int, succeededOnly bool) []*artifact.EvidenceSummary {
+	var rows []artifact.ProvenanceEvidence
+	scopeEvidence(db.Model(&artifact.ProvenanceEvidence{}), art, succeededOnly).Limit(limit).Find(&rows)
+	out := make([]*artifact.EvidenceSummary, 0, len(rows))
+	for i := range rows {
+		out = append(out, summarizeProvenance(&rows[i]))
+	}
+	return out
+}
+
 func listMisc(db *gorm.DB, art *artifact.AppArtifact, limit int, succeededOnly bool) []*artifact.EvidenceSummary {
 	var rows []artifact.MiscEvidence
 	scopeEvidence(db.Model(&artifact.MiscEvidence{}), art, succeededOnly).Limit(limit).Find(&rows)
@@ -553,6 +585,14 @@ func summarizeSignature(e *artifact.SignatureEvidence) *artifact.EvidenceSummary
 	})
 }
 
+func summarizeProvenance(e *artifact.ProvenanceEvidence) *artifact.EvidenceSummary {
+	return baseSummary(artifact.EVIDENCE_PROVENANCE, e.EvidenceMeta, map[string]any{
+		"subject_digest": e.SubjectDigest, "predicate_type": e.PredicateType,
+		"builder_id": e.BuilderId, "build_type": e.BuildType,
+		"materials": e.Materials, "verified": e.Verified,
+	})
+}
+
 func summarizeMisc(e *artifact.MiscEvidence) *artifact.EvidenceSummary {
 	return baseSummary(artifact.EVIDENCE_MISC, e.EvidenceMeta, map[string]any{
 		"misc_kind": e.MiscKind, "title": e.Title, "payload": e.Payload,
@@ -603,6 +643,7 @@ func (i *ArtifactServiceImpl) deleteEvidenceWhere(db *gorm.DB, query string, arg
 		&artifact.ImageScanEvidence{},
 		&artifact.SbomEvidence{},
 		&artifact.SignatureEvidence{},
+		&artifact.ProvenanceEvidence{},
 		&artifact.MiscEvidence{},
 	}
 	for _, m := range models {
@@ -642,6 +683,7 @@ func (i *ArtifactServiceImpl) gcOrphanEvidence(ctx context.Context, dryRun bool)
 		&artifact.ImageScanEvidence{},
 		&artifact.SbomEvidence{},
 		&artifact.SignatureEvidence{},
+		&artifact.ProvenanceEvidence{},
 		&artifact.MiscEvidence{},
 	}
 

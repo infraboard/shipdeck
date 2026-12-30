@@ -1,0 +1,30 @@
+package artifact
+
+import "github.com/infraboard/mcube/v2/tools/pretty"
+
+// ProvenanceMaterial 是 provenance 中引用的构建输入（源码 / 基础镜像 / 依赖等）。
+type ProvenanceMaterial struct {
+	URI    string `json:"uri"`
+	Digest string `json:"digest,omitempty"`
+	Name   string `json:"name,omitempty"`
+}
+
+// ProvenanceEvidence 记录构建来源证明（SLSA / in-toto statement 的平台索引）。
+//
+// 本轮只提供结构化证据与 verified 指标，不替代密码学验签；真正的验签仍由
+// 外部签名工具 / cosign 与 signature 证据承担。
+type ProvenanceEvidence struct {
+	EvidenceMeta
+	SubjectDigest string               `json:"subject_digest,omitempty" gorm:"column:subject_digest;type:varchar(256);index" description:"被证明的制品 digest"`
+	PredicateType string               `json:"predicate_type,omitempty" gorm:"column:predicate_type;type:varchar(255)" description:"SLSA provenance / in-toto predicate 类型"`
+	BuilderId     string               `json:"builder_id,omitempty" gorm:"column:builder_id;type:varchar(512)" description:"构建器身份"`
+	BuildType     string               `json:"build_type,omitempty" gorm:"column:build_type;type:varchar(255)" description:"构建类型"`
+	Materials     []ProvenanceMaterial `json:"materials,omitempty" gorm:"column:materials;serializer:json;type:json" description:"构建输入引用"`
+	Verified      bool                 `json:"verified" gorm:"column:verified" description:"来源证明是否已通过验签（由上报方 / 验证器给出）"`
+}
+
+func (e *ProvenanceEvidence) TableName() string { return "mflow_artifact_provenances" }
+func (e *ProvenanceEvidence) String() string    { return pretty.ToJSON(e) }
+func (e *ProvenanceEvidence) Kind() EVIDENCE_KIND {
+	return EVIDENCE_PROVENANCE
+}

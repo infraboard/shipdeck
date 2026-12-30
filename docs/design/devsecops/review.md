@@ -421,3 +421,29 @@ Review 日期：2026-12-30
 ## 结论
 
 **通过（P3a）。** SBOM 组件索引 API 与自动 / 手动索引链路完成；未做 UI 查询页与运行实例关联，已列明。
+
+---
+
+# P3b Provenance 证据 Review
+
+阶段：详细设计 + 实施（P3b）
+
+## 检查与加固
+
+- 复用现有 evidence 信封与 `RequireGatePassed` 语义，不另造 signature 或 gate 逻辑；`signature` 仍表示签名校验，`provenance` 只代表构建来源。
+- subject 与 artifact digest 做一致性校验：空则回填，不一致拒绝，避免证明挂在错误 digest 上。
+- 不给默认四档加 provenance 规则，团队需要显式添加，保持渐进式。
+- 模型 / 查询 / 缺检筛选 / 对象存储查找 / 删除清理 / GC / AutoMigrate / catalog 全部接线，避免只加半条链路。
+- 安全边界明确：本轮是结构化 provenance 索引 + `verified` 指标，**不宣称已完成密码学验签 / SLSA L2 的信任根**；仍需外部签名器与验证器。
+
+## 验证
+
+- `go test ./server/flow/artifact/...`：通过（含 provenance kind、table、verified 门禁测试）
+- 全量 `go test ./...`：通过
+- `go vet ./server/flow/artifact/...`：通过
+- `npm --prefix web run type-check`、`build-only`：通过
+- 未执行：外部 in-toto / SLSA 报告的真实签署与验签冒烟；未新增自动生成器。
+
+## 结论
+
+**通过（P3b）。** 结构化 provenance 证据与 verified 门禁已接线；不把它宣称为完整的密码学 provenance 验签。

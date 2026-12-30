@@ -204,6 +204,12 @@ func evaluateRule(rule QualityRule, ev *EvidenceSummary) QualityEvalReason {
 				failReason(&r, "镜像签名校验未通过", "未通过", "校验通过")
 			}
 		}
+	case EVIDENCE_PROVENANCE:
+		if rule.RequireGatePassed {
+			if !metricBool(m, "verified") {
+				failReason(&r, "构建来源证明未通过验签", "未通过", "校验通过")
+			}
+		}
 	case EVIDENCE_MISC:
 		// 仅存在性（Require 已在上方处理）
 	}
