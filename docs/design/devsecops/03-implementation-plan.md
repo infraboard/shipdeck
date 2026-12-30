@@ -154,3 +154,13 @@ P1b 详细设计 + 本计划先 review；review 通过后才开始步骤 1。若
 2. `TracksForPhase`：pre 阶段在 high/critical 且已配置 security location 时生成 pre 的 required security 轨；热修不生成。
 3. 更新并新增 `tracks_test.go` / `phases_test.go` 的 default 行为断言。
 4. 全量测试、type-check、build；review 记录明确它只影响新建发版单的默认轨，不改已存在发版单。
+
+---
+
+# P3a SBOM 组件索引实施计划
+
+1. `sbom_component.go`：归一化 SBOMComponent、解析 sbom-data / CycloneDX / SPDX、索引表与查询请求 / 结果。
+2. `impl/sbom_component.go`：最新 sbom evidence 读报告 → 事务重建 rows；查询筛选与制品上下文；`ReportEvidence` case SBOM 成功后自动索引（失败只日志）。
+3. API：`GET /artifact/sbom-components`（read）、`POST /artifact/{id}/sbom-index`（manage）；添加 handler 测试。
+4. 测试：parser / SQLite query / handler；全量 Go 与前端回归。
+5. 已知边界写出：插件产品报告 500 条上限、尚未做运行实例关联 / UI 入口。

@@ -436,3 +436,31 @@
 - `server/mdeploy/apprelease/phases.go`：`TracksForPhase` 的 `pre` 分支按上述规则生成 `security` 轨。
 - 新增 tests：high located → required；pre located + high/critical → required security；pre 无 location / medium → 没有 security；热修不生成。
 - 不做：不改验证轨执行器，不改 DAST 扫描器 / 报告格式；不把未配置位置的服务变成必选。
+
+---
+
+# P3a：SBOM 组件索引
+
+状态：详细设计 + 实施。目标：把 SBOM 从报告附件变成可检索的「制品 × 组件」索引。
+
+## 设计
+
+- `SBOMComponent` 归一化字段：`name / version / type / purl / supplier / hashes`。
+- 输入顺序：平台 `sbom-data` 锚点 JSON；否则按 CycloneDX / SPDX JSON 解析（raw JSON 可由 report_file 提供）。不执行脚本，限制 12 MiB。
+- 新表 `mflow_artifact_sbom_components`：一行一个「制品 × 组件」；字段 `namespace / service_id / environment_id / artifact_id / digest / evidence_id / component_name / version / type / purl / supplier / hashes / indexed_at`。
+- 索引只在制品的最新成功 `sbom` 证据上重建：删除旧组件行 → 写新行，**在一个事务里**；解析失败保留旧索引，返回 error。
+- `ReportEvidence` 成功写 SBOM 证据后自动尝试索引；失败只记日志，不影响证据写入。旧证据可通过 `POST /artifact/{id}/sbom-index` 手动重建。
+- `GET /artifact/sbom-components` 支持 `name / version / purl / service_id / environment_id / artifact_id / limit` 精确筛选；namespace 由上下文决定；返回所在制品（name / repository / tag / digest）上下文。
+- 权限：查询 `flow.artifact:read`；重建索引 `flow.artifact:manage`。查询 API 是只读，不返回报告正文。本轮不做「当前运行实例」关联（需要部署侧查询，后续单独设计）。
+- 组件索引不改变门禁、Finding、baseline；它只解决「某个组件/版本被哪些制品、哪个环境用过」的检索。
+
+## 已知边界
+
+- 插件生成的 SBOM 产品报告 `components` 最多 500 条（插件既有上限）；首版索引最多覆盖这些组件。拥有完整 CycloneDX/SPDX 原报告的团队可以通过 `report_file` 提供完整 JSON。
+- 未新增 UI 查询页；本轮提供 API / 查询索引，后续在制品质量页或依赖响应页接入口。
+
+## 测试
+
+- 解析：平台 sbom-data HTML、CycloneDX（supplier/hash）、SPDX；非 SBOM HTML 拒绝。
+- 查询：SQLite 中两个制品使用同组件，按 name+version 返回 2 条；按 artifact 过滤正确；namespace 隔离。
+- API handler：query 参数 / token namespace / 路径 id 透传。

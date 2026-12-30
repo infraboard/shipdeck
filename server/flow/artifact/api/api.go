@@ -296,6 +296,33 @@ func (h *ArtifactRestfulApiHandler) Init() error {
 		Writes(artifact.ArtifactFindingBaseline{}).
 		Returns(200, "OK", artifact.ArtifactFindingBaseline{}))
 
+	ws.Route(ws.GET("/sbom-components").To(h.QuerySBOMComponents).
+		Doc("按 SBOM 组件反查制品").
+		Notes("按组件名 / 版本 / PURL / 服务 / 环境 / 制品筛选 SBOM 组件索引，返回所在制品的上下文。namespace 来自当前会话；结果按组件名、版本、制品排序，limit 最大 500。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.QueryParameter("name", "组件名称（精确）").DataType("string")).
+		Param(restful.QueryParameter("version", "组件版本（精确）").DataType("string")).
+		Param(restful.QueryParameter("purl", "Package URL（精确）").DataType("string")).
+		Param(restful.QueryParameter("service_id", "服务 Id").DataType("string")).
+		Param(restful.QueryParameter("environment_id", "环境 Id").DataType("string")).
+		Param(restful.QueryParameter("artifact_id", "制品 Id").DataType("string")).
+		Param(restful.QueryParameter("limit", "最多返回条数，默认 100，最大 500").DataType("integer")).
+		Writes(artifact.SBOMComponentHitSet{}).
+		Returns(200, "OK", artifact.SBOMComponentHitSet{}))
+
+	ws.Route(ws.POST("/{id}/sbom-index").To(h.IndexArtifactSBOM).
+		Doc("重建制品 SBOM 组件索引").
+		Notes("读取制品最新成功 sbom 证据的报告（sbom-data / CycloneDX / SPDX），重建该制品的组件索引。报告不可解析时保留旧索引。需制品管理权限。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactManage)).
+		Param(restful.PathParameter("id", "制品 Id")).
+		Writes(artifact.SBOMIndexResult{}).
+		Returns(200, "OK", artifact.SBOMIndexResult{}))
+
 	ws.Route(ws.GET("").To(h.Query).
 		Doc("制品列表").
 		Notes("制品列表。支持分页与筛选（见 Query 参数）。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").

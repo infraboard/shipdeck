@@ -394,3 +394,30 @@ Review 日期：2026-12-30
 ## 结论
 
 **通过（P2a）。** DAST 的默认 pre 轨和 high 必选规则已落地；这是可配置位置前提下的默认策略，不改变无 DAST 配置的服务。
+
+---
+
+# P3a SBOM 组件索引 Review
+
+阶段：详细设计 + 实施（P3a）
+
+## 检查与加固
+
+- 对象边界：`SBOMComponent` 是值对象，`ArtifactSBOMComponent` 是检索索引，不伪装成 gate / finding；不改变 P1 的质量门禁。
+- 数据替换在事务内完成；解析失败不先删旧索引，避免坏报告把正常索引清空。
+- `ReportEvidence` 自动索引失败只写日志，不让证据上报失败；旧证据有 `POST /{id}/sbom-index` 重建入口。
+- 查询必须带 namespace；名称/版本/PURL 为精确匹配并设 limit 上限，不返回报告正文。
+- 解析覆盖 sbom-data HTML、CycloneDX、SPDX；限制读取 12 MiB、不执行脚本。
+- 明确边界：插件产品报告最多 500 组件；当前只反查制品所属环境，未关联运行实例 / 部署侧。
+
+## 验证
+
+- `go test ./server/flow/artifact/...`：通过
+- 全量 `go test ./...`：通过
+- `go vet ./server/flow/artifact/...`：通过
+- `npm --prefix web run type-check`、`build-only`：通过（无 UI 变更）
+- 未执行：真实 MinIO / MySQL 的 SBOM 索引重建与大数据量查询。
+
+## 结论
+
+**通过（P3a）。** SBOM 组件索引 API 与自动 / 手动索引链路完成；未做 UI 查询页与运行实例关联，已列明。

@@ -58,6 +58,8 @@ type Service interface {
 	CreateFindingBaseline(ctx context.Context, in *CreateFindingBaselineRequest) (*ArtifactFindingBaseline, error)
 	ListFindingBaselines(ctx context.Context, in *QueryFindingBaselinesRequest) (*ArtifactFindingBaselineSet, error)
 	RevokeFindingBaseline(ctx context.Context, in *RevokeFindingBaselineRequest) (*ArtifactFindingBaseline, error)
+	IndexArtifactSBOM(ctx context.Context, in *IndexArtifactSBOMRequest) (*SBOMIndexResult, error)
+	QuerySBOMComponents(ctx context.Context, in *QuerySBOMComponentsRequest) (*SBOMComponentHitSet, error)
 	QueryArtifactAnalytics(ctx context.Context, in *QueryArtifactAnalyticsRequest) (*ArtifactAnalytics, error)
 
 	DescribeSpaceQualityPolicy(ctx context.Context, namespace string) (*SpaceQualityPolicy, error)
