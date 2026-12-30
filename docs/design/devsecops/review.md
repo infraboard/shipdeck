@@ -709,3 +709,12 @@ Review 日期：2026-12-30
 
 - MinIO / 对象存储上传链路、浏览器界面、Job 容器端到端；这次只验证了 MySQL 启动、manifest API 与校验拒绝路径。
 - 本轮真实 MySQL 冒烟发现的 SQL 方言问题此前 SQLite 单测未覆盖，已记入后续 fixtures / CI 注意事项。
+
+---
+
+# Finding Snapshot 插件路径集成测试 Review
+
+- 为 `ensureFindingSnapshot` 增加 SQLite 集成测试：真实建 `SastEvidence` + `PluginEvidence`，验证读取 metrics.findings、计算 fingerprint、保存 snapshot、清除源码片段。
+- 增加 stale 保护测试：插件 evidence 的 recorded_at 若早于原证据，snapshot 标为 error，不套旧插件结果。
+- 这两项补上此前只有纯函数测试、没有 snapshots 保存链路验证的缺口；全量 Go / 前端回归通过。
+- 结论：**通过（测试加固）**。
