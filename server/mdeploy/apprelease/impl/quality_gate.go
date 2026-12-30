@@ -86,6 +86,33 @@ func (i *ApplicationReleaseServiceImpl) monitorStagePolicy(
 	b apprelease.ServiceBinding,
 	eval *artifact.ArtifactQualityEval,
 ) *policy.PolicyDecision {
+	input := map[string]any{
+		"release_id":      rel.Id,
+		"stage_key":       stage.StageKey,
+		"environment_id":  stage.EnvironmentId,
+		"service_id":      b.ServiceId,
+		"artifact_id":     b.ArtifactId,
+		"quality_result":  string(eval.Result),
+		"quality_blocked": eval.Blocked,
+	}
+	if eval.Criticality != "" {
+		input["criticality"] = string(eval.Criticality)
+	}
+	// OPA 是首选评估器；配置 SHIPDECK_OPA_URL 后优先调用外部 OPA 服务。未配置时保留下面的 expr monitor。
+	if opa := policy.NewOPAClientFromEnv(); opa != nil {
+		dec, err := opa.Evaluate(ctx, "apprelease.stage.gate", input)
+		if err != nil {
+			return &policy.PolicyDecision{
+				Namespace: rel.Namespace, Action: "apprelease.stage.gate", Engine: "opa",
+				Result: policy.POLICY_EFFECT_WARN, Message: "opa monitor error: " + err.Error(),
+			}
+		}
+		dec.Namespace = rel.Namespace
+		if err := policy.RecordPolicyDecision(ctx, dec); err != nil && i.log != nil {
+			i.log.Warn().Err(err).Str("release_id", rel.Id).Msg("record opa policy decision failed")
+		}
+		return dec
+	}
 	svc := policy.GetService()
 	if svc == nil {
 		return nil
@@ -103,18 +130,6 @@ func (i *ApplicationReleaseServiceImpl) monitorStagePolicy(
 	}
 	if !active {
 		return nil
-	}
-	input := map[string]any{
-		"release_id":      rel.Id,
-		"stage_key":       stage.StageKey,
-		"environment_id":  stage.EnvironmentId,
-		"service_id":      b.ServiceId,
-		"artifact_id":     b.ArtifactId,
-		"quality_result":  string(eval.Result),
-		"quality_blocked": eval.Blocked,
-	}
-	if eval.Criticality != "" {
-		input["criticality"] = string(eval.Criticality)
 	}
 	dec, err := svc.EvaluatePolicy(ctx, &policy.EvaluatePolicyRequest{
 		Namespace: rel.Namespace, Action: "apprelease.stage.gate", Input: input,

@@ -871,3 +871,18 @@ OPA/Rego、本地 Dex + Vault JWT、Kubernetes Job runner、test/dev 环境 IaC 
 - 未执行：真实 OPA 评估与阶段开单端到端（本地 OPA 不可得）。
 
 结论：**通过（monitor 接线，不冒充 OPA 完成）**。
+
+---
+
+# OPA/Rego 本地 Monitor 接入 Review（2026-12-31）
+
+- 用户确认本地已能拉取 `openpolicyagent/opa:latest`（实测 OPA 1.23.3）；此前 pull 超时是本地临时问题，不代表本地不可用。
+- 新增 `server/flow/policy/opa_client.go`：通过 `SHIPDECK_OPA_URL` 调用
+  `POST /v1/data/shipdeck/gate/decision`，不把 OPA SDK 嵌入主进程。
+- 阶段门禁 `monitorStagePolicy`：配置 OPA 后优先调用 OPA，结果作为 `gate_snapshot.items[].policy_monitor` 记录；
+  monitor-only，不改变 Passed / Blocked；OPA 出错记录 WARN，不阻断。未配置 OPA 时保留 expr fallback。
+- OPA 决策也写入统一 `PolicyDecision` 决策账本（Engine=opa，Action=apprelease.stage.gate，含 input_digest/rule/result/message）；
+  `PolicyDecision` 增加非持久化 `engine` 字段，expr 决策标 expr。
+- 新增 `deploy/devsecops/opa/gate.rego` 与 Rego 测试；新增 `server/scripts/devsecops-opa-up.sh` 启动本地 OPA 容器。
+- 实测：`opa test` 3/3 PASS；本地 OPA 服务对 blocked 输入返回 `deny / gate.quality_blocked`，pass 输入返回 allow。
+- 仍未到 enforce：仅 monitor；未接 OIDC/Dex、runner 等。不冒充完成。

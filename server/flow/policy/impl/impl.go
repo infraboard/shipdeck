@@ -155,6 +155,7 @@ func (i *PolicyServiceImpl) EvaluatePolicy(ctx context.Context, in *policy.Evalu
 		BundleVersion: bundle.Version,
 		BundleDigest:  bundle.Digest,
 		Action:        in.Action,
+		Engine:        "expr",
 		InputDigest:   digest,
 		Result:        result,
 		RuleId:        ruleID,

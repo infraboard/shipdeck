@@ -65,6 +65,7 @@ type PolicyDecision struct {
 	BundleDigest  string        `json:"bundle_digest,omitempty" gorm:"column:bundle_digest;type:varchar(64)"`
 	Action        string        `json:"action" gorm:"column:action;type:varchar(128);index"`
 	InputDigest   string        `json:"input_digest" gorm:"column:input_digest;type:varchar(64)"`
+	Engine        string        `json:"engine,omitempty" gorm:"-" description:"expr|opa；历史数据为空按 expr"`
 	Result        POLICY_EFFECT `json:"result" gorm:"column:result;type:varchar(32)"`
 	RuleId        string        `json:"rule_id,omitempty" gorm:"column:rule_id;type:varchar(128)"`
 	Message       string        `json:"message,omitempty" gorm:"column:message;type:varchar(1000)"`
