@@ -1051,3 +1051,12 @@ OPA/Rego、本地 Dex + Vault JWT、Kubernetes Job runner、test/dev 环境 IaC 
 
 - 补齐 OIDC exchange + 持久化 workload binding 后再次复核；仍未全部完成，阻断项已聚焦到 OPA enforce 默认、pipeline apply 强制接线、runner Job 平台创建、cosign keyless、E2E。
 - 详见 05-overall-review。
+
+---
+
+# 本地默认栈 Runbook Review
+
+- 新增 `07-local-devstack.md`，把已确认的本地默认方案和实际跑通的命令/事实集中记录：
+  OPA monitor、K8s OIDC → Vault JWT → runtime token、持久 workload binding、MinIO、IaC guard、Vault Transit provenance、runner 模板。
+- 写明默认 object storage 是 dev 的 shipdeck-minio，test 旧 dev-minio 因 secret 元数据缺失不可用；写清 smoke 对象残留和未完成的强制接线。
+- 这是本地 runbook 与事实清单，不是完成声明；整体 review 仍不通过。
