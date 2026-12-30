@@ -385,6 +385,8 @@ const FLOW_API = {
     client.get('/api/devops-server/v1/artifact/quality-waivers', { params }),
   ArtifactQualityWaiverCreate: (data) =>
     client.post('/api/devops-server/v1/artifact/quality-waivers', data),
+  ArtifactQualityWaiverApprove: (id) =>
+    client.post(`/api/devops-server/v1/artifact/quality-waivers/${id}/approve`),
   ArtifactQualityWaiverRevoke: (id) =>
     client.post(`/api/devops-server/v1/artifact/quality-waivers/${id}/revoke`),
   ArtifactFindingBaselines: (params) =>

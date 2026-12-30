@@ -19,13 +19,15 @@ import (
 type waiverHTTPStub struct {
 	artifact.Service
 
-	createIn *artifact.CreateArtifactQualityWaiverRequest
-	listIn   *artifact.QueryArtifactQualityWaiversRequest
-	revokeIn *artifact.RevokeArtifactQualityWaiverRequest
+	createIn  *artifact.CreateArtifactQualityWaiverRequest
+	listIn    *artifact.QueryArtifactQualityWaiversRequest
+	revokeIn  *artifact.RevokeArtifactQualityWaiverRequest
+	approveIn *artifact.ApproveArtifactQualityWaiverRequest
 
-	created *artifact.ArtifactQualityWaiver
-	listed  *artifact.ArtifactQualityWaiverSet
-	revoked *artifact.ArtifactQualityWaiver
+	created  *artifact.ArtifactQualityWaiver
+	listed   *artifact.ArtifactQualityWaiverSet
+	revoked  *artifact.ArtifactQualityWaiver
+	approved *artifact.ArtifactQualityWaiver
 }
 
 func (s *waiverHTTPStub) CreateQualityWaiver(_ context.Context, in *artifact.CreateArtifactQualityWaiverRequest) (*artifact.ArtifactQualityWaiver, error) {
@@ -52,6 +54,14 @@ func (s *waiverHTTPStub) RevokeQualityWaiver(_ context.Context, in *artifact.Rev
 	return &artifact.ArtifactQualityWaiver{Id: in.Id, Namespace: in.Namespace, RevokedBy: in.RevokedBy}, nil
 }
 
+func (s *waiverHTTPStub) ApproveQualityWaiver(_ context.Context, in *artifact.ApproveArtifactQualityWaiverRequest) (*artifact.ArtifactQualityWaiver, error) {
+	s.approveIn = in
+	if s.approved != nil {
+		return s.approved, nil
+	}
+	return &artifact.ArtifactQualityWaiver{Id: in.Id, Namespace: in.Namespace, ApprovedBy: in.ApprovedBy}, nil
+}
+
 func serveWaiverHandlers(h *ArtifactRestfulApiHandler) http.Handler {
 	ws := new(restful.WebService)
 	ws.Path("/artifact")
@@ -59,6 +69,7 @@ func serveWaiverHandlers(h *ArtifactRestfulApiHandler) http.Handler {
 	ws.Route(ws.GET("/quality-waivers").To(h.ListQualityWaivers))
 	ws.Route(ws.POST("/quality-waivers").To(h.CreateQualityWaiver))
 	ws.Route(ws.POST("/quality-waivers/{id}/revoke").To(h.RevokeQualityWaiver))
+	ws.Route(ws.POST("/quality-waivers/{id}/approve").To(h.ApproveQualityWaiver))
 	c := restful.NewContainer()
 	c.Add(ws)
 	return c
@@ -133,5 +144,22 @@ func TestRevokeQualityWaiverHTTP(t *testing.T) {
 	}
 	if stub.revokeIn.Id != "w-1" || stub.revokeIn.Namespace != "team-a" || stub.revokeIn.RevokedBy != "alice" {
 		t.Fatalf("unexpected revoke request: %+v", stub.revokeIn)
+	}
+}
+
+func TestApproveQualityWaiverHTTP(t *testing.T) {
+	stub := &waiverHTTPStub{}
+	h := &ArtifactRestfulApiHandler{svc: stub}
+	rec := httptest.NewRecorder()
+	req := waiverRequestWithToken(http.MethodPost, "/artifact/quality-waivers/w-1/approve", "")
+	serveWaiverHandlers(h).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("http=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if stub.approveIn == nil {
+		t.Fatal("ApproveQualityWaiver was not called")
+	}
+	if stub.approveIn.Id != "w-1" || stub.approveIn.Namespace != "team-a" || stub.approveIn.ApprovedBy != "alice" {
+		t.Fatalf("unexpected approve request: %+v", stub.approveIn)
 	}
 }

@@ -226,7 +226,7 @@ func (h *ArtifactRestfulApiHandler) Init() error {
 
 	ws.Route(ws.GET("/quality-waivers").To(h.ListQualityWaivers).
 		Doc("当前空间的质量门禁例外").
-		Notes("查询质量门禁例外。默认返回历史；active_only=1 时只返回未撤销且未过期的例外。namespace 由当前会话决定。").
+		Notes("查询质量门禁例外。默认返回历史；active_only=1 时只返回已批准、未撤销且未过期的例外。namespace 由当前会话决定。").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactRead)).
@@ -240,12 +240,23 @@ func (h *ArtifactRestfulApiHandler) Init() error {
 
 	ws.Route(ws.POST("/quality-waivers").To(h.CreateQualityWaiver).
 		Doc("创建质量门禁例外").
-		Notes("对指定服务×环境×证据类型的质量门禁失败项创建有时限的例外。需要空间管理权限；必填 owner、reason、expires_at，最长 90 天；留痕审计，不修改证据或阈值。").
+		Notes("申请指定服务×环境×证据类型的有时限质量门禁例外（先 pending，另一名空间管理员 approve 后生效）。必填 owner、reason、expires_at，最长 90 天；留痕审计，不修改证据或阈值。").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermMcenterNamespaceManage)).
 		Metadata(middleware.RequiredAudit(true)).
 		Reads(artifact.CreateArtifactQualityWaiverRequest{}).
+		Writes(artifact.ArtifactQualityWaiver{}).
+		Returns(200, "OK", artifact.ArtifactQualityWaiver{}))
+
+	ws.Route(ws.POST("/quality-waivers/{id}/approve").To(h.ApproveQualityWaiver).
+		Doc("批准质量门禁例外").
+		Notes("由另一名空间管理员批准待审批的质量门禁例外；不能自批，需空间管理权限并留痕审计。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMcenterNamespaceManage)).
+		Metadata(middleware.RequiredAudit(true)).
+		Param(restful.PathParameter("id", "例外 Id")).
 		Writes(artifact.ArtifactQualityWaiver{}).
 		Returns(200, "OK", artifact.ArtifactQualityWaiver{}))
 

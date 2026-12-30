@@ -718,3 +718,17 @@ Review 日期：2026-12-30
 - 增加 stale 保护测试：插件 evidence 的 recorded_at 若早于原证据，snapshot 标为 error，不套旧插件结果。
 - 这两项补上此前只有纯函数测试、没有 snapshots 保存链路验证的缺口；全量 Go / 前端回归通过。
 - 结论：**通过（测试加固）**。
+
+---
+
+# P1f 质量门禁例外审批 Review
+
+- 之前 gap：例外只有 owner / expiry / audit，无独立审批对象。本次加 pending → approved 双向状态，并保留 legacy 空值=已通过兼容旧数据。
+- 创建后不能立刻豁免；必须另一名 namespace manager 调用 approve；创建人自批被拒；撤销/过期 waiver 不可批准。
+- active_only 查询与质量评估都跳过 pending；UI 增加待审批列表与批准按钮，创建者自己看提示等待另一管理员。
+- 没有引入通用流程引擎；沿用现有空间权限 + 审计 + 到期/撤销语义。
+- 测试：服务 SQLite 测试（pending inactive / self-approve reject / approved active / active_only），HTTP handler 测试。
+- 验证：`go test ./...`、vendor/前端 type-check、build-only。真实 MySQL 重启以补 `approval_status` 列并验证列表接口。
+- 结论：**通过（例外审批补齐）**。
+
+真实 MySQL 复验：重启 server 后 healthz 200；`/artifact/quality-waivers?...&active_only=true` 200（无历史数据，返回 0 条），证明 approval_status 字段迁移 + 新查询在 MySQL 可用。测试服务器已停止。

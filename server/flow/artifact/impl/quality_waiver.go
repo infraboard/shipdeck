@@ -63,7 +63,7 @@ func (i *ArtifactServiceImpl) ListQualityWaivers(ctx context.Context, in *artifa
 		db = db.Where("kind = ?", string(in.Kind))
 	}
 	if in.ActiveOnly {
-		db = db.Where("revoked_at IS NULL AND expires_at > ?", now)
+		db = db.Where("revoked_at IS NULL AND expires_at > ? AND (approval_status = '' OR approval_status = 'approved')", now)
 	}
 
 	items := make([]*artifact.ArtifactQualityWaiver, 0)
@@ -74,6 +74,42 @@ func (i *ArtifactServiceImpl) ListQualityWaivers(ctx context.Context, in *artifa
 		item.FillStatus(now)
 	}
 	return &artifact.ArtifactQualityWaiverSet{Items: items}, nil
+}
+
+func (i *ArtifactServiceImpl) ApproveQualityWaiver(ctx context.Context, in *artifact.ApproveArtifactQualityWaiverRequest) (*artifact.ArtifactQualityWaiver, error) {
+	if in == nil {
+		return nil, exception.NewBadRequest("request is required")
+	}
+	in.Normalize()
+	if err := in.Validate(); err != nil {
+		return nil, err
+	}
+	db := datasource.DBFromCtx(ctx)
+	var w artifact.ArtifactQualityWaiver
+	if err := db.Where("id = ? AND namespace = ?", in.Id, in.Namespace).First(&w).Error; err != nil {
+		return nil, exception.NewNotFound("quality waiver %s not found", in.Id)
+	}
+	if w.RevokedAt != nil {
+		return nil, exception.NewBadRequest("quality waiver %s is already revoked", in.Id)
+	}
+	if !w.ExpiresAt.After(time.Now()) {
+		return nil, exception.NewBadRequest("quality waiver %s is expired", in.Id)
+	}
+	if w.IsApproved() && w.ApprovalStatus != "" {
+		return &w, nil
+	}
+	if strings.EqualFold(strings.TrimSpace(w.CreatedBy), strings.TrimSpace(in.ApprovedBy)) {
+		return nil, exception.NewBadRequest("quality waiver creator cannot self-approve; another namespace manager must approve")
+	}
+	now := time.Now()
+	w.ApprovalStatus = artifact.QUALITY_WAIVER_APPROVAL_APPROVED
+	w.ApprovedBy = in.ApprovedBy
+	w.ApprovedAt = &now
+	w.FillStatus(now)
+	if err := db.Save(&w).Error; err != nil {
+		return nil, err
+	}
+	return &w, nil
 }
 
 func (i *ArtifactServiceImpl) RevokeQualityWaiver(ctx context.Context, in *artifact.RevokeArtifactQualityWaiverRequest) (*artifact.ArtifactQualityWaiver, error) {

@@ -551,6 +551,20 @@ func (h *ArtifactRestfulApiHandler) CreateQualityWaiver(r *restful.Request, w *r
 	response.Success(w, out)
 }
 
+func (h *ArtifactRestfulApiHandler) ApproveQualityWaiver(r *restful.Request, w *restful.Response) {
+	req := &artifact.ApproveArtifactQualityWaiverRequest{Id: r.PathParameter("id")}
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		req.Namespace = tk.CurrentNamespace()
+		req.ApprovedBy = tk.UserName
+	}
+	out, err := h.svc.ApproveQualityWaiver(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
+}
+
 func (h *ArtifactRestfulApiHandler) RevokeQualityWaiver(r *restful.Request, w *restful.Response) {
 	req := &artifact.RevokeArtifactQualityWaiverRequest{Id: r.PathParameter("id")}
 	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {

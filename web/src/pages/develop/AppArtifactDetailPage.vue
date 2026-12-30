@@ -360,6 +360,26 @@
                         </div>
                       </section>
 
+                      <section v-if="pendingWaivers.length" class="waiver-list">
+                        <div class="waiver-list-head">待审批的质量门禁例外</div>
+                        <div v-for="w in pendingWaivers" :key="w.id" class="waiver-row">
+                          <span class="waiver-kind">{{ evidenceKindLabel(w.kind) }}</span>
+                          <span class="waiver-meta">
+                            {{ w.created_by }} 申请 · 至 {{ formatWaiverTime(w.expires_at) }}
+                          </span>
+                          <span class="waiver-reason">{{ w.reason }}</span>
+                          <a-button
+                            v-if="canManageWaivers && w.created_by !== (token?.user_name || '')"
+                            size="mini"
+                            type="text"
+                            @click="approveQualityWaiver(w)"
+                          >
+                            批准
+                          </a-button>
+                          <span v-else class="gate-expect">等待另一管理员审批</span>
+                        </div>
+                      </section>
+
                       <section v-if="findingBaselineSummaries.length" class="waiver-list">
                         <div class="waiver-list-head">Finding baseline</div>
                         <div v-for="b in findingBaselineSummaries" :key="b.kind" class="waiver-row">
@@ -1070,6 +1090,7 @@ const detail = ref(null)
 const evidenceBundle = ref(null)
 const evalResult = ref(null)
 const activeWaivers = ref([])
+const pendingWaivers = ref([])
 const waiverDialogVisible = ref(false)
 const waiverSubmitting = ref(false)
 const waiverForm = reactive({
@@ -1283,17 +1304,20 @@ async function loadQualityWaivers() {
   const art = detail.value
   if (!art?.service_id || !art?.environment_id) {
     activeWaivers.value = []
+    pendingWaivers.value = []
     return
   }
   try {
     const resp = await API.flow.ArtifactQualityWaivers({
       service_id: art.service_id,
       environment_id: art.environment_id,
-      active_only: true,
     })
-    activeWaivers.value = resp?.items || []
+    const items = resp?.items || []
+    activeWaivers.value = items.filter((w) => w.status === 'active')
+    pendingWaivers.value = items.filter((w) => w.status === 'pending')
   } catch {
     activeWaivers.value = []
+    pendingWaivers.value = []
   }
 }
 
@@ -1348,7 +1372,7 @@ async function submitQualityWaiver() {
       ticket: String(waiverForm.ticket || '').trim(),
       expires_at: expires.toISOString(),
     })
-    Message.success('已创建质量门禁例外')
+    Message.success('已提交质量门禁例外申请，等待另一名空间管理员批准')
     waiverDialogVisible.value = false
     await Promise.all([refreshEval(), loadQualityWaivers()])
     return true
@@ -1358,6 +1382,24 @@ async function submitQualityWaiver() {
   } finally {
     waiverSubmitting.value = false
   }
+}
+
+function approveQualityWaiver(w) {
+  if (!w?.id) return
+  Modal.warning({
+    title: '批准质量门禁例外',
+    content: `批准后，${evidenceKindLabel(w.kind)} 的已豁免项将立刻参与门禁判断；有效期至 ${formatWaiverTime(w.expires_at)}。`,
+    hideCancel: false,
+    onOk: async () => {
+      try {
+        await API.flow.ArtifactQualityWaiverApprove(w.id)
+        Message.success('已批准质量门禁例外')
+        await Promise.all([refreshEval(), loadQualityWaivers()])
+      } catch (e) {
+        Message.error(e?.message || '批准质量门禁例外失败')
+      }
+    },
+  })
 }
 
 function revokeQualityWaiver(w) {
@@ -1805,6 +1847,7 @@ watch(
     evidenceBundle.value = null
     evalResult.value = null
     activeWaivers.value = []
+    pendingWaivers.value = []
     detail.value = null
     await bootstrap()
   },

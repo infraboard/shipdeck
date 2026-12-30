@@ -565,3 +565,12 @@ apply 的阻断点在流水线执行器 / 部署编排；当前仓库没有 plan
 - 校验：非法表达式、重复 rule id、缺字段；
 - handler：token namespace 透传、action/input 解析；
 - 后续（未做）：OPA/Rego 接入、与现有门禁共享决策调用、决策查询 UI / 导出、策略 Git 导入。
+
+## P1f 质量门禁例外审批流（2026-12-31 加固）
+
+- `ArtifactQualityWaiver` 增加 `approval_status`（pending|approved|rejected；空值按旧数据兼容为已通过）、`approved_by`、`approved_at`。
+- 新申请：创建后为 pending，不参与质量门禁（`IsActive` 要求 approved / legacy）；`FillStatus` 计算 pending 状态。
+- `POST /artifact/quality-waivers/{id}/approve`：需空间管理权限 + audit；**创建人不能自批**，必须另一名空间管理员；已撤销 / 已过期不可批准。
+- `active_only` 列表与评估只认已批准（或 legacy 空值）且未撤销未过期。
+- UI：artifact 详情展示待审批列表 + 批准按钮；同创建人看不到批准按钮，提示等待另一管理员。
+- 不使用新的通用流程引擎；获批后沿用原到期 / 撤销 / 审计语义，不改变（保留）免证据/阈值。

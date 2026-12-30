@@ -26,7 +26,7 @@
 | 验收标准 | 状态 |
 |----------|------|
 | 观察 / 告警模式不阻断，风险可见 | 已有能力，默认 `on_fail=warn` 保持 |
-| 增量阻断 + baseline + 例外 owner / 到期 | 已实现；**例外的独立审批流未实现**（owner / 到期 / audit 已有） |
+| 增量阻断 + baseline + 例外 owner / 到期 | 已实现；例外独立审批流已补（pending → 另一名空间管理员 approve，禁止自批） |
 | 全链路追溯（commit → digest → evidence → provenance → signature → release） | 已有大部分引用；**真实 provenance 签名 / 验签未实现**，只做了结构化证据 + verified 指标 |
 | 策略可 Git 评审、可回滚、决策可见策略版本和规则 | 已有策略包版本 / digest / 决策日志；**OPA / Rego / Git 导入和现有门禁接入未实现** |
 | 高安全档缺失 provenance / 签名 fail closed | **未实现** |
@@ -39,14 +39,14 @@
 3. **临时隔离 runner / 出站白名单**：未实现，仍依赖现有 Agent / 集群设施。
 4. **IaC 真正扫描与 plan→apply 门禁**：只有 evidence kind 和门禁接线，无 Terraform / OpenTofu 扫描器插件、无 plan JSON 解析、无 pipeline apply 前置约束。
 5. **provenance 密码学验签**：没有实际 attestation 生成、签名、验签逻辑；当前只是模型与 verified 字段。
-6. **例外审批流**：P1a 只做 owner / 到期 / audit，独立审批对象和 UI 未接。
+6. ~~**例外审批流**~~：P1f 已补 pending / approve / 禁止自批 / UI 待审批列表。
 7. **真实环境验证**：上述新功能的主要验证是单元 / SQLite / handler stub 和全量编译测试，尚未跑 MySQL + MinIO + 浏览器真实链。
 8. **UI**：SBOM 组件查询、策略包 / 决策、基线管理多数是 API 级，未做完整页面。
 
 ## 结论
 
 当前实现适合作为 **P1 增量门禁 + 供应链可见性** 的试点基础，但**不是四层 DevSecOps 的完整落地**。
-在完成上述 1–7 之前，不能以「全部完成」或「高安全 / 合规」对外表述。
+在完成上述未完成项之前，不能以「全部完成」或「高安全 / 合规」对外表述。
 
 下一步优先级建议：
 
@@ -61,3 +61,4 @@
 - 发现并修复 raw SQL 使用 MySQL 保留字 `schema` 的问题（相关查询加反引号）。
 - 已验证登录、plugin manifest 注册 / 查询、plugin evidence 的 metric 白名单 / 类型拒绝路径。
 - 仍未验证：MinIO 上传、浏览器 UI、真实 Job 容器端到端；MySQL 之外的其余真实环境缺口仍在，整体 review 仍不通过。
+- 2026-12-31 补 P1f：质量门禁例外改为 pending → 另一名空间管理员 approve，禁止自批；MySQL 重启迁移通过，waiver list active_only 接口 200。

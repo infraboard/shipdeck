@@ -14,9 +14,19 @@ const MaxQualityWaiverDuration = 90 * 24 * time.Hour
 type QualityWaiverStatus string
 
 const (
+	QUALITY_WAIVER_STATUS_PENDING QualityWaiverStatus = "pending"
 	QUALITY_WAIVER_STATUS_ACTIVE  QualityWaiverStatus = "active"
 	QUALITY_WAIVER_STATUS_REVOKED QualityWaiverStatus = "revoked"
 	QUALITY_WAIVER_STATUS_EXPIRED QualityWaiverStatus = "expired"
+)
+
+// QualityWaiverApprovalStatus 是例外的独立审批状态；legacy / 空值按已通过兼容。
+type QualityWaiverApprovalStatus string
+
+const (
+	QUALITY_WAIVER_APPROVAL_PENDING  QualityWaiverApprovalStatus = "pending"
+	QUALITY_WAIVER_APPROVAL_APPROVED QualityWaiverApprovalStatus = "approved"
+	QUALITY_WAIVER_APPROVAL_REJECTED QualityWaiverApprovalStatus = "rejected"
 )
 
 // ArtifactQualityWaiver 是对某一质量门禁失败项的有时限豁免。
@@ -25,27 +35,37 @@ const (
 // 也不能代替发布审批。ArtifactId 为空时作用于整个 服务 × 环境 × 检查项；
 // 非空时只作用于该制品。
 type ArtifactQualityWaiver struct {
-	Id            string              `json:"id" gorm:"column:id;type:varchar(64);primaryKey" description:"资源 Id"`
-	Namespace     string              `json:"namespace" gorm:"column:namespace;type:varchar(100);index;not null" description:"所属空间 code"`
-	ServiceId     string              `json:"service_id" gorm:"column:service_id;type:varchar(64);index;not null" description:"服务 Id"`
-	EnvironmentId string              `json:"environment_id" gorm:"column:environment_id;type:varchar(64);index;not null" description:"环境 Id"`
-	Kind          EVIDENCE_KIND       `json:"kind" gorm:"column:kind;type:varchar(32);index;not null" description:"证据类型，如 sast / sca / coverage"`
-	ArtifactId    string              `json:"artifact_id,omitempty" gorm:"column:artifact_id;type:varchar(64);index" description:"制品 Id；空表示服务×环境范围"`
-	Owner         string              `json:"owner" gorm:"column:owner;type:varchar(100);not null" description:"豁免负责人"`
-	Reason        string              `json:"reason" gorm:"column:reason;type:varchar(1000);not null" description:"豁免原因"`
-	Ticket        string              `json:"ticket,omitempty" gorm:"column:ticket;type:varchar(255)" description:"工单 / 审批链接"`
-	ExpiresAt     time.Time           `json:"expires_at" gorm:"column:expires_at;not null;index" description:"到期时间"`
-	CreatedBy     string              `json:"created_by" gorm:"column:created_by;type:varchar(60)" description:"创建人"`
-	CreateAt      time.Time           `json:"created_at" gorm:"column:created_at" description:"创建时间"`
-	RevokedBy     string              `json:"revoked_by,omitempty" gorm:"column:revoked_by;type:varchar(60)" description:"撤销人"`
-	RevokedAt     *time.Time          `json:"revoked_at,omitempty" gorm:"column:revoked_at" description:"撤销时间"`
-	Status        QualityWaiverStatus `json:"status" gorm:"-" description:"active|revoked|expired（读取时计算）"`
+	Id             string                      `json:"id" gorm:"column:id;type:varchar(64);primaryKey" description:"资源 Id"`
+	Namespace      string                      `json:"namespace" gorm:"column:namespace;type:varchar(100);index;not null" description:"所属空间 code"`
+	ServiceId      string                      `json:"service_id" gorm:"column:service_id;type:varchar(64);index;not null" description:"服务 Id"`
+	EnvironmentId  string                      `json:"environment_id" gorm:"column:environment_id;type:varchar(64);index;not null" description:"环境 Id"`
+	Kind           EVIDENCE_KIND               `json:"kind" gorm:"column:kind;type:varchar(32);index;not null" description:"证据类型，如 sast / sca / coverage"`
+	ArtifactId     string                      `json:"artifact_id,omitempty" gorm:"column:artifact_id;type:varchar(64);index" description:"制品 Id；空表示服务×环境范围"`
+	Owner          string                      `json:"owner" gorm:"column:owner;type:varchar(100);not null" description:"豁免负责人"`
+	Reason         string                      `json:"reason" gorm:"column:reason;type:varchar(1000);not null" description:"豁免原因"`
+	Ticket         string                      `json:"ticket,omitempty" gorm:"column:ticket;type:varchar(255)" description:"工单 / 审批链接"`
+	ExpiresAt      time.Time                   `json:"expires_at" gorm:"column:expires_at;not null;index" description:"到期时间"`
+	CreatedBy      string                      `json:"created_by" gorm:"column:created_by;type:varchar(60)" description:"申请人"`
+	CreateAt       time.Time                   `json:"created_at" gorm:"column:create_at" description:"创建时间"`
+	ApprovalStatus QualityWaiverApprovalStatus `json:"approval_status" gorm:"column:approval_status;type:varchar(16);not null;default:''" description:"pending|approved|rejected；空=兼容旧数据按已通过"`
+	ApprovedBy     string                      `json:"approved_by,omitempty" gorm:"column:approved_by;type:varchar(60)" description:"审批人（不可与申请人相同）"`
+	ApprovedAt     *time.Time                  `json:"approved_at,omitempty" gorm:"column:approved_at" description:"审批时间"`
+	RevokedBy      string                      `json:"revoked_by,omitempty" gorm:"column:revoked_by;type:varchar(60)" description:"撤销人"`
+	RevokedAt      *time.Time                  `json:"revoked_at,omitempty" gorm:"column:revoked_at" description:"撤销时间"`
+	Status         QualityWaiverStatus         `json:"status" gorm:"-" description:"active|revoked|expired（读取时计算）"`
 }
 
 func (w *ArtifactQualityWaiver) TableName() string { return "mflow_artifact_quality_waivers" }
 
+func (w *ArtifactQualityWaiver) IsApproved() bool {
+	if w == nil {
+		return false
+	}
+	return w.ApprovalStatus == "" || w.ApprovalStatus == QUALITY_WAIVER_APPROVAL_APPROVED
+}
+
 func (w *ArtifactQualityWaiver) IsActive(now time.Time) bool {
-	return w != nil && w.RevokedAt == nil && w.ExpiresAt.After(now)
+	return w != nil && w.IsApproved() && w.RevokedAt == nil && w.ExpiresAt.After(now)
 }
 
 func (w *ArtifactQualityWaiver) FillStatus(now time.Time) {
@@ -57,6 +77,10 @@ func (w *ArtifactQualityWaiver) FillStatus(now time.Time) {
 		w.Status = QUALITY_WAIVER_STATUS_REVOKED
 	case !w.ExpiresAt.After(now):
 		w.Status = QUALITY_WAIVER_STATUS_EXPIRED
+	case w.ApprovalStatus == QUALITY_WAIVER_APPROVAL_PENDING:
+		w.Status = QUALITY_WAIVER_STATUS_PENDING
+	case w.ApprovalStatus == QUALITY_WAIVER_APPROVAL_REJECTED:
+		w.Status = QUALITY_WAIVER_STATUS_REVOKED
 	default:
 		w.Status = QUALITY_WAIVER_STATUS_ACTIVE
 	}
@@ -150,6 +174,31 @@ func (r *QueryArtifactQualityWaiversRequest) Validate() error {
 	return nil
 }
 
+type ApproveArtifactQualityWaiverRequest struct {
+	Id         string `json:"id"`
+	Namespace  string `json:"-"`
+	ApprovedBy string `json:"-"`
+}
+
+func (r *ApproveArtifactQualityWaiverRequest) Normalize() {
+	r.Id = strings.TrimSpace(r.Id)
+	r.Namespace = strings.TrimSpace(r.Namespace)
+	r.ApprovedBy = strings.TrimSpace(r.ApprovedBy)
+}
+
+func (r *ApproveArtifactQualityWaiverRequest) Validate() error {
+	if r == nil || r.Id == "" {
+		return exception.NewBadRequest("id is required")
+	}
+	if r.Namespace == "" {
+		return exception.NewBadRequest("namespace is required")
+	}
+	if r.ApprovedBy == "" {
+		return exception.NewBadRequest("approved_by is required")
+	}
+	return nil
+}
+
 type RevokeArtifactQualityWaiverRequest struct {
 	Id        string `json:"id" description:"例外 Id"`
 	Namespace string `json:"-" description:"所属空间 code，由当前会话决定"`
@@ -223,17 +272,18 @@ func ApplyQualityWaivers(results []QualityEvalReason, waivers []*ArtifactQuality
 func NewArtifactQualityWaiver(in *CreateArtifactQualityWaiverRequest) *ArtifactQualityWaiver {
 	now := time.Now()
 	return &ArtifactQualityWaiver{
-		Id:            uuid.NewString(),
-		Namespace:     in.Namespace,
-		ServiceId:     in.ServiceId,
-		EnvironmentId: in.EnvironmentId,
-		Kind:          in.Kind,
-		ArtifactId:    in.ArtifactId,
-		Owner:         in.Owner,
-		Reason:        in.Reason,
-		Ticket:        in.Ticket,
-		ExpiresAt:     in.ExpiresAt,
-		CreatedBy:     in.CreatedBy,
-		CreateAt:      now,
+		Id:             uuid.NewString(),
+		Namespace:      in.Namespace,
+		ServiceId:      in.ServiceId,
+		EnvironmentId:  in.EnvironmentId,
+		Kind:           in.Kind,
+		ArtifactId:     in.ArtifactId,
+		Owner:          in.Owner,
+		Reason:         in.Reason,
+		Ticket:         in.Ticket,
+		ExpiresAt:      in.ExpiresAt,
+		CreatedBy:      in.CreatedBy,
+		CreateAt:       now,
+		ApprovalStatus: QUALITY_WAIVER_APPROVAL_PENDING,
 	}
 }

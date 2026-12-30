@@ -235,3 +235,11 @@ P1b 详细设计 + 本计划先 review；review 通过后才开始步骤 1。若
 - 新增 `plugins/artifact_evidence/plugin_sample`：common config + plugin 字段 → `POST /artifact/evidence/plugin` 的最小 Job。
 - 独立 `go.mod`、Dockerfile、README、metrics JSON 单测。
 - 不新增平台插件目录 JSON / 不迁旧解析器；后续把 SBOM 组件或 SAST 解析作为第一个真实迁移。
+
+## P1f 例外审批流（已完成）
+
+1. 模型增加 approval_status / approved_by / approved_at；旧数据空值兼容。
+2. CreateQualityWaiver 创建 pending；ApproveQualityWaiver 服务 + 自批禁止 + 已撤销/过期保护。
+3. API `POST /quality-waivers/{id}/approve`，权限 namespace manage + audit。
+4. UI 待审批列表 + 批准按钮；创建成功提示改为待另一管理员审批；列表过滤 active/pending。
+5. 测试：pending 不活跃、自批 400、另一管理员批准后 active、active_only 列表、HTTP 转接。
