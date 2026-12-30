@@ -1071,3 +1071,12 @@ OPA/Rego、本地 Dex + Vault JWT、Kubernetes Job runner、test/dev 环境 IaC 
 - 6 个新插件模块（sbom_components / finding_normalizer / plugin_sample / iac_plan_normalizer / iac_apply_guard / provenance_verifier）独立 go test 全通过。
 - OPA policy test 3/3 PASS；Vault Transit provenance smoke signed=true / verified=true / tampered=false。
 - 仍需完成 see 05 Review 5：OPA enforce E2E、pipeline guard 强制、runner 平台创建、cosign keyless、浏览器/Job E2E。
+
+---
+
+# OPA enforce 状态显式化 Review
+
+- `GateSnapshotItem` 增加 `policy_enforced`：仅当 monitor 决策存在且 `SHIPDECK_OPA_MODE=enforce` 时为 true。
+- Release detail UI 不再固定显示「monitor」：enforce 时显示「策略阻断」，monitor 时仍显示「策略监控」；tooltip 对应动态文案。
+- 避免发布详情对用户误报当前是否处于阻断态。
+- 验证：apprelease 包测试、前端 type-check / build-only。

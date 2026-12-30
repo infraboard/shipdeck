@@ -1033,10 +1033,10 @@
                               </a-tooltip>
                               <a-tooltip
                                 v-if="row.gate_policy_monitor"
-                                :content="gatePolicyMonitorText(row.gate_policy_monitor)"
+                                :content="gatePolicyMonitorText(row.gate_policy_monitor, row.gate_policy_enforced)"
                               >
                                 <div class="svc-sub gate-eval-meta">
-                                  策略监控 {{ row.gate_policy_monitor.result || '-' }}
+                                  策略{{ row.gate_policy_enforced ? '阻断' : '监控' }} {{ row.gate_policy_monitor.result || '-' }}
                                   <template v-if="row.gate_policy_monitor.rule_id">
                                     · {{ row.gate_policy_monitor.rule_id }}
                                   </template>
@@ -3269,16 +3269,17 @@ const stageServiceRows = (stage) => {
       gate_blocked: gateBlocked,
       gate_quality_eval: gate?.quality_eval || null,
       gate_policy_monitor: gate?.policy_monitor || null,
+      gate_policy_enforced: !!gate?.policy_enforced,
       block_reason: humanizeMemberBlock(phaseMember?.block_reason || ''),
       next_hint: nextHint,
     }
   })
 }
 
-function gatePolicyMonitorText(decision) {
+function gatePolicyMonitorText(decision, enforced = false) {
   if (!decision) return ''
   const parts = [
-    `策略监控（当前 monitor，不阻断）：${decision.result || '-'}`,
+    enforced ? `策略 enforce（可阻断）：${decision.result || '-'}` : `策略监控（当前 monitor，不阻断）：${decision.result || '-'}`,
     decision.engine ? `引擎：${decision.engine}` : '',
     decision.rule_id ? `规则：${decision.rule_id}` : '',
     decision.message || '',

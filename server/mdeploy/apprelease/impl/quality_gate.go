@@ -45,6 +45,7 @@ func (i *ApplicationReleaseServiceImpl) evaluateStageGates(
 		item.QualityEval = eval
 		if err == nil {
 			item.PolicyMonitor = i.monitorStagePolicy(ctx, rel, stage, b, eval)
+			item.PolicyEnforced = item.PolicyMonitor != nil && policyEnforceEnabled()
 		}
 		if err != nil {
 			item.Summary = err.Error()

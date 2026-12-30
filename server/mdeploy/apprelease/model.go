@@ -241,14 +241,15 @@ type GateSnapshot struct {
 }
 
 type GateSnapshotItem struct {
-	ServiceId     string                        `json:"service_id"`
-	ArtifactId    string                        `json:"artifact_id"`
-	Passed        bool                          `json:"passed"`
-	Blocked       bool                          `json:"blocked"`
-	OnFail        string                        `json:"on_fail,omitempty"`
-	Summary       string                        `json:"summary,omitempty"`
-	QualityEval   *artifact.ArtifactQualityEval `json:"quality_eval,omitempty" description:"门禁评估留痕：策略、证据引用、原因、例外与基线"`
-	PolicyMonitor *policy.PolicyDecision        `json:"policy_monitor,omitempty" description:"策略监控结果：仅记录，当前不阻断（monitor 模式）"`
+	ServiceId      string                        `json:"service_id"`
+	ArtifactId     string                        `json:"artifact_id"`
+	Passed         bool                          `json:"passed"`
+	Blocked        bool                          `json:"blocked"`
+	OnFail         string                        `json:"on_fail,omitempty"`
+	Summary        string                        `json:"summary,omitempty"`
+	QualityEval    *artifact.ArtifactQualityEval `json:"quality_eval,omitempty" description:"门禁评估留痕：策略、证据引用、原因、例外与基线"`
+	PolicyMonitor  *policy.PolicyDecision        `json:"policy_monitor,omitempty" description:"策略监控结果：仅记录，当前不阻断（monitor 模式）"`
+	PolicyEnforced bool                          `json:"policy_enforced,omitempty" description:"本次策略评估是否处于 enforce 模式（true 才可能阻断）"`
 }
 
 type ServiceBinding struct {
