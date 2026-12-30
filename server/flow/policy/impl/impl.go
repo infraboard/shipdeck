@@ -188,6 +188,16 @@ func (i *PolicyServiceImpl) QueryPolicyDecisions(ctx context.Context, in *policy
 	if err := q.Order("evaluated_at DESC").Limit(in.Limit).Find(&items).Error; err != nil {
 		return nil, err
 	}
+	for _, item := range items {
+		if item == nil || item.Engine != "" {
+			continue
+		}
+		if item.BundleId == "opa" {
+			item.Engine = "opa"
+		} else {
+			item.Engine = "expr"
+		}
+	}
 	return &policy.PolicyDecisionSet{Total: int(total), Items: items}, nil
 }
 

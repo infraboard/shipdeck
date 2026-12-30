@@ -1098,3 +1098,12 @@ OPA/Rego、本地 Dex + Vault JWT、Kubernetes Job runner、test/dev 环境 IaC 
 - 增加 `TestPolicyEnforceEnabled`：空/显式 monitor 返回 false，显式 ENFORCE（大小写不敏感）返回 true。
 - 与已有 OPA 决策记录集成测试一起锁定默认行为：监控不阻断，enforce 必须显式设置。
 - 验证：apprelease impl 定向测试通过。
+
+---
+
+# PolicyDecision Engine 持久化 Review
+
+- `PolicyDecision.engine` 从内存展示字段改为数据库列（varchar 16）；expr 决策写 expr，OPA 决策写 opa。
+- 历史空 engine 行在查询时按 bundle_id（opa）推断，避免老记录无 engine。
+- 让统一策略决策账本能区分 OPA / expr 来源；OPA 决策仍写 BundleId=opa。
+- 验证：policy 包测试通过（数据库列由既有 AutoMigrate 自动补）。
