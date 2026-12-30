@@ -38,6 +38,8 @@ func EvidenceTable(kind EVIDENCE_KIND) string {
 		return "mflow_artifact_signatures"
 	case EVIDENCE_PROVENANCE:
 		return "mflow_artifact_provenances"
+	case EVIDENCE_IAC_PLAN:
+		return "mflow_artifact_iac_plans"
 	case EVIDENCE_MISC:
 		return "mflow_artifact_evidence_misc"
 	default:

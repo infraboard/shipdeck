@@ -447,3 +447,29 @@ Review 日期：2026-12-30
 ## 结论
 
 **通过（P3b）。** 结构化 provenance 证据与 verified 门禁已接线；不把它宣称为完整的密码学 provenance 验签。
+
+---
+
+# P2b IaC Plan 证据 Review
+
+阶段：详细设计 + 实施（P2b）
+
+## 检查与加固
+
+- 沿用现有 evidence 信封、quality rule 语义，不新建第二套门禁；计数指标只进入已有 `critical / high` 阈值分支。
+- 不修改默认四档：未加 iac_plan 规则的服务不受影响，符合默认不阻断 / 按需升级。
+- 全链路接线：catalog、验证、证据写入、EvidenceSummary、缺失筛选、对象存储、删除 GC、AutoMigrate。
+- 明确边界：本轮无 vendor 扫描器、无 plan JSON 解析、无 apply 前置强约束。plan→apply 属于流水线编排，不能冒充已完成。
+- plan_digest / target 只做溯源；不把 plan 文件内容塞进数据库。
+
+## 验证
+
+- `go test ./server/flow/artifact/...`：通过（含 iac_plan kind / table / critical-high 门禁）
+- 全量 `go test ./...`：通过
+- `go vet ./server/flow/artifact/...`：通过
+- `npm --prefix web run type-check`、`build-only`：通过
+- 未执行：外部 IaC 扫描器上报、plan→apply 真实流水线验证。
+
+## 结论
+
+**通过（P2b）。** IaC plan 证据与阈值门禁已接线；扫描器插件和 apply 前置门禁留待后续。

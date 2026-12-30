@@ -174,3 +174,12 @@ P1b 详细设计 + 本计划先 review；review 通过后才开始步骤 1。若
 3. 接入 EvidenceSummary / listAllEvidenceKinds / object storage 查找 / delete/gc / AutoMigrate / QualityRule.RequireGatePassed 的 verified 判断。
 4. 测试：kind / table 映射、verified false/true 的门禁结果；全量 Go 与前端回归。
 5. 不给默认四档加 provenance 规则、不实现内置签名或验签；将签署器 / 校验器列为后续外部接口。
+
+---
+
+# P2b IaC Plan 证据实施计划
+
+1. 增加 `EVIDENCE_IAC_PLAN` 和 `IacPlanEvidence`；请求增加 plan_digest / target；`ReportEvidence` 写表并生成 metrics。
+2. 接入 EvidenceTable、catalog、EvidenceSummary、listAllEvidenceKinds、object storage lookup、delete / GC、AutoMigrate。
+3. 质量门禁把 iac_plan 纳入 critical / high 阈值类别；不写入默认四档。测试 clean / critical 两种结果。
+4. 后续（不在本切片）：扫描器插件、pipeline apply 前置门禁、plan JSON 解析。更新文档与 review；全量测试 / 前端回归。

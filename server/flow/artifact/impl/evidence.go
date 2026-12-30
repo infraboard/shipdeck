@@ -129,6 +129,15 @@ func (i *ArtifactServiceImpl) ReportEvidence(ctx context.Context, in *artifact.R
 			return nil, err
 		}
 		return finishEvidence(db, summarizeProvenance(row), in.Reports)
+	case artifact.EVIDENCE_IAC_PLAN:
+		row := &artifact.IacPlanEvidence{}
+		in.ApplyMeta(&row.EvidenceMeta)
+		row.Critical, row.High, row.Medium, row.Low = in.Critical, in.High, in.Medium, in.Low
+		row.FindingsCount, row.PlanDigest, row.Target = in.FindingsCount, in.PlanDigest, in.Target
+		if err := upsertEvidence(db, row, row.Id, in.IdempotencyKey, in.Reports); err != nil {
+			return nil, err
+		}
+		return finishEvidence(db, summarizeIacPlan(row), in.Reports)
 	case artifact.EVIDENCE_MISC:
 		row := &artifact.MiscEvidence{}
 		in.ApplyMeta(&row.EvidenceMeta)
@@ -344,6 +353,7 @@ func listAllEvidenceKinds(db *gorm.DB, art *artifact.AppArtifact, limit int, suc
 	out = append(out, listSbom(db, art, limit, succeededOnly)...)
 	out = append(out, listSignature(db, art, limit, succeededOnly)...)
 	out = append(out, listProvenance(db, art, limit, succeededOnly)...)
+	out = append(out, listIacPlan(db, art, limit, succeededOnly)...)
 	out = append(out, listMisc(db, art, limit, succeededOnly)...)
 	return out
 }
@@ -503,6 +513,16 @@ func listProvenance(db *gorm.DB, art *artifact.AppArtifact, limit int, succeeded
 	return out
 }
 
+func listIacPlan(db *gorm.DB, art *artifact.AppArtifact, limit int, succeededOnly bool) []*artifact.EvidenceSummary {
+	var rows []artifact.IacPlanEvidence
+	scopeEvidence(db.Model(&artifact.IacPlanEvidence{}), art, succeededOnly).Limit(limit).Find(&rows)
+	out := make([]*artifact.EvidenceSummary, 0, len(rows))
+	for i := range rows {
+		out = append(out, summarizeIacPlan(&rows[i]))
+	}
+	return out
+}
+
 func listMisc(db *gorm.DB, art *artifact.AppArtifact, limit int, succeededOnly bool) []*artifact.EvidenceSummary {
 	var rows []artifact.MiscEvidence
 	scopeEvidence(db.Model(&artifact.MiscEvidence{}), art, succeededOnly).Limit(limit).Find(&rows)
@@ -593,6 +613,13 @@ func summarizeProvenance(e *artifact.ProvenanceEvidence) *artifact.EvidenceSumma
 	})
 }
 
+func summarizeIacPlan(e *artifact.IacPlanEvidence) *artifact.EvidenceSummary {
+	return baseSummary(artifact.EVIDENCE_IAC_PLAN, e.EvidenceMeta, map[string]any{
+		"critical": e.Critical, "high": e.High, "medium": e.Medium, "low": e.Low,
+		"findings_count": e.FindingsCount, "plan_digest": e.PlanDigest, "target": e.Target,
+	})
+}
+
 func summarizeMisc(e *artifact.MiscEvidence) *artifact.EvidenceSummary {
 	return baseSummary(artifact.EVIDENCE_MISC, e.EvidenceMeta, map[string]any{
 		"misc_kind": e.MiscKind, "title": e.Title, "payload": e.Payload,
@@ -644,6 +671,7 @@ func (i *ArtifactServiceImpl) deleteEvidenceWhere(db *gorm.DB, query string, arg
 		&artifact.SbomEvidence{},
 		&artifact.SignatureEvidence{},
 		&artifact.ProvenanceEvidence{},
+		&artifact.IacPlanEvidence{},
 		&artifact.MiscEvidence{},
 	}
 	for _, m := range models {
@@ -684,6 +712,7 @@ func (i *ArtifactServiceImpl) gcOrphanEvidence(ctx context.Context, dryRun bool)
 		&artifact.SbomEvidence{},
 		&artifact.SignatureEvidence{},
 		&artifact.ProvenanceEvidence{},
+		&artifact.IacPlanEvidence{},
 		&artifact.MiscEvidence{},
 	}
 

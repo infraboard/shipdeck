@@ -81,6 +81,10 @@ type ReportEvidenceRequest struct {
 	BuildType     string               `json:"build_type" description:"构建类型"`
 	Materials     []ProvenanceMaterial `json:"materials" description:"构建输入引用"`
 
+	// iac_plan
+	PlanDigest string `json:"plan_digest" description:"Terraform / OpenTofu plan 内容摘要"`
+	Target     string `json:"target" description:"IaC 工作区 / 变更目标（非镜像）"`
+
 	// misc
 	MiscKind string         `json:"misc_kind" description:"杂项证据子类型"`
 	Title    string         `json:"title" description:"杂项标题"`
@@ -125,6 +129,8 @@ func (r *ReportEvidenceRequest) Normalize() {
 	r.PredicateType = strings.TrimSpace(r.PredicateType)
 	r.BuilderId = strings.TrimSpace(r.BuilderId)
 	r.BuildType = strings.TrimSpace(r.BuildType)
+	r.PlanDigest = strings.TrimSpace(r.PlanDigest)
+	r.Target = strings.TrimSpace(r.Target)
 	r.MiscKind = strings.TrimSpace(r.MiscKind)
 	r.Title = strings.TrimSpace(r.Title)
 	if r.IdempotencyKey == "" && r.PipelineTaskId != "" && r.Kind != "" {

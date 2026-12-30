@@ -601,7 +601,7 @@ GET /artifact?service_id=...&environment_id=...&status=available&page_size=20
 - [x] **制品关联证据（§12）**：固定六项分表 + digest 挂载 + 聚合
 - [x] **证据上报**：`POST /evidence/{kind}` + ROLE_API；示范 Job（gotest / trivy）+ 空间上报 Secret 指引
 - [ ] 可选：联动 Harbor/S3 物理 GC（显式开关，默认关）
-- [x] 长尾证据：`mflow_artifact_evidence_misc`（kind + JSON）；另含 sbom / signature / provenance 分表
+- [x] 长尾证据：`mflow_artifact_evidence_misc`（kind + JSON）；另含 sbom / signature / provenance / iac_plan 分表
 
 ---
 
@@ -838,6 +838,7 @@ coverage                       sca
 | `mflow_artifact_sboms` | `sbom` | `format` (cyclonedx/spdx), `component_count`, `report_uri` | 存在性必检（供应链，非上列四类） |
 | `mflow_artifact_signatures` | `signature` | `scheme` (cosign), `identity`, `verified` | `verified==true` |
 | `mflow_artifact_provenances` | `provenance` | `subject_digest`, `predicate_type`, `builder_id`, `build_type`, `materials` (json), `verified` | 存在性；`require_gate_passed` 要求 `verified==true` |
+| `mflow_artifact_iac_plans` | `iac_plan` | `critical`, `high`, `medium`, `low`, `findings_count`, `plan_digest`, `target` | 显式启用 `max_critical` / `max_high`；默认不加入四档 |
 | `mflow_artifact_evidence_reports` | （挂在任一证据上） | `name`, `title`, `sort_order`, `raw_ref` | 不是门禁。一份证据多份报告 |
 
 **增量覆盖**

@@ -17,6 +17,7 @@ const (
 	EVIDENCE_SBOM         EVIDENCE_KIND = "sbom"
 	EVIDENCE_SIGNATURE    EVIDENCE_KIND = "signature"
 	EVIDENCE_PROVENANCE   EVIDENCE_KIND = "provenance"
+	EVIDENCE_IAC_PLAN     EVIDENCE_KIND = "iac_plan"
 	EVIDENCE_MISC         EVIDENCE_KIND = "misc"
 )
 
@@ -43,7 +44,7 @@ func ValidEvidenceKind(k string) bool {
 	switch EVIDENCE_KIND(k) {
 	case EVIDENCE_UNIT_TEST, EVIDENCE_COVERAGE, EVIDENCE_CODE_QUALITY,
 		EVIDENCE_SAST, EVIDENCE_SCA, EVIDENCE_IMAGE_SCAN,
-		EVIDENCE_SBOM, EVIDENCE_SIGNATURE, EVIDENCE_PROVENANCE, EVIDENCE_MISC:
+		EVIDENCE_SBOM, EVIDENCE_SIGNATURE, EVIDENCE_PROVENANCE, EVIDENCE_IAC_PLAN, EVIDENCE_MISC:
 		return true
 	default:
 		return false
@@ -71,6 +72,7 @@ func EvidenceKindOptions() []*catalog.Option {
 		catalog.Opt(string(EVIDENCE_SBOM), "SBOM", catalog.Desc("供应链物料清单")),
 		catalog.Opt(string(EVIDENCE_SIGNATURE), "签名校验", catalog.Desc("如 cosign verified")),
 		catalog.Opt(string(EVIDENCE_PROVENANCE), "构建来源", catalog.Desc("SLSA / in-toto provenance；需显式启用门禁规则")),
+		catalog.Opt(string(EVIDENCE_IAC_PLAN), "IaC Plan 扫描", catalog.Desc("Terraform / OpenTofu plan 扫描；需显式启用门禁规则")),
 		catalog.Opt(string(EVIDENCE_MISC), "其它证据", catalog.Desc("长尾兜底；列级阈值请升级分型表")),
 	}
 }

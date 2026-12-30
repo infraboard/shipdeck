@@ -488,3 +488,21 @@
 
 - `signature` 继续表示制品签名校验结果（scheme / identity / verified）。
 - `provenance` 表示构建来源证明的内容索引（subject / builder / materials / predicate）。两者可同时存在、各自被规则要求；不合并、不互相替代。
+
+---
+
+# P2b：IaC Plan 证据与门禁接线
+
+状态：详细设计 + 实施（首批 IaC 支持）。目标：让 Terraform / OpenTofu plan 扫描结果进入现有质量门禁，不改变默认四档阈值的渐进策略。
+
+## 设计
+
+- 新增 `EVIDENCE_KIND = "iac_plan"` 与 `IacPlanEvidence` 表 `mflow_artifact_iac_plans`；继续使用现有 EvidenceMeta 信封。
+- 专有字段：`critical / high / medium / low / findings_count`、`plan_digest`（plan 内容摘要）、`target`（工作区 / 变更目标）；plan 原文仍走 RawRef / Reports。
+- 上报沿用 `POST /artifact/evidence/iac_plan`；把现有 critical / high 数喂给 `QualityRule.MaxCritical / MaxHigh`，和 SAST / SCA 的计数语义一致；不加入默认四档规则，团队显式开启后才生效。
+- 接入现有 evidence kind 校验、catalog、EvidenceSummary、列表 / 缺失筛选、对象存储查找、删除 / GC、AutoMigrate。
+- 已知范围：本切片只做证据类型和门禁接线。**不包含** vendor 扫描器插件、plan→apply 的流水线约束、Terraform plan JSON 解析器；外部扫描器可按现有报告 API 先上报，完整 plan/apply 门禁继续作为后续切片。
+
+## 为什么不是一步塞进「apply」
+
+apply 的阻断点在流水线执行器 / 部署编排；当前仓库没有 plan→apply 的强绑定。先把结构化证据接进现有门禁可独立验证，再在下一步把「apply 前必需 success iac_plan」接到流水线，不把两个高风险改动混在一起。

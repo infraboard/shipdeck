@@ -171,7 +171,7 @@ func evaluateRule(rule QualityRule, ev *EvidenceSummary) QualityEvalReason {
 				)
 			}
 		}
-	case EVIDENCE_SAST, EVIDENCE_SCA, EVIDENCE_IMAGE_SCAN:
+	case EVIDENCE_SAST, EVIDENCE_SCA, EVIDENCE_IMAGE_SCAN, EVIDENCE_IAC_PLAN:
 		sevNoun := "漏洞"
 		if kind == EVIDENCE_SAST {
 			sevNoun = "问题"
