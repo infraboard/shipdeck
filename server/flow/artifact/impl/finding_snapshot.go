@@ -52,13 +52,42 @@ func (i *ArtifactServiceImpl) ensureFindingSnapshot(ctx context.Context, evidenc
 	}
 	if row.Kind != artifact.EVIDENCE_SAST && row.Kind != artifact.EVIDENCE_SCA && row.Kind != artifact.EVIDENCE_IMAGE_SCAN {
 		snap.Status = artifact.FINDING_SNAPSHOT_UNSUPPORTED
-		snap.Error = "finding snapshot currently supports sast and sca only"
+		snap.Error = "finding snapshot currently supports sast, sca and image_scan only"
 		if err := db.Save(snap).Error; err != nil {
 			return nil, err
 		}
 		return snap, nil
 	}
 
+	// Job 插件优先：finding normalizer 提交结构化 findings + schema；核心只计算指纹和判断 baseline。
+	if schema := artifact.FindingsSchemaForKind(row.Kind); schema != "" {
+		var pev artifact.PluginEvidence
+		perr := db.Where("artifact_id = ? AND schema = ? AND status = ? AND recorded_at >= ?",
+			row.Meta.ArtifactId, schema, artifact.EVIDENCE_STATUS_SUCCEEDED, row.Meta.RecordedAt).
+			Order("recorded_at DESC").First(&pev).Error
+		if perr == nil {
+			if findings, ok := artifact.FindingsFromPluginMetrics(row.Kind, pev.Metrics); ok {
+				snap.Tool = pev.Tool
+				snap.Findings = findings
+				snap.Status = artifact.FINDING_SNAPSHOT_SUCCEEDED
+				for idx := range snap.Findings {
+					snap.Findings[idx].Code = ""
+				}
+				if err := db.Save(snap).Error; err != nil {
+					return nil, err
+				}
+				if err := i.recordFindingFirstSeen(ctx, snap, snap.RecordedAt); err != nil && i.log != nil {
+					i.log.Warn().Err(err).Str("evidence_id", snap.EvidenceId).Msg("record finding first seen failed")
+				}
+				return snap, nil
+			}
+		}
+		if perr != nil && perr != gorm.ErrRecordNotFound {
+			return nil, perr
+		}
+	}
+
+	// 兼容 fallback：未运行 finding normalizer Job 的旧证据仍读报告。
 	body, _, _, _, reportErr := i.OpenEvidenceReport(ctx, evidenceID)
 	if reportErr != nil {
 		snap.Status = artifact.FINDING_SNAPSHOT_ERROR

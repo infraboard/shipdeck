@@ -77,3 +77,22 @@ func TestImageScanFingerprintUsesPackageAndTargetNotFixedVersion(t *testing.T) {
 		t.Fatal("installed_version change must change image finding fingerprint")
 	}
 }
+
+func TestFindingsFromPluginMetrics(t *testing.T) {
+	metrics := map[string]any{
+		"tool": "gosec",
+		"findings": []any{map[string]any{
+			"severity": "HIGH", "rule_id": "r1", "file": "a.go", "line": float64(7), "code": "x := 1",
+		}},
+	}
+	got, ok := FindingsFromPluginMetrics(EVIDENCE_SAST, metrics)
+	if !ok || len(got) != 1 || got[0].Fingerprint == "" || got[0].Line != 7 || got[0].Tool != "gosec" {
+		t.Fatalf("unexpected plugin findings: ok=%v got=%+v", ok, got)
+	}
+	if got[0].Fingerprint != SastFindingFingerprint("gosec", "r1", "a.go", "x := 1") {
+		t.Fatalf("fingerprint should be computed by core, got %q", got[0].Fingerprint)
+	}
+	if _, ok := FindingsFromPluginMetrics(EVIDENCE_SBOM, metrics); ok {
+		t.Fatal("unsupported finding kind must be rejected")
+	}
+}

@@ -338,3 +338,39 @@ func normalizeFindingCode(code string) string {
 	s = strings.ReplaceAll(s, "\r", "\n")
 	return strings.Join(strings.Fields(s), " ")
 }
+
+// FindingsSchemaForKind 返回外部 finding normalizer Job 的插件 schema。
+func FindingsSchemaForKind(kind EVIDENCE_KIND) string {
+	switch kind {
+	case EVIDENCE_SAST:
+		return "devsecops/sast_findings@v1"
+	case EVIDENCE_SCA:
+		return "devsecops/sca_findings@v1"
+	case EVIDENCE_IMAGE_SCAN:
+		return "devsecops/image_scan_findings@v1"
+	default:
+		return ""
+	}
+}
+
+// FindingsFromPluginMetrics 读取 finding normalizer Job 回传的结构化 findings，再在核心计算指纹。
+// 插件提交归一化事实；fingerprint 规则仍由核心拥有，避免每个插件各自实现哈希口径。
+func FindingsFromPluginMetrics(kind EVIDENCE_KIND, metrics map[string]any) ([]Finding, bool) {
+	if metrics == nil {
+		return nil, false
+	}
+	if _, ok := metrics["findings"]; !ok {
+		return nil, false
+	}
+	tool, _ := metrics["tool"].(string)
+	switch kind {
+	case EVIDENCE_SAST:
+		return FindingsFromSastPayload(metrics, tool), true
+	case EVIDENCE_SCA:
+		return FindingsFromScaPayload(metrics, tool), true
+	case EVIDENCE_IMAGE_SCAN:
+		return FindingsFromImageScanPayload(metrics, tool), true
+	default:
+		return nil, false
+	}
+}

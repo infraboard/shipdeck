@@ -664,3 +664,13 @@ Review 日期：2026-12-30
 - 旧制品的 SBOM 索引需要重新运行 `sbom_components` 插件；这是迁移影响，已在插件 README / 架构文档写明。
 - 验证：artifact 包测试 / handler 测试 / 全量 `go test ./...` / 前端回归通过。
 - 结论：**通过（原生 SBOM 解析已迁出）**；SAST/SCA/image parser 仍在核心，继续作为迁移债处理。
+
+---
+
+# Findings Normalizer Job 插件 Review
+
+- 第一个 SAST / SCA / image findings normalizer Job：只回传 `metrics.findings`，核心继续计算 fingerprint / baseline。
+- core 仅接受 `artifact_id`、schema、status 成功且 `recorded_at` 不早于原证据的 plugin evidence，避免旧插件结果套到新证据上。
+- 旧 core report parser 仍为 fallback，未宣称迁移完成；下一轮按 SBOM 方式删除旧 fallback / parser。
+- 测试：插件 anchor 解析、核心 FindingsFromPluginMetrics 与 fingerprint；全量 Go / 前端回归。
+- 结论：**通过（finding normalizer 首个接入）**。

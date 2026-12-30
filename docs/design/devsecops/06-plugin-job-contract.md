@@ -149,3 +149,11 @@
 - `ReportEvidence(kind=plugin, schema=devsecops/sbom_components@v1)` 成功后自动触发该制品 SBOM 组件索引重建；`ReportEvidence(kind=sbom)` 不再自动解析报告建索引。
 - 插件独立 `go mod` / Dockerfile / README / parser 单测；核心仅保留 `SBOMComponentsFromPluginMetrics` 读取结构化组件并建索引。
 - 仍缺：SAST/SCA/镜像解析迁出、完整 UI 入口和真实环境冒烟。
+
+## 实现进度 v4：Findings Normalizer Job
+
+- 新增 `plugins/artifact_evidence/finding_normalizer`：读取 SAST / SCA / image_scan 报告的 JSON 锚点，输出 `PluginEvidence.metrics.findings`。
+- schemas：`devsecops/sast_findings@v1`、`devsecops/sca_findings@v1`、`devsecops/image_scan_findings@v1`；`finding_kind` 选择 parser。
+- 核心 `ensureFindingSnapshot` 优先查询对应 schema 最新成功 PluginEvidence（recorded_at 不早于原证据），从 metrics 取结构化 findings 并计算 fingerprint；旧 report parser 仍是兼容 fallback。
+- 插件输出原始 finding 字段，fingerprint 仍在核心计算，避免每个插件各自维护哈希口径。
+- 仍未删除核心 SAST/SCA/image 报告解析；等真实用例稳定后按 SBOM 的方式删除 fallback。
