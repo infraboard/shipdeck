@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/infraboard/shipdeck/server/flow/artifact"
+	"github.com/infraboard/shipdeck/server/flow/policy"
 
 	"github.com/google/uuid"
 	"github.com/infraboard/mcube/v2/exception"
@@ -240,13 +241,14 @@ type GateSnapshot struct {
 }
 
 type GateSnapshotItem struct {
-	ServiceId   string                        `json:"service_id"`
-	ArtifactId  string                        `json:"artifact_id"`
-	Passed      bool                          `json:"passed"`
-	Blocked     bool                          `json:"blocked"`
-	OnFail      string                        `json:"on_fail,omitempty"`
-	Summary     string                        `json:"summary,omitempty"`
-	QualityEval *artifact.ArtifactQualityEval `json:"quality_eval,omitempty" description:"门禁评估留痕：策略、证据引用、原因、例外与基线"`
+	ServiceId     string                        `json:"service_id"`
+	ArtifactId    string                        `json:"artifact_id"`
+	Passed        bool                          `json:"passed"`
+	Blocked       bool                          `json:"blocked"`
+	OnFail        string                        `json:"on_fail,omitempty"`
+	Summary       string                        `json:"summary,omitempty"`
+	QualityEval   *artifact.ArtifactQualityEval `json:"quality_eval,omitempty" description:"门禁评估留痕：策略、证据引用、原因、例外与基线"`
+	PolicyMonitor *policy.PolicyDecision        `json:"policy_monitor,omitempty" description:"策略监控结果：仅记录，当前不阻断（monitor 模式）"`
 }
 
 type ServiceBinding struct {

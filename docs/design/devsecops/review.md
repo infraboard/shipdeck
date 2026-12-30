@@ -844,3 +844,30 @@ OPA/Rego、本地 Dex + Vault JWT、Kubernetes Job runner、test/dev 环境 IaC 
   - 删除临时制品 → 200
 - 临时制品删除后，上传到 MinIO 的 smoke 对象未单独清理（未验证是否被删除）；本地 MinIO bucket 新建属于环境准备。
 - 下次本地默认的 object storage 应使用 **dev 环境的 shipdeck-minio 设施**，不要再用 test 的旧 dev-minio 设施（除非修复其 secret 元数据）。
+
+---
+
+# 阶段门禁策略 Monitor 接线 Review（本地 expr fallback）
+
+## 背景与限制
+
+- 用户已确认默认本地可跑方案，OPA/Rego 是首选。
+- 实际尝试 `docker pull openpolicyagent/opa:latest`（120s+ 无结果，挂起取消）与 curl GitHub release（15s 超时）均无法拿到 OPA；
+  本地没有 opa/terraform/tofu/cosign 可执行文件。不能假装已在本地运行 OPA。
+
+## 本轮落地（非 OPA，transient bridge）
+
+- `GateSnapshotItem` 增加 `PolicyMonitor *policy.PolicyDecision`，保存阶段质量门禁旁路的策略决策。
+- `evaluateStageGates` 在每个绑定制品质量评估后调用 active `PolicyBundle` 的
+  `action=apprelease.stage.gate`（输入 release/stage/env/service/artifact/quality_result/quality_blocked/criticality）。
+- **monitor-only**：只写 gate snapshot 和决策日志，不改变 item.Passed / item.Blocked，不阻断；
+  没有 active bundle 时不写无意义决策；策略错误以 WARN 记录，不影响质量门禁结果。
+- 继续使用现有 expr 引擎（本地可跑）；OPA/Rego 正式接入仍待 OPA 可执行 / 镜像可用后替换评估器。
+
+## 验证
+
+- `go test ./server/mdeploy/apprelease/...`：通过
+- 全量 `go test ./...`、相关 `go vet`、前端 type-check / build-only：通过
+- 未执行：真实 OPA 评估与阶段开单端到端（本地 OPA 不可得）。
+
+结论：**通过（monitor 接线，不冒充 OPA 完成）**。

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/infraboard/shipdeck/server/flow/artifact"
+	"github.com/infraboard/shipdeck/server/flow/policy"
 	"github.com/infraboard/shipdeck/server/mdeploy/apprelease"
 
 	"github.com/infraboard/mcube/v2/exception"
@@ -41,6 +42,9 @@ func (i *ApplicationReleaseServiceImpl) evaluateStageGates(
 			ArtifactId: aid,
 		}
 		item.QualityEval = eval
+		if err == nil {
+			item.PolicyMonitor = i.monitorStagePolicy(ctx, rel, stage, b, eval)
+		}
 		if err != nil {
 			item.Summary = err.Error()
 			snap.Items = append(snap.Items, item)
@@ -71,4 +75,57 @@ func (i *ApplicationReleaseServiceImpl) evaluateStageGates(
 		return snap, exception.NewBadRequest("%s: %s", apprelease.BlockerGateBlock, strings.Join(blockedMsgs, "; "))
 	}
 	return snap, nil
+}
+
+// monitorStagePolicy 在阶段质量门禁旁运行当前 active PolicyBundle（monitor 模式）。
+// 只把决策记录到 gate_snapshot，不影响 Passed / Blocked；没有 active bundle 时不写无意义日志。
+func (i *ApplicationReleaseServiceImpl) monitorStagePolicy(
+	ctx context.Context,
+	rel *apprelease.ApplicationRelease,
+	stage *apprelease.ReleaseStage,
+	b apprelease.ServiceBinding,
+	eval *artifact.ArtifactQualityEval,
+) *policy.PolicyDecision {
+	svc := policy.GetService()
+	if svc == nil {
+		return nil
+	}
+	bundles, err := svc.QueryPolicyBundles(ctx, &policy.QueryPolicyBundlesRequest{Namespace: rel.Namespace, Limit: 50})
+	if err != nil || bundles == nil {
+		return nil
+	}
+	active := false
+	for _, bundle := range bundles.Items {
+		if bundle != nil && bundle.Status == policy.POLICY_BUNDLE_STATUS_ACTIVE {
+			active = true
+			break
+		}
+	}
+	if !active {
+		return nil
+	}
+	input := map[string]any{
+		"release_id":      rel.Id,
+		"stage_key":       stage.StageKey,
+		"environment_id":  stage.EnvironmentId,
+		"service_id":      b.ServiceId,
+		"artifact_id":     b.ArtifactId,
+		"quality_result":  string(eval.Result),
+		"quality_blocked": eval.Blocked,
+	}
+	if eval.Criticality != "" {
+		input["criticality"] = string(eval.Criticality)
+	}
+	dec, err := svc.EvaluatePolicy(ctx, &policy.EvaluatePolicyRequest{
+		Namespace: rel.Namespace, Action: "apprelease.stage.gate", Input: input,
+	})
+	if err != nil {
+		return &policy.PolicyDecision{
+			Namespace: rel.Namespace,
+			Action:    "apprelease.stage.gate",
+			Result:    policy.POLICY_EFFECT_WARN,
+			Message:   "policy monitor error: " + err.Error(),
+		}
+	}
+	return dec
 }
