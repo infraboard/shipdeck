@@ -1006,3 +1006,10 @@ OPA/Rego、本地 Dex + Vault JWT、Kubernetes Job runner、test/dev 环境 IaC 
 - 文案明确「策略监控（当前 monitor，不阻断）」，避免用户误以为已启用 enforce。
 - 数据来自 gate_snapshot.items[].policy_monitor；不新增 API。
 - 验证：`npm --prefix web run type-check`、`build-only` 通过。
+
+---
+
+# 整体完成度 Review 4
+
+- 复核本地默认方案推进：OPA monitor/enforce 开关、K8s OIDC → Vault JWT、IaC precheck/guard、provenance verifier、runner 模板。
+- 结论仍为**整体 review 不通过**，不能宣称全部完成；剩余是强制接线 / 生产级替换 / E2E，详见 05-overall-review。

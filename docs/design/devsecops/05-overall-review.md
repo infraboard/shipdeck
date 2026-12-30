@@ -126,3 +126,34 @@
 - 用户确认默认采用本地可跑通方案：OPA/Rego、Dex + Vault JWT OIDC、Kubernetes Job runner、IaC plan apply 前置、cosign dev key + SLSA provenance v1、本地 MinIO / Registry。
 - MinIO 实测：test 的旧 `dev-minio` 设施因缺少 secret 元数据不可用；dev 环境的 `shipdeck-minio` 设施在创建 `shipdeck-reports` bucket 后已跑通预签名上传、证据上报、报告 presign GET 和 SBOM 索引。
 - 本节只是解除外部选型阻塞，不代表 OPA/OIDC/runner/IaC apply/provenance 已实施；整体完成度仍需继续验证。
+
+---
+
+# 整体完成度 Review 4（本地默认方案推进后，仍未全通过）
+
+日期：2026-12-31
+
+## 新落地
+
+- OPA：`opa_client` 独立 HTTP 调用、Rego stage-gate 策略、monitor 决策记录到 gate_snapshot 和 policy decision 账本；
+  `SHIPDECK_OPA_MODE=enforce` 可选阻断（默认 monitor）；release detail UI 显示 monitor 结果。
+- OIDC / 短期凭证：本地 Kubernetes SA OIDC issuer → Vault JWT 验证成功（900s token），配置脚本可复现。
+- IaC：`iac_apply_check` 预检 API（plan_digest + 质量门禁）与 `iac_apply_guard` Job；guard 拒绝时不执行 apply。
+- Provenance：Vault Transit ed25519 本地签名验签 + `provenance_verifier` Job → plugin schema `devsecops/provenance@v1`。
+- Runner：临时 Kubernetes Job + egress NetworkPolicy 模板（dry-run schema 校验，不 apply）。
+- 本地 manifest 注册补齐，MinIO 上传 -> evidence -> report -> SBOM index 端到端通过。
+
+## 仍不通过
+
+1. OPA 仍是 monitor 默认；未选真实策略并把 enforce 打开，未做真实发版 E2E。
+2. OIDC 只验证了 K8s SA token → Vault token；**ShipDeck runtime token 自动交换/云 STS 未接**。
+3. Runner 只是模板，没有平台 API 自动创建 Job；NetworkPolicy 本地 CNI 执行能力未验证。
+4. IaC guard 没有强制接入 pipeline apply 模板；绕过 guard 仍可执行 apply。
+5. Provenance 使用 Vault Transit 固定 dev key，不是 cosign/keyless；未设置质量规则默认要求。
+6. 浏览器 UI、Job 容器和真实发版单的 E2E 仍未做。
+7. 多个插件 Job 还未导入平台 job catalog / pipeline 模板。
+
+## 结论
+
+**整体 review 仍不通过，不能宣称全部完成。** 本地默认栈已验证可实现：OPA、Vault、MinIO、K8s OIDC、provenance 签名；
+剩下主要是强制接线与生产级替换（OIDC exchange、cosign keyless、pipeline apply guard、平台 Job 调度/E2E）。
