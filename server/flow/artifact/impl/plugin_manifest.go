@@ -22,7 +22,7 @@ func (i *ArtifactServiceImpl) RegisterPluginManifest(ctx context.Context, in *ar
 	}
 	db := datasource.DBFromCtx(ctx)
 	var m artifact.PluginManifest
-	err := db.Where("plugin_name = ? AND schema = ?", in.PluginName, in.Schema).First(&m).Error
+	err := db.Where("plugin_name = ? AND `schema` = ?", in.PluginName, in.Schema).First(&m).Error
 	now := time.Now()
 	if err == nil {
 		m.Description = in.Description
@@ -78,7 +78,7 @@ func (i *ArtifactServiceImpl) QueryPluginManifests(ctx context.Context, in *arti
 		q = q.Where("plugin_name = ?", in.PluginName)
 	}
 	if in.Schema != "" {
-		q = q.Where("schema = ?", in.Schema)
+		q = q.Where("`schema` = ?", in.Schema)
 	}
 	if in.Enabled != nil {
 		q = q.Where("enabled = ?", *in.Enabled)
@@ -88,7 +88,7 @@ func (i *ArtifactServiceImpl) QueryPluginManifests(ctx context.Context, in *arti
 		return nil, err
 	}
 	items := make([]*artifact.PluginManifest, 0)
-	if err := q.Order("plugin_name ASC, schema ASC").Limit(in.Limit).Find(&items).Error; err != nil {
+	if err := q.Order("plugin_name ASC, `schema` ASC").Limit(in.Limit).Find(&items).Error; err != nil {
 		return nil, err
 	}
 	return &artifact.PluginManifestSet{Total: int(total), Items: items}, nil
@@ -99,7 +99,7 @@ func (i *ArtifactServiceImpl) QueryPluginManifests(ctx context.Context, in *arti
 func (i *ArtifactServiceImpl) validatePluginEvidence(ctx context.Context, in *artifact.ReportEvidenceRequest) error {
 	var m artifact.PluginManifest
 	err := datasource.DBFromCtx(ctx).
-		Where("plugin_name = ? AND schema = ? AND enabled = ?", in.PluginName, in.Schema, true).
+		Where("plugin_name = ? AND `schema` = ? AND enabled = ?", in.PluginName, in.Schema, true).
 		First(&m).Error
 	if err == gorm.ErrRecordNotFound {
 		return exception.NewBadRequest("plugin manifest not registered or disabled: %s (%s)", in.PluginName, in.Schema)

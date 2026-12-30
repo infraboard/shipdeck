@@ -52,7 +52,7 @@ type ArtifactSBOMComponent struct {
 	ComponentName string    `json:"name" gorm:"column:component_name;type:varchar(512);index" description:"组件名称"`
 	Version       string    `json:"version,omitempty" gorm:"column:version;type:varchar(255);index" description:"组件版本"`
 	Type          string    `json:"type,omitempty" gorm:"column:type;type:varchar(64)" description:"组件类型"`
-	Purl          string    `json:"purl,omitempty" gorm:"column:purl;type:varchar(1024);index" description:"Package URL"`
+	Purl          string    `json:"purl,omitempty" gorm:"column:purl;type:varchar(1024);index:idx_mflow_artifact_sbom_components_purl,length:512" description:"Package URL（索引前缀 512）"`
 	Supplier      string    `json:"supplier,omitempty" gorm:"column:supplier;type:varchar(512)" description:"供应商"`
 	Hashes        []string  `json:"hashes,omitempty" gorm:"column:hashes;serializer:json;type:json" description:"组件摘要"`
 	IndexedAt     time.Time `json:"indexed_at" gorm:"column:indexed_at" description:"索引时间"`

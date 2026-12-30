@@ -59,7 +59,7 @@ func (i *ArtifactServiceImpl) ensureFindingSnapshot(ctx context.Context, evidenc
 	// Job 插件优先：finding normalizer 提交结构化 findings + schema；核心只计算指纹和判断 baseline。
 	if schema := artifact.FindingsSchemaForKind(row.Kind); schema != "" {
 		var pev artifact.PluginEvidence
-		perr := db.Where("artifact_id = ? AND schema = ? AND status = ? AND recorded_at >= ?",
+		perr := db.Where("artifact_id = ? AND `schema` = ? AND status = ? AND recorded_at >= ?",
 			row.Meta.ArtifactId, schema, artifact.EVIDENCE_STATUS_SUCCEEDED, row.Meta.RecordedAt).
 			Order("recorded_at DESC").First(&pev).Error
 		if perr == nil {

@@ -33,7 +33,7 @@ func (i *ArtifactServiceImpl) IndexArtifactSBOM(ctx context.Context, in *artifac
 	}
 	var pluginEv artifact.PluginEvidence
 	perr := datasource.DBFromCtx(ctx).
-		Where("artifact_id = ? AND schema = ? AND status = ?", art.Id, artifact.SBOMComponentsSchema, artifact.EVIDENCE_STATUS_SUCCEEDED).
+		Where("artifact_id = ? AND `schema` = ? AND status = ?", art.Id, artifact.SBOMComponentsSchema, artifact.EVIDENCE_STATUS_SUCCEEDED).
 		Order("recorded_at DESC").First(&pluginEv).Error
 	if perr == gorm.ErrRecordNotFound {
 		return nil, exception.NewBadRequest("no successful SBOM components plugin evidence; register manifest and run the shipdeck-sbom-components Job first")

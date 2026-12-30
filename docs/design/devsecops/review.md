@@ -685,3 +685,27 @@ Review 日期：2026-12-30
 - 旧制品需要重新运行 finding_normalizer Job；在原证据 `recorded_at` 之前的旧插件结果不会套用。
 - 验证：artifact / assistant 包测试、全量 `go test ./...`、前端回归通过。
 - 结论：**通过（finding 报告解析迁出）**。SAST/SCA/image 的 finding 计算现在只走插件证据。
+
+---
+
+# 真实 MySQL 启动冒烟（2026-12-31）
+
+## 发现与加固
+
+- 启动 `go run ./server start -f server/etc/application.toml` 时，MySQL 迁移报 `Error 1071: Specified key was too long; max key length is 3072 bytes`。
+  根因是 `mflow_artifact_sbom_components.purl` 为 utf8mb4 `varchar(1024)` 上的完整索引（4096 bytes）。
+  已改为 MySQL 前缀索引 `length:512`（`idx_mflow_artifact_sbom_components_purl`）。
+- 重启后迁移成功，`GET /healthz` 200。
+- 登录后 `GET /api/devops-server/v1/artifact/plugin-manifests` 返回 500，根因是 raw SQL 中 `schema` 是 MySQL 保留字：
+  `ORDER BY plugin_name ASC, schema ASC` 语法错误。已对 all raw SQL 的 `schema` 列加反引号
+  （manifest upsert/query、plugin evidence 校验、SBOM/finding plugin evidence 查询）。
+- 修复后 `GET /artifact/plugin-manifests` 200；通过 API 注册 4 个 manifest（shipdeck-sbom-components 1 个、shipdeck-findings 3 个 schema），
+  `POST` / list 均 200。
+- 对真实 artifact 用合法 manifest 提交未声明 metric 与错误类型（`component_count: "not-a-number"`）的 plugin evidence，
+  均返回 400（请求不合法），未写证据。
+- 测试服务器已停止。
+
+## 仍未验证
+
+- MinIO / 对象存储上传链路、浏览器界面、Job 容器端到端；这次只验证了 MySQL 启动、manifest API 与校验拒绝路径。
+- 本轮真实 MySQL 冒烟发现的 SQL 方言问题此前 SQLite 单测未覆盖，已记入后续 fixtures / CI 注意事项。

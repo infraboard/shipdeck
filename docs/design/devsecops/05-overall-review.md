@@ -54,3 +54,10 @@
 2. IaC 扫描器（Terraform / OpenTofu）+ plan→apply 强约束；
 3. 明确 OIDC / runner 的外部设施后，再做工作负载身份与隔离；
 4. 补真实环境冒烟与页面入口。
+
+## 2026-12-31 真实 MySQL 冒烟更新
+
+- 已实际启动 server 验证 MySQL AutoMigrate：发现并修复 `mflow_artifact_sbom_components.purl` 索引超 3072 bytes（改为前缀 512）。
+- 发现并修复 raw SQL 使用 MySQL 保留字 `schema` 的问题（相关查询加反引号）。
+- 已验证登录、plugin manifest 注册 / 查询、plugin evidence 的 metric 白名单 / 类型拒绝路径。
+- 仍未验证：MinIO 上传、浏览器 UI、真实 Job 容器端到端；MySQL 之外的其余真实环境缺口仍在，整体 review 仍不通过。
