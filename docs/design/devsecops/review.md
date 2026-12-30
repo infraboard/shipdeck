@@ -909,3 +909,17 @@ OPA/Rego、本地 Dex + Vault JWT、Kubernetes Job runner、test/dev 环境 IaC 
 - 新增 `server/scripts/devsecops-k8s-oidc-setup.sh`：读取本地 Kubernetes OIDC JWKS → 转 PEM → 幂等启用/配置 Vault `auth/jwt` → 建只读 policy `shipdeck-devsecops-runner` → 建 `shipdeck-agent` 角色（bound_audience=shipdeck，bound_subject=shipdeck-system/shipdeck-agent）。
 - 脚本只做本地 dev 配置，不铸造永久凭据；已实际运行成功，Vault 配置完成。
 - 未做：ShipDeck runtime token exchange API / 云 STS / 生产角色。
+
+---
+
+# IaC Apply 前置预检 API Review
+
+- 新增 `POST /artifact/{id}/iac-apply-check`（`PermFlowArtifactRead`），供 apply Job 在 `terraform/opentofu apply` 前调用。
+- 入参：path 制品 id + body `plan_digest`；namespace 由 token 注入。
+- 逻辑：
+  1. 查最新成功的 `schema=devsecops/iac_plan@v1` PluginEvidence；
+  2. 要求 `metrics.plan_digest` 与本次 `plan_digest` 一致；
+  3. 调当前质量门禁 `EvaluateQuality`，`blocked=true` 拒绝；否则 allowed=true。
+- 返回 allowed / reason / evidence_id / quality_eval；只返回决策，不执行 apply。
+- 仍是预检 API，不是 pipeline 强制：还没有把 apply Job 接到这个调用；不宣称 apply 强制已完成。
+- 验证：artifact 包编译 / 单测、全量 Go、前端回归。

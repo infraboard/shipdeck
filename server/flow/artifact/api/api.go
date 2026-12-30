@@ -334,6 +334,18 @@ func (h *ArtifactRestfulApiHandler) Init() error {
 		Writes(artifact.SBOMIndexResult{}).
 		Returns(200, "OK", artifact.SBOMIndexResult{}))
 
+	ws.Route(ws.POST("/{id}/iac-apply-check").To(h.CheckIACApply).
+		Doc("IaC apply 前置预检").
+		Notes("apply Job 启动前调用：要求最新成功的 devsecops/iac_plan@v1 plugin evidence、plan_digest 与本次 plan 一致且质量门禁未 blocked；只返回决策，不执行 apply。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("id", "制品 Id")).
+		Reads(artifact.CheckIACApplyRequest{}).
+		Writes(artifact.CheckIACApplyResponse{}).
+		Returns(200, "OK", artifact.CheckIACApplyResponse{}))
+
 	ws.Route(ws.GET("/plugin-manifests").To(h.QueryPluginManifests).
 		Doc("Job 插件 manifest 列表").
 		Notes("列出已注册的外部 Job 插件输出契约；可按 plugin_name / schema / enabled 过滤。").
