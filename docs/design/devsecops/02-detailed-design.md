@@ -506,3 +506,27 @@
 ## 为什么不是一步塞进「apply」
 
 apply 的阻断点在流水线执行器 / 部署编排；当前仓库没有 plan→apply 的强绑定。先把结构化证据接进现有门禁可独立验证，再在下一步把「apply 前必需 success iac_plan」接到流水线，不把两个高风险改动混在一起。
+
+---
+
+# P3c：发版合规证据包导出
+
+状态：详细设计 + 实施。目标：对一次发版聚合「当时策略、门禁结果、审批、制品证据、执行面」，提供只读 JSON 导出；不增加新事实源。
+
+## 设计
+
+- 新类型 `ComplianceEvidencePackage`：
+  - `schema_version="v1"`、`generated_at`、`namespace`、`release_id`；
+  - `release`：`ApplicationReleaseDetail`，**不应用焦点验证轨裁剪**，包含所有阶段、阶段 gate_snapshot（其中已有 quality_eval / policy 更新时间 / evidence 引用 / waiver + baseline）、全部验证轨、执行面和绑定；
+  - `approvals`：该发版单的全部 ApprovalTicket；
+  - `artifacts`：所有阶段绑定制品去重后的当前最新 EvidenceSummary（不返回报告正文）；
+  - `warnings`：审批或某制品证据读取失败的提示，不使整个导出失败。
+- 接口：`GET /api/devops-server/v1/application_release/{id}/evidence-package`；权限 `mdeploy.release:read`；只读、无副作用。
+- 不新增表、不另存决策：证据包是 `Release` + 现有审批 + 已绑定制品证据的时点聚合。发版后后续证据变化不影响已导出的调用结果（JSON 调用后即快照；入库不再另做不可变副本）。
+- 当前为 JSON；HTML / 归档签名 / 时间窗批量导出属于后续。
+
+## 边界
+
+- 不是合规认证；不替代审计师判断。
+- `warnings` 暴露数据缺口而不是把缺失当通过；不复制报告正文、不隐藏审批失败。
+- 时间窗批量聚合尚未做；目前按单次发版导出。

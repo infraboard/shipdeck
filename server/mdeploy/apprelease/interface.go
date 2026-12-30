@@ -52,6 +52,7 @@ type Service interface {
 	VisibleEnvironments(context.Context, *VisibleEnvironmentsRequest) (*VisibleEnvironmentSet, error)
 	CDReadiness(context.Context, *CDReadinessRequest) (*CDReadinessSet, error)
 	InitStagePreRelease(context.Context, *InitStagePreReleaseRequest) (*InitStagePreReleaseResult, error)
+	ExportComplianceEvidence(context.Context, *ExportComplianceEvidenceRequest) (*ComplianceEvidencePackage, error)
 }
 
 type CreateApplicationReleaseRequest struct {

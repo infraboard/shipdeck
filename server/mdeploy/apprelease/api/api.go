@@ -120,6 +120,17 @@ func (h *ApplicationReleaseRestfulApiHandler) Init() error {
 		Writes(apprelease.ApplicationRelease{}).
 		Returns(200, "OK", apprelease.ApplicationRelease{}))
 
+	ws.Route(ws.GET("/{id}/evidence-package").To(h.ExportComplianceEvidence).
+		Doc("发版单合规证据包").
+		Notes("按一次发版聚合只读证据：Release（含阶段 gate_snapshot / quality_eval / 验证轨 / 执行面）、审批单、绑定制品的当前证据摘要。不返回报告正文，不改变任何状态。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployReleaseRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("id", "发版单 Id")).
+		Writes(apprelease.ComplianceEvidencePackage{}).
+		Returns(200, "OK", apprelease.ComplianceEvidencePackage{}))
+
 	ws.Route(ws.GET("/{id}").To(h.Describe).
 		Doc("发版单详情（含水合执行面）").
 		Metadata(restfulspec.KeyOpenAPITags, tags).

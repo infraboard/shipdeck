@@ -183,3 +183,13 @@ P1b 详细设计 + 本计划先 review；review 通过后才开始步骤 1。若
 2. 接入 EvidenceTable、catalog、EvidenceSummary、listAllEvidenceKinds、object storage lookup、delete / GC、AutoMigrate。
 3. 质量门禁把 iac_plan 纳入 critical / high 阈值类别；不写入默认四档。测试 clean / critical 两种结果。
 4. 后续（不在本切片）：扫描器插件、pipeline apply 前置门禁、plan JSON 解析。更新文档与 review；全量测试 / 前端回归。
+
+---
+
+# P3c 合规证据包实施计划
+
+1. `apprelease/compliance.go`：ExportComplianceEvidenceRequest、ComplianceArtifactEvidence、ComplianceEvidencePackage。
+2. `impl/compliance_evidence.go`：按发版聚合详情（不裁剪验证轨）、approval tickets、绑定制品最新 EvidenceSummary；失败进 warnings。
+3. API：`GET /application_release/{id}/evidence-package`，read 权限；handler 测试 token namespace 透传。
+4. 不新增表 / 不新增写接口；文档说明不包含 HTML / 签名证书 / 时间窗批量导出。
+5. 全量 Go 与前端回归。

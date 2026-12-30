@@ -473,3 +473,29 @@ Review 日期：2026-12-30
 ## 结论
 
 **通过（P2b）。** IaC plan 证据与阈值门禁已接线；扫描器插件和 apply 前置门禁留待后续。
+
+---
+
+# P3c 合规证据包导出 Review
+
+阶段：详细设计 + 实施（P3c）
+
+## 检查与加固
+
+- 证据包复用 `ApplicationReleaseDetail`、ApprovalTicket、EvidenceSummary，不另建审批 / 证据 / 策略真源。
+- 发现 `DescribeApplicationRelease` 会按焦点阶段裁剪验证轨；导出改用同一发版单的未投影数据，避免合规包漏掉非焦点阶段的验证轨历史。
+- 只读导出，不改发版单、审批或证据；某制品 / 审批读失败写 `warnings`，不假装已覆盖。
+- 不把报告正文塞进响应；`artifacts[].evidence` 只返回 EvidenceSummary 元数据。
+- 明确边界：当前是 JSON、单发版导出，无 HTML、无签名归档、无时间窗批量聚合。
+
+## 验证
+
+- `go test ./server/mdeploy/apprelease/...`：通过（含 API handler token / 路径透传）
+- 全量 `go test ./...`：通过
+- `go vet ./server/mdeploy/apprelease/...`：通过
+- `npm --prefix web run type-check`、`build-only`：通过
+- 未执行：真实发版单 + 审批 + 多阶段验证轨的完整证据包冒烟。
+
+## 结论
+
+**通过（P3c）。** 发版合规证据包 JSON 导出已提供；未做 HTML / 签名归档 / 时间窗批量。

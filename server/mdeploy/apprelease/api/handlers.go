@@ -619,3 +619,16 @@ func (h *ApplicationReleaseRestfulApiHandler) CompleteRemediation(r *restful.Req
 	}
 	response.Success(w, out)
 }
+
+func (h *ApplicationReleaseRestfulApiHandler) ExportComplianceEvidence(r *restful.Request, w *restful.Response) {
+	req := &apprelease.ExportComplianceEvidenceRequest{ApplicationReleaseId: r.PathParameter("id")}
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		req.Namespace = tk.CurrentNamespace()
+	}
+	out, err := h.svc.ExportComplianceEvidence(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
+}
