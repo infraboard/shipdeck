@@ -949,3 +949,18 @@ OPA/Rego、本地 Dex + Vault JWT、Kubernetes Job runner、test/dev 环境 IaC 
 - 实测输出：signed=true，verified=true，tampered_verified=false；subject_digest 为 sha256 计算。
 - 仍是本地密码学验证冒烟，尚未写成 `provenance_verifier` Job 回传 `devsecops/provenance@v1` / `verified` 门禁；
   cosign 与 keyless 属于生产候选，下一步再替换/接入。
+
+---
+
+# Provenance Verifier Job Review（本地 Vault Transit 固定 key）
+
+- 新增 `plugins/artifact_evidence/provenance_verifier`：
+  - 读取 in-toto Statement (`predicateType=https://slsa.dev/provenance/v1`)；
+  - 调 Vault Transit `/v1/transit/verify/shipdeck-provenance` 验签；
+  - 要求 subject sha256 与 artifact digest 一致；
+  - 通过后上报 PluginEvidence schema `devsecops/provenance@v1`，metrics:
+    verified / subject_digest / predicate_type / builder_id / build_type；verified=false 仍上报但 Job exit 1。
+- 单测（httptest Vault）通过；用真实 Vault 签名、真实 attestation 文件在 `DRY_RUN=true` 跑通：
+  verified=true、builder=shipdeck-dev-builder@local、predicate_type 正确，plugin evidence JSON 正确。
+- 这是固定 dev key，不是 cosign/keyless；未注册 manifest、未把 quality rule 接入默认规则，未做 enforce。
+- 结论：**通过（provenance verifier Job 本地冒烟）**。
