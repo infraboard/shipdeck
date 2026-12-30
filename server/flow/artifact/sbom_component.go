@@ -12,6 +12,27 @@ import (
 
 // SBOMComponent 是从 SBOM 产品报告 / CycloneDX / SPDX 归一化出的组件。
 // 它回答“用了哪个包、哪个版本”，不携带漏洞或可达性判断。
+// SBOMComponentsFromPluginMetrics 从 PluginEvidence.metrics["components"] 读取组件数组。
+// 这是 SBOM 解析从核心迁出后的入口：插件提交归一化组件，核心只做类型校验与建索引。
+func SBOMComponentsFromPluginMetrics(metrics map[string]any) ([]SBOMComponent, bool) {
+	if metrics == nil {
+		return nil, false
+	}
+	raw, ok := metrics["components"]
+	if !ok || raw == nil {
+		return nil, false
+	}
+	body, err := json.Marshal(raw)
+	if err != nil {
+		return nil, false
+	}
+	var out []SBOMComponent
+	if err := json.Unmarshal(body, &out); err != nil {
+		return nil, false
+	}
+	return out, true
+}
+
 type SBOMComponent struct {
 	Name     string   `json:"name"`
 	Version  string   `json:"version,omitempty"`
@@ -40,6 +61,8 @@ type ArtifactSBOMComponent struct {
 }
 
 func (c *ArtifactSBOMComponent) TableName() string { return "mflow_artifact_sbom_components" }
+
+const SBOMComponentsSchema = "devsecops/sbom_components@v1"
 
 var sbomDataScriptRe = regexp.MustCompile(`(?is)<script[^>]*id=["']sbom-data["'][^>]*>([\s\S]*?)</script>`)
 

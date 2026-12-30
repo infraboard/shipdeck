@@ -151,7 +151,16 @@ func (i *ArtifactServiceImpl) ReportEvidence(ctx context.Context, in *artifact.R
 		if err := upsertEvidence(db, row, row.Id, in.IdempotencyKey, in.Reports); err != nil {
 			return nil, err
 		}
-		return finishEvidence(db, summarizePluginEvidence(row), in.Reports)
+		out, err := finishEvidence(db, summarizePluginEvidence(row), in.Reports)
+		if err == nil && in.Schema == artifact.SBOMComponentsSchema && row.ArtifactId != "" {
+			if _, ierr := i.IndexArtifactSBOM(ctx, &artifact.IndexArtifactSBOMRequest{
+				ArtifactId: row.ArtifactId,
+				Namespace:  row.Namespace,
+			}); ierr != nil && i.log != nil {
+				i.log.Warn().Err(ierr).Str("artifact_id", row.ArtifactId).Msg("index sbom components from plugin evidence failed")
+			}
+		}
+		return out, err
 	case artifact.EVIDENCE_MISC:
 		row := &artifact.MiscEvidence{}
 		in.ApplyMeta(&row.EvidenceMeta)

@@ -34,6 +34,9 @@ func main() {
 		extra["findings_ref"] = ref
 	}
 	payload := cfg.BasePayload("plugin", "succeeded", "plugin sample: "+name, extra)
+	if cfg.IdempotencyKey == "" && cfg.PipelineTaskID != "" {
+		payload.IdempotencyKey = cfg.PipelineTaskID + ":plugin:" + name + ":" + schema
+	}
 	if err := common.PostEvidence(cfg, payload); err != nil {
 		fatal(err)
 	}

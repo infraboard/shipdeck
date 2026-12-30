@@ -636,3 +636,20 @@ Review 日期：2026-12-30
 - 保持 `metric_types` 可选，未声明类型仍仅做白名单键校验；不声称完整 JSON Schema。
 - 单测覆盖注册校验与上报类型校验；全量 Go / 前端回归通过。
 - 结论：**通过（加固）**。
+
+---
+
+# 第一个 SBOM 解析器迁出 Review
+
+- 新增 Job 插件 `plugins/artifact_evidence/sbom_components`：解析在插件，核心只接受 `components` 结构化事实并按既有 `ArtifactSBOMComponent` 索引。
+- `IndexArtifactSBOM` 优先用 `schema=devsecops/sbom_components@v1` 的最新成功 PluginEvidence；无插件证据时回退旧报告解析，避免破坏既有链路。
+- `plugin` evidence 上报成功后按 schema 自动触发索引；失败只记日志，不影响证据上报。
+- 仍保留核心 SBOM parser 作为 fallback（迁移债），未迁出全部旧路径；不宣称外部接入已完全迁出。
+- 测试：插件 parser（HTML/SPDX）、核心 `SBOMComponentsFromPluginMetrics`、全量 Go / 前端回归。
+- 结论：**通过（首个迁移样板）**。下一步：删除旧 core SBOM parser / 兼容路径或迁 SAST。
+
+## 验证
+
+- 插件模块 `go test ./...`：通过
+- 核心 `go test ./...`：通过
+- `npm --prefix web run type-check`、`build-only`：通过

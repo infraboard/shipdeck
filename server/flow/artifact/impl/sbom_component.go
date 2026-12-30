@@ -32,6 +32,20 @@ func (i *ArtifactServiceImpl) IndexArtifactSBOM(ctx context.Context, in *artifac
 	if err != nil {
 		return nil, err
 	}
+	// 插件优先：Job 插件按 schema 提交归一化 components；核心不再要求读原报告解析。
+	var pluginEv artifact.PluginEvidence
+	perr := datasource.DBFromCtx(ctx).
+		Where("artifact_id = ? AND schema = ? AND status = ?", art.Id, artifact.SBOMComponentsSchema, artifact.EVIDENCE_STATUS_SUCCEEDED).
+		Order("recorded_at DESC").First(&pluginEv).Error
+	if perr == nil {
+		if components, ok := artifact.SBOMComponentsFromPluginMetrics(pluginEv.Metrics); ok {
+			return i.replaceSBOMComponents(ctx, art, pluginEv.Id, components)
+		}
+	}
+	if perr != nil && perr != gorm.ErrRecordNotFound {
+		return nil, perr
+	}
+
 	bundle, err := i.ListArtifactEvidence(ctx, &artifact.ListArtifactEvidenceRequest{
 		ArtifactId: art.Id,
 		Namespace:  art.Namespace,
@@ -58,6 +72,11 @@ func (i *ArtifactServiceImpl) IndexArtifactSBOM(ctx context.Context, in *artifac
 		return nil, exception.NewBadRequest("sbom report has no parseable components; need sbom-data, CycloneDX or SPDX JSON")
 	}
 
+	return i.replaceSBOMComponents(ctx, art, ev.Id, components)
+}
+
+// replaceSBOMComponents 在事务里替换某制品的组件索引；调用方已经确认 components 解析成功。
+func (i *ArtifactServiceImpl) replaceSBOMComponents(ctx context.Context, art *artifact.AppArtifact, evidenceID string, components []artifact.SBOMComponent) (*artifact.SBOMIndexResult, error) {
 	now := time.Now()
 	rows := make([]*artifact.ArtifactSBOMComponent, 0, len(components))
 	for _, c := range components {
@@ -68,7 +87,7 @@ func (i *ArtifactServiceImpl) IndexArtifactSBOM(ctx context.Context, in *artifac
 			EnvironmentId: art.EnvironmentId,
 			ArtifactId:    art.Id,
 			Digest:        art.Digest,
-			EvidenceId:    ev.Id,
+			EvidenceId:    evidenceID,
 			ComponentName: c.Name,
 			Version:       c.Version,
 			Type:          c.Type,
@@ -78,8 +97,7 @@ func (i *ArtifactServiceImpl) IndexArtifactSBOM(ctx context.Context, in *artifac
 			IndexedAt:     now,
 		})
 	}
-
-	err = datasource.DBFromCtx(ctx).Transaction(func(tx *gorm.DB) error {
+	err := datasource.DBFromCtx(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("artifact_id = ?", art.Id).Delete(&artifact.ArtifactSBOMComponent{}).Error; err != nil {
 			return err
 		}
@@ -91,11 +109,7 @@ func (i *ArtifactServiceImpl) IndexArtifactSBOM(ctx context.Context, in *artifac
 	if err != nil {
 		return nil, err
 	}
-	return &artifact.SBOMIndexResult{
-		ArtifactId:     art.Id,
-		EvidenceId:     ev.Id,
-		ComponentCount: len(rows),
-	}, nil
+	return &artifact.SBOMIndexResult{ArtifactId: art.Id, EvidenceId: evidenceID, ComponentCount: len(rows)}, nil
 }
 
 func (i *ArtifactServiceImpl) QuerySBOMComponents(ctx context.Context, in *artifact.QuerySBOMComponentsRequest) (*artifact.SBOMComponentHitSet, error) {

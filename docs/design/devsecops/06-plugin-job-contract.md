@@ -139,3 +139,13 @@
 - `PluginManifest` / `RegisterPluginManifestRequest` 增加 `metric_types`：`number|bool|string`。
 - 声明了类型的 metric 在上报时校验值类型；类型不合法或类型 key 未在 metrics 声明时注册直接 400。
 - 未声明类型的 metrics 仍只做白名单键校验（兼容过渡）；不冒充完整 JSON Schema 校验。
+
+## 实现进度 v3：第一个 SBOM 解析器迁出
+
+- 新增 `plugins/artifact_evidence/sbom_components` Job：读取 SBOM 报告（sbom-data / CycloneDX / SPDX），解析组件并作为
+  `PluginEvidence`（schema `devsecops/sbom_components@v1`）上报 `components` + `component_count`。
+- 核心 `IndexArtifactSBOM` 优先读取该 schema 最新成功的 PluginEvidence 的 metrics；有组件时直接建索引，不再读原报告。
+- 若没有该 plugin evidence，保留原 `sbom` 报告解析作为兼容 fallback；旧的 core parser `ParseSBOMComponents` 仍存在，是待删除迁移债。
+- `ReportEvidence(kind=plugin, schema=devsecops/sbom_components@v1)` 成功后自动触发该制品 SBOM 组件索引重建。
+- 插件独立 `go mod` / Dockerfile / README / parser 单测；核心增加 `SBOMComponentsFromPluginMetrics` 测试。
+- 仍缺：彻底删除 core SBOM parser、旧 sbom 插件直接输出组件（目前是独立解析 Job）、完整 UI 入口和真实环境冒烟。
