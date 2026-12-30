@@ -77,7 +77,7 @@ ShipDeck 把安全能力放进构建、发布、权限和审计里，而不是�
 - **密钥有分级、有边界、有生命周期。** 交付密钥和运维密钥分域管理，页面不回显明文；支持应用内加密或 Vault、访问白名单、跨空间授权、到期提醒和手动/自动轮转。API Key 在库内只保存哈希。
 - **做过什么都能回查。** 操作记录会留下谁、用哪把 Key、对什么资源、做了什么；API Key 的写操作强制审计，AI 的写操作也进入同一份记录。
 
-这些规则同样适用于页内助手和项目智能体：默认只读，授权可写，写操作有审计。
+这些规则同样适用于页内助手和项目智能体：默认只读，授权可写，写操作有审计。完整的四层安全模型、现状盘点和补全路线见 [DevSecOps 设计](./docs/DEVSECOPS_DESIGN.md)。
 
 ### DevSecOps 页面示例
 
@@ -134,6 +134,7 @@ make run-web      # 控制台，默认打开 http://localhost:5173
 - [产品说明](./docs/产品说明.md)：核心概念、典型场景、发布方式、AI 能力与安全设计
 - [截图索引](./docs/images/README.md)：全部当前版本界面截图
 - [架构说明](./docs/ARCHITECTURE.md)：系统如何组成、数据如何流动
+- [DevSecOps 设计](./docs/DEVSECOPS_DESIGN.md)：四层安全模型、现状盘点与补全路线
 - [AI 集成设计](./docs/AI_INTEGRATION_DESIGN.md)：页内助手、项目智能体、上下文和授权模型
 - [项目智能体接入指南](./server/ai/AI_READER_SETUP.md) · [MCP 接入说明](./server/ai/mcp/MCP.md)
 - [贡献指南](./CONTRIBUTING.md)
