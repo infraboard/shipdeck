@@ -543,3 +543,13 @@ Review 日期：2026-12-30
 - 新增 [`05-overall-review.md`](05-overall-review.md)：按四层模型和验收标准对齐，明确已落地、已闭环缺口与未完成项。
 - 结论：**尚未全部完成，整体 review 不通过。** P1 增量门禁与供应链可见性可做试点，但 OPA / OIDC / runner / IaC 扫描与 apply 门禁 / 真实环境验证仍缺。
 - 不将阶段性 gap review 冒充最终整体 review；目标继续保持 active。
+
+---
+
+# 架构调整 Review：Job 插件契约（2026-12-31）
+
+- 用户明确纠正：外部系统对接核心走 Job 插件，不把扩展性全部集成进 ShipDeck 进程。
+- 新增 [`06-plugin-job-contract.md`](06-plugin-job-contract.md)，撤回 P2c 之前的「OPA in-process SDK」推荐；OPA / 签名 / 扫描器 / SBOM 解析均改为外置插件或独立服务。
+- 重新划定核心资产：证据账本、Finding / baseline / waiver、审批 / 审计、质量门禁决策、gate 快照、合规证据聚合。
+- 记录现有 `expr` 策略、`artifact` 内 SAST/SCA/SBOM 解析和 typed iac_plan / provenance 为过渡期，冻结扩张，后续迁到通用 `PluginEvidence`。
+- 这是架构决策修订，不是已有功能完成声明；整体 gap review 仍不通过。
