@@ -67,3 +67,24 @@ func TestPluginEvidenceSelectorUsesSchemaNotJustKind(t *testing.T) {
 		t.Fatal("required plugin schema missing evidence must fail")
 	}
 }
+
+func TestProvenancePluginRequireGatePassed(t *testing.T) {
+	rule := QualityRule{Kind: EVIDENCE_PLUGIN, PluginName: "shipdeck-provenance-verifier", PluginSchema: "devsecops/provenance@v1", Require: true, RequireGatePassed: true}
+	profile := &ArtifactQualityProfile{Enabled: true, Rules: []QualityRule{rule}}
+	summary := &EvidenceSummary{Kind: EVIDENCE_PLUGIN, Status: EVIDENCE_STATUS_SUCCEEDED, Metrics: map[string]any{
+		"plugin_name": "shipdeck-provenance-verifier", "schema": "devsecops/provenance@v1", "verified": true,
+	}}
+	pass, reasons := EvaluateAgainstProfile(profile, map[string]*EvidenceSummary{"plugin": summary})
+	if !pass || len(reasons) != 1 || !reasons[0].Passed {
+		t.Fatalf("verified provenance should pass: pass=%v reasons=%+v", pass, reasons)
+	}
+	summary.Metrics["verified"] = false
+	pass, _ = EvaluateAgainstProfile(profile, map[string]*EvidenceSummary{"plugin": summary})
+	if pass {
+		t.Fatal("provenance verified=false must fail require_gate_passed")
+	}
+	pass, _ = EvaluateAgainstProfile(profile, map[string]*EvidenceSummary{})
+	if pass {
+		t.Fatal("missing required provenance evidence must fail")
+	}
+}

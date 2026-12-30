@@ -1107,3 +1107,14 @@ OPA/Rego、本地 Dex + Vault JWT、Kubernetes Job runner、test/dev 环境 IaC 
 - 历史空 engine 行在查询时按 bundle_id（opa）推断，避免老记录无 engine。
 - 让统一策略决策账本能区分 OPA / expr 来源；OPA 决策仍写 BundleId=opa。
 - 验证：policy 包测试通过（数据库列由既有 AutoMigrate 自动补）。
+
+---
+
+# 高安全档 provenance 门禁能力测试
+
+- 新增测试：`kind=plugin` + `plugin_name=shipdeck-provenance-verifier` + `plugin_schema=devsecops/provenance@v1` 的 Required + RequireGatePassed 规则：
+  - verified=true → 通过
+  - verified=false → 失败
+  - 无证据 → 失败
+- 说明可用该 plugin quality rule 实现高安全档「缺 provenance 不合格」；但默认四档仍未强制该规则，需显式配置（避免误挡未接入 provenance 的环境）。
+- 验证：artifact 定向测试通过。
