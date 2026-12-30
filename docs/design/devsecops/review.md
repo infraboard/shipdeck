@@ -923,3 +923,14 @@ OPA/Rego、本地 Dex + Vault JWT、Kubernetes Job runner、test/dev 环境 IaC 
 - 返回 allowed / reason / evidence_id / quality_eval；只返回决策，不执行 apply。
 - 仍是预检 API，不是 pipeline 强制：还没有把 apply Job 接到这个调用；不宣称 apply 强制已完成。
 - 验证：artifact 包编译 / 单测、全量 Go、前端回归。
+
+---
+
+# IaC Apply Guard Job Review
+
+- 新增 `plugins/artifact_evidence/iac_apply_guard` Job：只做前置预检，不执行 tf apply。
+- 调用 `POST /artifact/{id}/iac-apply-check`，带 `plan_digest`；`allowed=true` 才 exit 0，否则失败退出。
+- 与 `iac_plan_normalizer` 和 core 预检 API 组成完整闸门：normalizer → plan_digest evidence → guard → 人工/流水线 apply。
+- 单测用 httptest 验证请求 path / bearer auth / plan_digest / allowed 与 denied fail-close。
+- 仍未把它强制绑定到正式 pipeline 模板：必须在 pipeline 将 guard 设为 apply 任务的依赖；README 明确说明绕过风险。
+- 结论：**通过（guard Job 样板）**，但“平台级强制”仍待 pipeline 模板接线。
