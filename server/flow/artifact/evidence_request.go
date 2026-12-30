@@ -85,6 +85,13 @@ type ReportEvidenceRequest struct {
 	PlanDigest string `json:"plan_digest" description:"Terraform / OpenTofu plan 内容摘要"`
 	Target     string `json:"target" description:"IaC 工作区 / 变更目标（非镜像）"`
 
+	// plugin：通用 PluginEvidence（新插件应使用这一 kind，不再新增核心 evidence kind）
+	PluginName    string         `json:"plugin_name" description:"插件名"`
+	PluginVersion string         `json:"plugin_version" description:"插件版本"`
+	Schema        string         `json:"schema" description:"输出 schema，如 devsecops/iac_plan@v1"`
+	PluginMetrics map[string]any `json:"plugin_metrics" description:"插件声明并由核心校验的指标"`
+	FindingsRef   string         `json:"findings_ref,omitempty" description:"结构化 findings 的 raw_ref / 外部引用"`
+
 	// misc
 	MiscKind string         `json:"misc_kind" description:"杂项证据子类型"`
 	Title    string         `json:"title" description:"杂项标题"`
@@ -131,6 +138,10 @@ func (r *ReportEvidenceRequest) Normalize() {
 	r.BuildType = strings.TrimSpace(r.BuildType)
 	r.PlanDigest = strings.TrimSpace(r.PlanDigest)
 	r.Target = strings.TrimSpace(r.Target)
+	r.PluginName = strings.TrimSpace(r.PluginName)
+	r.PluginVersion = strings.TrimSpace(r.PluginVersion)
+	r.Schema = strings.TrimSpace(r.Schema)
+	r.FindingsRef = strings.TrimSpace(r.FindingsRef)
 	r.MiscKind = strings.TrimSpace(r.MiscKind)
 	r.Title = strings.TrimSpace(r.Title)
 	if r.IdempotencyKey == "" && r.PipelineTaskId != "" && r.Kind != "" {

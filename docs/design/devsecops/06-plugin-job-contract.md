@@ -92,3 +92,21 @@
 - 不新造插件运行时；优先用现有 Kubernetes Job / Agent / 仓库插件镜像机制。
 - 不让插件成为事实源；最终决策和审计只在 ShipDeck。
 - 不为每个工具在核心增加一个 Go struct / 表 / switch 分支。
+
+## 实现进度 v0（2026-12-31）
+
+已落地通用证据的第一刀：
+
+- 新增 `EVIDENCE_KIND = "plugin"` 与 `PluginEvidence`（表 `mflow_artifact_plugin_evidence`）：
+  `plugin_name / plugin_version / schema / metrics / findings_ref`，仍复用 `EvidenceMeta`。
+- 上报仍走 `POST /artifact/evidence/plugin`，请求增加 `plugin_name / plugin_version / schema / plugin_metrics / findings_ref`。
+- `QualityRule` 新增可选 `plugin_name` 与 `metric_thresholds`（`metric / op / value`，支持 gte/gt/lte/lt/eq/ne）；只对 `EVIDENCE_PLUGIN` 的声明式 metrics 生效。
+  - 规则指定 `plugin_name` 时，只匹配对应插件；错插件规则不会误套。
+  - 缺指标、阈值不满足会失败并写出缺哪个指标 / 实际值 / 期望。
+- evidence kind 校验、EvidenceTable、列表 / 缺失筛选、对象存储查找、删除 / GC、AutoMigrate、catalog 全链路接线。
+- 未做：插件 manifest/schema 注册 API、UI 编辑 `metric_thresholds`、把旧 SBOM/SAST 解析迁成插件的样板、插件 Job 调度注册。下一步先补 manifest/schema 注册。
+
+### 与原 typed evidence 的关系
+
+`EVIDENCE_PLUGIN` 是新增外部插件的默认接入方式；现有 `sast / sca / image_scan / sbom / provenance / iac_plan` 仍用原 typed 结构作兼容读取。
+不再为每个新工具添加新 kind；旧 typed 只做迁移，不扩张。

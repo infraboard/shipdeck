@@ -40,6 +40,7 @@ func (i *ArtifactServiceImpl) Init() error {
 			&artifact.SignatureEvidence{},
 			&artifact.ProvenanceEvidence{},
 			&artifact.IacPlanEvidence{},
+			&artifact.PluginEvidence{},
 			&artifact.MiscEvidence{},
 			&artifact.EvidenceReport{},
 			&artifact.ArtifactQualityProfile{},

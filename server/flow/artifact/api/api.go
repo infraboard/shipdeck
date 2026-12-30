@@ -134,7 +134,7 @@ func (h *ArtifactRestfulApiHandler) Init() error {
 		Metadata(middleware.Auth(true)).
 		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactRead)).
 		Metadata(middleware.OpenAPI(true)).
-		Param(restful.PathParameter("kind", "证据类型：unit_test|coverage|code_quality|sast|sca|image_scan|sbom|signature|provenance|iac_plan|misc")).
+		Param(restful.PathParameter("kind", "证据类型：unit_test|coverage|code_quality|sast|sca|image_scan|sbom|signature|provenance|iac_plan|plugin|misc")).
 		Reads(artifact.ReportEvidenceRequest{}).
 		Writes(artifact.EvidenceSummary{}).
 		Returns(200, "OK", artifact.EvidenceSummary{}))

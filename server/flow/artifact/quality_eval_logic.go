@@ -210,6 +210,32 @@ func evaluateRule(rule QualityRule, ev *EvidenceSummary) QualityEvalReason {
 				failReason(&r, "构建来源证明未通过验签", "未通过", "校验通过")
 			}
 		}
+	case EVIDENCE_PLUGIN:
+		if rule.PluginName != "" {
+			if strings.TrimSpace(metricString(m, "plugin_name")) != rule.PluginName {
+				return QualityEvalReason{Kind: kind, Passed: true, Message: "不适用于该插件"}
+			}
+		}
+		if rule.RequireGatePassed {
+			if !metricBool(m, "verified") {
+				failReason(&r, "插件证据未通过校验", "未通过", "校验通过")
+			}
+		}
+		for _, threshold := range rule.MetricThresholds {
+			actual, ok := metricFloatStrict(m, threshold.Metric)
+			if !ok {
+				failReason(&r, "插件证据缺少指标 "+threshold.Metric, "缺失", "提供指标")
+				continue
+			}
+			passed := compareMetric(actual, threshold.Op, threshold.Value)
+			if !passed {
+				failReason(&r,
+					fmt.Sprintf("插件指标 %s 未达标", threshold.Metric),
+					fmt.Sprintf("%g", actual),
+					metricThresholdLabel(threshold),
+				)
+			}
+		}
 	case EVIDENCE_MISC:
 		// 仅存在性（Require 已在上方处理）
 	}
@@ -370,4 +396,63 @@ func PickSucceededLatest(items []*EvidenceSummary) map[string]*EvidenceSummary {
 		}
 	}
 	return out
+}
+
+func metricFloatStrict(m map[string]any, key string) (float64, bool) {
+	v, ok := m[key]
+	if !ok || v == nil {
+		return 0, false
+	}
+	switch n := v.(type) {
+	case int:
+		return float64(n), true
+	case int32:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case float32:
+		return float64(n), true
+	case float64:
+		return n, true
+	default:
+		return 0, false
+	}
+}
+
+func compareMetric(actual float64, op string, want float64) bool {
+	switch strings.TrimSpace(op) {
+	case "gte", ">=":
+		return actual >= want
+	case "gt", ">":
+		return actual > want
+	case "lte", "<=":
+		return actual <= want
+	case "lt", "<":
+		return actual < want
+	case "eq", "==":
+		return actual == want
+	case "ne", "!=":
+		return actual != want
+	default:
+		return false
+	}
+}
+
+func metricThresholdLabel(t QualityMetricThreshold) string {
+	op := strings.TrimSpace(t.Op)
+	switch op {
+	case "gte", ">=":
+		op = ">="
+	case "gt", ">":
+		op = ">"
+	case "lte", "<=":
+		op = "<="
+	case "lt", "<":
+		op = "<"
+	case "eq", "==":
+		op = "="
+	case "ne", "!=":
+		op = "!="
+	}
+	return fmt.Sprintf("%s %g", op, t.Value)
 }

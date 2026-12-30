@@ -553,3 +553,30 @@ Review 日期：2026-12-30
 - 重新划定核心资产：证据账本、Finding / baseline / waiver、审批 / 审计、质量门禁决策、gate 快照、合规证据聚合。
 - 记录现有 `expr` 策略、`artifact` 内 SAST/SCA/SBOM 解析和 typed iac_plan / provenance 为过渡期，冻结扩张，后续迁到通用 `PluginEvidence`。
 - 这是架构决策修订，不是已有功能完成声明；整体 gap review 仍不通过。
+
+---
+
+# 架构调整实施 Review：通用 PluginEvidence v0
+
+阶段：详细设计 + 实施（2026-12-31，按 Job 插件方向）
+
+## 检查与加固
+
+- 新增 `plugin` evidence kind，新插件默认用它；不再为每个工具增加核心 typed evidence kind。
+- `QualityRule` 只通过声明式 `metric_thresholds` 对插件 metrics 求阈值；门槛仍在 ShipDeck 核心，插件不返回“最终放行”。
+- `plugin_name` 隔离；缺指标按失败处理，并写出缺失项，避免把无数据当通过。
+- 仍保留旧 typed evidence（sast / sca / image / sbom / provenance / iac_plan）的兼容读取，但标记为不再扩张。
+- 无 manifest / schema 注册、无 UI 阈值编辑、未迁出旧解析器；这些是下一步，不冒充完成。
+- 未新增第三方依赖；新表通过 AutoMigrate。
+
+## 验证
+
+- `go test ./server/flow/artifact/...`：通过（含 plugin 阈值 / 插件名隔离）
+- 全量 `go test ./...`：通过
+- `go vet ./server/flow/artifact/...`：通过
+- `npm --prefix web run type-check`、`build-only`：通过
+- 未执行：真实 Job 插件通过 `POST /artifact/evidence/plugin` 上报的端到端冒烟。
+
+## 结论
+
+**通过（PluginEvidence v0）。** 这是 Job 插件方向的第一个核心契约，不代表插件 manifest / 旧解析迁移完成。

@@ -138,6 +138,15 @@ func (i *ArtifactServiceImpl) ReportEvidence(ctx context.Context, in *artifact.R
 			return nil, err
 		}
 		return finishEvidence(db, summarizeIacPlan(row), in.Reports)
+	case artifact.EVIDENCE_PLUGIN:
+		row := &artifact.PluginEvidence{}
+		in.ApplyMeta(&row.EvidenceMeta)
+		row.PluginName, row.PluginVersion = in.PluginName, in.PluginVersion
+		row.Schema, row.Metrics, row.FindingsRef = in.Schema, in.PluginMetrics, in.FindingsRef
+		if err := upsertEvidence(db, row, row.Id, in.IdempotencyKey, in.Reports); err != nil {
+			return nil, err
+		}
+		return finishEvidence(db, summarizePluginEvidence(row), in.Reports)
 	case artifact.EVIDENCE_MISC:
 		row := &artifact.MiscEvidence{}
 		in.ApplyMeta(&row.EvidenceMeta)
@@ -354,6 +363,7 @@ func listAllEvidenceKinds(db *gorm.DB, art *artifact.AppArtifact, limit int, suc
 	out = append(out, listSignature(db, art, limit, succeededOnly)...)
 	out = append(out, listProvenance(db, art, limit, succeededOnly)...)
 	out = append(out, listIacPlan(db, art, limit, succeededOnly)...)
+	out = append(out, listPluginEvidence(db, art, limit, succeededOnly)...)
 	out = append(out, listMisc(db, art, limit, succeededOnly)...)
 	return out
 }
@@ -523,6 +533,16 @@ func listIacPlan(db *gorm.DB, art *artifact.AppArtifact, limit int, succeededOnl
 	return out
 }
 
+func listPluginEvidence(db *gorm.DB, art *artifact.AppArtifact, limit int, succeededOnly bool) []*artifact.EvidenceSummary {
+	var rows []artifact.PluginEvidence
+	scopeEvidence(db.Model(&artifact.PluginEvidence{}), art, succeededOnly).Limit(limit).Find(&rows)
+	out := make([]*artifact.EvidenceSummary, 0, len(rows))
+	for i := range rows {
+		out = append(out, summarizePluginEvidence(&rows[i]))
+	}
+	return out
+}
+
 func listMisc(db *gorm.DB, art *artifact.AppArtifact, limit int, succeededOnly bool) []*artifact.EvidenceSummary {
 	var rows []artifact.MiscEvidence
 	scopeEvidence(db.Model(&artifact.MiscEvidence{}), art, succeededOnly).Limit(limit).Find(&rows)
@@ -620,6 +640,20 @@ func summarizeIacPlan(e *artifact.IacPlanEvidence) *artifact.EvidenceSummary {
 	})
 }
 
+func summarizePluginEvidence(e *artifact.PluginEvidence) *artifact.EvidenceSummary {
+	metrics := make(map[string]any, len(e.Metrics)+3)
+	for k, v := range e.Metrics {
+		metrics[k] = v
+	}
+	metrics["plugin_name"] = e.PluginName
+	metrics["plugin_version"] = e.PluginVersion
+	metrics["schema"] = e.Schema
+	if e.FindingsRef != "" {
+		metrics["findings_ref"] = e.FindingsRef
+	}
+	return baseSummary(artifact.EVIDENCE_PLUGIN, e.EvidenceMeta, metrics)
+}
+
 func summarizeMisc(e *artifact.MiscEvidence) *artifact.EvidenceSummary {
 	return baseSummary(artifact.EVIDENCE_MISC, e.EvidenceMeta, map[string]any{
 		"misc_kind": e.MiscKind, "title": e.Title, "payload": e.Payload,
@@ -672,6 +706,7 @@ func (i *ArtifactServiceImpl) deleteEvidenceWhere(db *gorm.DB, query string, arg
 		&artifact.SignatureEvidence{},
 		&artifact.ProvenanceEvidence{},
 		&artifact.IacPlanEvidence{},
+		&artifact.PluginEvidence{},
 		&artifact.MiscEvidence{},
 	}
 	for _, m := range models {
@@ -713,6 +748,7 @@ func (i *ArtifactServiceImpl) gcOrphanEvidence(ctx context.Context, dryRun bool)
 		&artifact.SignatureEvidence{},
 		&artifact.ProvenanceEvidence{},
 		&artifact.IacPlanEvidence{},
+		&artifact.PluginEvidence{},
 		&artifact.MiscEvidence{},
 	}
 

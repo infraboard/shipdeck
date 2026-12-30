@@ -209,3 +209,13 @@ P1b 详细设计 + 本计划先 review；review 通过后才开始步骤 1。若
 - 新增 `QueryPolicyDecisions` 服务方法与 `GET /api/devops-server/v1/devsecops_policy/decisions`（namespace + action 过滤，按 evaluated_at 倒序，limit 默认 100 / 最大 500）。
 - 决策记录增加 `bundle_version`，保留已有 `bundle_id` / `bundle_digest`。
 - 权限复用 `flow.artifact:read`；只读，不改评估结果。
+
+---
+
+# P2d 通用 PluginEvidence v0 实施计划（已完成）
+
+1. `artifact/plugin_evidence.go`：PluginEvidence 模型与 generic metrics。
+2. `ReportEvidenceRequest` 增加 plugin 字段；ReportEvidence / summary / list / 缺失筛选 / object storage / delete GC / AutoMigrate 全链路。
+3. `QualityRule` 增加 `plugin_name` 与 `metric_thresholds`；`evaluateRule` 对 EVIDENCE_PLUGIN 通用求值。
+4. 测试：阈值 pass/fail、plugin_name 隔离；全量回归。
+5. 下一步：manifest / schema 注册、UI 阈值编辑、首个旧 parser 迁出样板。
