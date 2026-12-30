@@ -964,3 +964,13 @@ OPA/Rego、本地 Dex + Vault JWT、Kubernetes Job runner、test/dev 环境 IaC 
   verified=true、builder=shipdeck-dev-builder@local、predicate_type 正确，plugin evidence JSON 正确。
 - 这是固定 dev key，不是 cosign/keyless；未注册 manifest、未把 quality rule 接入默认规则，未做 enforce。
 - 结论：**通过（provenance verifier Job 本地冒烟）**。
+
+---
+
+# 本地 Plugin Manifest 注册补齐
+
+- 通过真实 API 注册：
+  - `shipdeck-iac-normalizer` → `devsecops/iac_plan@v1`（critical/high/medium/low/findings_count/plan_digest/plan_changes/target，含 types）
+  - `shipdeck-provenance-verifier` → `devsecops/provenance@v1`（verified bool、subject_digest/predicate_type/builder_id/build_type）
+- `GET /artifact/plugin-manifests` 返回 6 条 manifest（另含 sbom 1 条，findings 3 条）。
+- 租约/临时 server 已停止；未写入测试 plugin evidence。
