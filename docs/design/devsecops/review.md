@@ -278,3 +278,34 @@ Review 日期：2026-12-30
 ## 结论
 
 **通过（P1b）。** Finding baseline 的首个切片已落地；真实环境冒烟和 `image_scan` / SBOM baseline 不在这轮声明完成。下一切片必须在 review 通过后才开始。
+
+---
+
+# P1c image_scan baseline 详细设计与实施 Review
+
+阶段：详细设计 + 实施（P1c，P1b 复查追加）
+设计依据：`02-detailed-design.md` 的 P1c；`03-implementation-plan.md` 的 P1c
+
+## Review 发现
+
+- P1b 设计写了「image_scan 没有服务端解析器」，复查 `server/ai/assistant/findings.go` 发现已有 `FetchImageFindings` / `parseImageScanPayload` 的镜像报告解析；原判错误，不能把可复用的能力留在后续。
+- 已修正 scope：P1c 使用同一 Finding / snapshot / baseline，不另建对象；SBOM 没有 severity 门禁语义，仍不在范围内。
+
+## 检查与加固
+
+- `image_scan` 指纹包含 tool、vulnerability_id、pkg_name、installed_version、target，不包含 fixed_version / 行号；identity 空时 title 回退。
+- 复用 P1b 的快照计数保护、active_key 唯一、过期 / 撤销语义与 P1a waiver 顺序，无新表、无新 API。
+- `image_scan` 的 target 是镜像内路径，区分同名包的不同位置；避免跨目录误接受。
+- 测试：image parser、固定版本 / 安装版本 fingerprint 变化、原 SAST / SCA 测试与 assistant parser 回归；type-check / build。
+
+## 验证
+
+- `go test ./server/flow/artifact/... ./server/ai/assistant/...`：通过
+- `go test ./...`：通过
+- `npm --prefix web run type-check`：通过
+- `npm --prefix web run build-only`：通过
+- 未执行：真实环境 image_scan baseline 冒烟（同 P1b 遗留）。
+
+## 结论
+
+**通过（P1c）。** `image_scan` 已纳入 finding baseline；SBOM baseline 不在本次范围，后续如要做需单独设计。

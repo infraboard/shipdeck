@@ -1,6 +1,9 @@
 package artifact
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestFindingFingerprintIgnoresLineAndNormalizesCode(t *testing.T) {
 	reportA := `<script id="sast-findings-data">{"findings":[{"severity":"HIGH","rule_id":"go-1","file":"./a.go","line":10,"code":"if x { return err }"}]}</script>`
@@ -49,7 +52,28 @@ func TestParseFindingsReportRejectsMissingAnchor(t *testing.T) {
 	if _, ok := ParseFindingsReport(EVIDENCE_SAST, "go_sast", `<html>no data</html>`); ok {
 		t.Fatal("missing report anchor must be rejected")
 	}
-	if _, ok := ParseFindingsReport(EVIDENCE_IMAGE_SCAN, "trivy", `{"findings":[]}`); ok {
+	if _, ok := ParseFindingsReport(EVIDENCE_SBOM, "trivy", `{"findings":[]}`); ok {
 		t.Fatal("unsupported kind must not parse as a finding snapshot")
+	}
+}
+
+func TestImageScanFingerprintUsesPackageAndTargetNotFixedVersion(t *testing.T) {
+	report := `<script id="image-scan-data">{"findings":[{"severity":"CRITICAL","vulnerability_id":"CVE-1","pkg_name":"openssl","installed_version":"1.0","fixed_version":"","target":"app/usr/lib"}]}</script>`
+	items, ok := ParseFindingsReport(EVIDENCE_IMAGE_SCAN, "trivy", report)
+	if !ok || len(items) != 1 {
+		t.Fatalf("parse image report: ok=%v len=%d", ok, len(items))
+	}
+	if items[0].Fingerprint == "" || items[0].Kind != EVIDENCE_IMAGE_SCAN {
+		t.Fatalf("bad image finding: %+v", items[0])
+	}
+	report2 := strings.Replace(report, `"fixed_version":""`, `"fixed_version":"1.0.1"`, 1)
+	items2, _ := ParseFindingsReport(EVIDENCE_IMAGE_SCAN, "trivy", report2)
+	if items[0].Fingerprint != items2[0].Fingerprint {
+		t.Fatal("fixed_version must not change image finding fingerprint")
+	}
+	report3 := strings.Replace(report, `"installed_version":"1.0"`, `"installed_version":"1.1"`, 1)
+	items3, _ := ParseFindingsReport(EVIDENCE_IMAGE_SCAN, "trivy", report3)
+	if items[0].Fingerprint == items3[0].Fingerprint {
+		t.Fatal("installed_version change must change image finding fingerprint")
 	}
 }

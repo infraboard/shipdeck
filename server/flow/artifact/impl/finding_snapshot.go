@@ -49,7 +49,7 @@ func (i *ArtifactServiceImpl) ensureFindingSnapshot(ctx context.Context, evidenc
 	if art, e := i.DescribeArtifact(ctx, artifact.NewDescribeArtifactRequest(row.Meta.ArtifactId)); e == nil && art != nil {
 		snap.EnvironmentId = art.EnvironmentId
 	}
-	if row.Kind != artifact.EVIDENCE_SAST && row.Kind != artifact.EVIDENCE_SCA {
+	if row.Kind != artifact.EVIDENCE_SAST && row.Kind != artifact.EVIDENCE_SCA && row.Kind != artifact.EVIDENCE_IMAGE_SCAN {
 		snap.Status = artifact.FINDING_SNAPSHOT_UNSUPPORTED
 		snap.Error = "finding snapshot currently supports sast and sca only"
 		if err := db.Save(snap).Error; err != nil {

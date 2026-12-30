@@ -116,3 +116,13 @@
 ## 停止点
 
 P1b 详细设计 + 本计划先 review；review 通过后才开始步骤 1。若 step 1 发现解析器抽取会改变 assistant 原来行为，回详细设计修订，不直接改。
+
+---
+
+# P1c image_scan baseline 实施计划
+
+1. 将 `image-scan-data` payload 解析和 `FindingsFromImageScanPayload` 放进 artifact 现有 finding 解析器，assistant 的 `parseImageScanPayload` 改为调用同一份实现。
+2. `ParseFindingsReport`、快照类型、baseline 请求校验、评估循环、页面候选 kind 增加 `image_scan`。
+3. 补 fingerprint / parser 单测（fixed_version 不影响指纹、installed_version 影响指纹），运行 artifact 与 assistant 回归。
+4. 更新文档 / review；不做 SBOM baseline，不新增表。
+5. 验证：`go test ./server/flow/artifact/... ./server/ai/assistant/...`、`go test ./...`、`npm --prefix web run type-check`、`build-only`。

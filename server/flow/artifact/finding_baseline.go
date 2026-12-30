@@ -116,8 +116,8 @@ func (r *CreateFindingBaselineRequest) Validate() error {
 	if r.EnvironmentId == "" {
 		return exception.NewBadRequest("environment_id is required")
 	}
-	if r.Kind != EVIDENCE_SAST && r.Kind != EVIDENCE_SCA {
-		return exception.NewBadRequest("finding baseline supports sast and sca only")
+	if r.Kind != EVIDENCE_SAST && r.Kind != EVIDENCE_SCA && r.Kind != EVIDENCE_IMAGE_SCAN {
+		return exception.NewBadRequest("finding baseline supports sast, sca and image_scan only")
 	}
 	if r.SourceArtifactId == "" {
 		return exception.NewBadRequest("source_artifact_id is required")
@@ -160,8 +160,8 @@ func (r *QueryFindingBaselinesRequest) Validate() error {
 	if r == nil || r.Namespace == "" {
 		return exception.NewBadRequest("namespace is required")
 	}
-	if r.Kind != "" && r.Kind != EVIDENCE_SAST && r.Kind != EVIDENCE_SCA {
-		return exception.NewBadRequest("finding baseline supports sast and sca only")
+	if r.Kind != "" && r.Kind != EVIDENCE_SAST && r.Kind != EVIDENCE_SCA && r.Kind != EVIDENCE_IMAGE_SCAN {
+		return exception.NewBadRequest("finding baseline supports sast, sca and image_scan only")
 	}
 	return nil
 }

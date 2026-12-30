@@ -25,7 +25,7 @@ func (i *ArtifactServiceImpl) applyFindingBaselines(
 	summaries := make([]artifact.FindingBaselineSummary, 0, 2)
 	applied := map[artifact.EVIDENCE_KIND]artifact.FindingBaselineSummary{}
 
-	for _, kind := range []artifact.EVIDENCE_KIND{artifact.EVIDENCE_SAST, artifact.EVIDENCE_SCA} {
+	for _, kind := range []artifact.EVIDENCE_KIND{artifact.EVIDENCE_SAST, artifact.EVIDENCE_SCA, artifact.EVIDENCE_IMAGE_SCAN} {
 		baseline, err := i.activeFindingBaseline(ctx, art.Namespace, art.ServiceId, envID, kind, now)
 		if err != nil {
 			return nil, nil, nil, err

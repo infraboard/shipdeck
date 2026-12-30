@@ -333,3 +333,35 @@
 - 解析成本和对象存储：snapshot 缓存 + request 缓存；不允许每次评估重读报告。
 - P1b 不含 `image_scan` / SBOM 的 finding baseline；如果业务要求，单独评估解析器和指纹定义。
 - 是否要给 baseline 接入执行审批流：本轮保持 owner / 到期 / 审计，不引入审批对象。
+
+---
+
+# P1c：image_scan Finding baseline 扩展
+
+状态：详细设计（P1b 复查后的追加）；依据：P1b 实施后复查发现 `server/ai/assistant/findings.go` 已有服务端 `FetchImageFindings` / `parseImageScanPayload`，P1b 中「image_scan 没有服务端解析器」的判断不成立。
+
+## 范围
+
+- 把 finding baseline 的 kind 范围从 `sast` / `sca` 扩展为 `sast` / `sca` / `image_scan`。
+- 复用同一解析器抽取 `image-scan-data` 锚点 JSON、同一快照、同一 baseline 对象和评估顺序；不新增第二套 baseline。
+- `SBOM` 仍不做 finding baseline：它没有 severity / MaxCritical / MaxHigh 的质量门禁语义；不能放在本次扩展里。
+
+## 指纹
+
+在 `Finding` 增加 `target`（镜像内路径）；`image_scan` 指纹：
+
+`sha256("image_scan/v1\u0000" + tool + "\u0000" + vulnerability_id + "\u0000" + pkg_name + "\u0000" + installed_version + "\u0000" + target)`
+
+- `vulnerability_id` 为空时用 title 作为 identity 并同时作为 rule_id 回退；
+- 不包含 `fixed_version`（修复版本出现不应产生新 finding），不包含行号；
+- 同一 `pkg_name + installed_version` 在不同 target 下仍分开，避免跨镜像目录误接受。
+
+## 改动点
+
+- `ParseFindingsReport`、快照支持 `image_scan`；`FindingsFromImageScanPayload` 归一化字段。
+- `CreateFindingBaselineRequest` / `QueryFindingBaselinesRequest` 的 kind 允许 `image_scan`。
+- `applyFindingBaselines` 循环增加 `image_scan`；仍只比较 `new_critical` / `new_high`，仍受快照计数保护与 P1a waiver 之后覆盖。
+- 制品详情页的「接受 finding 基线」候选包含 image_scan；摘要与撤销沿用 P1b。
+- 单元测试：镜像报告锚点、fingerprint stability（installed 变化会变、fixed_version 不变）、错误 kind 拒绝。
+
+不新增 API、不新增表、不改变 `QualityWaiver` 语义。

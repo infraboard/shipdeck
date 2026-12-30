@@ -30,6 +30,7 @@ type Finding struct {
 	Column             int           `json:"column,omitempty"`
 	Package            string        `json:"package,omitempty"`
 	Module             string        `json:"module,omitempty"`
+	Target             string        `json:"target,omitempty"`
 	InstalledVersion   string        `json:"installed_version,omitempty"`
 	FixedVersion       string        `json:"fixed_version,omitempty"`
 	CveIds             []string      `json:"cve_ids,omitempty"`
@@ -39,6 +40,7 @@ type Finding struct {
 
 var sastFindingScriptRe = regexp.MustCompile(`(?is)<script[^>]*id=["']sast-findings-data["'][^>]*>([\s\S]*?)</script>`)
 var scaFindingScriptRe = regexp.MustCompile(`(?is)<script[^>]*id=["']sca-findings-data["'][^>]*>([\s\S]*?)</script>`)
+var imageScanFindingScriptRe = regexp.MustCompile(`(?is)<script[^>]*id=["']image-scan-data["'][^>]*>([\s\S]*?)</script>`)
 
 // ParseSastFindingsPayload 从 SAST 报告正文读取结构化 JSON（HTML 内嵌锚点或纯 JSON）。
 func ParseSastFindingsPayload(text string) (map[string]any, bool) {
@@ -48,6 +50,11 @@ func ParseSastFindingsPayload(text string) (map[string]any, bool) {
 // ParseScaFindingsPayload 从 SCA 报告正文读取结构化 JSON（HTML 内嵌锚点或纯 JSON）。
 func ParseScaFindingsPayload(text string) (map[string]any, bool) {
 	return parseFindingPayload(text, scaFindingScriptRe, "module_fixes")
+}
+
+// ParseImageScanFindingsPayload 从镜像扫描报告正文读取结构化 JSON。
+func ParseImageScanFindingsPayload(text string) (map[string]any, bool) {
+	return parseFindingPayload(text, imageScanFindingScriptRe, "package_fixes")
 }
 
 func parseFindingPayload(text string, anchor *regexp.Regexp, extraKey string) (map[string]any, bool) {
@@ -81,6 +88,12 @@ func ParseFindingsReport(kind EVIDENCE_KIND, tool, text string) ([]Finding, bool
 			return nil, false
 		}
 		return FindingsFromScaPayload(obj, tool), true
+	case EVIDENCE_IMAGE_SCAN:
+		obj, ok := ParseImageScanFindingsPayload(text)
+		if !ok {
+			return nil, false
+		}
+		return FindingsFromImageScanPayload(obj, tool), true
 	default:
 		return nil, false
 	}
@@ -149,6 +162,39 @@ func FindingsFromScaPayload(obj map[string]any, tool string) []Finding {
 			InstalledVersion:   installed,
 			FixedVersion:       findingStr(row, "fixed_version", "FixedVersion"),
 			CveIds:             cveIDs,
+		})
+	}
+	sortFindings(out)
+	return out
+}
+
+func FindingsFromImageScanPayload(obj map[string]any, tool string) []Finding {
+	out := make([]Finding, 0)
+	for _, row := range findingRows(obj, "findings", "Findings") {
+		vulnerabilityID := findingStr(row, "vulnerability_id", "VulnerabilityID")
+		identity := vulnerabilityID
+		if identity == "" {
+			identity = strings.TrimSpace(findingStr(row, "title", "Title"))
+		}
+		pkg := findingStr(row, "pkg_name", "PkgName")
+		installed := findingStr(row, "installed_version", "InstalledVersion")
+		target := findingStr(row, "target", "Target")
+		ruleID := vulnerabilityID
+		if ruleID == "" {
+			ruleID = identity
+		}
+		out = append(out, Finding{
+			Fingerprint:        ImageScanFindingFingerprint(tool, identity, pkg, installed, target),
+			FingerprintVersion: FindingFingerprintVersion,
+			Kind:               EVIDENCE_IMAGE_SCAN,
+			Tool:               strings.TrimSpace(tool),
+			Severity:           strings.ToUpper(findingStr(row, "severity", "Severity")),
+			RuleId:             ruleID,
+			Title:              findingStr(row, "title", "Title"),
+			Package:            pkg,
+			Target:             target,
+			InstalledVersion:   installed,
+			FixedVersion:       findingStr(row, "fixed_version", "FixedVersion"),
 		})
 	}
 	sortFindings(out)
@@ -263,6 +309,14 @@ func ScaFindingFingerprint(tool, identity, module, pkg, installedVersion string)
 	return sha256Hex(strings.Join([]string{
 		"sca/v1", strings.TrimSpace(tool), strings.TrimSpace(identity),
 		strings.TrimSpace(module), strings.TrimSpace(pkg), strings.TrimSpace(installedVersion),
+	}, "\x00"))
+}
+
+// ImageScanFindingFingerprint 使用镜像扫描工具 + 漏洞标识 + 包 + 安装版本 + target。
+func ImageScanFindingFingerprint(tool, identity, pkg, installedVersion, target string) string {
+	return sha256Hex(strings.Join([]string{
+		"image_scan/v1", strings.TrimSpace(tool), strings.TrimSpace(identity),
+		strings.TrimSpace(pkg), strings.TrimSpace(installedVersion), strings.TrimSpace(target),
 	}, "\x00"))
 }
 

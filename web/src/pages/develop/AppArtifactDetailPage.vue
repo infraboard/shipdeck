@@ -1238,7 +1238,7 @@ const findingBaselineEligibleKinds = computed(() => {
   const existing = new Set(findingBaselineSummaries.value.map((b) => b.kind))
   const out = []
   for (const r of failedGateReasons.value) {
-    if (!r?.kind || !['sast', 'sca'].includes(r.kind) || existing.has(r.kind) || out.includes(r.kind)) continue
+    if (!r?.kind || !['sast', 'sca', 'image_scan'].includes(r.kind) || existing.has(r.kind) || out.includes(r.kind)) continue
     out.push(r.kind)
   }
   return out

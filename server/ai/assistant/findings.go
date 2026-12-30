@@ -2,10 +2,8 @@ package assistant
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
-	"regexp"
 	"sort"
 	"strings"
 
@@ -15,12 +13,12 @@ import (
 
 // ListImageFindingsRequest 镜像扫描结构化漏洞清单（指导修复，不靠干瞪眼计数）。
 type ListImageFindingsRequest struct {
-	EvidenceID     string `json:"evidence_id"`
-	Namespace      string `json:"namespace,omitempty"`
-	Limit          int    `json:"limit,omitempty" description:"最多返回多少条 finding，默认 80，上限 300"`
-	Severities     string `json:"severities,omitempty" description:"逗号分隔 CRITICAL,HIGH；空=全部"`
-	OnlyFixable    bool   `json:"only_fixable,omitempty" description:"仅返回有 FixedVersion 的项"`
-	MaxPackageFixes int   `json:"max_package_fixes,omitempty" description:"包升级建议条数，默认 40，上限 100"`
+	EvidenceID      string `json:"evidence_id"`
+	Namespace       string `json:"namespace,omitempty"`
+	Limit           int    `json:"limit,omitempty" description:"最多返回多少条 finding，默认 80，上限 300"`
+	Severities      string `json:"severities,omitempty" description:"逗号分隔 CRITICAL,HIGH；空=全部"`
+	OnlyFixable     bool   `json:"only_fixable,omitempty" description:"仅返回有 FixedVersion 的项"`
+	MaxPackageFixes int    `json:"max_package_fixes,omitempty" description:"包升级建议条数，默认 40，上限 100"`
 }
 
 func (r *ListImageFindingsRequest) Normalize() {
@@ -81,21 +79,19 @@ type PackageFixView struct {
 
 // ListImageFindingsResponse AI / 产品抽屉可消费。
 type ListImageFindingsResponse struct {
-	EvidenceID   string            `json:"evidence_id"`
-	HasReport    bool              `json:"has_report"`
-	TargetImage  string            `json:"target_image,omitempty"`
-	Critical     int               `json:"critical"`
-	High         int               `json:"high"`
-	Medium       int               `json:"medium"`
-	Low          int               `json:"low"`
-	PackageFixes []PackageFixView  `json:"package_fixes"`
+	EvidenceID   string             `json:"evidence_id"`
+	HasReport    bool               `json:"has_report"`
+	TargetImage  string             `json:"target_image,omitempty"`
+	Critical     int                `json:"critical"`
+	High         int                `json:"high"`
+	Medium       int                `json:"medium"`
+	Low          int                `json:"low"`
+	PackageFixes []PackageFixView   `json:"package_fixes"`
 	Findings     []ImageFindingView `json:"findings"`
-	Truncated    bool              `json:"truncated"`
-	Hint         string            `json:"hint,omitempty"`
-	ReportURI    string            `json:"report_uri,omitempty"`
+	Truncated    bool               `json:"truncated"`
+	Hint         string             `json:"hint,omitempty"`
+	ReportURI    string             `json:"report_uri,omitempty"`
 }
-
-var imageScanScriptRe = regexp.MustCompile(`(?is)<script[^>]*id=["']image-scan-data["'][^>]*>([\s\S]*?)</script>`)
 
 // FetchImageFindings 从镜像扫描产品报告解析结构化漏洞清单。
 func FetchImageFindings(ctx context.Context, in *ListImageFindingsRequest) (*ListImageFindingsResponse, error) {
@@ -269,19 +265,7 @@ func imageSevRank(s string) int {
 }
 
 func parseImageScanPayload(text string) (map[string]any, bool) {
-	if m := imageScanScriptRe.FindStringSubmatch(text); len(m) > 1 {
-		var obj map[string]any
-		if json.Unmarshal([]byte(strings.TrimSpace(m[1])), &obj) == nil && obj != nil {
-			return obj, true
-		}
-	}
-	var obj map[string]any
-	if json.Unmarshal([]byte(strings.TrimSpace(text)), &obj) == nil && obj != nil {
-		if _, ok := obj["findings"]; ok || obj["Findings"] != nil || obj["package_fixes"] != nil {
-			return obj, true
-		}
-	}
-	return nil, false
+	return artifact.ParseImageScanFindingsPayload(text)
 }
 
 func stringSliceMap(m map[string]any, keys ...string) []string {
