@@ -751,3 +751,13 @@ Review 日期：2026-12-30
 - 在 [`05-overall-review.md`](05-overall-review.md) 追加插件化后的完成度复核：确认 core / Job 插件边界、解析器迁出、P1f 审批、真实 MySQL 发现修复已落地。
 - 重新按四层验收标准检查：OPA/Rego、OIDC、runner、IaC apply 强制、provenance 验签、MinIO/浏览器/Job E2E 仍未完成；
   整体 review 仍不通过，不能宣称全部完成。
+
+---
+
+# Plugin 阈值 UI 编辑 Review
+
+- 修复/补齐质量档位与项目质量策略表单：新增 `kind=plugin` 的 plugin_name / plugin_schema / metric_thresholds 编辑（metric、op、value，可增删）。
+- 保存时保留并发送 plugin 字段；旧表单不再因编辑 / 保存丢掉已配置的阈值。
+- 阈值语义仍由后端 `EvaluateAgainstProfile` 决定（lte/lt/gte/gt/eq/ne）。
+- 验证：`npm --prefix web run type-check`、`build-only`。
+- 结论：**通过（UI 补齐）**。

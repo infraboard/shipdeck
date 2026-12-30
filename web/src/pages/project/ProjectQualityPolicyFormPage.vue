@@ -183,6 +183,39 @@
                             <div class="rule-hint">存在性必检：勾选「必检」即要求有成功上报</div>
                           </a-col>
                         </template>
+                        <template v-else-if="rule.kind === 'plugin'">
+                          <a-col :span="8">
+                            <a-form-item label="plugin_name">
+                              <a-input v-model="rule.plugin_name" placeholder="例如 shipdeck-iac-normalizer" allow-clear />
+                            </a-form-item>
+                          </a-col>
+                          <a-col :span="8">
+                            <a-form-item label="plugin_schema">
+                              <a-input v-model="rule.plugin_schema" placeholder="devsecops/iac_plan@v1" allow-clear />
+                            </a-form-item>
+                          </a-col>
+                          <a-col :span="24">
+                            <div class="rule-hint">插件证据按 metrics 字段比较；不设阈值时只做存在 / 成功检查。</div>
+                            <div
+                              v-for="(m, mi) in (rule.metric_thresholds || [])"
+                              :key="mi"
+                              style="display: flex; gap: 8px; margin-bottom: 8px; align-items: center"
+                            >
+                              <a-input v-model="m.metric" placeholder="metric" style="width: 180px" allow-clear />
+                              <a-select v-model="m.op" style="width: 100px">
+                                <a-option value="lte">≤</a-option>
+                                <a-option value="lt">&lt;</a-option>
+                                <a-option value="gte">≥</a-option>
+                                <a-option value="gt">&gt;</a-option>
+                                <a-option value="eq">=</a-option>
+                                <a-option value="ne">≠</a-option>
+                              </a-select>
+                              <a-input-number v-model="m.value" style="width: 140px" />
+                              <a-button size="mini" type="text" status="danger" @click="removeMetricThreshold(rule, mi)">删除</a-button>
+                            </div>
+                            <a-button size="mini" type="outline" @click="addMetricThreshold(rule)">添加指标阈值</a-button>
+                          </a-col>
+                        </template>
                         <template v-else-if="rule.kind === 'signature'">
                           <a-col :span="8">
                             <a-form-item label="require_verified">
@@ -289,6 +322,15 @@ const submitBlockReason = computed(() => {
 const kindLabel = (k) => evidenceKindLabel(k) || k
 const profileTabTitle = (p) => criticalityLabel(p.criticality) || p.criticality
 
+function addMetricThreshold(rule) {
+  if (!Array.isArray(rule.metric_thresholds)) rule.metric_thresholds = []
+  rule.metric_thresholds.push({ metric: '', op: 'lte', value: 0 })
+}
+
+function removeMetricThreshold(rule, index) {
+  if (Array.isArray(rule.metric_thresholds)) rule.metric_thresholds.splice(index, 1)
+}
+
 const ensureRules = (rules) => {
   const byKind = Object.fromEntries((rules || []).map((r) => [r.kind, { ...r }]))
   const kinds = ARTIFACT_EVIDENCE_KIND_OPTIONS.map((o) => o.value).filter(Boolean)
@@ -315,6 +357,9 @@ const ensureRules = (rules) => {
     require_gate_passed: false,
     max_critical: undefined,
     max_high: undefined,
+    plugin_name: '',
+    plugin_schema: '',
+    metric_thresholds: [],
     ...(byKind[kind] || {}),
   }))
 }
