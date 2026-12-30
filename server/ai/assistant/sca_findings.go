@@ -2,10 +2,8 @@ package assistant
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
-	"regexp"
 	"sort"
 	"strings"
 
@@ -97,8 +95,6 @@ type ListScaFindingsResponse struct {
 	Hint        string             `json:"hint,omitempty"`
 	ReportURI   string             `json:"report_uri,omitempty"`
 }
-
-var scaFindingsScriptRe = regexp.MustCompile(`(?is)<script[^>]*id=["']sca-findings-data["'][^>]*>([\s\S]*?)</script>`)
 
 // FetchScaFindings 从 SCA 产品报告解析结构化漏洞清单。
 func FetchScaFindings(ctx context.Context, in *ListScaFindingsRequest) (*ListScaFindingsResponse, error) {
@@ -263,17 +259,5 @@ func FetchScaFindings(ctx context.Context, in *ListScaFindingsRequest) (*ListSca
 }
 
 func parseScaFindingsPayload(text string) (map[string]any, bool) {
-	if m := scaFindingsScriptRe.FindStringSubmatch(text); len(m) > 1 {
-		var obj map[string]any
-		if json.Unmarshal([]byte(strings.TrimSpace(m[1])), &obj) == nil && obj != nil {
-			return obj, true
-		}
-	}
-	var obj map[string]any
-	if json.Unmarshal([]byte(strings.TrimSpace(text)), &obj) == nil && obj != nil {
-		if _, ok := obj["findings"]; ok || obj["Findings"] != nil || obj["module_fixes"] != nil {
-			return obj, true
-		}
-	}
-	return nil, false
+	return artifact.ParseScaFindingsPayload(text)
 }

@@ -2,10 +2,8 @@ package assistant
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
-	"regexp"
 	"sort"
 	"strings"
 
@@ -15,11 +13,11 @@ import (
 
 // ListSastFindingsRequest SAST 结构化问题清单（规则聚合 + file:line）。
 type ListSastFindingsRequest struct {
-	EvidenceID  string `json:"evidence_id"`
-	Namespace   string `json:"namespace,omitempty"`
-	Limit       int    `json:"limit,omitempty" description:"最多返回多少条 finding，默认 80，上限 300"`
-	Severities  string `json:"severities,omitempty" description:"逗号分隔 CRITICAL,HIGH；空=全部"`
-	MaxRuleFixes int   `json:"max_rule_fixes,omitempty" description:"规则修复建议条数，默认 40，上限 100"`
+	EvidenceID   string `json:"evidence_id"`
+	Namespace    string `json:"namespace,omitempty"`
+	Limit        int    `json:"limit,omitempty" description:"最多返回多少条 finding，默认 80，上限 300"`
+	Severities   string `json:"severities,omitempty" description:"逗号分隔 CRITICAL,HIGH；空=全部"`
+	MaxRuleFixes int    `json:"max_rule_fixes,omitempty" description:"规则修复建议条数，默认 40，上限 100"`
 }
 
 func (r *ListSastFindingsRequest) Normalize() {
@@ -94,8 +92,6 @@ type ListSastFindingsResponse struct {
 	Hint       string            `json:"hint,omitempty"`
 	ReportURI  string            `json:"report_uri,omitempty"`
 }
-
-var sastFindingsScriptRe = regexp.MustCompile(`(?is)<script[^>]*id=["']sast-findings-data["'][^>]*>([\s\S]*?)</script>`)
 
 // FetchSastFindings 从 SAST 产品报告解析结构化问题清单。
 func FetchSastFindings(ctx context.Context, in *ListSastFindingsRequest) (*ListSastFindingsResponse, error) {
@@ -253,17 +249,5 @@ func FetchSastFindings(ctx context.Context, in *ListSastFindingsRequest) (*ListS
 }
 
 func parseSastFindingsPayload(text string) (map[string]any, bool) {
-	if m := sastFindingsScriptRe.FindStringSubmatch(text); len(m) > 1 {
-		var obj map[string]any
-		if json.Unmarshal([]byte(strings.TrimSpace(m[1])), &obj) == nil && obj != nil {
-			return obj, true
-		}
-	}
-	var obj map[string]any
-	if json.Unmarshal([]byte(strings.TrimSpace(text)), &obj) == nil && obj != nil {
-		if _, ok := obj["findings"]; ok || obj["Findings"] != nil || obj["rule_fixes"] != nil {
-			return obj, true
-		}
-	}
-	return nil, false
+	return artifact.ParseSastFindingsPayload(text)
 }

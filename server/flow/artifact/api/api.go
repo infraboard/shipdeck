@@ -260,6 +260,42 @@ func (h *ArtifactRestfulApiHandler) Init() error {
 		Writes(artifact.ArtifactQualityWaiver{}).
 		Returns(200, "OK", artifact.ArtifactQualityWaiver{}))
 
+	ws.Route(ws.GET("/finding-baselines").To(h.ListFindingBaselines).
+		Doc("当前空间的 Finding baseline").
+		Notes("查询 SAST / SCA 的 finding baseline。默认返回历史；active_only=1 时只返回未撤销且未过期的基线。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.QueryParameter("service_id", "服务 Id").DataType("string")).
+		Param(restful.QueryParameter("environment_id", "环境 Id").DataType("string")).
+		Param(restful.QueryParameter("kind", "证据类型：sast|sca").DataType("string")).
+		Param(restful.QueryParameter("active_only", "只看生效中的基线").DataType("boolean")).
+		Writes(artifact.ArtifactFindingBaselineSet{}).
+		Returns(200, "OK", artifact.ArtifactFindingBaselineSet{}))
+
+	ws.Route(ws.POST("/finding-baselines").To(h.CreateFindingBaseline).
+		Doc("接受当前 finding 为基线").
+		Notes("从 source_artifact_id 的最新成功 SAST / SCA 证据生成 finding baseline。需要空间管理权限；owner、reason、expires_at 必填；同一服务×环境×kind 同时只允许一个生效基线。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMcenterNamespaceManage)).
+		Metadata(middleware.RequiredAudit(true)).
+		Reads(artifact.CreateFindingBaselineRequest{}).
+		Writes(artifact.ArtifactFindingBaseline{}).
+		Returns(200, "OK", artifact.ArtifactFindingBaseline{}))
+
+	ws.Route(ws.POST("/finding-baselines/{id}/revoke").To(h.RevokeFindingBaseline).
+		Doc("撤销 Finding baseline").
+		Notes("立即撤销一条 finding baseline，后续评估恢复按全量 finding 计数。需要空间管理权限；留痕审计。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMcenterNamespaceManage)).
+		Metadata(middleware.RequiredAudit(true)).
+		Param(restful.PathParameter("id", "基线 Id")).
+		Writes(artifact.ArtifactFindingBaseline{}).
+		Returns(200, "OK", artifact.ArtifactFindingBaseline{}))
+
 	ws.Route(ws.GET("").To(h.Query).
 		Doc("制品列表").
 		Notes("制品列表。支持分页与筛选（见 Query 参数）。需鉴权；API Key / PAT 须具备本接口权限（见 x-perm）。").

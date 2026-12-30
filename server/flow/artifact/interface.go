@@ -55,6 +55,9 @@ type Service interface {
 	CreateQualityWaiver(ctx context.Context, in *CreateArtifactQualityWaiverRequest) (*ArtifactQualityWaiver, error)
 	ListQualityWaivers(ctx context.Context, in *QueryArtifactQualityWaiversRequest) (*ArtifactQualityWaiverSet, error)
 	RevokeQualityWaiver(ctx context.Context, in *RevokeArtifactQualityWaiverRequest) (*ArtifactQualityWaiver, error)
+	CreateFindingBaseline(ctx context.Context, in *CreateFindingBaselineRequest) (*ArtifactFindingBaseline, error)
+	ListFindingBaselines(ctx context.Context, in *QueryFindingBaselinesRequest) (*ArtifactFindingBaselineSet, error)
+	RevokeFindingBaseline(ctx context.Context, in *RevokeFindingBaselineRequest) (*ArtifactFindingBaseline, error)
 	QueryArtifactAnalytics(ctx context.Context, in *QueryArtifactAnalyticsRequest) (*ArtifactAnalytics, error)
 
 	DescribeSpaceQualityPolicy(ctx context.Context, namespace string) (*SpaceQualityPolicy, error)

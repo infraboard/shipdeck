@@ -771,7 +771,7 @@ server/flow/artifact/
 | | 谁写 | 平台拿它做什么 |
 |--|------|----------------|
 | **门禁数据** | 插件按该 kind 的专有列上报。例如 `unit_test` 的 `failed` / `pass_rate`，`coverage` 的 `line_rate` / `diff_rate`，`sast` 的 `critical` | 质量门禁比较阈值。没有这些列，门禁无法判断 |
-| **报告正文** | 业务方的 `report_file`，或插件生成的一份到多份文件（HTML / Markdown / 文本） | 每份原样放进该环境的对象存储。证据行的 `raw_ref` 指向主报告。多份时写入 `mflow_artifact_evidence_reports`。`report_path` 只用来算门禁数字，不是报告 |
+| **报告正文** | 业务方的 `report_file`，或插件生成的一份到多份文件（HTML / Markdown / 文本） | 每份原样放进该环境的对象存储。证据行的 `raw_ref` 指向主报告。多份时写入 `mflow_artifact_evidence_reports`。`report_path` 只用来算门禁数字，不是报告。P1b 的 SAST / SCA 报告还用于生成 Finding 快照，支持 finding baseline；不改写原证据计数 |
 
 一份证据可以带多份报告。插件在上报 body 里给 `reports[]`：`name`（稳定键）、`title`（给人看的名字）、`sort`（小的排前面，也是优先看的那份）、`raw_ref`（须为 `osf://` 或 `s3://`）。不按证据类型加列。上报时信封 `raw_ref` 写成 `sort` 最小的那份。不传 `name` 时打开排序最前的报告行；没有报告行时才用信封 `raw_ref`。同一幂等键重报时，旧证据行和它的报告行在同一事务里换掉。
 
@@ -787,7 +787,7 @@ server/flow/artifact/
 
 - 用插件生成的页面盖住业务方的 `report_file`。有该文件时只上传该文件。
 - 把 `report_path`（工具 JSON / XML / coverprofile）当成给人看的报告上传。
-- 用报告正文反推门禁数字。数字只来自专有列。
+- 用报告正文反推或覆盖原始门禁数字。数字只来自专有列。P1b 唯一的扩展是：从 SAST / SCA 正文抽出 finding 指纹，生成 `ArtifactFindingSnapshot`，用来计算「未被 baseline 接受的新增量」；它不替代 `critical` / `high` 等原始列。详见 [DevSecOps P1b 详细设计](../../../docs/design/devsecops/02-detailed-design.md)。
 
 验证轨同样服从本原则，见 [apprelease/DESIGN.md](../../mdeploy/apprelease/DESIGN.md) §4.6.9。
 
@@ -1405,4 +1405,3 @@ API：`GET /api/devops-server/v1/artifact/analytics?window=` **注册在 `/{id}`
 - 不在证据 Tab / 交付 Hub 画图。  
 - 不把 SLO 阈值做成第二套系统设置（先观测 P4，再谈目标）。  
 - 不做跨空间平台总览（直到有明确的平台治理岗位任务）。
-

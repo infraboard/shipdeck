@@ -279,8 +279,20 @@ func (i *ArtifactServiceImpl) EvaluateQuality(ctx context.Context, in *artifact.
 		return eval, nil
 	}
 
-	profilePass, kindResults := artifact.EvaluateAgainstProfile(profile, latest)
 	now := eval.EvaluatedAt
+	effectiveLatest, baselineSummaries, appliedBaselines, berr := i.applyFindingBaselines(ctx, art, envID, latest, now)
+	if berr != nil {
+		return nil, berr
+	}
+	eval.FindingBaselines = baselineSummaries
+	profilePass, kindResults := artifact.EvaluateAgainstProfile(profile, effectiveLatest)
+	for idx := range kindResults {
+		if summary, ok := appliedBaselines[kindResults[idx].Kind]; ok {
+			kindResults[idx].BaselineId = summary.BaselineId
+			kindResults[idx].BaselineAccepted = summary.Accepted
+			kindResults[idx].BaselineNew = summary.New
+		}
+	}
 	waivedCount := 0
 	if !profilePass {
 		waivers, werr := i.listActiveQualityWaiversForEval(ctx, art.Namespace, art.ServiceId, envID, now)

@@ -564,3 +564,60 @@ func (h *ArtifactRestfulApiHandler) RevokeQualityWaiver(r *restful.Request, w *r
 	}
 	response.Success(w, out)
 }
+
+func (h *ArtifactRestfulApiHandler) ListFindingBaselines(r *restful.Request, w *restful.Response) {
+	req := &artifact.QueryFindingBaselinesRequest{
+		ServiceId:     r.QueryParameter("service_id"),
+		EnvironmentId: r.QueryParameter("environment_id"),
+		Kind:          artifact.EVIDENCE_KIND(r.QueryParameter("kind")),
+	}
+	if v := r.QueryParameter("active_only"); v != "" {
+		activeOnly, err := strconv.ParseBool(v)
+		if err != nil {
+			response.Failed(w, err)
+			return
+		}
+		req.ActiveOnly = activeOnly
+	}
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		req.Namespace = tk.CurrentNamespace()
+	}
+	out, err := h.svc.ListFindingBaselines(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
+}
+
+func (h *ArtifactRestfulApiHandler) CreateFindingBaseline(r *restful.Request, w *restful.Response) {
+	req := &artifact.CreateFindingBaselineRequest{}
+	if err := r.ReadEntity(req); err != nil {
+		response.Failed(w, err)
+		return
+	}
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		req.Namespace = tk.CurrentNamespace()
+		req.CreatedBy = tk.UserName
+	}
+	out, err := h.svc.CreateFindingBaseline(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
+}
+
+func (h *ArtifactRestfulApiHandler) RevokeFindingBaseline(r *restful.Request, w *restful.Response) {
+	req := &artifact.RevokeFindingBaselineRequest{Id: r.PathParameter("id")}
+	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
+		req.Namespace = tk.CurrentNamespace()
+		req.RevokedBy = tk.UserName
+	}
+	out, err := h.svc.RevokeFindingBaseline(r.Request.Context(), req)
+	if err != nil {
+		response.Failed(w, err)
+		return
+	}
+	response.Success(w, out)
+}

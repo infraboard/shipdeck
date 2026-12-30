@@ -1,0 +1,55 @@
+package artifact
+
+import "testing"
+
+func TestFindingFingerprintIgnoresLineAndNormalizesCode(t *testing.T) {
+	reportA := `<script id="sast-findings-data">{"findings":[{"severity":"HIGH","rule_id":"go-1","file":"./a.go","line":10,"code":"if x { return err }"}]}</script>`
+	reportB := `<script id="sast-findings-data">{"findings":[{"severity":"HIGH","rule_id":"go-1","file":"a.go","line":98,"code":"  if   x { return err }\r\n"}]}</script>`
+	a, ok := ParseFindingsReport(EVIDENCE_SAST, "go_sast", reportA)
+	if !ok || len(a) != 1 {
+		t.Fatalf("parse A: ok=%v len=%d", ok, len(a))
+	}
+	b, ok := ParseFindingsReport(EVIDENCE_SAST, "go_sast", reportB)
+	if !ok || len(b) != 1 {
+		t.Fatalf("parse B: ok=%v len=%d", ok, len(b))
+	}
+	if a[0].Fingerprint != b[0].Fingerprint {
+		t.Fatalf("line move changed fingerprint: %s != %s", a[0].Fingerprint, b[0].Fingerprint)
+	}
+	if a[0].Line == b[0].Line {
+		t.Fatal("test fixture should keep different line numbers")
+	}
+
+	reportC := `<script id="sast-findings-data">{"findings":[{"severity":"HIGH","rule_id":"go-1","file":"a.go","line":10,"code":"if y { return err }"}]}</script>`
+	c, _ := ParseFindingsReport(EVIDENCE_SAST, "go_sast", reportC)
+	if c[0].Fingerprint == a[0].Fingerprint {
+		t.Fatal("changed code should change fingerprint")
+	}
+}
+
+func TestScaFingerprintUsesVersionNotLine(t *testing.T) {
+	reportA := `<script id="sca-findings-data">{"findings":[{"severity":"HIGH","osv_id":"OSV-1","module":"m","package":"p","installed_version":"1.0.0","file":"go.mod","line":4}]}</script>`
+	reportB := `<script id="sca-findings-data">{"findings":[{"severity":"HIGH","osv_id":"OSV-1","module":"m","package":"p","installed_version":"1.0.0","file":"go.mod","line":44}]}</script>`
+	reportC := `<script id="sca-findings-data">{"findings":[{"severity":"HIGH","osv_id":"OSV-1","module":"m","package":"p","installed_version":"2.0.0","file":"go.mod","line":4}]}</script>`
+	a, ok := ParseFindingsReport(EVIDENCE_SCA, "go_sca", reportA)
+	if !ok || len(a) != 1 {
+		t.Fatalf("parse A: ok=%v len=%d", ok, len(a))
+	}
+	b, _ := ParseFindingsReport(EVIDENCE_SCA, "go_sca", reportB)
+	c, _ := ParseFindingsReport(EVIDENCE_SCA, "go_sca", reportC)
+	if a[0].Fingerprint != b[0].Fingerprint {
+		t.Fatal("SCA line change should not change fingerprint")
+	}
+	if a[0].Fingerprint == c[0].Fingerprint {
+		t.Fatal("SCA installed_version change should change fingerprint")
+	}
+}
+
+func TestParseFindingsReportRejectsMissingAnchor(t *testing.T) {
+	if _, ok := ParseFindingsReport(EVIDENCE_SAST, "go_sast", `<html>no data</html>`); ok {
+		t.Fatal("missing report anchor must be rejected")
+	}
+	if _, ok := ParseFindingsReport(EVIDENCE_IMAGE_SCAN, "trivy", `{"findings":[]}`); ok {
+		t.Fatal("unsupported kind must not parse as a finding snapshot")
+	}
+}

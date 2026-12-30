@@ -85,6 +85,14 @@
           >
             申请例外
           </a-button>
+          <a-button
+            v-if="canManageBaselines && findingBaselineEligibleKinds.length"
+            type="outline"
+            size="small"
+            @click="openFindingBaselineDialog"
+          >
+            接受 finding 基线
+          </a-button>
           <a-button type="text" size="small" @click="activeTab = 'evidence'">查看证据</a-button>
         </section>
 
@@ -346,6 +354,31 @@
                             type="text"
                             status="danger"
                             @click="revokeQualityWaiver(w)"
+                          >
+                            撤销
+                          </a-button>
+                        </div>
+                      </section>
+
+                      <section v-if="findingBaselineSummaries.length" class="waiver-list">
+                        <div class="waiver-list-head">Finding baseline</div>
+                        <div v-for="b in findingBaselineSummaries" :key="b.kind" class="waiver-row">
+                          <span class="waiver-kind">{{ evidenceKindLabel(b.kind) }}</span>
+                          <span class="waiver-meta">
+                            {{ b.owner }} · 至 {{ formatWaiverTime(b.expires_at) }}
+                          </span>
+                          <template v-if="!b.warning">
+                            <span class="waiver-meta">
+                              已接受 {{ b.accepted }} · 新增 {{ b.new }}（严重 {{ b.new_critical }} / 高危 {{ b.new_high }}）
+                            </span>
+                          </template>
+                          <span v-else class="waiver-reason">{{ b.warning }}</span>
+                          <a-button
+                            v-if="canManageBaselines && b.baseline_id"
+                            size="mini"
+                            type="text"
+                            status="danger"
+                            @click="revokeFindingBaseline(b)"
                           >
                             撤销
                           </a-button>
@@ -851,6 +884,52 @@
         </a-form-item>
       </a-form>
     </a-modal>
+
+    <a-modal
+      v-model:visible="findingBaselineDialogVisible"
+      title="接受存量 Finding 为基线"
+      :ok-loading="findingBaselineSubmitting"
+      :on-before-ok="submitFindingBaseline"
+    >
+      <a-form layout="vertical">
+        <p class="waiver-dialog-hint">
+          把当前制品该检查项已有的 finding 指纹接受为存量；只有超出 baseline 的新增 / 严重级变化才会按门禁阈值考核。到期后 baseline 自动失效。
+        </p>
+        <a-form-item label="检查项" required>
+          <a-select v-model="findingBaselineForm.kind" placeholder="选择要接受的检查项">
+            <a-option
+              v-for="kind in findingBaselineEligibleKinds"
+              :key="kind"
+              :value="kind"
+              :label="evidenceKindLabel(kind)"
+            />
+          </a-select>
+        </a-form-item>
+        <a-form-item label="负责人" required>
+          <a-input v-model="findingBaselineForm.owner" placeholder="谁对这个 baseline 负责" />
+        </a-form-item>
+        <a-form-item label="到期时间" required>
+          <a-date-picker
+            v-model="findingBaselineForm.expiresAt"
+            show-time
+            format="YYYY-MM-DD HH:mm:ss"
+            value-format="YYYY-MM-DD HH:mm:ss"
+            placeholder="最长 90 天"
+            style="width: 100%"
+          />
+        </a-form-item>
+        <a-form-item label="原因" required>
+          <a-textarea
+            v-model="findingBaselineForm.reason"
+            placeholder="例如：历史存量，计划在两周内修复"
+            :auto-size="{ minRows: 3, maxRows: 6 }"
+          />
+        </a-form-item>
+        <a-form-item label="工单 / 审批链接">
+          <a-input v-model="findingBaselineForm.ticket" placeholder="可选，例如 SEC-123" />
+        </a-form-item>
+      </a-form>
+    </a-modal>
   </div>
 </template>
 
@@ -998,6 +1077,16 @@ const waiverForm = reactive({
   ticket: '',
 })
 const canManageWaivers = computed(() => hasPerm('mcenter.namespace:manage'))
+const findingBaselineDialogVisible = ref(false)
+const findingBaselineSubmitting = ref(false)
+const findingBaselineForm = reactive({
+  kind: '',
+  owner: '',
+  expiresAt: '',
+  reason: '',
+  ticket: '',
+})
+const canManageBaselines = computed(() => hasPerm('mcenter.namespace:manage'))
 const coverageDiffVisible = ref(false)
 const coverageReportName = ref('')
 const unitTestVisible = ref(false)
@@ -1144,6 +1233,16 @@ const failedGateReasons = computed(() =>
 const waivedGateReasons = computed(() =>
   (evalResult.value?.reasons || []).filter((r) => r && r.waived === true),
 )
+const findingBaselineSummaries = computed(() => evalResult.value?.finding_baselines || [])
+const findingBaselineEligibleKinds = computed(() => {
+  const existing = new Set(findingBaselineSummaries.value.map((b) => b.kind))
+  const out = []
+  for (const r of failedGateReasons.value) {
+    if (!r?.kind || !['sast', 'sca'].includes(r.kind) || existing.has(r.kind) || out.includes(r.kind)) continue
+    out.push(r.kind)
+  }
+  return out
+})
 const waiverKindOptions = computed(() => {
   const seen = new Set()
   const out = []
@@ -1271,6 +1370,87 @@ function revokeQualityWaiver(w) {
         await Promise.all([refreshEval(), loadQualityWaivers()])
       } catch (e) {
         Message.error(e?.message || '撤销质量门禁例外失败')
+      }
+    },
+  })
+}
+
+function openFindingBaselineDialog() {
+  if (!canManageBaselines.value) return
+  const kinds = findingBaselineEligibleKinds.value
+  if (!kinds.length) {
+    Message.info('当前没有可接受为基线的 finding 失败项')
+    return
+  }
+  findingBaselineForm.kind = kinds[0]
+  findingBaselineForm.owner = findingBaselineForm.owner || token.value?.user_name || ''
+  findingBaselineForm.expiresAt = defaultWaiverExpiry()
+  findingBaselineForm.reason = ''
+  findingBaselineForm.ticket = ''
+  findingBaselineDialogVisible.value = true
+}
+
+async function submitFindingBaseline() {
+  const art = detail.value
+  if (!art) return false
+  if (!findingBaselineForm.kind) {
+    Message.warning('请选择要接受的检查项')
+    return false
+  }
+  if (!String(findingBaselineForm.owner || '').trim()) {
+    Message.warning('请填写基线负责人')
+    return false
+  }
+  if (!findingBaselineForm.expiresAt) {
+    Message.warning('请选择到期时间')
+    return false
+  }
+  if (!String(findingBaselineForm.reason || '').trim()) {
+    Message.warning('请填写基线原因')
+    return false
+  }
+  const expires = new Date(String(findingBaselineForm.expiresAt).replace(' ', 'T'))
+  if (Number.isNaN(expires.getTime())) {
+    Message.warning('到期时间格式不正确')
+    return false
+  }
+  findingBaselineSubmitting.value = true
+  try {
+    await API.flow.ArtifactFindingBaselineCreate({
+      service_id: art.service_id,
+      environment_id: art.environment_id,
+      kind: findingBaselineForm.kind,
+      source_artifact_id: art.id,
+      owner: String(findingBaselineForm.owner).trim(),
+      reason: String(findingBaselineForm.reason).trim(),
+      ticket: String(findingBaselineForm.ticket || '').trim(),
+      expires_at: expires.toISOString(),
+    })
+    Message.success('已接受当前 finding 为基线')
+    findingBaselineDialogVisible.value = false
+    await refreshEval()
+    return true
+  } catch (e) {
+    Message.error(e?.message || '接受 finding 基线失败')
+    return false
+  } finally {
+    findingBaselineSubmitting.value = false
+  }
+}
+
+function revokeFindingBaseline(b) {
+  if (!b?.baseline_id) return
+  Modal.warning({
+    title: '撤销 Finding baseline',
+    content: `撤销后，${evidenceKindLabel(b.kind)} 将恢复按全量 finding 计数评估。`,
+    hideCancel: false,
+    onOk: async () => {
+      try {
+        await API.flow.ArtifactFindingBaselineRevoke(b.baseline_id)
+        Message.success('已撤销 Finding baseline')
+        await refreshEval()
+      } catch (e) {
+        Message.error(e?.message || '撤销 Finding baseline 失败')
       }
     },
   })

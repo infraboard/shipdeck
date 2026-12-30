@@ -230,3 +230,51 @@ Review 日期：2026-12-30
 - 实施前风险已列出：path 是否稳定、重复 rule+file、解析器行为回归；发现后回设计，不直接改。
 - review 发现：计划写出的 `fingerprint_version` 字段名称还没有进入 P1b 的字段表；否则后续指纹规则变化会混淆历史。**已补进 02 §2.1 Finding 与 §2.3 baseline entries，固定 v1。**
 - 结论：**通过**。开始第 1 步；实施前先复核 `fingerprint_version` 与现有 baseline 记录的兼容。
+
+---
+
+# P1b Finding baseline 实施 Review
+
+阶段：实施（P1b）
+设计依据：`02-detailed-design.md` 的 P1b 补充、`03-implementation-plan.md` 的 P1b 补充
+
+## 实际落地
+
+- 解析器：`server/flow/artifact/finding.go`、`finding_test.go`；assistant 的 SAST / SCA payload 解析改为调用 artifact 的同一份实现
+- 快照：`server/flow/artifact/finding_snapshot.go`、`impl/finding_snapshot.go`；表 `mflow_artifact_finding_snapshots`
+- baseline：`server/flow/artifact/finding_baseline.go`、`finding_baseline_test.go`、`impl/finding_baseline.go`；表 `mflow_artifact_finding_baselines`
+- 评估：`impl/finding_baseline_eval.go` + `impl/quality_eval.go`：baseline 只调整 SAST / SCA 的 critical / high 有效计数；之后仍走 profile 与 P1a waiver
+- API：`api/api.go`、`api/handlers.go` 新增 3 条 finding-baseline 路由；`api/finding_baseline_test.go`
+- 页面：`web/src/api/flow.js`、`web/src/pages/develop/AppArtifactDetailPage.vue`
+- 旧设计：`server/flow/artifact/DESIGN.md` §12.4 已按计划同步报告正文用途的例外
+
+## 偏差
+
+| 设计 | 实际落地 | 判断 | 处理 |
+|------|----------|------|------|
+| 同一 scope 只允许一个 active baseline | 实现额外加 `active_key`（sha256 scope）唯一索引，撤销时置空 | 设计变更 | 已在 02 §2.3 字段表补上；并发重复返回 400，旧历史保留 |
+| baseline 应 fail-safe | 增加快照计数保护：快照 Critical / High 少于证据原列时不应用 baseline，保留原计数并写 warning | 设计变更 | 已写入 02 §3；避免解析不全被误当成“没有新增” |
+| baseline entries / finding 的指纹规则 | 实现按 fingerprint + fingerprint_version + severity 聚合 accepted_count；严重级变化计为 new | 设计变更 | 与 02 §2.1 一致，已有单测 |
+| 测试 | 有解析 / 指纹 / baseline 计数 / API handler 测试；未连接真实数据库 / 对象存储做浏览器冒烟 | 实现问题 | 保留为人工验证项；不宣称真实环境已验 |
+
+## Review 发现与加固
+
+- 实现时发现 `active_key` 原始拼接可能超过 varchar(255)：改成 sha256 值并用 varchar(64) 唯一索引，避免 MySQL 索引长度问题。
+- 发现只比较新增数前必须先校验快照与证据计数；否则“报告缺字段”可能被当成没有新增并误放行。已在评估接入中保护。
+- `Finding.Code` 只参与指纹计算，快照序列化不保存代码片段；`Code` 有 `json:"-"`，索引写入前也会清空。
+- baseline 兼容旧数据：旧证据没有 snapshot 时不会自动减数；无 active baseline 时走原全量计数。
+- 实现没有新增第三方依赖；公开路由沿用 mcube exception / response 和 `RequiredAudit`。
+
+## 验证
+
+- `go test ./server/flow/artifact/... ./server/ai/assistant/...`：通过
+- `go test ./server/flow/artifact/... ./server/ai/assistant/... ./server/mdeploy/apprelease/... ./server/mdeploy/service_deploy/...`：通过
+- `go test ./...`：通过
+- `go vet ./server/flow/artifact/... ./server/ai/assistant/...`：通过
+- `npm --prefix web run type-check`：通过
+- `npm --prefix web run build-only`：通过（只有依赖自身的 chunk 大小 / pure annotation 警告）
+- 未执行：真实 MySQL / 对象存储 + 浏览器的完整 baseline 冒烟；当前用领域单测、handler stub、既有 fixture 和全量回归验证。
+
+## 结论
+
+**通过（P1b）。** Finding baseline 的首个切片已落地；真实环境冒烟和 `image_scan` / SBOM baseline 不在这轮声明完成。下一切片必须在 review 通过后才开始。

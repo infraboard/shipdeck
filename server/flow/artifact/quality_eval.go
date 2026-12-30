@@ -119,36 +119,40 @@ func (r *UpdateQualityEnvSettingsRequest) Validate() error {
 
 // QualityEvalReason 单项比对失败/告警原因。
 type QualityEvalReason struct {
-	Kind            EVIDENCE_KIND `json:"kind" description:"类型/形态"`
-	Message         string        `json:"message" description:"说明信息"`
-	Actual          string        `json:"actual,omitempty" description:"actual"`
-	Expected        string        `json:"expected,omitempty" description:"expected"`
-	Passed          bool          `json:"passed" description:"passed"`
-	Waived          bool          `json:"waived,omitempty" description:"是否被质量门禁例外豁免"`
-	WaiverId        string        `json:"waiver_id,omitempty" description:"命中的例外 Id"`
-	WaiverOwner     string        `json:"waiver_owner,omitempty" description:"例外负责人"`
-	WaiverReason    string        `json:"waiver_reason,omitempty" description:"例外原因"`
-	WaiverExpiresAt *time.Time    `json:"waiver_expires_at,omitempty" description:"例外到期时间"`
+	Kind             EVIDENCE_KIND `json:"kind" description:"类型/形态"`
+	Message          string        `json:"message" description:"说明信息"`
+	Actual           string        `json:"actual,omitempty" description:"actual"`
+	Expected         string        `json:"expected,omitempty" description:"expected"`
+	Passed           bool          `json:"passed" description:"passed"`
+	Waived           bool          `json:"waived,omitempty" description:"是否被质量门禁例外豁免"`
+	WaiverId         string        `json:"waiver_id,omitempty" description:"命中的例外 Id"`
+	WaiverOwner      string        `json:"waiver_owner,omitempty" description:"例外负责人"`
+	WaiverReason     string        `json:"waiver_reason,omitempty" description:"例外原因"`
+	WaiverExpiresAt  *time.Time    `json:"waiver_expires_at,omitempty" description:"例外到期时间"`
+	BaselineId       string        `json:"baseline_id,omitempty" description:"命中的 finding baseline Id"`
+	BaselineAccepted int           `json:"baseline_accepted,omitempty" description:"baseline 已接受的存量 finding 数量"`
+	BaselineNew      int           `json:"baseline_new,omitempty" description:"未接受、参与门禁的新增 finding 数量"`
 }
 
 // ArtifactQualityEval 评估结果（可即时计算，不强制落库）。
 type ArtifactQualityEval struct {
-	ArtifactId    string              `json:"artifact_id" description:"制品 Id"`
-	Digest        string              `json:"digest,omitempty" description:"制品 digest"`
-	ServiceId     string              `json:"service_id,omitempty" description:"服务 Id"`
-	Criticality   string              `json:"criticality" description:"评估所用档位"`
-	ProfileId     string              `json:"profile_id,omitempty" description:"质量档位配置 Id"`
-	ProfileName   string              `json:"profile_name,omitempty" description:"质量档位名称"`
-	ProfileSource string              `json:"profile_source,omitempty" description:"阈值来源：system|space"`
-	EnvironmentId string              `json:"environment_id,omitempty" description:"评估环境 Id"`
-	GateEnabled   bool                `json:"gate_enabled" description:"环境是否启用门禁"`
-	OnFail        QUALITY_ON_FAIL     `json:"on_fail" description:"失败策略：block|warn"`
-	Result        QUALITY_EVAL_RESULT `json:"result" description:"评估结果：pass|fail|unknown"`
-	Blocked       bool                `json:"blocked" description:"是否阻断部署（on_fail=block 且 fail）"`
-	Reasons       []QualityEvalReason `json:"reasons" description:"失败原因列表"`
-	KindResults   []QualityEvalReason `json:"kind_results" description:"各证据类型逐项结果（含通过）"`
-	WaivedCount   int                 `json:"waived_count,omitempty" description:"被质量门禁例外豁免的失败项数量"`
-	EvaluatedAt   time.Time           `json:"evaluated_at" description:"评估时间"`
+	ArtifactId       string                   `json:"artifact_id" description:"制品 Id"`
+	Digest           string                   `json:"digest,omitempty" description:"制品 digest"`
+	ServiceId        string                   `json:"service_id,omitempty" description:"服务 Id"`
+	Criticality      string                   `json:"criticality" description:"评估所用档位"`
+	ProfileId        string                   `json:"profile_id,omitempty" description:"质量档位配置 Id"`
+	ProfileName      string                   `json:"profile_name,omitempty" description:"质量档位名称"`
+	ProfileSource    string                   `json:"profile_source,omitempty" description:"阈值来源：system|space"`
+	EnvironmentId    string                   `json:"environment_id,omitempty" description:"评估环境 Id"`
+	GateEnabled      bool                     `json:"gate_enabled" description:"环境是否启用门禁"`
+	OnFail           QUALITY_ON_FAIL          `json:"on_fail" description:"失败策略：block|warn"`
+	Result           QUALITY_EVAL_RESULT      `json:"result" description:"评估结果：pass|fail|unknown"`
+	Blocked          bool                     `json:"blocked" description:"是否阻断部署（on_fail=block 且 fail）"`
+	Reasons          []QualityEvalReason      `json:"reasons" description:"失败原因列表"`
+	KindResults      []QualityEvalReason      `json:"kind_results" description:"各证据类型逐项结果（含通过）"`
+	WaivedCount      int                      `json:"waived_count,omitempty" description:"被质量门禁例外豁免的失败项数量"`
+	FindingBaselines []FindingBaselineSummary `json:"finding_baselines,omitempty" description:"Finding baseline 应用摘要"`
+	EvaluatedAt      time.Time                `json:"evaluated_at" description:"评估时间"`
 }
 
 func (e *ArtifactQualityEval) String() string { return pretty.ToJSON(e) }

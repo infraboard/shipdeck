@@ -270,6 +270,7 @@
 | `created_by`, `create_at` | 创建人 / 时间 |
 | `revoked_by`, `revoked_at` | 撤销；撤销后立即不参与评估 |
 | `status` | 读取时计算 `active / expired / revoked`，不落库 |
+| `active_key` | 内部唯一键：`sha256(namespace+service+environment+kind)`，varchar(64)；active 时唯一，撤销后置空；防止并发创建两个 active baseline |
 
 同一 scope 只能有一个 active baseline；创建时若已有 active 的，返回 400，要求先撤销。旧的 expired / revoked 记录保留作历史。baseline 的 entries 只存指纹、严重级、接受数量和展示定位的**快照**；不复制原始报告，也不覆盖历史 finding。
 
@@ -283,6 +284,7 @@
 1. 现有流程取得各证据最新的 success 摘要 `latest`，先照常评估 profile，知道哪些 kind 不过（原因保持实际证据事实）。
 2. 对 `sast` / `sca`，读取当前服务 × 环境的 active baseline。若没有，完全沿用当前行为。
 3. 若有 baseline：确保 latest evidence 有成功快照（没有则尝试按现有报告解析并写快照）。读快照中的 findings，按 `fingerprint + severity` 聚合数量；对比 baseline 的 accepted_count，把未被接受的差额加总为 `new`。严重级与 baseline 不同也属于未接受。
+   - 若快照少了关键计数（快照的 Critical / High 数小于证据原列），说明解析可能不完整：**不应用 baseline**，保留全量计数并记录 warning；不把缺失当成“没有新问题”。
    - 对 `MaxCritical`：比较 `new` 中的 CRITICAL 数量；`MaxHigh` 同理比较 HIGH。
    - 其它规则（`require`、覆盖率、unit test 等）不变。
    - baseline 到期 / 撤销、或无有效快照时，`new` 回退为当前全量计数（fail-safe：不会因基线失效而误放行）。
