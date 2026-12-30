@@ -535,3 +535,11 @@ Review 日期：2026-12-30
 - 复用现有评估决策记录，不新增表 / 写接口；handler 沿用 token namespace。
 - 验证：`go test ./server/flow/policy/...`、全量 `go test ./...`、`go vet ./server/flow/policy/...`、前端回归。
 - 结论：**通过（P2c 追加）**。OPA/Rego 接入和门禁接入仍未做。
+
+---
+
+# 整体完成度 Review（阶段性，非最终）
+
+- 新增 [`05-overall-review.md`](05-overall-review.md)：按四层模型和验收标准对齐，明确已落地、已闭环缺口与未完成项。
+- 结论：**尚未全部完成，整体 review 不通过。** P1 增量门禁与供应链可见性可做试点，但 OPA / OIDC / runner / IaC 扫描与 apply 门禁 / 真实环境验证仍缺。
+- 不将阶段性 gap review 冒充最终整体 review；目标继续保持 active。
