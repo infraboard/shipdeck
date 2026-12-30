@@ -606,3 +606,14 @@ Review 日期：2026-12-30
 ## 结论
 
 **通过（PluginManifest v1）。** manifest/schema 注册可用，插件 evidence 受白名单约束；结构校验与 UI 留待后续。
+
+---
+
+# P2f Job 插件样板 Review
+
+- 样板复用现有 `common` 证据上报客户端；只通过 `POST /artifact/evidence/plugin` 上报，不直接写核心 DB、不返回最终放行。
+- 写入路径与 P2d/P2e 的 manifest + metrics 白名单完全一致；README 写清必须先注册 manifest。
+- 无真实扫描器、未注册流水线插件目录 JSON；不冒充是完整的外部扫描接入。
+- 单测：metrics JSON 解析 / 非法 JSON 拒绝；独立模块 `go test ./...` 通过。
+- 全量核心测试与前端回归保持不变。
+- 结论：**通过（样板）**；下一步选 SBOM 组件或 SAST 解析迁出作为第一个真实 Job 插件。

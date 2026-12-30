@@ -229,3 +229,9 @@ P1b 详细设计 + 本计划先 review；review 通过后才开始步骤 1。若
 3. ReportEvidence 的 `EVIDENCE_PLUGIN` 校验 manifest enabled 与 metric 白名单。
 4. 测试 SQLite manifest upsert / validate / disabled；全量回归。
 5. 下一步：UI 注册入口、manifest 的 schema 版本兼容策略、把第一个旧 parser 迁出为 Job 插件。
+
+## P2f Job 插件样板（已完成）
+
+- 新增 `plugins/artifact_evidence/plugin_sample`：common config + plugin 字段 → `POST /artifact/evidence/plugin` 的最小 Job。
+- 独立 `go.mod`、Dockerfile、README、metrics JSON 单测。
+- 不新增平台插件目录 JSON / 不迁旧解析器；后续把 SBOM 组件或 SAST 解析作为第一个真实迁移。

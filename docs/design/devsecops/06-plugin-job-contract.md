@@ -118,3 +118,11 @@
 - `plugin` evidence 上报校验：manifest 必须存在且 enabled；`plugin_metrics` 的每个键必须在 manifest 的 `metrics` 白名单中（manifest 未声明 metrics 时允许任意键）。
 - evidence 的 `plugin_version` 继续随记录上报用于溯源；manifest 的 `schema` 是稳定契约键，不随工具版本变。
 - 已接入 artifact Service 接口、AutoMigrate、API handler；测试 SQLite 校验 manifest 启停与未声明 metric 拒绝。
+
+## 实现进度 v2：Job 插件样板
+
+- 新增 `plugins/artifact_evidence/plugin_sample`：最小可运行的通用 PluginEvidence Job 样板。
+- 输入：现有 `server_url / api_token / artifact_id` 等公共配置 + `plugin_name / plugin_schema / plugin_version / plugin_metrics(JSON) / findings_ref`。
+- 输出：`POST /artifact/evidence/plugin`，核心按 manifest 校验并落 PluginEvidence；不运行任何真实安全检查。
+- README 写明必须先注册 manifest、哪些 metrics 键会受白名单校验、样例运行方式。
+- 有独立的 `go.mod` / Dockerfile / 单测；仍未迁移旧 SAST/SCA/SBOM 解析器，未接 pipeline 导入模板。
