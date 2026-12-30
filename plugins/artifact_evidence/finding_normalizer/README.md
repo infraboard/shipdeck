@@ -21,5 +21,5 @@
 
 SCA / image_scan 用 `devsecops/sca_findings@v1` / `devsecops/image_scan_findings@v1`。
 
-核心评估首次需要某个 finding snapshot 时，会优先查对应 schema 的最新成功 PluginEvidence（evidence.recorded_at 不早于原始证据），
-没有插件证据时才保留旧的报告解析 fallback。下一步目标是在真实环境验证后删除旧 core parser。
+核心评估首次需要某个 finding snapshot 时，会查对应 schema 的最新成功 PluginEvidence（evidence.recorded_at 不早于原始证据）。
+旧的核心 finding 报告 fallback 已删除；旧制品需要重新运行本 Job。报告锚点解析只保留在 AI 助手查看明细的路径，不参与 baseline。

@@ -674,3 +674,14 @@ Review 日期：2026-12-30
 - 旧 core report parser 仍为 fallback，未宣称迁移完成；下一轮按 SBOM 方式删除旧 fallback / parser。
 - 测试：插件 anchor 解析、核心 FindingsFromPluginMetrics 与 fingerprint；全量 Go / 前端回归。
 - 结论：**通过（finding normalizer 首个接入）**。
+
+---
+
+# 删除核心 Finding 报告解析 Review
+
+- 已删除 `artifact.ParseFindingsReport` 和 `ensureFindingSnapshot` 的旧报告 fallback；baseline 只消费 finding_normalizer Job 的 PluginEvidence。
+- 没有匹配 schema / 成功证据时 snapshot 标记 error 并提示先运行 finding_normalizer；不会退回读取原始报告。
+- `ParseSast/Sca/ImageScanFindingsPayload` 已从 artifact 移回 `server/ai/assistant`，只服务报告明细查看，不参与门禁 / baseline。
+- 旧制品需要重新运行 finding_normalizer Job；在原证据 `recorded_at` 之前的旧插件结果不会套用。
+- 验证：artifact / assistant 包测试、全量 `go test ./...`、前端回归通过。
+- 结论：**通过（finding 报告解析迁出）**。SAST/SCA/image 的 finding 计算现在只走插件证据。

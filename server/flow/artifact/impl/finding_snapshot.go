@@ -2,7 +2,6 @@ package impl
 
 import (
 	"context"
-	"io"
 	"strings"
 	"time"
 
@@ -12,8 +11,6 @@ import (
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
 	"gorm.io/gorm"
 )
-
-const findingReportMaxBytes = 12 << 20
 
 // ensureFindingSnapshot 按 evidence 懒加载 finding 快照。解析或报告错误不返回硬错误：
 // 调用方根据 status 决定是否应用 baseline；门禁评估不能因报告不可读而失败。
@@ -87,60 +84,8 @@ func (i *ArtifactServiceImpl) ensureFindingSnapshot(ctx context.Context, evidenc
 		}
 	}
 
-	// 兼容 fallback：未运行 finding normalizer Job 的旧证据仍读报告。
-	body, _, _, _, reportErr := i.OpenEvidenceReport(ctx, evidenceID)
-	if reportErr != nil {
-		snap.Status = artifact.FINDING_SNAPSHOT_ERROR
-		snap.Error = truncateSnapshotError(reportErr)
-		snap.Findings = []artifact.Finding{}
-		if err := db.Save(snap).Error; err != nil {
-			return nil, err
-		}
-		return snap, nil
-	}
-	defer body.Close()
-
-	raw, readErr := io.ReadAll(io.LimitReader(body, findingReportMaxBytes))
-	if readErr != nil {
-		snap.Status = artifact.FINDING_SNAPSHOT_ERROR
-		snap.Error = "read evidence report: " + truncateSnapshotError(readErr)
-		snap.Findings = []artifact.Finding{}
-		if err := db.Save(snap).Error; err != nil {
-			return nil, err
-		}
-		return snap, nil
-	}
-	findings, ok := artifact.ParseFindingsReport(row.Kind, row.Meta.Tool, string(raw))
-	if !ok {
-		snap.Status = artifact.FINDING_SNAPSHOT_UNSUPPORTED
-		snap.Error = "report has no parseable sast/sca findings data"
-		snap.Findings = []artifact.Finding{}
-		if err := db.Save(snap).Error; err != nil {
-			return nil, err
-		}
-		return snap, nil
-	}
-	for idx := range findings {
-		findings[idx].Code = "" // 不持久化源码片段，只存指纹与定位元数据。
-	}
-	snap.Status = artifact.FINDING_SNAPSHOT_SUCCEEDED
-	snap.Findings = findings
-	if err := db.Save(snap).Error; err != nil {
-		return nil, err
-	}
-	if err := i.recordFindingFirstSeen(ctx, snap, snap.RecordedAt); err != nil && i.log != nil {
-		i.log.Warn().Err(err).Str("evidence_id", snap.EvidenceId).Msg("record finding first seen failed")
-	}
+	snap.Status = artifact.FINDING_SNAPSHOT_ERROR
+	snap.Error = "no successful finding normalizer plugin evidence; run finding_normalizer Job first"
+	snap.Findings = []artifact.Finding{}
 	return snap, nil
-}
-
-func truncateSnapshotError(err error) string {
-	if err == nil {
-		return ""
-	}
-	s := strings.TrimSpace(err.Error())
-	if len(s) > 700 {
-		s = s[:700]
-	}
-	return s
 }

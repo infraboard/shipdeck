@@ -154,6 +154,6 @@
 
 - 新增 `plugins/artifact_evidence/finding_normalizer`：读取 SAST / SCA / image_scan 报告的 JSON 锚点，输出 `PluginEvidence.metrics.findings`。
 - schemas：`devsecops/sast_findings@v1`、`devsecops/sca_findings@v1`、`devsecops/image_scan_findings@v1`；`finding_kind` 选择 parser。
-- 核心 `ensureFindingSnapshot` 优先查询对应 schema 最新成功 PluginEvidence（recorded_at 不早于原证据），从 metrics 取结构化 findings 并计算 fingerprint；旧 report parser 仍是兼容 fallback。
+- 核心 `ensureFindingSnapshot` 只查询对应 schema 最新成功 PluginEvidence（recorded_at 不早于原证据），从 metrics 取结构化 findings 并计算 fingerprint；**旧 core finding report fallback 已删除**。没有插件证据时 snapshot 报错并提示运行 Job。
 - 插件输出原始 finding 字段，fingerprint 仍在核心计算，避免每个插件各自维护哈希口径。
-- 仍未删除核心 SAST/SCA/image 报告解析；等真实用例稳定后按 SBOM 的方式删除 fallback。
+- SAST/SCA/image 的 payload 解析器移回 `server/ai/assistant` 仅用于报告明细查看；`artifact` 不再解析报告正文、不再有 finding fallback。AI 明细路径不参与 baseline。

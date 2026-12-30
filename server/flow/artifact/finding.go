@@ -3,9 +3,7 @@ package artifact
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
 )
@@ -36,67 +34,6 @@ type Finding struct {
 	CveIds             []string      `json:"cve_ids,omitempty"`
 	// Code 只在解析时用于指纹，不参与 JSON 持久化 / API 输出。
 	Code string `json:"-"`
-}
-
-var sastFindingScriptRe = regexp.MustCompile(`(?is)<script[^>]*id=["']sast-findings-data["'][^>]*>([\s\S]*?)</script>`)
-var scaFindingScriptRe = regexp.MustCompile(`(?is)<script[^>]*id=["']sca-findings-data["'][^>]*>([\s\S]*?)</script>`)
-var imageScanFindingScriptRe = regexp.MustCompile(`(?is)<script[^>]*id=["']image-scan-data["'][^>]*>([\s\S]*?)</script>`)
-
-// ParseSastFindingsPayload 从 SAST 报告正文读取结构化 JSON（HTML 内嵌锚点或纯 JSON）。
-func ParseSastFindingsPayload(text string) (map[string]any, bool) {
-	return parseFindingPayload(text, sastFindingScriptRe, "rule_fixes")
-}
-
-// ParseScaFindingsPayload 从 SCA 报告正文读取结构化 JSON（HTML 内嵌锚点或纯 JSON）。
-func ParseScaFindingsPayload(text string) (map[string]any, bool) {
-	return parseFindingPayload(text, scaFindingScriptRe, "module_fixes")
-}
-
-// ParseImageScanFindingsPayload 从镜像扫描报告正文读取结构化 JSON。
-func ParseImageScanFindingsPayload(text string) (map[string]any, bool) {
-	return parseFindingPayload(text, imageScanFindingScriptRe, "package_fixes")
-}
-
-func parseFindingPayload(text string, anchor *regexp.Regexp, extraKey string) (map[string]any, bool) {
-	if m := anchor.FindStringSubmatch(text); len(m) > 1 {
-		var obj map[string]any
-		if json.Unmarshal([]byte(strings.TrimSpace(m[1])), &obj) == nil && obj != nil {
-			return obj, true
-		}
-	}
-	var obj map[string]any
-	if json.Unmarshal([]byte(strings.TrimSpace(text)), &obj) == nil && obj != nil {
-		if _, ok := obj["findings"]; ok || obj["Findings"] != nil || obj[extraKey] != nil {
-			return obj, true
-		}
-	}
-	return nil, false
-}
-
-// ParseFindingsReport 从报告正文解析出 Finding；ok=false 表示未找到结构化锚点或 JSON 非法。
-func ParseFindingsReport(kind EVIDENCE_KIND, tool, text string) ([]Finding, bool) {
-	switch kind {
-	case EVIDENCE_SAST:
-		obj, ok := ParseSastFindingsPayload(text)
-		if !ok {
-			return nil, false
-		}
-		return FindingsFromSastPayload(obj, tool), true
-	case EVIDENCE_SCA:
-		obj, ok := ParseScaFindingsPayload(text)
-		if !ok {
-			return nil, false
-		}
-		return FindingsFromScaPayload(obj, tool), true
-	case EVIDENCE_IMAGE_SCAN:
-		obj, ok := ParseImageScanFindingsPayload(text)
-		if !ok {
-			return nil, false
-		}
-		return FindingsFromImageScanPayload(obj, tool), true
-	default:
-		return nil, false
-	}
 }
 
 func FindingsFromSastPayload(obj map[string]any, tool string) []Finding {

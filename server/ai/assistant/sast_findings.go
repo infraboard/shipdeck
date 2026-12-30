@@ -247,7 +247,3 @@ func FetchSastFindings(ctx context.Context, in *ListSastFindingsRequest) (*ListS
 	}
 	return out, nil
 }
-
-func parseSastFindingsPayload(text string) (map[string]any, bool) {
-	return artifact.ParseSastFindingsPayload(text)
-}

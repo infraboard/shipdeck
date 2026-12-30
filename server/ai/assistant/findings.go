@@ -264,10 +264,6 @@ func imageSevRank(s string) int {
 	}
 }
 
-func parseImageScanPayload(text string) (map[string]any, bool) {
-	return artifact.ParseImageScanFindingsPayload(text)
-}
-
 func stringSliceMap(m map[string]any, keys ...string) []string {
 	for _, k := range keys {
 		v, ok := m[k]

@@ -1,20 +1,20 @@
 package artifact
 
-import (
-	"strings"
-	"testing"
-)
+import "testing"
+
+func sastFromRows(rows ...map[string]any) []Finding {
+	raw := make([]any, 0, len(rows))
+	for _, r := range rows {
+		raw = append(raw, r)
+	}
+	return FindingsFromSastPayload(map[string]any{"findings": raw}, "go_sast")
+}
 
 func TestFindingFingerprintIgnoresLineAndNormalizesCode(t *testing.T) {
-	reportA := `<script id="sast-findings-data">{"findings":[{"severity":"HIGH","rule_id":"go-1","file":"./a.go","line":10,"code":"if x { return err }"}]}</script>`
-	reportB := `<script id="sast-findings-data">{"findings":[{"severity":"HIGH","rule_id":"go-1","file":"a.go","line":98,"code":"  if   x { return err }\r\n"}]}</script>`
-	a, ok := ParseFindingsReport(EVIDENCE_SAST, "go_sast", reportA)
-	if !ok || len(a) != 1 {
-		t.Fatalf("parse A: ok=%v len=%d", ok, len(a))
-	}
-	b, ok := ParseFindingsReport(EVIDENCE_SAST, "go_sast", reportB)
-	if !ok || len(b) != 1 {
-		t.Fatalf("parse B: ok=%v len=%d", ok, len(b))
+	a := sastFromRows(map[string]any{"severity": "HIGH", "rule_id": "go-1", "file": "./a.go", "line": 10, "code": "if x { return err }"})
+	b := sastFromRows(map[string]any{"severity": "HIGH", "rule_id": "go-1", "file": "a.go", "line": 98, "code": "  if   x { return err }\r\n"})
+	if len(a) != 1 || len(b) != 1 {
+		t.Fatalf("unexpected rows: %d %d", len(a), len(b))
 	}
 	if a[0].Fingerprint != b[0].Fingerprint {
 		t.Fatalf("line move changed fingerprint: %s != %s", a[0].Fingerprint, b[0].Fingerprint)
@@ -22,24 +22,19 @@ func TestFindingFingerprintIgnoresLineAndNormalizesCode(t *testing.T) {
 	if a[0].Line == b[0].Line {
 		t.Fatal("test fixture should keep different line numbers")
 	}
-
-	reportC := `<script id="sast-findings-data">{"findings":[{"severity":"HIGH","rule_id":"go-1","file":"a.go","line":10,"code":"if y { return err }"}]}</script>`
-	c, _ := ParseFindingsReport(EVIDENCE_SAST, "go_sast", reportC)
+	c := sastFromRows(map[string]any{"severity": "HIGH", "rule_id": "go-1", "file": "a.go", "line": 10, "code": "if y { return err }"})
 	if c[0].Fingerprint == a[0].Fingerprint {
 		t.Fatal("changed code should change fingerprint")
 	}
 }
 
 func TestScaFingerprintUsesVersionNotLine(t *testing.T) {
-	reportA := `<script id="sca-findings-data">{"findings":[{"severity":"HIGH","osv_id":"OSV-1","module":"m","package":"p","installed_version":"1.0.0","file":"go.mod","line":4}]}</script>`
-	reportB := `<script id="sca-findings-data">{"findings":[{"severity":"HIGH","osv_id":"OSV-1","module":"m","package":"p","installed_version":"1.0.0","file":"go.mod","line":44}]}</script>`
-	reportC := `<script id="sca-findings-data">{"findings":[{"severity":"HIGH","osv_id":"OSV-1","module":"m","package":"p","installed_version":"2.0.0","file":"go.mod","line":4}]}</script>`
-	a, ok := ParseFindingsReport(EVIDENCE_SCA, "go_sca", reportA)
-	if !ok || len(a) != 1 {
-		t.Fatalf("parse A: ok=%v len=%d", ok, len(a))
+	row := func(line int, version string) map[string]any {
+		return map[string]any{"severity": "HIGH", "osv_id": "OSV-1", "module": "m", "package": "p", "installed_version": version, "file": "go.mod", "line": line}
 	}
-	b, _ := ParseFindingsReport(EVIDENCE_SCA, "go_sca", reportB)
-	c, _ := ParseFindingsReport(EVIDENCE_SCA, "go_sca", reportC)
+	a := FindingsFromScaPayload(map[string]any{"findings": []any{row(4, "1.0.0")}}, "go_sca")
+	b := FindingsFromScaPayload(map[string]any{"findings": []any{row(44, "1.0.0")}}, "go_sca")
+	c := FindingsFromScaPayload(map[string]any{"findings": []any{row(4, "2.0.0")}}, "go_sca")
 	if a[0].Fingerprint != b[0].Fingerprint {
 		t.Fatal("SCA line change should not change fingerprint")
 	}
@@ -48,32 +43,17 @@ func TestScaFingerprintUsesVersionNotLine(t *testing.T) {
 	}
 }
 
-func TestParseFindingsReportRejectsMissingAnchor(t *testing.T) {
-	if _, ok := ParseFindingsReport(EVIDENCE_SAST, "go_sast", `<html>no data</html>`); ok {
-		t.Fatal("missing report anchor must be rejected")
-	}
-	if _, ok := ParseFindingsReport(EVIDENCE_SBOM, "trivy", `{"findings":[]}`); ok {
-		t.Fatal("unsupported kind must not parse as a finding snapshot")
-	}
-}
-
 func TestImageScanFingerprintUsesPackageAndTargetNotFixedVersion(t *testing.T) {
-	report := `<script id="image-scan-data">{"findings":[{"severity":"CRITICAL","vulnerability_id":"CVE-1","pkg_name":"openssl","installed_version":"1.0","fixed_version":"","target":"app/usr/lib"}]}</script>`
-	items, ok := ParseFindingsReport(EVIDENCE_IMAGE_SCAN, "trivy", report)
-	if !ok || len(items) != 1 {
-		t.Fatalf("parse image report: ok=%v len=%d", ok, len(items))
+	row := func(version, fixed string) map[string]any {
+		return map[string]any{"severity": "CRITICAL", "vulnerability_id": "CVE-1", "pkg_name": "openssl", "installed_version": version, "fixed_version": fixed, "target": "app/usr/lib"}
 	}
-	if items[0].Fingerprint == "" || items[0].Kind != EVIDENCE_IMAGE_SCAN {
-		t.Fatalf("bad image finding: %+v", items[0])
-	}
-	report2 := strings.Replace(report, `"fixed_version":""`, `"fixed_version":"1.0.1"`, 1)
-	items2, _ := ParseFindingsReport(EVIDENCE_IMAGE_SCAN, "trivy", report2)
-	if items[0].Fingerprint != items2[0].Fingerprint {
+	a := FindingsFromImageScanPayload(map[string]any{"findings": []any{row("1.0", "")}}, "trivy")
+	b := FindingsFromImageScanPayload(map[string]any{"findings": []any{row("1.0", "1.0.1")}}, "trivy")
+	c := FindingsFromImageScanPayload(map[string]any{"findings": []any{row("1.1", "")}}, "trivy")
+	if a[0].Fingerprint != b[0].Fingerprint {
 		t.Fatal("fixed_version must not change image finding fingerprint")
 	}
-	report3 := strings.Replace(report, `"installed_version":"1.0"`, `"installed_version":"1.1"`, 1)
-	items3, _ := ParseFindingsReport(EVIDENCE_IMAGE_SCAN, "trivy", report3)
-	if items[0].Fingerprint == items3[0].Fingerprint {
+	if a[0].Fingerprint == c[0].Fingerprint {
 		t.Fatal("installed_version change must change image finding fingerprint")
 	}
 }

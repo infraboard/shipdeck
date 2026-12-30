@@ -257,7 +257,3 @@ func FetchScaFindings(ctx context.Context, in *ListScaFindingsRequest) (*ListSca
 	}
 	return out, nil
 }
-
-func parseScaFindingsPayload(text string) (map[string]any, bool) {
-	return artifact.ParseScaFindingsPayload(text)
-}
