@@ -54,3 +54,18 @@ func TestMonitorStagePolicyPrefersOPAAndRecordsDecision(t *testing.T) {
 		t.Fatalf("unexpected persisted decision: %+v", row)
 	}
 }
+
+func TestPolicyEnforceEnabled(t *testing.T) {
+	t.Setenv("SHIPDECK_OPA_MODE", "")
+	if policyEnforceEnabled() {
+		t.Fatal("OPA mode must default to monitor")
+	}
+	t.Setenv("SHIPDECK_OPA_MODE", "monitor")
+	if policyEnforceEnabled() {
+		t.Fatal("monitor mode must not enforce")
+	}
+	t.Setenv("SHIPDECK_OPA_MODE", "ENFORCE")
+	if !policyEnforceEnabled() {
+		t.Fatal("explicit enforce must enable policy blocking")
+	}
+}

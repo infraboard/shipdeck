@@ -1090,3 +1090,11 @@ OPA/Rego、本地 Dex + Vault JWT、Kubernetes Job runner、test/dev 环境 IaC 
 - 服务账号 API Key 页面头增加「OIDC 绑定」入口；显示实际绑定条目及 enabled 状态。
 - 前端 API wrapper 新增 ServiceAccountWorkloadIdentities / Create / Delete；未改后端权限。
 - 验证：`npm --prefix web run type-check`、`build-only` 通过。
+
+---
+
+# OPA 默认 monitor 回归测试
+
+- 增加 `TestPolicyEnforceEnabled`：空/显式 monitor 返回 false，显式 ENFORCE（大小写不敏感）返回 true。
+- 与已有 OPA 决策记录集成测试一起锁定默认行为：监控不阻断，enforce 必须显式设置。
+- 验证：apprelease impl 定向测试通过。
