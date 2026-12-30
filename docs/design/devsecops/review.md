@@ -626,3 +626,13 @@ Review 日期：2026-12-30
 - 指定 plugin schema 后缺证据必须失败，不能回退到别的插件的 `latest["plugin"]`。
 - SQLite / 单测覆盖多 schema 选择与缺失行为；全量 Go / 前端回归通过。
 - 结论：**通过（加固）**。这仍不改变「插件只回传事实、核心决定阈值」的边界。
+
+---
+
+# Manifest metric_types 加固 Review
+
+- Manifest 支持 `metric_types`（number / bool / string）；注册校验类型值合法且 key 必须属于 metrics 列表。
+- PluginEvidence 上报时按声明类型校验 metric 值；类型不符拒绝，不把字符串 "two" 当数字。
+- 保持 `metric_types` 可选，未声明类型仍仅做白名单键校验；不声称完整 JSON Schema。
+- 单测覆盖注册校验与上报类型校验；全量 Go / 前端回归通过。
+- 结论：**通过（加固）**。

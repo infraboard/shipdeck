@@ -28,6 +28,7 @@ func (i *ArtifactServiceImpl) RegisterPluginManifest(ctx context.Context, in *ar
 		m.Description = in.Description
 		m.PluginVersion = in.PluginVersion
 		m.Metrics = in.Metrics
+		m.MetricTypes = in.MetricTypes
 		m.Inputs = in.Inputs
 		m.Scopes = in.Scopes
 		if in.Enabled != nil {
@@ -53,6 +54,7 @@ func (i *ArtifactServiceImpl) RegisterPluginManifest(ctx context.Context, in *ar
 		Description:   in.Description,
 		PluginVersion: in.PluginVersion,
 		Metrics:       in.Metrics,
+		MetricTypes:   in.MetricTypes,
 		Inputs:        in.Inputs,
 		Scopes:        in.Scopes,
 		Enabled:       enabled,
@@ -105,10 +107,33 @@ func (i *ArtifactServiceImpl) validatePluginEvidence(ctx context.Context, in *ar
 	if err != nil {
 		return err
 	}
-	for k := range in.PluginMetrics {
+	for k, v := range in.PluginMetrics {
 		if !m.AllowsMetric(k) {
 			return exception.NewBadRequest("plugin metric %s is not declared by manifest %s (%s)", k, in.PluginName, in.Schema)
 		}
+		if typ := m.MetricType(k); typ != "" && !pluginMetricTypeOK(v, typ) {
+			return exception.NewBadRequest("plugin metric %s must be %s", k, typ)
+		}
 	}
 	return nil
+}
+
+func pluginMetricTypeOK(v any, typ string) bool {
+	switch typ {
+	case "number":
+		switch v.(type) {
+		case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
+			return true
+		default:
+			return false
+		}
+	case "bool":
+		_, ok := v.(bool)
+		return ok
+	case "string":
+		_, ok := v.(string)
+		return ok
+	default:
+		return false
+	}
 }

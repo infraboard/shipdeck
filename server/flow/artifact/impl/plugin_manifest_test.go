@@ -49,3 +49,45 @@ func TestRegisterAndValidatePluginManifest(t *testing.T) {
 		t.Fatal("disabled manifest must reject evidence")
 	}
 }
+
+func TestPluginManifestMetricTypes(t *testing.T) {
+	bad := &artifact.RegisterPluginManifestRequest{
+		PluginName: "p", Schema: "s@v1", Metrics: []string{"n"}, MetricTypes: map[string]string{"n": "string"},
+	}
+	bad.Normalize()
+	if err := bad.Validate(); err != nil {
+		t.Fatalf("valid declared metric type should pass: %v", err)
+	}
+	bad.MetricTypes["n"] = "unknown"
+	if err := bad.Validate(); err == nil {
+		t.Fatal("invalid metric type must fail validation")
+	}
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&artifact.PluginManifest{}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := datasource.WithTransactionCtx(context.Background(), db)
+	req := &artifact.RegisterPluginManifestRequest{
+		PluginName: "typed", Schema: "typed@v1", Metrics: []string{"items"},
+		MetricTypes: map[string]string{"items": "number"},
+	}
+	req.Normalize()
+	svc := &ArtifactServiceImpl{}
+	if _, err := svc.RegisterPluginManifest(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.validatePluginEvidence(ctx, &artifact.ReportEvidenceRequest{
+		PluginName: "typed", Schema: "typed@v1", PluginMetrics: map[string]any{"items": 2},
+	}); err != nil {
+		t.Fatalf("number metric should pass: %v", err)
+	}
+	if err := svc.validatePluginEvidence(ctx, &artifact.ReportEvidenceRequest{
+		PluginName: "typed", Schema: "typed@v1", PluginMetrics: map[string]any{"items": "two"},
+	}); err == nil {
+		t.Fatal("string where number declared must fail")
+	}
+}

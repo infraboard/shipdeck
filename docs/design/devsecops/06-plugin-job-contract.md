@@ -133,3 +133,9 @@
 - 修复：评估前把每个 `plugin_name + schema` 的最新成功 PluginEvidence 作为额外 key 放进 `effectiveLatest`；`QualityRule` 增加 `plugin_schema`，与 `plugin_name` 一起选择证据。
 - 指定了 plugin_name/schema 但找不到对应证据时返回缺失：不再退回可能属于别的插件的 `latest["plugin"]`。
 - 单测覆盖：同一 kind 下多个 schema 的证据选择、指定 schema 缺证据必须失败。
+
+## Manifest 指标类型加固
+
+- `PluginManifest` / `RegisterPluginManifestRequest` 增加 `metric_types`：`number|bool|string`。
+- 声明了类型的 metric 在上报时校验值类型；类型不合法或类型 key 未在 metrics 声明时注册直接 400。
+- 未声明类型的 metrics 仍只做白名单键校验（兼容过渡）；不冒充完整 JSON Schema 校验。
