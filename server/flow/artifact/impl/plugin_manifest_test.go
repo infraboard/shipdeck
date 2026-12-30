@@ -2,6 +2,7 @@ package impl
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/infraboard/shipdeck/server/flow/artifact"
@@ -89,5 +90,15 @@ func TestPluginManifestMetricTypes(t *testing.T) {
 		PluginName: "typed", Schema: "typed@v1", PluginMetrics: map[string]any{"items": "two"},
 	}); err == nil {
 		t.Fatal("string where number declared must fail")
+	}
+	if err := svc.validatePluginEvidence(ctx, &artifact.ReportEvidenceRequest{
+		PluginName: "typed", Schema: "typed@v1", PluginMetrics: map[string]any{"items": json.Number("2")},
+	}); err != nil {
+		t.Fatalf("json.Number metric should be accepted: %v", err)
+	}
+	if err := svc.validatePluginEvidence(ctx, &artifact.ReportEvidenceRequest{
+		PluginName: "typed", Schema: "typed@v1", PluginMetrics: map[string]any{"items": float64(2)},
+	}); err != nil {
+		t.Fatalf("float metric should be accepted: %v", err)
 	}
 }

@@ -781,3 +781,25 @@ Review 日期：2026-12-30
 - API 复用 `/artifact/sbom-components`（namespace 由 token 注入，limit 100）；无新增后端逻辑。
 - 验证：`npm --prefix web run type-check`、`build-only` 通过。
 - 结论：**通过（SBOM 全局查询 UI 补齐）**。
+
+---
+
+# 真实 PluginEvidence -> SBOM 索引冒烟与派生清理 Review
+
+## 发现与修复
+
+- 真实 MySQL 通过 API 创建 pending 临时制品 → 上报 `kind=plugin` SBOM components → `GET /artifact/sbom-components` 返回 1 条组件 → 删除临时制品。
+- 首次 400：`plugin metric component_count must be number`。真实 HTTP 解码出的 JSON 数字是 `json.Number`，此前 `pluginMetricTypeOK` 只接 int/float。
+  已接受 `json.Number`（可成功 Float64），并补 `json.Number` / float64 回归测试。
+- 修复后同一链路成功：plugin evidence 200，SBOM 组件查询 total=1（openssl 3.0），清理删除 200。
+- 删除临时制品后发现 SBOM 组件行仍残留：`deleteEvidenceForArtifact` 未清派生索引 / finding snapshot。已补：
+  - 删除制品时删除其 ArtifactSBOMComponent 与 ArtifactFindingSnapshot；
+  - GC dry-run / live 计数与清理同步覆盖这两张派生表。
+- 单测 SQLite 覆盖删除后派生行清零；真实 MySQL GC `dry_run` 返回 evidence_deleted_count=1（残留 orphan 被识别，未执行 live 清理，避免误删其他待处理制品）。
+- 临时 server 已停止；本地 DB 的 orphan 留给后续 GC。
+
+## 验证
+
+- `go test ./server/flow/artifact/...`、全量 Go、前端 type-check / build-only；
+- MySQL 真实 API：创建/插件证据/SBOM 查询/删除，GC dry-run。
+- 结论：**通过（真实插件证据路径 + 清理修复）**。

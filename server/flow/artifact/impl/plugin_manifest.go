@@ -2,6 +2,7 @@ package impl
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -121,6 +122,11 @@ func (i *ArtifactServiceImpl) validatePluginEvidence(ctx context.Context, in *ar
 func pluginMetricTypeOK(v any, typ string) bool {
 	switch typ {
 	case "number":
+		// go-restful / JSON 解码可能给 json.Number；同时兼容原生的 int/float 值。
+		if n, ok := v.(json.Number); ok {
+			_, err := n.Float64()
+			return err == nil
+		}
 		switch v.(type) {
 		case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
 			return true
