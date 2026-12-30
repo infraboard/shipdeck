@@ -813,3 +813,11 @@ Review 日期：2026-12-30
 - 只读：注册 / 启停继续走受平台系统配置权限保护的 API；未新增写 UI。
 - 验证：`npm --prefix web run type-check`、`build-only` 通过。
 - 结论：**通过（manifest UI gap 补齐只读部分）**。
+
+---
+
+# 整体完成度 Review 3（终态复核）
+
+- 复核最新验证：真实 MySQL `PluginEvidence -> SBOM 索引` 成功 + 删除清理；json.Number 修复；UI 缺口补强。
+- 结论仍是 **整体 review 不通过**，目标不能标记 complete：OPA/Rego、OIDC、runner、IaC apply 强制、provenance 验签、MinIO/浏览器/Job 端到端仍未闭环。
+- 这些项依赖用户选择 / 外部身份与基础设施；已完成为当前条件下可做部分，目标标记 blocked。

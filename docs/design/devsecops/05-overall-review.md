@@ -93,3 +93,30 @@
 
 **整体 review 仍不通过。** 当前核心已完成插件化分层与 P1 收尾，不再是「外部集成塞进进程」的状态；
 但 P2/P3 的高安全能力仍需要策略引擎选型、OIDC / runner 基础设施、真实环境与后续插件实现。不能宣称全部完成。
+
+---
+
+# 整体完成度 Review 3（终态复核，仍不通过）
+
+日期：2026-12-31
+
+## 本次复核新增确认
+
+- 真实 MySQL 下的 `PluginEvidence -> SBOM 索引` 成功路径已跑通：创建临时制品 → 上报 SBOM components plugin evidence → 查询 1 条组件 → 删除清理。
+- 真实固定出并修复的插件链路问题：`json.Number` 指标类型误判、删除制品后 SBOM / finding snapshot 派生行未清理。
+- 质量策略 / 质量档位表单支持 plugin metric thresholds；制品详情有 SBOM 组件 Tab，并有全局 SBOM 查询页、Job 插件契约只读页。
+
+## 完成度结论
+
+已完成的 P1 收尾与插件化改造（核心契约、manifest、解析器迁出、测试、MySQL 冒烟）不再重复；**当前目标没有全部完成，整体 review 不通过。**
+
+剩余阻塞（需要用户先确认 / 提供外部条件，而非继续堆代码）：
+
+1. 选定 OPA/Rego 策略引擎并接入至少一个真实门禁（仍需 Git 策略来源、monitor/warn/enforce 策略）。
+2. OIDC 身份提供方、云 STS / Vault 信任配置与可用测试环境。
+3. 临时隔离 runner 与出站网络设施。
+4. IaC「plan 通过才允许 apply」所需的流水线接入点与执行环境（当前只有 iac_plan_normalizer Job + 门禁阈值基础）。
+5. provenance 真实签名 / 验签所需的 cosign / in-toto 与密钥 / 身份设施。
+6. MinIO 对象存储、浏览器 UI、Job 容器端到端测试环境。
+
+在这些外部前提明确前，不再宣称「全部完成」；目标应保持 blocked，等待上述决策 / 环境。
