@@ -974,3 +974,13 @@ OPA/Rego、本地 Dex + Vault JWT、Kubernetes Job runner、test/dev 环境 IaC 
   - `shipdeck-provenance-verifier` → `devsecops/provenance@v1`（verified bool、subject_digest/predicate_type/builder_id/build_type）
 - `GET /artifact/plugin-manifests` 返回 6 条 manifest（另含 sbom 1 条，findings 3 条）。
 - 租约/临时 server 已停止；未写入测试 plugin evidence。
+
+---
+
+# OPA enforce 开关 Review
+
+- `evaluateStageGates` 增加可选 enforce：默认 monitor；只有显式设置 `SHIPDECK_OPA_MODE=enforce` 时，
+  OPA 的 `deny` / `needs_approval` 才会使 item.Blocked=true 并参与阶段阻断。
+- 默认不设置时行为完全保持 monitor；enforce 时把策略 message 写入 blocker 文案。
+- 仍使用 OPA 优先、expr fallback；没有改变本地默认（本轮未启用 enforce）。
+- 验证：apprelease / policy 包测试、全量测试与前回归通过。

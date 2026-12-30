@@ -3,6 +3,7 @@ package impl
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -53,6 +54,16 @@ func (i *ApplicationReleaseServiceImpl) evaluateStageGates(
 		}
 		item.Passed = eval != nil && eval.Result != artifact.QUALITY_EVAL_FAIL
 		item.Blocked = eval != nil && eval.Blocked
+		if policyEnforceEnabled() && item.PolicyMonitor != nil &&
+			(item.PolicyMonitor.Result == policy.POLICY_EFFECT_DENY || item.PolicyMonitor.Result == policy.POLICY_EFFECT_NEEDS_APPROVAL) {
+			item.Blocked = true
+			item.Passed = false
+			if item.Summary == "" || item.Summary == string(eval.Result) {
+				item.Summary = item.PolicyMonitor.Message
+			}
+			blockedMsgs = append(blockedMsgs, fmt.Sprintf("service %s artifact %s blocked by policy: %s",
+				b.ServiceId, aid, item.PolicyMonitor.Message))
+		}
 		if eval != nil {
 			item.OnFail = string(eval.OnFail)
 			if len(eval.Reasons) > 0 {
@@ -143,4 +154,10 @@ func (i *ApplicationReleaseServiceImpl) monitorStagePolicy(
 		}
 	}
 	return dec
+}
+
+// policyEnforceEnabled 默认 monitor；只有显式设置 SHIPDECK_OPA_MODE=enforce 才让
+// OPA 的 deny / needs_approval 参与阻断。这样本地先观察，不会因为刚接入策略就误拦发布。
+func policyEnforceEnabled() bool {
+	return strings.EqualFold(strings.TrimSpace(os.Getenv("SHIPDECK_OPA_MODE")), "enforce")
 }
