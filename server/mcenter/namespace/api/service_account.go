@@ -233,6 +233,40 @@ func (h *NamespaceRestfulApiHandler) registerServiceAccountRoutes(ws *restful.We
 		Param(restful.PathParameter("key_id", "Credential Id")).
 		Returns(200, "OK", serviceaccount.APIKeyCreated{}))
 
+	ws.Route(ws.GET("/{id}/service_accounts/{sa_id}/workload_identities").To(h.QueryWorkloadIdentityBindings).
+		Doc("Service Account 的 OIDC workload bindings").
+		Notes("查询显式绑定到该 SA 的 OIDC subject；用于 workload_token 兑换 Runtime Token。需 service_account:manage。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMcenterServiceAccountManage)).
+		Param(restful.PathParameter("id", "Namespace Id")).
+		Param(restful.PathParameter("sa_id", "SA Id")).
+		Writes(serviceaccount.WorkloadIdentityBindingSet{}).
+		Returns(200, "OK", serviceaccount.WorkloadIdentityBindingSet{}))
+
+	ws.Route(ws.POST("/{id}/service_accounts/{sa_id}/workload_identities").To(h.CreateWorkloadIdentityBinding).
+		Doc("绑定 OIDC subject 到 SA").
+		Notes("创建或更新 OIDC workload binding（subject fully qualified，如 system:serviceaccount:ns:sa）。需 service_account:manage；exchange 时才会验 JWT 并签发 runtime token。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMcenterServiceAccountManage)).
+		Param(restful.PathParameter("id", "Namespace Id")).
+		Param(restful.PathParameter("sa_id", "SA Id")).
+		Reads(serviceaccount.CreateWorkloadIdentityBindingRequest{}).
+		Writes(serviceaccount.WorkloadIdentityBinding{}).
+		Returns(200, "OK", serviceaccount.WorkloadIdentityBinding{}))
+
+	ws.Route(ws.DELETE("/{id}/service_accounts/{sa_id}/workload_identities/{binding_id}").To(h.DeleteWorkloadIdentityBinding).
+		Doc("删除 OIDC workload binding").
+		Notes("删除后该 OIDC subject 不能再兑换此 SA 的 Runtime Token。需 service_account:manage。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMcenterServiceAccountManage)).
+		Param(restful.PathParameter("id", "Namespace Id")).
+		Param(restful.PathParameter("sa_id", "SA Id")).
+		Param(restful.PathParameter("binding_id", "Binding Id")).
+		Returns(200, "OK", nil))
+
 	ws.Route(ws.POST("/{id}/service_accounts/{sa_id}/workload_token").To(h.ExchangeServiceAccountWorkloadToken).
 		Doc("用 OIDC 工作负载身份换取 SA Runtime Token").
 		Notes("请求携带 Kubernetes ServiceAccount OIDC JWT，经 Vault JWT auth 验证并匹配显式 workload binding 后签发短时 Runtime Token；不注入长期 API Key。JWT 是唯一凭证，本接口不要求平台会话。").

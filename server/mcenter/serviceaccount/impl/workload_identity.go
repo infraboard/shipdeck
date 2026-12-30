@@ -45,8 +45,7 @@ func (i *ServiceAccountServiceImpl) ExchangeWorkloadToken(ctx context.Context, i
 	if err != nil {
 		return nil, exception.NewUnauthorized("workload identity verification failed: %s", err.Error())
 	}
-	ns, saID := lookupWorkloadBinding(subject)
-	if ns != in.Namespace || saID != in.ServiceAccountId {
+	if !i.hasWorkloadBinding(ctx, subject, in.Namespace, in.ServiceAccountId) {
 		return nil, exception.NewPermissionDeny("OIDC subject is not bound to this service account")
 	}
 	if err := authz.ValidateScopesSubset(ctx, sa.Id, sa.UserName, in.Namespace, in.Scopes); err != nil {

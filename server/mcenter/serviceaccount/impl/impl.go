@@ -44,6 +44,11 @@ func (i *ServiceAccountServiceImpl) Init() error {
 	i.userSvc = user.GetService()
 	i.policySvc = policy.GetService()
 	i.tokenSvc = token.GetService()
+	if datasource.Get().AutoMigrate {
+		if err := datasource.DB().AutoMigrate(&serviceaccount.WorkloadIdentityBinding{}); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

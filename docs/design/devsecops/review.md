@@ -1030,3 +1030,17 @@ OPA/Rego、本地 Dex + Vault JWT、Kubernetes Job runner、test/dev 环境 IaC 
   - 非法 JWT 401。
 - 绑定当前通过进程环境变量 JSON 注入（本地默认）；还没有持久化 binding 管理 API / table；未做云 STS。
 - 新增 lookup/verify 单测（Vault mock）；全量 Go/前端回归通过。
+
+---
+
+# Workload Identity Binding 持久化 Review
+
+- 新增表 `mcenter_workload_identity_bindings`（namespace + service_account_id + oidc_subject 唯一；enabled / description）。
+- ServiceAccountService 新增 Create / Query / Delete WorkloadIdentityBinding；`ExchangeWorkloadToken` 现在优先查数据库 enabled binding，
+  保留 `SHIPDECK_OIDC_WORKLOAD_BINDINGS` 环境变量 fallback。
+- API（需 service_account:manage + 鉴权）：
+  - GET/POST `/api/devops-server/v1/namespace/{nsId}/service_accounts/{saId}/workload_identities`
+  - DELETE `/.../workload_identities/{bindingId}`
+- 真实 MySQL 冒烟：创建 binding → exchange 200 返回 token → 删除 binding → 同 JWT exchange 403。
+- 列表/创建/删除与 enabled 检查走 DB；表自动迁移通过。仍未做 binding 审批、scope 白名单字段或云 STS。
+- 单测：SQLite CRUD + hasWorkloadBinding after delete；全量 Go/前端回归通过。

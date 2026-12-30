@@ -37,6 +37,9 @@ type Service interface {
 	RotateAPIKey(context.Context, *RotateAPIKeyRequest) (*APIKeyCreated, error)
 	IssueRuntimeToken(context.Context, *IssueRuntimeTokenRequest) (*APIKeyCreated, error)
 	ExchangeWorkloadToken(context.Context, *ExchangeWorkloadTokenRequest) (*APIKeyCreated, error)
+	CreateWorkloadIdentityBinding(context.Context, *CreateWorkloadIdentityBindingRequest) (*WorkloadIdentityBinding, error)
+	QueryWorkloadIdentityBindings(context.Context, *QueryWorkloadIdentityBindingsRequest) (*WorkloadIdentityBindingSet, error)
+	DeleteWorkloadIdentityBinding(context.Context, *DeleteWorkloadIdentityBindingRequest) error
 	// API Key 应用层加密（MLE）
 	GetAPIKeyEncryption(context.Context, *DescribeAPIKeyRequest) (*APIKeyEncryptionView, error)
 	PutAPIKeyEncryption(context.Context, *PutAPIKeyEncryptionRequest) (*APIKeyEncryptionView, error)
