@@ -755,6 +755,16 @@ const router = createRouter({
           },
         },
         {
+          path: 'artifacts/sbom-components',
+          name: 'ArtifactSBOMSearch',
+          component: () => import('@/pages/develop/ArtifactSBOMSearchPage.vue'),
+          meta: {
+            title: 'SBOM 组件',
+            parentTitle: '发版计划',
+            activeMenu: 'AppArtifactList',
+          },
+        },
+        {
           path: 'artifacts/:id',
           name: 'AppArtifactDetail',
           component: () => import('@/pages/develop/AppArtifactDetailPage.vue'),

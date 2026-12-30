@@ -771,3 +771,13 @@ Review 日期：2026-12-30
 - 仍没有跨制品 / 全服务的全局 SBOM 搜索页；只补齐了制品详情入口。
 - 验证：`npm --prefix web run type-check`、`build-only`。
 - 结论：**通过（制品 SBOM 详情 UI 补齐）**。
+
+---
+
+# 全局 SBOM 组件查询页 Review
+
+- 新增 `/develop/artifacts/sbom-components` 页面 `ArtifactSBOMSearch`，可按组件名 / 版本 / purl 搜索当前空间已索引的 SBOM 组件，展示所属制品链接。
+- 应用制品列表页增加「SBOM 组件」入口；空态提示运行 SBOM 组件 Job。
+- API 复用 `/artifact/sbom-components`（namespace 由 token 注入，limit 100）；无新增后端逻辑。
+- 验证：`npm --prefix web run type-check`、`build-only` 通过。
+- 结论：**通过（SBOM 全局查询 UI 补齐）**。
