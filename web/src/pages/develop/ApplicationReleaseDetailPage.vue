@@ -1021,7 +1021,17 @@
                               >
                                 {{ row.gate_label }}
                               </a-tag>
-                              <span v-else class="is-muted">—</span>
+                              <a-tooltip
+                                v-if="row.gate_quality_eval"
+                                :content="gateEvalDetailText(row.gate_quality_eval)"
+                              >
+                                <div class="svc-sub gate-eval-meta">
+                                  {{ row.gate_quality_eval.profile_name || row.gate_quality_eval.profile_id || '门禁策略' }}
+                                  · {{ row.gate_quality_eval.criticality || '-' }}
+                                  · {{ (row.gate_quality_eval.reasons || []).length }} 条原因
+                                </div>
+                              </a-tooltip>
+                              <span v-if="!row.gate_label" class="is-muted">—</span>
                             </td>
                             <td class="col-ops">
                               <div
@@ -3246,10 +3256,39 @@ const stageServiceRows = (stage) => {
       gate_label: gateLabel,
       gate_color: gateColor,
       gate_blocked: gateBlocked,
+      gate_quality_eval: gate?.quality_eval || null,
       block_reason: humanizeMemberBlock(phaseMember?.block_reason || ''),
       next_hint: nextHint,
     }
   })
+}
+
+function gateEvalDetailText(qualityEval) {
+  if (!qualityEval) return ''
+  const parts = []
+  const profile = qualityEval.profile_name || qualityEval.profile_id || '默认策略'
+  const version = qualityEval.profile_id ? ` · ${qualityEval.profile_id}` : ''
+  const updated = qualityEval.profile_updated_at
+    ? ` · 更新于 ${String(qualityEval.profile_updated_at).slice(0, 19).replace('T', ' ')}`
+    : ''
+  parts.push(`策略：${profile}${version}${updated}`)
+  parts.push(
+    `档位：${qualityEval.criticality || '-'} · 结论：${qualityEval.result || '-'} · 阻断：${qualityEval.blocked ? '是' : '否'}`,
+  )
+  for (const r of qualityEval.reasons || []) {
+    const waived = r.waived ? '（已豁免）' : ''
+    parts.push(`${r.message || r.kind || '未通过'}${waived}${r.actual ? `：${r.actual}` : ''}`)
+  }
+  for (const b of qualityEval.finding_baselines || []) {
+    if (b.warning) parts.push(`baseline ${b.kind} 未生效：${b.warning}`)
+    else parts.push(`baseline ${b.kind}：已接受 ${b.accepted}，新增 ${b.new}`)
+  }
+  if ((qualityEval.evidence || []).length) {
+    parts.push(
+      `证据：${qualityEval.evidence.map((e) => `${e.kind}:${String(e.evidence_id || '').slice(0, 8)}`).join('，')}`,
+    )
+  }
+  return parts.join('\n')
 }
 
 const canBindServiceRow = (stage, row) => {

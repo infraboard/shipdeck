@@ -126,3 +126,13 @@ P1b 详细设计 + 本计划先 review；review 通过后才开始步骤 1。若
 3. 补 fingerprint / parser 单测（fixed_version 不影响指纹、installed_version 影响指纹），运行 artifact 与 assistant 回归。
 4. 更新文档 / review；不做 SBOM baseline，不新增表。
 5. 验证：`go test ./server/flow/artifact/... ./server/ai/assistant/...`、`go test ./...`、`npm --prefix web run type-check`、`build-only`。
+
+---
+
+# P1d 质量门禁决策留痕实施计划
+
+1. `ArtifactQualityEval` 加 `profile_updated_at`、`evidence`；在解析 latest 后与 profile 取得后填充。
+2. `GateSnapshotItem` 加可选 `quality_eval`；`evaluateStageGates` 在 `eval` 成功时保存完整结果；旧字段保留。
+3. 应用发版详情门禁列显示策略摘要，tooltip 展示完整 reasons / baseline / waiver / evidence。
+4. Review 重点：decision snapshot 不丢失败原因、策略更新后旧快照不被覆盖、旧 release JSON 兼容。
+5. 验证：`go test ./server/flow/artifact/... ./server/mdeploy/apprelease/...`、全量 `go test ./...`、`npm type-check`、`build-only`。

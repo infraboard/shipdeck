@@ -365,3 +365,29 @@
 - 单元测试：镜像报告锚点、fingerprint stability（installed 变化会变、fixed_version 不变）、错误 kind 拒绝。
 
 不新增 API、不新增表、不改变 `QualityWaiver` 语义。
+
+---
+
+# P1d：质量门禁决策留痕
+
+状态：详细设计（P1c 后对验收标准的补齐）；依据：`01-overview-design.md` §10「每个放行 / 阻断都能看到用了哪个策略版本和哪条规则」「引用当时的证据快照」。
+
+## 问题
+
+`ApplicationRelease.GateSnapshotItem` 目前只保存 `passed/blocked/on_fail/summary`。`summary` 只有第一条失败原因，没有 profile Id / criticality / 完整 reasons / baseline / waiver / evidence 引用；策略变了之后无法还原当时如何判断。
+
+## 设计
+
+- `ArtifactQualityEval` 增加两个可选字段：
+  - `profile_updated_at`：`ArtifactQualityProfile.UpdateAt`；作为当时策略的版本标识（没有新增策略版本表）。
+  - `evidence`：`QualityEvalEvidenceRef[]`，每项 `kind / evidence_id / digest / status / recorded_at`；只引用当前 latest evidence，不复制报告正文。
+- `GateSnapshotItem` 增加可缺省的 `quality_eval`（指向当时的 `ArtifactQualityEval` 快照）。这是现有读模型的快照副本，旧字段 / 旧消费者不变；不另建决策表。
+- 评估函数填充 `profile_updated_at` 与 `evidence`；`evaluateStageGates` 在把 `eval` 转成 `GateSnapshotItem` 时保存完整 eval（含 reasons、baseline、waiver 字段）。
+- **不**在 `CreateServiceDeploy` 的检查路径写新表；阶段门槛本来已有 `GateSnapshot` 的持久化承载。其他调用点仍可即时读取 eval。
+- UI：阶段服务行的门禁标签下显示策略名 / 临界级 / 原因数，tooltip 显示完整原因、baseline 摘要、waiver 状态和 evidence Id。复用现有表格，不加页面。
+
+## 边界 / 兼容
+
+- 只追加 JSON 字段。old release 没有 `quality_eval` 时页面显示原标签，不报错。
+- 策略更新（`profile_updated_at` 变化）后旧阶段仍有当时的 `quality_eval`，不会被当前 profile 覆盖；`GateSnapshot.CapturedAt` 仍为捕获时间。
+- 本轮不做策略 Git 版本、决策日志分表、签名；它们属于 P2。

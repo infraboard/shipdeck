@@ -258,20 +258,22 @@ func (i *ArtifactServiceImpl) EvaluateQuality(ctx context.Context, in *artifact.
 	profile = artifact.ProfileWithoutDeployVerify(profile)
 
 	eval := &artifact.ArtifactQualityEval{
-		ArtifactId:    art.Id,
-		Digest:        art.Digest,
-		ServiceId:     art.ServiceId,
-		Criticality:   criticality,
-		ProfileId:     profile.Id,
-		ProfileName:   profile.Name,
-		ProfileSource: profileSource,
-		EnvironmentId: envID,
-		GateEnabled:   envSettings.GateEnabled,
-		OnFail:        envSettings.OnFail,
-		EvaluatedAt:   time.Now(),
-		Reasons:       []artifact.QualityEvalReason{},
-		KindResults:   []artifact.QualityEvalReason{},
+		ArtifactId:       art.Id,
+		Digest:           art.Digest,
+		ServiceId:        art.ServiceId,
+		Criticality:      criticality,
+		ProfileId:        profile.Id,
+		ProfileName:      profile.Name,
+		ProfileSource:    profileSource,
+		ProfileUpdatedAt: profile.UpdateAt,
+		EnvironmentId:    envID,
+		GateEnabled:      envSettings.GateEnabled,
+		OnFail:           envSettings.OnFail,
+		EvaluatedAt:      time.Now(),
+		Reasons:          []artifact.QualityEvalReason{},
+		KindResults:      []artifact.QualityEvalReason{},
 	}
+	eval.Evidence = artifact.BuildQualityEvalEvidenceRefs(latest)
 
 	if !profile.Enabled || !envSettings.GateEnabled || envSettings.OnFail == artifact.QUALITY_ON_FAIL_OFF {
 		eval.Result = artifact.QUALITY_EVAL_OFF

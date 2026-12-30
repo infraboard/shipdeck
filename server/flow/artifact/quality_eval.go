@@ -1,6 +1,7 @@
 package artifact
 
 import (
+	"sort"
 	"strings"
 	"time"
 
@@ -134,6 +135,15 @@ type QualityEvalReason struct {
 	BaselineNew      int           `json:"baseline_new,omitempty" description:"未接受、参与门禁的新增 finding 数量"`
 }
 
+// QualityEvalEvidenceRef 记录这次评估引用的最新证据身份，用于门禁决策留痕。
+type QualityEvalEvidenceRef struct {
+	Kind       EVIDENCE_KIND   `json:"kind"`
+	EvidenceId string          `json:"evidence_id"`
+	Digest     string          `json:"digest,omitempty"`
+	Status     EVIDENCE_STATUS `json:"status"`
+	RecordedAt time.Time       `json:"recorded_at"`
+}
+
 // ArtifactQualityEval 评估结果（可即时计算，不强制落库）。
 type ArtifactQualityEval struct {
 	ArtifactId       string                   `json:"artifact_id" description:"制品 Id"`
@@ -143,6 +153,7 @@ type ArtifactQualityEval struct {
 	ProfileId        string                   `json:"profile_id,omitempty" description:"质量档位配置 Id"`
 	ProfileName      string                   `json:"profile_name,omitempty" description:"质量档位名称"`
 	ProfileSource    string                   `json:"profile_source,omitempty" description:"阈值来源：system|space"`
+	ProfileUpdatedAt *time.Time               `json:"profile_updated_at,omitempty" description:"门禁档位最后更新时间，用作决策时的策略版本"`
 	EnvironmentId    string                   `json:"environment_id,omitempty" description:"评估环境 Id"`
 	GateEnabled      bool                     `json:"gate_enabled" description:"环境是否启用门禁"`
 	OnFail           QUALITY_ON_FAIL          `json:"on_fail" description:"失败策略：block|warn"`
@@ -152,10 +163,35 @@ type ArtifactQualityEval struct {
 	KindResults      []QualityEvalReason      `json:"kind_results" description:"各证据类型逐项结果（含通过）"`
 	WaivedCount      int                      `json:"waived_count,omitempty" description:"被质量门禁例外豁免的失败项数量"`
 	FindingBaselines []FindingBaselineSummary `json:"finding_baselines,omitempty" description:"Finding baseline 应用摘要"`
+	Evidence         []QualityEvalEvidenceRef `json:"evidence,omitempty" description:"本次评估引用的最新证据快照"`
 	EvaluatedAt      time.Time                `json:"evaluated_at" description:"评估时间"`
 }
 
 func (e *ArtifactQualityEval) String() string { return pretty.ToJSON(e) }
+
+// BuildQualityEvalEvidenceRefs 把 latest 证据摘要转为稳定的引用列表（不复制大报告）。
+func BuildQualityEvalEvidenceRefs(latest map[string]*EvidenceSummary) []QualityEvalEvidenceRef {
+	refs := make([]QualityEvalEvidenceRef, 0, len(latest))
+	for _, ev := range latest {
+		if ev == nil || ev.Id == "" {
+			continue
+		}
+		refs = append(refs, QualityEvalEvidenceRef{
+			Kind:       ev.Kind,
+			EvidenceId: ev.Id,
+			Digest:     ev.Digest,
+			Status:     ev.Status,
+			RecordedAt: ev.RecordedAt,
+		})
+	}
+	sort.SliceStable(refs, func(i, j int) bool {
+		if refs[i].Kind != refs[j].Kind {
+			return refs[i].Kind < refs[j].Kind
+		}
+		return refs[i].EvidenceId < refs[j].EvidenceId
+	})
+	return refs
+}
 
 type EvaluateQualityRequest struct {
 	ArtifactId    string `json:"artifact_id" description:"制品 Id（路径已带时可省略）"`

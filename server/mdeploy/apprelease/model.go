@@ -4,6 +4,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/infraboard/shipdeck/server/flow/artifact"
+
 	"github.com/google/uuid"
 	"github.com/infraboard/mcube/v2/exception"
 	"github.com/infraboard/mcube/v2/ioc/config/validator"
@@ -238,12 +240,13 @@ type GateSnapshot struct {
 }
 
 type GateSnapshotItem struct {
-	ServiceId  string `json:"service_id"`
-	ArtifactId string `json:"artifact_id"`
-	Passed     bool   `json:"passed"`
-	Blocked    bool   `json:"blocked"`
-	OnFail     string `json:"on_fail,omitempty"`
-	Summary    string `json:"summary,omitempty"`
+	ServiceId   string                        `json:"service_id"`
+	ArtifactId  string                        `json:"artifact_id"`
+	Passed      bool                          `json:"passed"`
+	Blocked     bool                          `json:"blocked"`
+	OnFail      string                        `json:"on_fail,omitempty"`
+	Summary     string                        `json:"summary,omitempty"`
+	QualityEval *artifact.ArtifactQualityEval `json:"quality_eval,omitempty" description:"门禁评估留痕：策略、证据引用、原因、例外与基线"`
 }
 
 type ServiceBinding struct {

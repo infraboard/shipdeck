@@ -309,3 +309,36 @@ Review 日期：2026-12-30
 ## 结论
 
 **通过（P1c）。** `image_scan` 已纳入 finding baseline；SBOM baseline 不在本次范围，后续如要做需单独设计。
+
+---
+
+# P1d 质量门禁决策留痕 Review
+
+阶段：详细设计 + 实施（P1d）
+
+## Review 发现
+
+- 验收标准要求认得出「策略版本 + 规则 + 当时证据」，但 `GateSnapshotItem` 只有 `Summary` 首条原因。**这是已存在的可观测性缺口**，不能算作已满足验收。
+- 已补：eval 保存 profile_updated_at 和 evidence 引用；阶段 gate_snapshot 保存完整 eval；页面展示策略摘要并把完整细节放在 tooltip。
+
+## 加固
+
+- 保持旧字段和缺省 JSON 的可读性：新增字段全部 `omitempty`；旧 release 没有 `quality_eval` 时页面退回原门禁标签。
+- 不另建决策日志表：阶段 GateSnapshot 本来就是捕获时的读模型；本轮只在其中加不可缺的细节，避免第二份事实源。
+- profile 更新只影响之后的评估；已有阶段里的 `quality_eval` 不被当前 profile 覆盖，`profile_updated_at` 提供可识别的版本标识。
+- 证据引用只存身份，不复制大报告；baseline / waiver 字段直接沿用 P1a / P1c 的评估结果。
+- 未新增 API、表或跨领域写；只扩展 JSON 契约。UI 复用现有阶段表格。
+- 前端验证时发现 `gateEvalDetailText(eval)` 的参数名 `eval` 在严格模式下非法（type-check / build 失败）；已改名为 `qualityEval` 并复验通过。
+- 发现插入 tooltip 后 `v-else` 误绑定到 tooltip 的 `v-if`，旧数据会多显示「—」；已改为 `v-if="!row.gate_label"`，保留旧门禁标签。
+
+## 验证
+
+- `go test ./server/flow/artifact/... ./server/mdeploy/apprelease/...`：通过
+- 全量 `go test ./...`：通过
+- `npm --prefix web run type-check`：通过
+- `npm --prefix web run build-only`：通过
+- 未执行：真实发布单的旧 JSON 升级 / 页面冒烟；当前用代码审查与现有回归验证。
+
+## 结论
+
+**通过（P1d）。** `GateSnapshotItem.quality_eval` 固定了决策时的策略、证据引用、原因、baseline 和 waiver；旧快照仍可读。

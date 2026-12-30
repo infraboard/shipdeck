@@ -40,6 +40,7 @@ func (i *ApplicationReleaseServiceImpl) evaluateStageGates(
 			ServiceId:  b.ServiceId,
 			ArtifactId: aid,
 		}
+		item.QualityEval = eval
 		if err != nil {
 			item.Summary = err.Error()
 			snap.Items = append(snap.Items, item)
