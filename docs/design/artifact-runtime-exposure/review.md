@@ -273,3 +273,44 @@ Review 6：**通过，且用真实 kubelet 数据验证了 P0 方案可行**：8
   摘要「精确部署 1 / exact running 1 / active 入口 1 / 观测覆盖 1/6」；点击「加载实例明细」后仍不渲染实例，
   再点「查看实例」后 1 个实例出现，含 gateway 容器和 observed digest；无 runtime exception。
 - 下一步 P5：全量验收（再次完整 sync、API 边缘、性能 SQL 计数与最终 review）。
+
+---
+
+# 整体 Review P5：本地验收
+
+日期：2026-12-31
+
+## 验证命令
+
+- `go test ./...`：PASS
+- `go vet ./...`：PASS
+- `npm --prefix web run type-check`：PASS
+- `npm --prefix web run build-only`：PASS
+
+## 真实环境验收
+
+- 通过平台 API 对 `demo-gateway-prod-gray` 执行 `POST /service_instance/sync`：
+  - 9 个实例同步（1 running + 8 failed），running 实例写 `observed_at` 和一张 `service_instance_images` 行。
+  - `service_instance_images.observed_digest` 与 kubelet `imageID` 中的 sha256 digest 一致。
+  - failed 实例无 containerStatuses，不产生伪 image 行。
+- 真实 API：
+  - 对 digest `sha256:a422...` 查询：exact_deployments=1、exact_running_instances=1、active_entrypoints=1；返回 6 个候选部署。
+  - `include_instances=false` 不返回 `instances` 字段，`instance_count` 保留；
+  - `include_instances=true` 返回实例，展开后可看到容器 image/observed digest；
+  - 无 token 401；不存在的 artifact 404；非法 digest 400；不支持的 artifact 类型 400（实现校验）。
+  - batch（artifact_ids / digests）返回 items；同 digest 3 条 artifact 记录全部列在 `related_artifact_ids`。
+  - `devops_pipeline_events` 中有 `artifact.exposure_queried`，带 operator/digest/artifact_id 标签。
+- 性能 SQL：
+  - MySQL general_log 预热后，单 digest 查询（include_instances=false/true）各约 14 条 Query/Execute；
+  - batch 3 个 digest 也是约 14 条 Query/Execute；无逐实例/逐 deploy_unit 的循环查询。
+- Chrome（P4 记录）：`?tab=exposure` 深链、摘要、实例按需展开验证通过，无 runtime exception。
+
+## 整体结论
+
+**P0–P5 完成，本地验收通过。** 已实现：
+kube 真实容器镜像观测 → 事务持久化 → 按 digest 的运行时暴露面读模型 → 专用权限/审计 API → 前端 Tab。
+
+保留边界（按设计）：未做真实公网探测、历史快照、非 image / 非 pod 实例；未做生产强制项
+（如 registry digest 强校验/生产角色审批/告警）。本轮验收为本地环境，不宣称任意规模成本恒定。
+
+整体 review：通过；进入上线前评审 / 生产加固（如有）即可。

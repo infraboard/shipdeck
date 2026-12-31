@@ -177,4 +177,4 @@ server/mdeploy/artifact_exposure/
 - [x] P2: `artifact_exposure` 读模型单/批量查询，exact/suspected/desired/unresolved，无 N+1（2026-12-31 完成）
 - [x] P3: API 路由、权限、namespace 过滤、审计；错误码按约定（2026-12-31 完成）
 - [x] P4: 前端 Tab 懒加载/深链/实例展开；type-check/build + Chrome 验证（2026-12-31 完成）
-- [ ] P5: 真实 K8s 同步与 API/DB 验证、性能 query 量化、review 文档、提交推送
+- [x] P5: 真实 K8s 同步与 API/DB 验证、性能 query 量化、review 文档、提交推送（2026-12-31 完成）
