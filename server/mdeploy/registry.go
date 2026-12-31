@@ -3,6 +3,7 @@ package mdeploy
 import (
 	_ "github.com/infraboard/shipdeck/server/mdeploy/apprelease/api"
 	_ "github.com/infraboard/shipdeck/server/mdeploy/apprelease/impl"
+	_ "github.com/infraboard/shipdeck/server/mdeploy/artifact_exposure/impl"
 	_ "github.com/infraboard/shipdeck/server/mdeploy/deploy_config/api"
 	_ "github.com/infraboard/shipdeck/server/mdeploy/deploy_config/impl"
 	_ "github.com/infraboard/shipdeck/server/mdeploy/deploy_config/provider"

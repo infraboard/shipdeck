@@ -235,3 +235,6 @@ Review 6：**通过，且用真实 kubelet 数据验证了 P0 方案可行**：8
   include_instances=false、env filter、stale、include_inactive、参数校验。
 - 验证：`go test ./server/mdeploy/artifact_exposure/...` PASS；`go vet` PASS。
 - 未做（下一步 P3）：API 路由、专用权限、审计事件；尚未向真实 MySQL 暴露该查询。
+
+- 实施补充：全量 `go test ./...` 的 registry 守门用例发现 `artifact_exposure/impl` 未在 `server/mdeploy/registry.go` 注册；
+  已补 blank import，`go test ./server/mdeploy ./server/mdeploy/artifact_exposure/...` PASS。
