@@ -97,6 +97,12 @@ type QueryRequest struct {
 - 单接口：路径 artifact id -> `artifact.GetService().DescribeArtifact` + namespace 验证 -> digest；若 digest 空返回 BadRequest；若不存在 NotFound。
 - Batch：校验 `digests` 去重、上限 200；和 artifact_ids 二选一或并集；namespace 来自 token，不允许 body 任意覆盖。
 - 顺序：按 exposure 风险排序（active external > exact running > suspected > stale/unresolved），再按 env/service/unit id 稳定排序。
+- 返回的 artifact 关联字段固定口径：
+  - 顶层 `artifact.related_artifact_ids`：同 namespace 下与查询 digest 相同的所有 artifact 记录；
+  - 每个 deployment 的 `matched_artifact_ids`：同 digest 且 `service_id + environment_id` 与该 deployment 一致的记录；这是一个
+    展示链接集合（可能多条），不是 exact 判定依据；exact 仍由 observed_digest 判断。
+  - `desired_artifact_id`：来自 `DeployUnit.WorkloadSpec.ArtifactId`（期望态；
+    用 artifact_id 表示这里本身就是正确用法，不是 digest 替代品）。
 
 ### 4.3 查询算法（读模型）
 

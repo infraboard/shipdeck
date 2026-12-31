@@ -171,3 +171,26 @@ Review 4：**详细设计/实施计划通过，可进入实施**。
 - 已在 README 新增 §1.1 说明：artifact_id 是主展示与期望态引用，digest 是内容同一性与观测关联键；两者并存。
 
 Review 5：**关联键分工明确，无需把观测关联改成单一 artifact_id。**
+
+---
+
+# Review 6：真实 kubelet 观测可行性复核
+
+再次用只读命令核对本地 docker-desktop 的实际 Pod（2026-12-31）：
+
+- `kubectl get pods -n default -o json`：112 Pod，97 个 containerStatuses；其中 89 个 `imageID` 带 `sha256:<hex>`。
+- 这 89 个 container 的 imageID digest 与本地 `mflow_app_artifacts.digest` **89/89 全部相等**（8 个 unique digest）。
+- 对比：当前数据库 `runtime.image` 只有 35 个 running 带 digest；差异证明 v1 的“用 spec image”会严重低报。
+- 少数 imageID 未带 sha256 的 container（8 个）不能硬猜 digest，仍走 unresolved/suspected；这是预期边界。
+
+## 补充口径
+
+- 顶层 `related_artifact_ids` = 同 namespace 同 digest 的所有 artifact 记录；
+- 每个 deployment 的 `matched_artifact_ids` = 同 digest 且 service+environment 匹配的记录集合（展示链接，不作为 exact 依据）；
+- `desired_artifact_id` = WorkloadSpec 中的 artifact_id（期望态，artifact_id 的正确用法）；
+- exact 仍仅由 observed digest 决定。
+
+## 结论
+
+Review 6：**通过，且用真实 kubelet 数据验证了 P0 方案可行**：89/89 的 imageID digest 能匹配现有 artifact digest；
+无需引入新的 registry 查询或猜测。设计保持 v2.1，无新增阻塞项。
