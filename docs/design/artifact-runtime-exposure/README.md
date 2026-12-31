@@ -1,183 +1,203 @@
-# 制品运行时暴露面关联设计（Proposal）
+# 制品运行时暴露面关联设计（v2，Review 后修订）
 
-状态：设计提案 v1，未实施。
+状态：设计 v2.1，Review 2/3 通过，待实施。
+review 记录：[review.md](review.md)
 
-> **Review 1 结论：方向正确，但当前版本不是最优、不能直接实施。** 关键原因是 v1 把 `runtime.image` 当观测镜像，而现有 kube sync 取的是 Pod spec 第一个容器镜像；详细修正项见 [review.md](review.md)，实施前必须先修 P0/P1。
+## 1. 目标与边界
 
-## 1. 目标与场景
+安全事件（CVE / 恶意包 / 供应链风险）发生时，从制品记录或 digest 立即回答：
 
-安全事件（CVE / 恶意包 / 供应链风险）发生时，需要从一条制品记录或一个 digest 立即回答：
+- 哪些环境、服务、部署单元正在运行该制品？
+- 有多少实例在运行、ready、最后一次观测是什么时候？
+- 哪些入口是配置的、哪些流量绑定是 active 的？
+- 哪些实例归属不确定或缺少观测，不能给出确定答案？
 
-- 这个制品当前在哪些环境、哪些服务、哪些部署单元使用？
-- 还有多少实例在运行？是否 ready、心跳是否新鲜？
-- 哪些部署有外部入口（网关 / Host / 端口）？是否是活跃流量？
-- 无法确定归属的实例有哪些？
+**只读聚合查询**，不新建「制品-实例」持久关联表；不把期望部署当作实际运行。
+「参考当前代码模型的合理最优」：不引入图数据库/额外搜索引擎，使用规范观测字段 + 索引 + 批量 IN。
 
-对外提供只读「运行暴露面」查询；不把「上次部署记录」当成「当前运行实例」。
+**v1 适用范围**：`artifact.type=image` 且 `ServiceInstance.kind=pod` 的容器实例。
 
-## 2. 当前数据现状（本地 MySQL 实测，2026-12-31）
+- `helm` / `file` 制品、VM / process / cloud_resource 实例：不套用本关联规则；接口应显式返回 `unsupported`，不能返回空数组伪装成「无暴露」。
+- `artifact.digest` 为空时返回 400/422（无法按内容定位）；不退回只按 tag 查询。
+- tag-only 镜像只能进入 suspected / unresolved，不可被当作 exact。
+- 多容器中的 init/ephemeral 容器：子表保存 `container_type`，默认 running/app 摘要只统计当前容器状态；如未来要覆盖其生命周期，另行扩展语义。
 
-- `mdeploy_service_instances` 169 行，其中 81 个 `running`。
-- 81 个 running 实例的 `runtime.image` 只有 35 个带 `@sha256:`，46 个仅为 tag。
-- 81 个 running 实例的 `service_deploy_id` 全部为空；`runtime.image_id` 全部为空。
-- `mdeploy_deploy_units.workload_spec.artifact_id` 是**期望态**，不等于实例观测态。
-- `mflow_app_artifacts.digest` 有索引；`ServiceInstance.runtime` 是 JSON，不能再作为按 digest 高频查询的索引入口。
+非目标：端口扫描、实时外网可达性探测、全量 CMDB 拓扑、历史时间点完整快照（后续可从部署记录扩展）。
 
-结论：**不能默默假设每个实例都能精确归属到某条 artifact 记录**；设计必须把「精确匹配 / 标签推断 / 仅有期望 / 无法归属」分开呈现。
+## 2. 前提：什么是真正的运行观测（Review 1 P0 修正）
 
-## 3. 核心决策
+v1 曾把 `ServiceInstance.runtime.image` 当观测；复核代码后无效：
 
-1. **规范关联键是制品 digest，不是 artifact_id，也不是 tag。**
-   - 同一个 digest 可能对应多条 artifact 记录（不同环境/服务）。
-   - artifact_id 用于 UI/路由，digest 用于跨源、跨环境关联。
-2. **观测态优先，期望态只作低置信度补充。**
-   - 当前运行的依据：`ServiceInstance.runtime.image` 里的 digest / tag 观测。
-   - `deploy_unit.workload_spec.artifact_id` 和 `service_deploy.artifact_id` 不能单独证明实例当前运行该制品。
-3. **第一版不建持久「artifact-instance 关联表」**，做只读聚合查询（read model）。
-   - 运行态每分钟都可能变化，独立关联表容易过期；安全查询不能给过期答案。
-   - 只增加**可从观测事实重算的规范字段与索引**，不复制另一份状态机。
-4. 响应必须带 `confidence` / `match_basis` / `stale`，对 `unresolved` 显式计数，不能只返回“精确命中”的乐观数字。
+- `server/pkg/kube/client.go:269` 的 `mapPod` 取 `item.Spec.Containers[0].Image` —— 这是 **Pod spec 期望**。
+- `k8s_sync.go:56-57` 把 `pod.Image` 写入 `runtime.image`，并把 `unit.WorkloadSpec.ArtifactRef/Tag` 抄进 runtime 字段，都是期望态。
+- 本地 81 个 running 实例只有 35 个 `runtime.image` 带 digest；`image_id` 全 null；`heartbeat_at` 全 null（HeartbeatAt 只有 setter，k8s sync 从未写入）。
+- `service_deploy_id` 全空，不能用 ServiceDeploy 作为主关联。
 
-## 4. 关联模型
+### 观测层改造
+
+1. 扩展 `kube.Pod` 的映射：从 `status.containerStatuses`（含 sidecar；可选 `initContainerStatuses`）读 **`image` + `imageID`**，不再用 spec 第一个容器作为观测。
+2. 每次 `SyncServiceInstances` 为实例写入 `observed_at`（新的字段，例如 `ServiceInstanceStatus.ObservedAt`）。
+    freshness 使用 `observed_at`；没有观测值就标 `unknown/stale`，**不能把 `heartbeat_at` 当作已填充字段**。
+3. 观测镜像以 `service_instance_images` 子表保存（见 §3）；一个 Pod 多个容器时各自一行。
+
+## 3. 数据模型（推荐落地）
+
+### 3.1 新增 `service_instance_images` 观测子表
 
 ```
-Artifact (digest)
-      │  精确：observed digest == artifact.digest
-      ▼
-ServiceInstance (deploy_unit_id, runtime.image, status, ready, heartbeat)
-      │  deploy_unit_id
-      ▼
-DeployUnit (service, environment, lane, slot, exposure, traffic_binding)
-      │  active traffic / exposure
-      ▼
-入口面（Gateway / Host / Path / Port)
+mdeploy_service_instance_images
+  id
+  namespace
+  service_instance_id
+  container_name
+  container_type          # app | init | ephemeral
+  image                   # containerStatuses[].image 原值
+  image_id                # containerStatuses[].imageID 原值
+  observed_digest         # 规范化的 sha256:<hex>；解析不了为 NULL
+  observed_at
+  UNIQUE(service_instance_id, container_name, container_type)
+  INDEX(namespace, observed_digest)
+  INDEX(service_instance_id)
 ```
 
-补充：
+- 为什么用子表而不是给 ServiceInstance 加一个 `observed_digest`：一个 Pod 可以有多个 container（含 sidecar）；单字段会漏报。现有 `ServiceInstance` 是 Pod 级，`INSTANCE_KIND_CONTAINER` 语义没有用于 k8s 同步，不应靠新增 container 级 instance 改变既有实例计数。
+- 每次同步以 `containerStatuses` 为准做 upsert；消失的容器行删除或标记 `observed_at` 旧值（推荐同事务替换该 instance 的观测行）。raw `image/image_id` 保留用于审计与重新归一化。
+- 规范化只做可证明的解析：解析 `@sha256:<64hex>`、`docker-pullable://repo@sha256:...`、合法的 `sha256:` 字符串；不是 `sha256` 的格式留 NULL，不猜测哈希算法。
+- `imageID` 可能是 config/image ID 而非 manifest digest：**只有与 `artifact.digest` 完全相等才算 exact**；否则留 unresolved/suspected。
 
-- `ServiceDeploy.artifact_id` 可用于「最近部署历史 / 期望」；实例 `service_deploy_id` 当前数据为空，不能作为主关联路径。
-- `runtime.artifact_ref` / `artifact_tag` 是同步时从 `deploy_unit.workload_spec` 抄来的期望字段，不是运行时观测，不能当作精确证据。
+### 3.2 `ServiceInstanceStatus` 增加 `observed_at`
 
-### 匹配等级
+- 由 k8s sync 每次 upsert 写入；不依赖 `HeartbeatAt`、不依赖 GORM `update_at` 当心跳。
+- 回填历史：**不从 spec image 回填 observed_digest**。上线后需一次全量 sync 才能获得观测覆盖；在 sync 前显示「未观测」，允许用旧的 `runtime.image` 做低置信度 `desired_only` 候选，不冒充 exact。
 
-| confidence | 条件 | 安全展示 |
+### 3.3 入口面
+
+- `DeployUnit.Exposure` 是**声明**；`TrafficBinding.IsActive` 是平台流量绑定状态；平台尚未对外部真实可达性做探测。
+- 响应分两组：`declared_entrypoints`（ExposureSpec 的 host/path/ports/url）与 `active_entrypoints`（TrafficBinding active 且 exposure enabled 的记录），每项附 `evidence` 和 `reachability: "unverified"`。
+- 不使用 `live_entrypoints` 这种暗示实时验证的词。
+
+## 4. 匹配置信度
+
+| confidence | 条件 | 处理 |
 |---|---|---|
-| exact | instance 运行镜像 digest == artifact.digest | 精确命中：计入当前暴露 |
-| suspected | 只有 tag + service/environment 可唯一解析到该 artifact（或仓库+tag 唯一） | 疑似命中：提醒核查，不计入 exact 摘要 |
-| desired_only | 只有 DeployUnit/ServiceDeploy 期望为 artifact，实例无 digest 证据 | 仅期望：不能当作运行事实证明 |
-| unresolved | 实例存在但无法解析 image digest 或 tag 不唯一 | 必须单独显示「无法归属实例」，通常用镜像仓库确认 |
+| exact | 任一 observed container 的 normalized digest == artifact.digest | 计入当前暴露 |
+| suspected | observed image 的 repository+tag + 服务/环境可唯一映射 artifact；或 tag-only 且没有 digest | 单列，不混入 exact 计数 |
+| desired_only | 只有 DeployUnit/ServiceDeploy/spec image 期望该 artifact，无 observed digest | 仅期望，不能宣称运行事实 |
+| unresolved | 实例在运行但没有可用的观测镜像/无法解析/匹配不唯一 | 必须计数并展示 |
+
+- `GET /artifact/{id}/runtime-exposures` 先用该 artifact 的 digest，查同 namespace 下所有同 digest 的 artifact 记录，返回 `related_artifact_ids`；摘要按 deploy_unit/digest 去重，不重复计数。
+- 同一个 digest 的其他记录、跨环境运行都算该 digest 的暴露；artifact_id 只是入口。
 
 ## 5. 查询口径
 
-- `current running`：`status in (running, unhealthy)` 且有新鲜心跳；`ready` 单独展示，不因「未就绪」就排除在暴露面之外。
-- `stale`：`heartbeat_at` 超过配置阈值（建议 5 分钟；具体常量放后端配置，响应回显 threshold）。
-- 默认返回当前（不含 stopped/failed）；`include_inactive=true` 才带历史实例，用 `last_seen` 标注。
-- `external entrypoint`：`DeployUnit.Exposure + TrafficBinding` 的有效网关入口，展示 host/path/ports，并区分 `active` 与 `configured but inactive`。这是「平台记录/声明」的暴露面，不宣称做了外网端口扫描。
-- `summary` 同时给 `exact_deployments`、`exact_running_instances`、`ready_instances`、`live_entrypoints`、`stale_instances`、`unresolved_instances`。
+- `current live`：`ServiceInstance.Status ∈ (running, unhealthy)` 且 `observed_at` 在阈值内（建议默认 5 分钟，配置可调，响应回显阈值）。`ready` 单独展示；未 ready 不能自动排除。
+- `stale`：有实例但 `observed_at` 超过阈值或为空。把 `stale` 和 `no_observation` 分开计数。
+- 历史：`include_inactive=true` 才返回 stopped/failed，并附 `last_observed_at`。
+- `summary`：`exact_deployments`、`exact_running_instances`、`ready_instances`、`active_entrypoints`、`stale_instances`、`unresolved_instances`、`coverage`（有观测的实例数 / 总实例数、最近一次同步时间）。
+- include_instances 默认 false，按需展开；大结果用分页/last_cursor，`truncated`。
 
-## 6. API 契约（建议）
+## 6. API（建议）
 
-### 单制品
+单制品：
 
-`GET /api/devops-server/v1/artifact/{id}/runtime-exposures?include_instances=true&include_inactive=false`
+```http
+GET /api/devops-server/v1/artifact/{id}/runtime-exposures?include_instances=false&include_inactive=false
+```
 
-### 批量（CVE 命中多个 digest 时使用）
+批量（CVE/供应链事件按多个 digest 查询）：
 
-`POST /api/devops-server/v1/artifact/runtime-exposures/batch`
-
-```json
+```http
+POST /api/devops-server/v1/artifact/runtime-exposures/batch
 {
   "artifact_ids": [],
   "digests": ["sha256:..."],
-  "include_instances": true,
+  "environment_ids": [],
+  "include_instances": false,
   "include_inactive": false,
-  "environment_ids": []
+  "limit": 100
 }
 ```
 
-`artifact_ids` 与 `digests` 二选一或取并集；范围受当前 namespace 与权限约束。避免前端逐个 artifact 调接口形成 N+1。
+两个输入二选一或并集；`digests` 设置上限（如 200），超过返回 400。
 
-### 响应形状
+响应核心字段：
 
 ```json
 {
   "generated_at": "2026-12-31T10:00:00Z",
+  "artifact": {"id": "art-1", "digest": "sha256:...", "related_artifact_ids": ["art-2"]},
   "summary": {
-    "exact_deployments": 3,
-    "exact_running_instances": 12,
-    "ready_instances": 11,
-    "live_entrypoints": 2,
-    "stale_instances": 1,
-    "unresolved_instances": 4
+    "exact_deployments": 3, "exact_running_instances": 12, "ready_instances": 11,
+    "active_entrypoints": 2, "stale_instances": 1, "unresolved_instances": 4,
+    "coverage": {"observed_instances": 12, "total_instances": 16, "last_observed_at": "..."}
   },
-  "deployments": [
-    {
-      "service_id": "svc-1",
-      "service_name": "order",
-      "environment_id": "env-prod",
-      "environment_name": "prod",
-      "deploy_unit_id": "du-1",
-      "slot_role": "stable",
-      "desired_artifact_id": "art-123",
-      "match": { "confidence": "exact", "basis": "observed_digest", "digest": "sha256:..." },
-      "instances": [
-        {
-          "id": "inst-1",
-          "status": "running",
-          "ready": true,
-          "node_name": "node-a",
-          "pod_name": "order-6d5-abc",
-          "address": "10.0.0.8",
-          "heartbeat_at": "2026-12-31T09:59:40Z",
-          "stale": false
-        }
-      ],
-      "entrypoints": [
-        {
-          "scope": "external",
-          "host": "order.example.com",
-          "path": "/v1/orders",
-          "protocol": "https",
-          "active": true,
-          "gateway_facility_id": "gw-1"
-        }
-      ]
+  "deployments": [{
+    "service_id": "svc-1", "service_name": "order",
+    "environment_id": "env-prod", "environment_name": "prod",
+    "deploy_unit_id": "du-1", "slot_role": "stable",
+    "desired_artifact_id": "art-1",
+    "match": {"confidence": "exact", "basis": "observed_digest", "digest": "sha256:..."},
+    "instances": [{
+      "id": "inst-1", "status": "running", "ready": true,
+      "node_name": "node-a", "pod_name": "order-6d5-abc", "address": "10.0.0.8",
+      "observed_at": "...", "stale": false,
+      "images": [{"container": "app", "image": "...", "image_id": "...", "observed_digest": "sha256:..."}]
+    }],
+    "entrypoints": {
+      "declared": [{"scope": "external", "host": "...", "path": "...", "protocol": "https", "ports": [443]}],
+      "active": [{"host": "...", "path": "...", "gateway_facility_id": "...", "evidence": "traffic_binding", "reachability": "unverified"}]
     }
-  ],
-  "unresolved": [
-    { "deploy_unit_id": "du-2", "reason": "image_tag_only", "instance_count": 4 }
-  ],
+  }],
+  "unresolved": [{"deploy_unit_id": "du-2", "reason": "no_container_status_image", "instance_count": 4}],
   "truncated": false
 }
 ```
 
-## 7. 索引与取数（避免 N+1）
+## 7. 取数与性能（避免 N+1）
 
-1. `ServiceInstance` 增加规范字段 `observed_digest varchar(128)`（从 `runtime.image` 解析，例：`sha256:<hex>`），建立 `(namespace, observed_digest, status)` 索引；在实例 upsert/sync 时写入，历史数据回填。无法解析就留空，不伪造 digest。
-2. `QueryServiceInstanceRequest` 增加 `ObservedDigest` 过滤；主查询一条 SQL 取当前实例。
-3. 用一组 `deploy_unit_ids IN (...)` 批量取部署单元（扩展已有 Query 的 ID 过滤，跟之前 `DeployUnitIds` 批量模式相同），不在循环里逐单元 Describe。
-4. 以 `deploy_unit_id` 分组，挂实例；入口信息直接取部署单元的 `exposure` / `traffic_binding`（必要时批量取 gateway facility）。
-5. 可选：`QueryDeployUnitRequest` 增加 `DesiredArtifactId` 用于「仅期望」候选；短时间无法加索引时，这个维度不作为主查询，只在详情扩展时补充。
-6. 响应默认分页（`limit/cursor` 或 `limit/page`）；批量接口限制 digest 数量上限并返回 `truncated`。
+1. `service_instance_images` 索引 `(namespace, observed_digest)`；一次查询拿到所有命中实例及 image 行（join `service_instances` 过滤 running/stale）。
+2. 用命中的 `instance_id` 批量取 `service_instances`；用 `deploy_unit_ids IN (...)` 批量取部署单元；用 `service_ids IN` 批量取名称/环境元数据（或使用已有缓存）。
+3. 部署单元的 `exposure` / `traffic_binding` 直接随批量结果返回；必要时再按唯一 gateway facility id 批量取网关摘要，绝不逐实例查。
+4. 批量/单接口都不在循环里 `Describe*`；查询只做 read-only，不写关联表。
+5. 不做长期缓存；同一请求内只做请求级 memo。短 TTL（≤10s）仅当将来压测证明必要再引入，并必须随响应回显 observed_at。
+6. `QueryDeployUnitRequest` 增加 `DeployUnitIds` 批量过滤（同之前 ServiceDeploy 的批量模式）；`QueryServiceInstanceRequest` 增加 `InstanceIds`（或由读模型内部批量查 `service_instance_images` 后 join）。
 
-## 8. 权限与审计
+## 8. 权限、审计与安全
 
-- 至少同时具备 artifact read、deploy read（如果复用了实例/部署读取范围）；按 token 的 namespace 与可见环境裁剪。
-- 响应含节点、Pod IP、Host/入口，属于运行敏感信息；无部署读权限时仅返回汇总或 403，不返回明细。
-- 记录审计事件 `artifact_exposure_queried`：actor、artifact/digest、范围、命中数量；不把完整实例列表写日志。
+- 专用权限：建议 `mdeploy.artifact_exposure:read`；或在 handler 明确组合 `PermFlowArtifactRead` + 部署/实例读权限。仅有 artifact read 不应自动看到节点、Pod IP、入口 host。
+- 结果按 token 当前 namespace 与可见环境过滤；跨 namespace 查询仅在明确授权/管理员角色允许。
+- 审计事件 `artifact_exposure_queried`：actor、artifact/digest、过滤条件、命中数量、耗时；不记录完整实例列表。
+- 响应中的 Pod IP/节点/入口 host 属于运行敏感信息；按权限层级决定是否脱敏/省略。
 
-## 9. 前端落点
+## 9. 前端
 
-- 制品详情新增「运行暴露面」Tab：摘要卡（环境/部署/运行实例/外部入口/未解析数量）+ 按环境分组表。
-- 展开行显示实例（状态、节点、Pod、心跳、是否 stale）；按精确/疑似/仅期望分组，未解析实例置顶提示；行内可跳转部署单元/实例详情。
-- CVE 列表按 digest 批量查询（用 batch API），结果汇总为「受影响制品 → 暴露环境 → 入口」。
-- 列表页默认只显示数量摘要，不默认展开所有实例（沿用惰性加载原则）。
+- 制品详情新增「运行暴露面」Tab：
+  - 摘要：环境数、部署数、运行实例数、ready 数、active 入口数、stale/unresolved 数、观测覆盖率
+  - 按环境/服务分组的部署行；默认只显示部署行，实例明细点击展开（按需加载）
+  - exact / suspected / desired_only / unresolved 分组；unresolved 置顶警告
+  - 入口区分 declared / active，明确可见性未探测
+  - 支持跳转部署单元/实例/发布单
+- CVE/安全事件页：按 digest 批量查询摘要，展开「受影响服务 → 环境 → active 入口」。
+- 列表页只展示摘要徽标，不默认加载实例明细。
 
-## 10. 实施顺序（建议）
+## 10. 实施顺序与验收
 
-1. `observed_digest` 字段 + 解析/回填 + 索引；在本地测试数据核对 35 个 digest 实例能命中。
-2. 读模型服务与查询 API（单条先做），测试 exact / suspected / desired_only / unresolved / stale；确认无 N+1。
-3. 批量接口与摘要；权限、审计。
-4. 前端详情 Tab 与 CVE 入口；最后做带 30 服务/多实例的本地性能验证。
+1. 观测源改造：`kube.Pod` 增加 containerStatuses image/imageID 观测；`ServiceInstanceStatus.ObservedAt`；`service_instance_images` 表/索引；同步写入与容器消失清理。**异常/无法解析要留空**。
+2. 读模型 API（单条）与匹配规则；单测覆盖：image digest、imageID digest、多容器、tag-only、空观测、stale、同 digest 多 artifact、权限范围。
+3. 批量 API + 分页 + 降级；本地用多服务/多实例 fixture 验证查询次数不随服务数线性增长（批量 IN）。
+4. 前端 Tab/CVE 入口；验收要求：精确命中可回溯到具体 container 的 observed imageID/observed_at，未观测数量可见，不能伪造 exact。
 
-> 注意：本地 81 个 running 实例中 46 个只有 tag、`service_deploy_id` 全空；这一步不做观测 digest 归一化的话，「当前运行」只能做低置信度猜测，不应展示成精确暴露面。
+## 11. 备选方案与取舍
+
+- ❌ 静态 `artifact_instances` 物化表：运行变化、过期会误导安全响应；只读聚合更简单。
+- ❌ 只查 DeployUnit/ServiceDeploy 的 artifact_id：这是期望/历史，不是当前运行。
+- ❌ ServiceInstance 单个 `observed_digest`：会漏 sidecar；改用 per-container 子表。
+- ❌ 给 tag 猜 digest：只有唯一、可验证解析才标 suspected，否则 unresolved。
+- ✅ digest 规范键 + 观测子表 + 请求级批量 + 证据分级。
+
+## 12. Review 状态
+
+- Review 1：发现 P0「runtime.image 是 spec 期望」、multi-container 盲区、heartbeat 不可用、入口词过强、权限不明确（见 review.md）。
+- v2：上述均已修订；不再把 spec image 当 observed；新增子表、observed_at、declared/active、权限与覆盖口径。
+- Review 2：逐项复核通过，无未决设计阻断项；见 review.md。
+- 结论：**v2 结构自洽，可作为实现基线**；实施前请同步实现 §10 的观测源改造（没有这一步，exact 仍不可信）。

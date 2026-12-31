@@ -79,3 +79,58 @@ mdeploy_service_instance_images
 | 整体是否最优 | **修正 P0/P1 后接近最优；当前版本不是** |
 
 参考文献：`server/pkg/kube/client.go:269`（spec image）、`server/mdeploy/service_instance/impl/k8s_sync.go:56`（抄期望字段）、`server/mdeploy/service_instance/model.go:114`（image_id）、`server/mdeploy/service_instance/model.go:133`（heartbeat）、本地 MySQL 数据 2026-12-31。
+
+---
+
+# Review 2：v2 修订后的设计复核
+
+日期：2026-12-31
+
+## 复核范围
+
+逐项检查 Review 1 的 P0/P1 是否真正进入 v2，而不是只在文字上补充。对照现有代码：
+
+- `server/pkg/kube/client.go` 的 Pod 映射、`server/mdeploy/service_instance/impl/k8s_sync.go`、
+  `server/mdeploy/service_instance/model.go` 的 ImageID/HeartbeatAt；
+- 现有 `DeployUnit.Exposure`、`TrafficBinding`、`ServiceInstance` 实例/容器 kind；
+- 本地 MySQL：81 个 running 实例中 `image_id`/`heartbeat_at` 均为空，`service_deploy_id` 为空。
+
+## 逐项结论
+
+| Review 1 问题 | v2 是否解决 | 结论 |
+|---|---|---|
+| runtime.image 实际来自 Pod spec 第一容器 | 明确改用 `containerStatuses[].image/imageID`；spec 仅作期望 | P0 已修 |
+| heartbeat 全空导致 stale 全部成立 | 新增显式 `observed_at`，sync 写入；不使用 heartbeat | P0 已修 |
+| 单实例单 digest 漏 sidecar | `service_instance_images` 子表，每容器一行 | P1 已修 |
+| 入口「live」词过强 | 拆为 declared / active，带 evidence 与 `reachability: unverified` | P1 已修 |
+| 权限不明确 | 新增专用权限建议，按 namespace/可见环境；审计 | P1 已修 |
+| 同 digest 多 artifact / 重复计数 | 按 digest 查所有 related_artifact_ids；按 deployment 去重 | P2 已补充 |
+| 性能 N+1 | 规范 digest 索引、批量 instance/deploy_unit 取数、默认不展开实例、分页 | P2 已补充 |
+
+## 剩余约束（非阻塞，需在实施中兑现）
+
+1. 观测源改造和一次全量 sync 必须先于 exact 宣称；不能从旧 `runtime.image` 回填 observed_digest。
+2. `imageID` 可能是 config ID 而非 manifest digest；只有与 artifact.digest 完全相等才 exact，其余走 suspected/unresolved（不猜）。
+3. 本轮不做历史时间点快照与真实外网可达性探测；`active` 是平台流量绑定状态，`reachability` 必须显示未验证。
+4. 旧 UI 的实例计数保持 Pod 级；新子表只用于 artifact 暴露查询，不改变既有 ServiceInstance 语义。
+
+## Review 2 结论
+
+**通过，无未决设计阻断项。** v2 可以作为实现基线：先做观测源（containerStatuses + observed_at + 实例镜像子表），再实现只读 aggregate/batch API，最后加前端 Tab。与「静态关联表 / 只查部署记录 / 单 digest 字段」比较，v2 是当前模型下的合理最优方案。
+
+---
+
+# Review 3：范围、失败语义与边界
+
+对 v2 再做一轮边界检查，发现两类需显式定义的情况，已写回 README：
+
+1. **非 image 制品 / 非 pod 实例**：`helm`、`file` 制品与 VM / process / cloud_resource 实例不在 v1 范围。
+   必须返回 `unsupported`，不能给空暴露数组，让人误以为没有风险。
+2. **artifact 缺 digest**：必须 400/422，不能退回按 tag 匹配。
+3. **init/ephemeral 容器**：scope 明确为当前 running 的 containerStatuses；init/ephemeral 保留 container_type，
+   不计入默认 current 摘要。这是有意的范围约束，不是漏实现。
+
+## 结论
+
+Review 3：**通过**。v2.1 已无阻塞设计问题，可作为实施计划输入。实现前仍需遵守 §10 的观测源改造；
+当前代码快照（kube spec image、image_id/heartbeat 为空）不是可上线的 exact 关联依据。
