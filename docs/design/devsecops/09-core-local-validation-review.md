@@ -32,6 +32,7 @@
 | OIDC -> Vault JWT | 真实 Kubernetes SA token：Vault 登录 200，lease 900s，允许路径 200，禁止路径 403 |
 | OIDC -> ShipDeck Runtime Token | 真实 MySQL/API：持久 binding 创建后 exchange 200；用 token 调允许接口 200；越权 403；删除 binding 后 exchange 403 |
 | OPA Rego 规则 | OPA 1.23.3；`opa test` 3/3；真实 OPA HTTP 决策 deny/allow 已验证 |
+| OPA enforce 阶段门禁 | 真机 E2E：临时 test 环境发版单 + `SHIPDECK_OPA_MODE=enforce` + 临时将 test 环境 on_fail 切 block → BindArtifacts 返回 400 且含 `blocked by policy: quality gate blocked the stage binding`；DB 最新 `PolicyDecision(engine=opa, action=apprelease.stage.gate, result=deny, rule_id=gate.quality_blocked)`；随后还原 on_fail=warn、关闭临时发版单、删除临时制品 |
 | Provenance 密码学验签 | 真实 Vault Transit Ed25519：签名、验签、篡改 false；verifier Job DRY_RUN 输出 verified=true |
 | Finding Normalizer → snapshot → baseline | 真机 server + MySQL：`go run finding_normalizer`（dry_run=false）上报 plugin evidence → CreateFindingBaseline → snapshot succeeded、JSON_LENGTH(findings)=1 → baseline entries=1（HIGH，有 fingerprint）；随后 revoke baseline、删除临时制品清理完成 |
 
@@ -39,7 +40,7 @@
 
 | 能力 | 已做 | 未做 |
 |---|---|---|
-| OPA stage gate | 决策函数 / OPA client 单测；monitor 写 gate snapshot 与决策日志的测试 | 真实 ApplicationRelease 阶段开单 + OPA enforce 的 E2E；enforce 默认未开 |
+| OPA stage gate | 已补真实 ApplicationRelease + OPA enforce E2E（见上） | 真正部署执行 / 生产策略 / 默认 enforce 未做 |
 | Finding Normalizer / snapshot / baseline | 真机 `go run` 插件 → API → MySQL snapshot/baseline 已跑通（见上）；SQLite stale 防护测试 | 真实 Job 容器化运行、真实 gate 评估 E2E 未做 |
 | IaC apply gate | precheck API + guard Job 单测；plan digest / blocked 判断代码 | 真正 pipeline 把 guard 作为 apply 强制前置；真实 Terraform/OpenTofu plan 扫描 E2E |
 | Provenance 接入 | Vault 签名验签、verifier Job dry-run、manifest 已注册 | 真实 verifier POST 证据 -> gate eval；默认质量规则未启用 |

@@ -1162,3 +1162,15 @@ Vault Transit provenance、dev shipdeck-minio、API/MySQL E2E 范围。
 - 随后 revoke baseline + 删除临时制品，清理完成。
 - 过程中确认插件默认 `dry_run=true`、server_url 不带 `/api/devops-server/v1`、需 namespace/service_id；已见上轮测试排查记录。
 - 仍未做：实际容器 Job 中同一链路、质量评估应用 baseline 的端到端。
+
+---
+
+# OPA Enforce 真实阶段门禁 E2E Review
+
+- 真机流程：启动 OPA 1.23.3 + `SHIPDECK_OPA_MODE=enforce` server；test 环境 on_fail 临时由 warn 切 block；
+  创建临时 ApplicationRelease（test 环境 + 临时制品）→ `POST /application_release/{id}/stages/{env}/bind-artifacts`。
+- 结果：HTTP 400，message 同时含 `blocked by policy: quality gate blocked the stage binding` 与质量门禁 blocked 原因；
+  DB 最新 `PolicyDecision: engine=opa, action=apprelease.stage.gate, result=deny, rule_id=gate.quality_blocked`。
+- 清理：还原 test 环境 on_fail=warn；关闭临时发版单（outcome=aborted, status=completed）；删除临时制品；停 OPA/server。
+- 说明：本次为本地 enforce 验证（临时配置），不改变默认 monitor 设置；真实部署执行仍未做。
+- 结论：**本地 OPA enforce 阶段门禁 E2E 通过**。
