@@ -1135,3 +1135,12 @@ OPA/Rego、本地 Dex + Vault JWT、Kubernetes Job runner、test/dev 环境 IaC 
 - 依据用户确认的本地方案做一次整体验收：`devsecops-local-check.sh` 全绿，真实 MySQL/MinIO/OPA/K8s OIDC/Vault 冒烟通过。
 - 本地默认方案验收：通过；仍保留 production 清单（OPA enforce、pipeline guard 强制、runner 平台创建、cosign keyless、浏览器/Job E2E）。
 - 不再称「整体 review 不通过」为本地阻塞：这只是本地验收；生产完成度另行明确。
+
+---
+
+# 本地决策授权与验收边界
+
+用户确认本地开发测试环境可自行决定流程后，新增 `08-local-decisions.md`，明确本地默认决策：
+OPA 默认 monitor / 显式 enforce、IaC guard 约定为 apply 前置、K8s Job runner 模板、K8s OIDC -> Vault -> runtime token、
+Vault Transit provenance、dev shipdeck-minio、API/MySQL E2E 范围。
+本地默认验收通过；生产强制项保留为 backlog，不冒称完成。
