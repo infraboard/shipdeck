@@ -1,0 +1,61 @@
+# 核心功能本地验证整体 Review
+
+日期：2026-12-31
+触发：用户询问「核心功能是否都本地验证通过了」。
+
+## 结论
+
+**不是「全部本地验证通过」。** 本地默认方案可以跑通，且全量自动化检查为绿；但核心功能中只有一部分完成了真实环境端到端验证，另一部分是单测 / SQLite / stub，有些还没有接成完整流程。
+
+此前「本地默认方案验收通过」表示**已选的本地技术栈和演示链路可运行**，不等同于所有核心功能 E2E 通过。
+
+## 重新执行的验证
+
+`./server/scripts/devsecops-local-check.sh`（本轮重跑，exit 0）：
+
+- `go test ./...`：PASS
+- `go vet ./...`：PASS
+- 6 个插件模块测试：PASS
+- OPA Rego tests：PASS（3/3）
+- Vault Transit provenance smoke：signed=true / verified=true / tampered=false
+- web type-check / build-only：PASS
+
+该脚本不覆盖真实 server/API/MySQL/MinIO/发版流程；那些依赖前面轮次的实机冒烟记录。
+
+## 本地已经实际跑通的
+
+| 能力 | 证据 |
+|---|---|
+| PluginEvidence + manifest/schema/metrics 校验 | 真实 MySQL：注册 6 条 manifest；未知 metric / 类型错误 400；合法 SBOM plugin evidence 200 |
+| SBOM 组件索引 | 真实 dev 环境 MinIO：upload-url -> PUT 200 -> evidence -> report presign GET 200 -> SBOM query 1 |
+| 质量门禁例外 pending/approve | SQLite 单测（pending inactive、自批拒绝、批准生效、active_only）；MySQL 迁移后 active_only 列表 200 |
+| OIDC -> Vault JWT | 真实 Kubernetes SA token：Vault 登录 200，lease 900s，允许路径 200，禁止路径 403 |
+| OIDC -> ShipDeck Runtime Token | 真实 MySQL/API：持久 binding 创建后 exchange 200；用 token 调允许接口 200；越权 403；删除 binding 后 exchange 403 |
+| OPA Rego 规则 | OPA 1.23.3；`opa test` 3/3；真实 OPA HTTP 决策 deny/allow 已验证 |
+| Provenance 密码学验签 | 真实 Vault Transit Ed25519：签名、验签、篡改 false；verifier Job DRY_RUN 输出 verified=true |
+
+## 仅部分验证 / 尚未 E2E
+
+| 能力 | 已做 | 未做 |
+|---|---|---|
+| OPA stage gate | 决策函数 / OPA client 单测；monitor 写 gate snapshot 与决策日志的测试 | 真实 ApplicationRelease 阶段开单 + OPA enforce 的 E2E；enforce 默认未开 |
+| Finding Normalizer / snapshot / baseline | 插件解析单测、SQLite snapshot 集成测试（含 stale 防护） | 真实 Job 容器 -> MySQL -> gate eval 的完整链路 |
+| IaC apply gate | precheck API + guard Job 单测；plan digest / blocked 判断代码 | 真正 pipeline 把 guard 作为 apply 强制前置；真实 Terraform/OpenTofu plan 扫描 E2E |
+| Provenance 接入 | Vault 签名验签、verifier Job dry-run、manifest 已注册 | 真实 verifier POST 证据 -> gate eval；默认质量规则未启用 |
+| Runner / egress | K8s Job + egress YAML schema dry-run | 平台 API 自动创建 Job；NetworkPolicy 真实执行；Job 容器 E2E |
+| UI | 新页面 type-check / build-only | 浏览器实际点击流程、旧页面回归点击 |
+| 合规证据包 / DAST 默认轨等早期 P1/P2/P3 | 阶段单测 / handler 测试 / 全量 build | 真实发版单 / 浏览器 E2E |
+| 发版整体流程 / 发布审批 / 回滚 | 依赖已有代码与测试 | 这次 DevSecOps 新能力的真实完整发版 E2E |
+
+## 明确未实现 / 不能声称
+
+- cosign keyless、云 STS / 生产 IdP；
+- 完整浏览器和 Job 容器 E2E；
+- 插件 Job 导入平台 job catalog / 正式 pipeline template；
+- OPA enforce 默认；
+- 生产审计告警和密钥轮换。
+
+## Overall review 结果
+
+**Conditional / partial：本地可运行的默认栈通过；核心功能并非全部本地验证通过。**
+以下是上一节「未做」项完成并留痕后，才可升级为 fully verified：真实发版 E2E、IaC pipeline 强制、runner 平台 API、finding / provenance 真实 Job 链路、浏览器 E2E。
