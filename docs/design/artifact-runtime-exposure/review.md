@@ -365,3 +365,12 @@ kube 真实容器镜像观测 → 事务持久化 → 按 digest 的运行时暴
   - 同一 endpoint 用 admin token 为 200（P3/a P5 已验证）。
 - 结论：新专用权限不仅在菜单/文档里声明，API 确实强制校验；无 token 401、有 token 缺权限 403、admin 200 三态完整。
 - 该临时 runtime token 有效期 600s，未用于任何写操作。
+
+---
+
+# 性能回归守卫：SQL 次数不随实例数增长
+
+- 新增 `TestQuerySQLCountDoesNotGrowWithInstances`：SQLite counting logger 统计一次 exposure 查询发出的 SQL；
+  同一个部署从 1 个 exact 实例扩到 20 个 exact 实例后，`exact_running_instances=20`，但语句数相同（不增加逐实例查询）。
+- `go test ./server/mdeploy/artifact_exposure/...` PASS。
+- 这把「读模型无 per-instance N+1」从一次性人工测量变成自动化回归约束。

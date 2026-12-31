@@ -8,6 +8,7 @@ import (
 	"github.com/glebarez/sqlite"
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
 	"github.com/infraboard/shipdeck/server/flow/artifact"
 	artifactexposure "github.com/infraboard/shipdeck/server/mdeploy/artifact_exposure"
@@ -299,5 +300,55 @@ func TestQueryPaginationSetsTruncatedAndTotal(t *testing.T) {
 	}
 	if len(page2.Items[0].Deployments) != 1 || page2.Items[0].Deployments[0].DeployUnitId == it.Deployments[0].DeployUnitId {
 		t.Fatalf("page2 should advance: %+v", page2.Items[0].Deployments)
+	}
+}
+
+type exposureCountingLogger struct {
+	logger.Interface
+	n int
+}
+
+func (l *exposureCountingLogger) Trace(_ context.Context, _ time.Time, _ func() (string, int64), _ error) {
+	l.n++
+}
+
+// 回归守卫：实例数增加只改变 IN 查询的返回行数，不增加查询次数（read model 不允许 per-instance N+1）。
+func TestQuerySQLCountDoesNotGrowWithInstances(t *testing.T) {
+	cl := &exposureCountingLogger{Interface: logger.Default.LogMode(logger.Silent)}
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{Logger: cl})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&artifact.AppArtifact{}, &deployunit.DeployUnit{}, &serviceinstance.ServiceInstance{}, &serviceinstance.ServiceInstanceImage{}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := datasource.WithTransactionCtx(context.Background(), db)
+	addExposureArtifact(t, ctx, "art-1", testDigest, "svc-1", "env-1", "repo/art-1:v1")
+	unit := addExposureUnit(t, ctx, "unit-1", "svc-1", "env-1", "unit-one", "art-1")
+	now := time.Now()
+	inst := addExposureInstance(t, ctx, "inst-1", unit.Id, "running", true, now)
+	addExposureImage(t, ctx, "img-1", inst.Id, "app", "repo/art-1:v1", testDigest)
+	svc := &ArtifactExposureServiceImpl{}
+	q := &artifactexposure.QueryRequest{Namespace: "ns", Digests: []string{testDigest}, IncludeInstances: true}
+	cl.n = 0
+	if _, err := svc.Query(ctx, q); err != nil {
+		t.Fatal(err)
+	}
+	one := cl.n
+	for i := 2; i <= 20; i++ {
+		id := "inst-" + string(rune('a'+i))
+		inst := addExposureInstance(t, ctx, id, unit.Id, "running", true, now)
+		addExposureImage(t, ctx, "img-"+id, inst.Id, "app", "repo/art-1:v1", testDigest)
+	}
+	cl.n = 0
+	out, err := svc.Query(ctx, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Items[0].Summary.ExactRunningInstances != 20 {
+		t.Fatalf("exact running = %d, want 20", out.Items[0].Summary.ExactRunningInstances)
+	}
+	if cl.n != one {
+		t.Fatalf("SQL count grew with instances: one=%d twenty=%d", one, cl.n)
 	}
 }
