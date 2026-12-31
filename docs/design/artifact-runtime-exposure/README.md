@@ -19,7 +19,7 @@ review 记录：[review.md](review.md)
 
 **v1 适用范围**：`artifact.type=image` 且 `ServiceInstance.kind=pod` 的容器实例。
 
-- `helm` / `file` 制品、VM / process / cloud_resource 实例：不套用本关联规则；接口应显式返回 `unsupported`，不能返回空数组伪装成「无暴露」。
+- `package` / `binary` / `chart` / `other` 制品、VM / process / cloud_resource 实例：不套用本关联规则；接口应显式返回 `unsupported`，不能返回空数组伪装成「无暴露」。
 - `artifact.digest` 为空时返回 400/422（无法按内容定位）；不退回只按 tag 查询。
 - tag-only 镜像只能进入 suspected / unresolved，不可被当作 exact。
 - 多容器中的 init/ephemeral 容器：子表保存 `container_type`，默认 running/app 摘要只统计当前容器状态；如未来要覆盖其生命周期，另行扩展语义。

@@ -124,7 +124,7 @@ mdeploy_service_instance_images
 
 对 v2 再做一轮边界检查，发现两类需显式定义的情况，已写回 README：
 
-1. **非 image 制品 / 非 pod 实例**：`helm`、`file` 制品与 VM / process / cloud_resource 实例不在 v1 范围。
+1. **非 image 制品 / 非 pod 实例**：`package`、`binary`、`chart`、`other` 制品与 VM / process / cloud_resource 实例不在 v1 范围。
    必须返回 `unsupported`，不能给空暴露数组，让人误以为没有风险。
 2. **artifact 缺 digest**：必须 400/422，不能退回按 tag 匹配。
 3. **init/ephemeral 容器**：scope 明确为当前 running 的 containerStatuses；init/ephemeral 保留 container_type，
@@ -344,3 +344,13 @@ kube 真实容器镜像观测 → 事务持久化 → 按 digest 的运行时暴
 - 这些观测覆盖 23 个 running/unhealthy 实例；本地当前 running/unhealthy 实例共 60 个，其余属于尚未 audit/sync 的单元，
   继续显示 desired_only / unresolved，不误报 exact。
 - 该验证扩大的是本地真实覆盖；不代表生产全量观测率，也不表示所有 K8s 单元（deploying/pending/stopped 等）都同步过。
+
+---
+
+# 收尾修正：实际制品类型名与 API 边界测试
+
+- 修正设计文档中旧的 `helm/file` 措辞为实际枚举：`package / binary / chart / other`。
+- 增加 `TestQueryRejectsNonImageArtifact`：非 image 制品显式报错而不是返回空暴露；
+- 增加 `TestQueryPaginationSetsTruncatedAndTotal`：`page_size=1` 时 `total_deployments=3`、`truncated=true`，page2 确实推进到下一部署；
+- 本地测试库没有 `mflow_services` / `cmdb_environments` 时名称补全查询会打印 SQL 日志但被忽略，不影响业务断言。
+- `go test ./server/mdeploy/artifact_exposure/...` PASS。

@@ -255,3 +255,49 @@ func TestQueryDefaultExcludesInactiveInstance(t *testing.T) {
 		t.Fatalf("include_inactive should include stopped instance: %+v", got.Items[0].Summary)
 	}
 }
+
+func TestQueryRejectsNonImageArtifact(t *testing.T) {
+	ctx := exposureTestCtx(t)
+	art := artifact.NewAppArtifact(artifact.CreateAppArtifactSpec{
+		Namespace: "ns", ServiceId: "svc-1", EnvironmentId: "env-1", Type: artifact.TYPE_PACKAGE,
+		Digest: testDigest, Name: "pkg-1",
+	})
+	art.Id = "pkg-1"
+	if err := datasource.DBFromCtx(ctx).Create(art).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&ArtifactExposureServiceImpl{}).Query(ctx, &artifactexposure.QueryRequest{Namespace: "ns", Digests: []string{testDigest}}); err == nil {
+		t.Fatal("non-image artifact must be rejected instead of returning no exposure")
+	}
+}
+
+func TestQueryPaginationSetsTruncatedAndTotal(t *testing.T) {
+	ctx := exposureTestCtx(t)
+	addExposureArtifact(t, ctx, "art-1", testDigest, "svc-1", "env-1", "repo/art-1:v1")
+	now := time.Now()
+	for _, n := range []string{"one", "two", "three"} {
+		unit := addExposureUnit(t, ctx, "unit-"+n, "svc-1", "env-1", "unit-"+n, "art-1")
+		inst := addExposureInstance(t, ctx, "inst-"+n, unit.Id, "running", true, now)
+		addExposureImage(t, ctx, "img-"+n, inst.Id, "app", "repo/art-1:"+n, testDigest)
+	}
+	svc := &ArtifactExposureServiceImpl{}
+	page1, err := svc.Query(ctx, &artifactexposure.QueryRequest{
+		Namespace: "ns", Digests: []string{testDigest}, PageSize: 1, PageNumber: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	it := page1.Items[0]
+	if it.TotalDeployments != 3 || len(it.Deployments) != 1 || !it.Truncated {
+		t.Fatalf("page1 total=%d items=%d truncated=%t", it.TotalDeployments, len(it.Deployments), it.Truncated)
+	}
+	page2, err := svc.Query(ctx, &artifactexposure.QueryRequest{
+		Namespace: "ns", Digests: []string{testDigest}, PageSize: 1, PageNumber: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page2.Items[0].Deployments) != 1 || page2.Items[0].Deployments[0].DeployUnitId == it.Deployments[0].DeployUnitId {
+		t.Fatalf("page2 should advance: %+v", page2.Items[0].Deployments)
+	}
+}
