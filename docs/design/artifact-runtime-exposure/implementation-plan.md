@@ -172,7 +172,7 @@ server/mdeploy/artifact_exposure/
 
 ## Definition of Done
 
-- [ ] P0: kubelet `containerStatuses` 观测字段可用并有单测
+- [x] P0: kubelet `containerStatuses` 观测字段可用并有单测（2026-12-31 完成）
 - [ ] P1: `service_instance_images` 与 `observed_at` 自动迁移，sync 事务写，删除清理
 - [ ] P2: `artifact_exposure` 读模型单/批量查询，exact/suspected/desired/unresolved，无 N+1
 - [ ] P3: API 路由、权限、namespace 过滤、审计；错误码按约定

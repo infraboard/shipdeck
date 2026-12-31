@@ -173,6 +173,15 @@ func (c *Client) GetVersion(ctx context.Context) (*VersionInfo, error) {
 	}, nil
 }
 
+// PodContainerImage 是 kubelet 实际观测到的容器镜像（containerStatuses），不是 Pod spec 的期望镜像。
+type PodContainerImage struct {
+	Name    string
+	Kind    string // app | init | ephemeral
+	Image   string
+	ImageID string
+	Ready   bool
+}
+
 // Pod 精简字段（同步实例用）。
 type Pod struct {
 	Name             string
@@ -182,7 +191,8 @@ type Pod struct {
 	Phase            string
 	Ready            bool
 	PodIP            string
-	Image            string
+	Image            string // 兼容旧逻辑：Spec.Containers[0].Image，代表期望态，不用于 artifact exposure
+	ContainerImages  []PodContainerImage
 	ContainerName    string
 	ContainerPort    int32
 	RestartCount     int
@@ -293,6 +303,7 @@ func mapPod(item *corev1.Pod) Pod {
 		Ready:            ready && item.Status.Phase == corev1.PodRunning,
 		PodIP:            item.Status.PodIP,
 		Image:            image,
+		ContainerImages:  podContainerImages(item),
 		ContainerName:    containerName,
 		ContainerPort:    containerPort,
 		RestartCount:     restartCount,
@@ -302,6 +313,30 @@ func mapPod(item *corev1.Pod) Pod {
 		StartedAt:        containerStartedAt(item),
 		ReadyAt:          podReadyAt(item),
 	}
+}
+
+// podContainerImages 从 kubelet 的 containerStatuses 取实际观测镜像（所有容器，含 sidecar / init / ephemeral）。
+// 不能用 Pod spec 的第一个容器：那只是期望声明，不能证明实际拉起了什么。
+func podContainerImages(item *corev1.Pod) []PodContainerImage {
+	if item == nil {
+		return nil
+	}
+	out := make([]PodContainerImage, 0, len(item.Status.ContainerStatuses)+len(item.Status.InitContainerStatuses)+len(item.Status.EphemeralContainerStatuses))
+	add := func(statuses []corev1.ContainerStatus, kind string) {
+		for _, cs := range statuses {
+			out = append(out, PodContainerImage{
+				Name:    cs.Name,
+				Kind:    kind,
+				Image:   cs.Image,
+				ImageID: cs.ImageID,
+				Ready:   cs.Ready,
+			})
+		}
+	}
+	add(item.Status.ContainerStatuses, "app")
+	add(item.Status.InitContainerStatuses, "init")
+	add(item.Status.EphemeralContainerStatuses, "ephemeral")
+	return out
 }
 
 // containerStartedAt 取容器「最近一次启动时刻」（多容器取最早 ⇒ 实例"起跑"时刻）。

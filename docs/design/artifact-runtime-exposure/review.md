@@ -194,3 +194,15 @@ Review 5：**关联键分工明确，无需把观测关联改成单一 artifact_
 
 Review 6：**通过，且用真实 kubelet 数据验证了 P0 方案可行**：89/89 的 imageID digest 能匹配现有 artifact digest；
 无需引入新的 registry 查询或猜测。设计保持 v2.1，无新增阻塞项。
+
+---
+
+# 实施 Review P0：kubelet containerStatuses 观测
+
+- 完成 `server/pkg/kube/client.go`：新增 `PodContainerImage`、`Pod.ContainerImages`；`mapPod` 从
+  `Status.ContainerStatuses` / `InitContainerStatuses` / `EphemeralContainerStatuses` 采集
+  `name/kind/image/imageID/ready`。旧 `Pod.Image` 保留为 spec 兼容字段并注释为期望态。
+- 新增 `server/pkg/kube/pod_images_test.go`：status image/imageID 优先于 spec、所有容器种类、
+  无 statuses 的 Pod、真实 testdata `pod_running_ready.json` 的 imageID。
+- 验证：`go test ./server/pkg/kube` PASS。
+- 状态：P0 完成；下一步 P1（instance images 子表 + observed_at + 事务 sync）。
