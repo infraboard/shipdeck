@@ -1,0 +1,81 @@
+# 制品运行时暴露面设计 Review（1）
+
+日期：2026-12-31
+
+## 结论
+
+**方向正确，但当前版本不能算“整体最优”，也不应直接实施。**
+
+「以 digest 为规范键、只读聚合、区分期望/观测、置信度分层、不建静态关联表」是对的；
+但我复核代码和本地数据后发现，v1 设计在最关键的一步——**什么算运行时观测**——用了不可靠的数据源。
+建议先把下面 P0/P1 修正完，再开始实现；修正后的方案在现有代码基础上已足够好，不需要引入图数据库或额外索引服务。
+
+## P0：不能把现有 runtime.image 当“观测镜像”
+
+- `server/pkg/kube/client.go:269` 的 `mapPod` 取的是 **`item.Spec.Containers[0].Image`**，即 Pod 期望声明的第一个容器镜像，而不是 kubelet 实际上报的 `containerStatuses[].image` / `imageID`。它只能证明「希望跑什么」，不是「实际拉起了什么」。
+- `server/mdeploy/service_instance/impl/k8s_sync.go:56-57` 把 `pod.Image` 写进 `runtime.image`，并把 `unit.WorkloadSpec.ArtifactRef/Tag` 抄进 `runtime.artifact_ref/tag`。后者直接来自期望态，更不可能充当运行时证据。
+- `ServiceInstance.runtime.image_id` 字段存在（model.go:114），但 kube 的 Pod DTO 没有 imageID，本地 81 个 running 实例的 `image_id` 全为 null。
+- `ServiceInstance.HeartbeatAt`（model.go:133）只有 setter（service_instance.go:293），k8s sync 从不写；本地 81 个 running 实例 `heartbeat_at` 全为 null。**按 v1 设计的 stale 规则，所有实例都会 stale。**
+
+本地数据（2026-12-31）：169 个实例、81 个 running；81 个 running 中只有 35 个 `runtime.image` 带 `@sha256:`，`service_deploy_id` 全为空。
+
+### 修正
+
+1. 先补「运行时观测」来源：k8s 同步改取 `containerStatuses[].image` 和 `containerStatuses[].imageID`（`docker-pullable://repo@sha256:...` 要规范化为 digest）；`spec.containers[].image` 只能归入期望态。
+2. 增加显式 `observed_at`（每次 sync 写入）；freshness 用它，不能用当前未填充的 `heartbeat_at`，也不建议拿 `update_at` 冒充 heartbeat。
+3. 在上述完成前，不能推出「精确命中率 35/81」的宣传口径；要显示观测覆盖率/未知覆盖率。
+
+## P1：单实例单 digest 会漏掉多容器/ sidecar
+
+当前 `ServiceInstance` 是 Pod 级，`mapPod` 只取第一个容器。一个 Pod 的 sidecar 镜像同样可能被 CVE 命中；v1 把实例缩成单个 `observed_digest` 会漏报。
+
+### 修正（推荐）
+
+新增只读-可重建的观测子表（概念边界不同，不能用单个字段硬塞）：
+
+```
+mdeploy_service_instance_images
+  instance_id, namespace, container_name, image,
+  image_id, observed_digest, observed_at
+  index (namespace, observed_digest)
+```
+
+同步时按 `containerStatuses` 每个容器写一行；查询 digest 时 join `instance_id`。如果不做这一层，必须在响应/文档明确「只覆盖主容器，sidecar 不透明」的盲区，并列为阻断项；安全暴露面不应默默漏掉。
+
+## P1：外部入口的「活跃/可达」不能由声明推断
+
+- `DeployUnit.Exposure` 是期望声明；`TrafficBinding.IsActive` 是平台控制的流量绑定，不等于网关路由真的存在/可外部访问。
+- 响应中的 `live_entrypoints` / `exposed` 用词会让人以为是验证过的可达性。
+
+### 修正
+
+- 响应拆成 `declared_entrypoints`（声明）与 `active_entrypoints`（平台流量绑定 active）；
+  每项带 `evidence: declared|traffic_binding|gateway_route`，未做外部探测就明确 `reachability: unverified`。
+- 摘要不要用 `live_entrypoints`，改名 `active_entrypoints`；并加 `environments_without_recent_observation` 等覆盖缺口。
+
+## P1：权限与观测范围
+
+- 只写“artifact read + deploy read”不够明确；入口 host/Pod IP/node 属于运行敏感数据，建议新增专用权限（如 `mdeploy.artifact_exposure:read`），或在路由层明确组合两个权限并只返回可见环境。
+- 记录审计事件 `artifact_exposure_queried`（digest/id、过滤范围、命中数量、操作者）；不要把实例列表写日志。
+
+## P2：其他应改进点
+
+- `GET /artifact/{id}/runtime-exposures` 应按 **digest** 找所有同 digest 的 artifact 记录（不只当前记录），并返回 `related_artifact_ids`；摘要按 deployment 去重，避免同一 unit 重复计数。
+- 批量接口的 `digests` 数量设上限；单接口默认分页，`truncated` 明示；不做长期缓存（安全查询需新鲜）。
+- 新增读模型必须放独立聚合层（只依赖各领域接口），不能在 artifact API handler 里拼多个 impl 查询；禁止跨领域 import impl。
+- v1 的 `observed_digest` 标量字段在改为 `service_instance_images` 后就不必再加；继续用 `digest` 关联，避免“字段 + 子表”双份事实。
+
+## 总体判断
+
+| 维度 | 判断 |
+|---|---|
+| 关联键选择（digest） | 正确 |
+| 只读聚合 / 不建静态关联表 | 正确 |
+| 期望态 vs 观测态 | 概念对，但当前数据源实现不成立，需 P0 |
+| 多容器完整性 | 缺失，P1 |
+| 入口暴露判定 | 用词过强，需区分 declared/active |
+| 性能方案（索引 + 批量 IN + 避免 N+1） | 方向正确 |
+| 权限/审计 | 建议补专用权限与事件 |
+| 整体是否最优 | **修正 P0/P1 后接近最优；当前版本不是** |
+
+参考文献：`server/pkg/kube/client.go:269`（spec image）、`server/mdeploy/service_instance/impl/k8s_sync.go:56`（抄期望字段）、`server/mdeploy/service_instance/model.go:114`（image_id）、`server/mdeploy/service_instance/model.go:133`（heartbeat）、本地 MySQL 数据 2026-12-31。
