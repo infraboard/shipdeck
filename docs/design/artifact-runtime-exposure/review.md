@@ -134,3 +134,25 @@ mdeploy_service_instance_images
 
 Review 3：**通过**。v2.1 已无阻塞设计问题，可作为实施计划输入。实现前仍需遵守 §10 的观测源改造；
 当前代码快照（kube spec image、image_id/heartbeat 为空）不是可上线的 exact 关联依据。
+
+---
+
+# Review 4：详细设计与实施计划确认
+
+日期：2026-12-31
+
+在 proposal v2.1 基础上补充：
+
+- `detailed-design.md`：观测表精确字段/唯一索引、digest 规范化规则、事务写入、读模型查询算法、口径、API 权限与错误语义、前端与测试矩阵。
+- `implementation-plan.md`：按 P0（kube 观测）→ P1（观测持久化）→ P2（读模型）→ P3（API/权限）→ P4（前端）→ P5（真机验证）的依赖顺序、逐文件任务、退出条件、风险和回滚。
+
+复核结论：
+
+- 实现顺序保证不能先做 exact 宣传再补观测源：P0/P1 是 P2/P3 的硬前置。
+- `ObservedAt`（实例级 freshness）与 `service_instance_images.observed_at`（每镜像观测）是同一事务同源的两个事务字段；
+  读模型用实例级判断 stale，镜像行给证据追溯；不是两个独立事实。
+- 业务错误用既有 `exception`；路由权限使用新专用权限，并记录审计；不引入新的错误码或重复接口。
+- UI 明确继承「`?tab=exposure` 深链也要主动加载」的教训（上一轮 SBOM deep-link bug）。
+- 实施计划不包含直接在本轮实现；开始 P0 前无需再改设计。新增权限的角色分配在 P3 评审时确认即可。
+
+Review 4：**详细设计/实施计划通过，可进入实施**。

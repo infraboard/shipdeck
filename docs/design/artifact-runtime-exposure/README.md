@@ -2,6 +2,8 @@
 
 状态：设计 v2.1，Review 2/3 通过，待实施。
 review 记录：[review.md](review.md)
+详细设计：[detailed-design.md](detailed-design.md)
+实施计划：[implementation-plan.md](implementation-plan.md)
 
 ## 1. 目标与边界
 
