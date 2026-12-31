@@ -354,3 +354,14 @@ kube 真实容器镜像观测 → 事务持久化 → 按 digest 的运行时暴
 - 增加 `TestQueryPaginationSetsTruncatedAndTotal`：`page_size=1` 时 `total_deployments=3`、`truncated=true`，page2 确实推进到下一部署；
 - 本地测试库没有 `mflow_services` / `cmdb_environments` 时名称补全查询会打印 SQL 日志但被忽略，不影响业务断言。
 - `go test ./server/mdeploy/artifact_exposure/...` PASS。
+
+---
+
+# 补充验证：scoped runtime token 的权限边界
+
+- 使用平台 API 为 ServiceAccount 9 签发一个只含 `ai.assistant:read` 的 600s Runtime Token。
+- 用该 token 调 `GET /artifact/{id}/runtime-exposures`：
+  - HTTP 403，响应明确为 `API Key scopes 不包含 mdeploy.artifact_exposure:read`；
+  - 同一 endpoint 用 admin token 为 200（P3/a P5 已验证）。
+- 结论：新专用权限不仅在菜单/文档里声明，API 确实强制校验；无 token 401、有 token 缺权限 403、admin 200 三态完整。
+- 该临时 runtime token 有效期 600s，未用于任何写操作。
