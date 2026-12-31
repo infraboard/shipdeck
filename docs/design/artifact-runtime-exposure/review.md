@@ -221,3 +221,17 @@ Review 6：**通过，且用真实 kubelet 数据验证了 P0 方案可行**：8
   running 实例 `observed_at` 写入；`service_instance_images` 一行，container_statuses imageID 规范化 digest 与 kubelet 实际一致；
   failed 实例无 container statuses 时没有伪 image 行。
 - 状态：P1 完成；下一步 P2（artifact_exposure 读模型）。
+
+---
+
+# 实施 Review P2：artifact_exposure 读模型
+
+- 新增 `server/mdeploy/artifact_exposure/interface.go`：QueryRequest/QueryResponse、Summary/Coverage/
+  DeploymentExposure/InstanceExposure/ImageObservation/Entrypoint/UnresolvedExposure 等响应类型，digest/page 校验。
+- 新增 `artifact_exposure/impl/query.go`：按 digest 批量读 artifacts、instance images、deploy units、instances；
+  支持 exact / suspected (image tag match) / desired_only / unresolved，同 digest 多 artifact 去重；
+  active/declared entrypoints 分离；分页和 summary。
+- 全部列表读用 IN 批量；无逐实例/逐单元查询循环。SQLite 单测覆盖 exact、suspected、desired_only、unresolved、
+  include_instances=false、env filter、stale、include_inactive、参数校验。
+- 验证：`go test ./server/mdeploy/artifact_exposure/...` PASS；`go vet` PASS。
+- 未做（下一步 P3）：API 路由、专用权限、审计事件；尚未向真实 MySQL 暴露该查询。
