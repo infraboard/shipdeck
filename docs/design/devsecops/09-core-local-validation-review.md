@@ -35,6 +35,7 @@
 | OPA enforce 阶段门禁 | 真机 E2E：临时 test 环境发版单 + `SHIPDECK_OPA_MODE=enforce` + 临时将 test 环境 on_fail 切 block → BindArtifacts 返回 400 且含 `blocked by policy: quality gate blocked the stage binding`；DB 最新 `PolicyDecision(engine=opa, action=apprelease.stage.gate, result=deny, rule_id=gate.quality_blocked)`；随后还原 on_fail=warn、关闭临时发版单、删除临时制品 |
 | Provenance 密码学验签 | 真实 Vault Transit Ed25519：签名、验签、篡改 false；verifier Job DRY_RUN 输出 verified=true |
 | Finding Normalizer → snapshot → baseline | 真机 server + MySQL：`go run finding_normalizer`（dry_run=false）上报 plugin evidence → CreateFindingBaseline → snapshot succeeded、JSON_LENGTH(findings)=1 → baseline entries=1（HIGH，有 fingerprint）；随后 revoke baseline、删除临时制品清理完成 |
+| Provenance verifier → gate | 真实 Vault 签名 + `provenance_verifier`（dry_run=false）上报 plugin evidence；临时仅含 provenance plugin rule 的 low 质量档位 → EvaluateQuality pass、blocked=false、plugin kind_result passed=true；随后恢复档位、删除临时制品 |
 
 ## 仅部分验证 / 尚未 E2E
 
@@ -43,7 +44,7 @@
 | OPA stage gate | 已补真实 ApplicationRelease + OPA enforce E2E（见上） | 真正部署执行 / 生产策略 / 默认 enforce 未做 |
 | Finding Normalizer / snapshot / baseline | 真机 `go run` 插件 → API → MySQL snapshot/baseline 已跑通（见上）；SQLite stale 防护测试 | 真实 Job 容器化运行、真实 gate 评估 E2E 未做 |
 | IaC apply gate | precheck API + guard Job 单测；plan digest / blocked 判断代码 | 真正 pipeline 把 guard 作为 apply 强制前置；真实 Terraform/OpenTofu plan 扫描 E2E |
-| Provenance 接入 | Vault 签名验签、verifier Job dry-run、manifest 已注册 | 真实 verifier POST 证据 -> gate eval；默认质量规则未启用 |
+| Provenance 接入 | 已补真实 Vault 签名 → verifier POST evidence → gate eval E2E（见上）；临时规则 | 默认质量策略仍未要求 provenance；cosign keyless 未做 |
 | Runner / egress | K8s Job + egress YAML schema dry-run | 平台 API 自动创建 Job；NetworkPolicy 真实执行；Job 容器 E2E |
 | UI | 新页面 type-check / build-only | 浏览器实际点击流程、旧页面回归点击 |
 | 合规证据包 / DAST 默认轨等早期 P1/P2/P3 | 阶段单测 / handler 测试 / 全量 build | 真实发版单 / 浏览器 E2E |

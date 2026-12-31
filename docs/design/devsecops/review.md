@@ -1174,3 +1174,16 @@ Vault Transit provenance、dev shipdeck-minio、API/MySQL E2E 范围。
 - 清理：还原 test 环境 on_fail=warn；关闭临时发版单（outcome=aborted, status=completed）；删除临时制品；停 OPA/server。
 - 说明：本次为本地 enforce 验证（临时配置），不改变默认 monitor 设置；真实部署执行仍未做。
 - 结论：**本地 OPA enforce 阶段门禁 E2E 通过**。
+
+---
+
+# Provenance Evidence → Gate 真实 E2E Review
+
+- 真机流程：用 Vault Transit `shipdeck-provenance` 为固定 in-toto Statement 签名；运行 `provenance_verifier`（`dry_run=false`），上报
+  `devsecops/provenance@v1` PluginEvidence，verified=true。
+- 为验证 gate 而不改全局默认：临时把 low 质量档位改为只包含 provenance plugin 规则
+  (`plugin_name=shipdeck-provenance-verifier`, `plugin_schema=devsecops/provenance@v1`, require, require_gate_passed)；
+  调用 `POST /artifact/{id}/quality-eval` criticality=low → result=pass、blocked=false、plugin kind_result passed=true。
+- 清理：恢复 low 档位原规则；删除临时制品。真实签名的 subject digest 与制品 digest 相同。
+- 仍未做：默认质量规则强制 provenance、cosign keyless、真实发布发版 E2E。
+- 结论：**本地 Provenance evidence→gate 真实链路通过**。
