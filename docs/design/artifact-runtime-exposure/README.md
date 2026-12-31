@@ -26,6 +26,30 @@ review 记录：[review.md](review.md)
 
 非目标：端口扫描、实时外网可达性探测、全量 CMDB 拓扑、历史时间点完整快照（后续可从部署记录扩展）。
 
+## 1.1 制品 ID 和 digest 各自承担什么（回应“用制品 ID 关联不好吗”）
+
+**没有不用制品概念。** 系统里的 `AppArtifact`（`mflow_app_artifacts`）就是制品版本记录，`artifact_id` 是它的主键；
+本设计的单制品接口路径、期望态绑定、详情跳转都用 `artifact_id`。但“当前运行”的关联还需要 `digest`：
+
+- `AppArtifact` 带 `service_id` 与 `environment_id`，是**环境内的制品版本记录**。跨环境晋升不重新构建，同一 Digest
+  会存在多条 artifact 记录、多个 artifact_id。本地数据 135 条 artifact 记录只有 86 个 distinct digest，
+  多条 digest 分别出现在 3 个环境记录中。
+- 只用 `WHERE artifact_id = :id` 查暴露面，只能找到“这条环境记录”的部署；安全事件的输入通常是一个受影响
+  digest，会漏掉其他环境的同内容副本。
+- 实例观测只知道运行镜像/镜像 digest，不可能天然带有平台的 artifact_id；同一 digest 还可能对应多个 artifact_id。
+
+因此设计分工是：
+
+| 用途 | 键 |
+|---|---|
+| 制品页面、接口路径、期望态 `workload_spec.artifact_id` | **artifact_id** |
+| 跨环境/跨记录识别“同一份内容”及实例观测关联 | **digest** |
+| 查询结果的制品链接 | 每个 deployment 返回 `matched_artifact_ids` / `related_artifact_ids`，保留各环境版本链接 |
+| exact 的判定 | 观测 digest == artifact.digest；再据此解析/回填对应 artifact_id（可多个） |
+
+结论：**artifact_id 是主展示与期望态引用，digest 是跨环境内容同一性及实际观测的关联键**；两者并存，不是替代关系。
+如果只按 artifact_id 关联，会把同一 Digest 的多条环境记录拆成互不相关的制品，暴露面会漏报。
+
 ## 2. 前提：什么是真正的运行观测（Review 1 P0 修正）
 
 v1 曾把 `ServiceInstance.runtime.image` 当观测；复核代码后无效：

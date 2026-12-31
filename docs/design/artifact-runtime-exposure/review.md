@@ -156,3 +156,18 @@ Review 3：**通过**。v2.1 已无阻塞设计问题，可作为实施计划输
 - 实施计划不包含直接在本轮实现；开始 P0 前无需再改设计。新增权限的角色分配在 P3 评审时确认即可。
 
 Review 4：**详细设计/实施计划通过，可进入实施**。
+
+---
+
+# Review 5：artifact_id 与 digest 的关联键澄清
+
+复核问题：「系统已经有制品/制品版本 ID，为什么不直接关联 artifact_id？」
+
+- 当前 `AppArtifact` 是带 `service_id/environment_id` 的环境内版本记录；本地 135 条记录只有 86 个 distinct digest，
+  多条 digest 分别有 3 个环境的 artifact 记录。跨环境晋升同一 Digest，不重新构建。
+- 用 artifact_id 作为**页面入口、期望态绑定、结果链接**是正确的，本设计继续这样做。
+- 但实例运行时只知道镜像/digest，且同一 digest 可对应多条 artifact 记录；只用当前 artifact_id 查询会漏掉其他
+  环境的同内容副本。因此 digest 作为跨环境/跨记录的关联键，解析后再回填相关 artifact_id 列表。
+- 已在 README 新增 §1.1 说明：artifact_id 是主展示与期望态引用，digest 是内容同一性与观测关联键；两者并存。
+
+Review 5：**关联键分工明确，无需把观测关联改成单一 artifact_id。**
