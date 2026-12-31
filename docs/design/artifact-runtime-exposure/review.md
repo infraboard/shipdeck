@@ -331,3 +331,16 @@ kube 真实容器镜像观测 → 事务持久化 → 按 digest 的运行时暴
   未观测的部署保持 desired_only/unresolved。
 
 结论：多环境 exact 关联与入口聚合通过；仅本地 3 个 prod 单元已同步，不是全环境覆盖率证明。
+
+---
+
+# P5 追加验证：19 个 running K8s 单元批量 sync
+
+- 通过平台 API 对 `namespace=default` 的 19 个 `phase=running && desired_replicas>0` K8s 部署单元逐个
+  `POST /service_instance/sync` 成功（19/19，无失败）。
+- 同步后 `mdeploy_service_instance_images` 共 43 行、43 个实例；其中 38 行有 `observed_digest`（8 个不同 digest），5 行为
+  tag-only（digest 空）。
+- 38 个有 digest 的行全部能与现有 `mflow_app_artifacts.digest` 匹配，0 条归属于未知 digest。
+- 这些观测覆盖 23 个 running/unhealthy 实例；本地当前 running/unhealthy 实例共 60 个，其余属于尚未 audit/sync 的单元，
+  继续显示 desired_only / unresolved，不误报 exact。
+- 该验证扩大的是本地真实覆盖；不代表生产全量观测率，也不表示所有 K8s 单元（deploying/pending/stopped 等）都同步过。
