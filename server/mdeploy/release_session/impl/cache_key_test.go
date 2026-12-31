@@ -64,3 +64,15 @@ func TestDescribeReleaseSessionCacheKeyScopedByNamespace(t *testing.T) {
 		t.Fatal("nil request must yield an empty key")
 	}
 }
+
+func TestSessionReleaseForBaselineCacheKeyScopedByIDAndNamespace(t *testing.T) {
+	if sessionReleaseForBaselineCacheKey("r1", "default") == sessionReleaseForBaselineCacheKey("r2", "default") {
+		t.Fatal("release id must be part of the key")
+	}
+	if sessionReleaseForBaselineCacheKey("r1", "default") == sessionReleaseForBaselineCacheKey("r1", "other") {
+		t.Fatal("namespace must be part of the key")
+	}
+	if sessionReleaseForBaselineCacheKey(" r1 ", " default ") != sessionReleaseForBaselineCacheKey("r1", "default") {
+		t.Fatal("key must trim the same input ids as the query")
+	}
+}

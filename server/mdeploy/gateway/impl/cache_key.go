@@ -36,3 +36,8 @@ func queryGatewayCacheKey(in *gateway.QueryGatewayRequest) string {
 		fmt.Sprintf("%d/%d", offset, pageSize),
 	)
 }
+
+// describeAdmitCacheKey 按 (gateway_id, namespace) 拼装；两者都是 DescribeAdmit 的输入。
+func describeAdmitCacheKey(gatewayID, namespace string) string {
+	return reqcache.Join("gateway.DescribeAdmit", strings.TrimSpace(gatewayID), strings.TrimSpace(namespace))
+}

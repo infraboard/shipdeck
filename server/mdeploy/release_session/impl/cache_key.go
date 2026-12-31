@@ -45,3 +45,8 @@ func describeReleaseSessionCacheKey(in *releasesession.DescribeReleaseSessionReq
 	return reqcache.Join("releasesession.Describe",
 		strings.TrimSpace(in.ReleaseSessionId), strings.TrimSpace(in.Namespace))
 }
+
+// sessionReleaseForBaselineCacheKey 按 (发版单 id, namespace) 拼装，供 session 水合共享基线查询。
+func sessionReleaseForBaselineCacheKey(id, namespace string) string {
+	return reqcache.Join("releasesession.release_for_baseline", strings.TrimSpace(id), strings.TrimSpace(namespace))
+}

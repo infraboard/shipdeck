@@ -9,6 +9,7 @@ import (
 	"github.com/infraboard/shipdeck/server/cmdb/facility"
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 	"github.com/infraboard/shipdeck/server/mdeploy/gateway"
+	"github.com/infraboard/shipdeck/server/pkg/reqcache"
 
 	"github.com/infraboard/mcube/v2/exception"
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
@@ -53,6 +54,14 @@ func (i *GatewayServiceImpl) ResolveAdmitTarget(ctx context.Context, namespace, 
 }
 
 func (i *GatewayServiceImpl) DescribeAdmit(ctx context.Context, gatewayID, namespace string) (*gateway.AdmitView, error) {
+	// 发版单详情会为同一网关的多个会话重复读同一份 admit 快照（一个请求 21 个会话 → 14 次重复查询）。
+	// AdmitView 在该读请求内只作为只读快照消费；读请求外 reqcache 不生效，写路径语义不变。
+	return reqcache.Memo(ctx, describeAdmitCacheKey(gatewayID, namespace), func() (*gateway.AdmitView, error) {
+		return i.describeAdmitUncached(ctx, gatewayID, namespace)
+	})
+}
+
+func (i *GatewayServiceImpl) describeAdmitUncached(ctx context.Context, gatewayID, namespace string) (*gateway.AdmitView, error) {
 	// 这里只要"网关存在 + 在视野内"✓，所以走**便宜的 requireGateway** ✓。
 	// 不能调 DescribeGateway：它会 bindingsOf（把整环境部署单元逐个水合 ✗）+ observe（打 APISIX 管理面 ✗），
 	// 而 admit 快照是插件每 5s 一次的高频心跳 ✗ —— 实测把它拖成每秒数百条单行查询（真实踩到 ✓）。

@@ -12,6 +12,7 @@ import (
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"
 	servicedeploy "github.com/infraboard/shipdeck/server/mdeploy/service_deploy"
+	"github.com/infraboard/shipdeck/server/pkg/reqcache"
 )
 
 // RollbackReleaseSession 办结后回到开场基线（路径 B）。
@@ -567,12 +568,8 @@ func (i *ReleaseSessionServiceImpl) resolveBaselineServiceDeployID(ctx context.C
 	if rid == "" {
 		return ""
 	}
-	var rel apprelease.ApplicationRelease
-	q := datasource.DBFromCtx(ctx).Where("id = ?", rid)
-	if ns := strings.TrimSpace(sess.Namespace); ns != "" {
-		q = q.Where("namespace = ?", ns)
-	}
-	if err := q.First(&rel).Error; err != nil {
+	rel, err := sessionReleaseForBaselineCached(ctx, rid, sess.Namespace)
+	if err != nil || rel == nil {
 		return ""
 	}
 	svc := strings.TrimSpace(sess.ServiceId)
@@ -593,6 +590,24 @@ func (i *ReleaseSessionServiceImpl) resolveBaselineServiceDeployID(ctx context.C
 		}
 	}
 	return ""
+}
+
+// sessionReleaseForBaselineCached 同一读请求内多个会话共用同一发版单的基线信息，
+// 不重复读整张 ApplicationRelease；reqcache 只在读入口打开，写路径仍直查。
+func sessionReleaseForBaselineCached(ctx context.Context, id, namespace string) (*apprelease.ApplicationRelease, error) {
+	id = strings.TrimSpace(id)
+	namespace = strings.TrimSpace(namespace)
+	return reqcache.Memo(ctx, sessionReleaseForBaselineCacheKey(id, namespace), func() (*apprelease.ApplicationRelease, error) {
+		var rel apprelease.ApplicationRelease
+		q := datasource.DBFromCtx(ctx).Where("id = ?", id)
+		if namespace != "" {
+			q = q.Where("namespace = ?", namespace)
+		}
+		if err := q.First(&rel).Error; err != nil {
+			return nil, err
+		}
+		return &rel, nil
+	})
 }
 
 func (i *ReleaseSessionServiceImpl) applyRollbackGate(ctx context.Context, sess *releasesession.ReleaseSession) {

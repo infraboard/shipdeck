@@ -41,3 +41,15 @@ func TestQueryGatewayCacheKeyCoversEveryFilter(t *testing.T) {
 		}
 	}
 }
+
+func TestDescribeAdmitCacheKeyScopedByGatewayAndNamespace(t *testing.T) {
+	if describeAdmitCacheKey("gw1", "default") == describeAdmitCacheKey("gw2", "default") {
+		t.Fatal("gateway id must be part of the key")
+	}
+	if describeAdmitCacheKey("gw1", "default") == describeAdmitCacheKey("gw1", "other") {
+		t.Fatal("namespace must be part of the key")
+	}
+	if describeAdmitCacheKey(" gw1 ", " default ") != describeAdmitCacheKey("gw1", "default") {
+		t.Fatal("key must trim the same input ids as the query")
+	}
+}
