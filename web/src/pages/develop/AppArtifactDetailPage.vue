@@ -779,6 +779,15 @@
                   </a-spin>
                 </div>
               </a-tab-pane>
+              <a-tab-pane key="exposure" title="运行暴露面">
+                <AppArtifactRuntimeExposurePanel
+                  :report="exposureReport"
+                  :loading="exposureLoading"
+                  :include-instances="exposureIncludeInstances"
+                  @refresh="loadExposure()"
+                  @toggle-instances="toggleExposureInstances"
+                />
+              </a-tab-pane>
             </a-tabs>
           </div>
         </div>
@@ -994,6 +1003,7 @@ import ScaFindingsDrawer from '@/components/ScaFindingsDrawer.vue'
 import UnitTestDrawer from '@/components/UnitTestDrawer.vue'
 import CodeQualityDrawer from '@/components/CodeQualityDrawer.vue'
 import SbomDrawer from '@/components/SbomDrawer.vue'
+import AppArtifactRuntimeExposurePanel from '@/pages/develop/AppArtifactRuntimeExposurePanel.vue'
 import { useAssistant } from '@/composables/useAssistant'
 import { useFootprintBack } from '@/composables/useFootprintBack'
 import { useTabAnchor } from '@/composables/useTabAnchor'
@@ -1105,7 +1115,7 @@ const goPipelineRun = () => {
   if (!id) return
   router.push({ name: 'PipelineTaskDetail', params: { id } })
 }
-const { activeTab } = useTabAnchor(['basic', 'evidence', 'sbom'])
+const { activeTab } = useTabAnchor(['basic', 'evidence', 'sbom', 'exposure'])
 
 const loading = ref(false)
 const evidenceLoading = ref(false)
@@ -1118,6 +1128,9 @@ const pendingWaivers = ref([])
 const sbomComponents = ref([])
 const sbomTotal = ref(0)
 const sbomLoading = ref(false)
+const exposureReport = ref(null)
+const exposureLoading = ref(false)
+const exposureIncludeInstances = ref(false)
 const waiverDialogVisible = ref(false)
 const waiverSubmitting = ref(false)
 const waiverForm = reactive({
@@ -1365,6 +1378,34 @@ async function loadSBOM() {
   } finally {
     sbomLoading.value = false
   }
+}
+
+async function loadExposure(withInstances = exposureIncludeInstances.value) {
+  const art = detail.value
+  if (!art?.id) {
+    exposureReport.value = null
+    return
+  }
+  exposureLoading.value = true
+  try {
+    const resp = await API.flow.ArtifactRuntimeExposures(art.id, {
+      include_instances: !!withInstances,
+      include_inactive: false,
+      page_size: 100,
+    })
+    exposureReport.value = resp?.items?.[0] || null
+  } catch (e) {
+    exposureReport.value = null
+    Message.error(e?.message || '加载运行时暴露面失败')
+  } finally {
+    exposureLoading.value = false
+  }
+}
+
+async function toggleExposureInstances() {
+  const next = !exposureIncludeInstances.value
+  exposureIncludeInstances.value = next
+  if (next) await loadExposure(true)
 }
 
 function openWaiverDialog() {
@@ -1841,6 +1882,8 @@ async function refreshEval() {
       await loadEvidence()
     } else if (activeTab.value === 'sbom') {
       await loadSBOM()
+    } else if (activeTab.value === 'exposure') {
+      await loadExposure()
     } else {
       await loadQualityWaivers()
     }
@@ -1868,6 +1911,7 @@ function goEnvArtifacts() {
 watch(activeTab, (tab) => {
   if (tab === 'evidence') loadEvidence()
   if (tab === 'sbom') loadSBOM()
+  if (tab === 'exposure') loadExposure()
 })
 
 async function bootstrap() {
@@ -1877,6 +1921,8 @@ async function bootstrap() {
   await loadEvidence()
   // 直接打开 ?tab=sbom 时 activeTab 初始就是 sbom，watch 不会触发，需在此主动加载。
   if (activeTab.value === 'sbom') await loadSBOM()
+  // 直接 ?tab=exposure 深链不会触发 watch，需主动加载。
+  if (activeTab.value === 'exposure') await loadExposure()
 }
 
 onMounted(bootstrap)
@@ -1901,6 +1947,8 @@ watch(
     pendingWaivers.value = []
     sbomComponents.value = []
     sbomTotal.value = 0
+    exposureReport.value = null
+    exposureIncludeInstances.value = false
     detail.value = null
     await bootstrap()
   },

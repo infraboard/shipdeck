@@ -375,6 +375,10 @@ const FLOW_API = {
   },
   ArtifactEvidenceList: (id, params) =>
     client.get(`/api/devops-server/v1/artifact/${id}/evidence`, { params }),
+  ArtifactRuntimeExposures: (id, params) =>
+    client.get(`/api/devops-server/v1/artifact/${id}/runtime-exposures`, { params }),
+  ArtifactRuntimeExposuresBatch: (data) =>
+    client.post('/api/devops-server/v1/artifact/runtime-exposures/batch', data || {}),
   ArtifactQualityEval: (id, params) =>
     client.get(`/api/devops-server/v1/artifact/${id}/quality-eval`, { params }),
   ArtifactQualityEvalRun: (id, data) =>

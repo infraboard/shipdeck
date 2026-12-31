@@ -257,3 +257,19 @@ Review 6：**通过，且用真实 kubelet 数据验证了 P0 方案可行**：8
   - 不存在 artifact → 404；非法 digest → 400；无 token → 401；
   - `devops_pipeline_events` 查到 `artifact.exposure_queried` 记录，label 含 digest/operator/artifact_id。
 - 验证：`go test ./server/flow/artifact/api ./server/mdeploy/artifact_exposure/... ./server/mcenter/permission ./server/flow/event` PASS。
+
+---
+
+# 实施 Review P4：前端运行暴露面 Tab
+
+- `web/src/api/flow.js` 增加 `ArtifactRuntimeExposures` / `ArtifactRuntimeExposuresBatch`。
+- 新组件 `AppArtifactRuntimeExposurePanel.vue`：摘要卡、置信度标签、declared/active 入口、按需实例展开、未解析列表；
+  入口标注 `未探测`/`unverified`；不把 active 写成已验证可达。
+- `AppArtifactDetailPage.vue` 增加 `exposure` tab + `activeTab` 深链：`bootstrap()` 在 `?tab=exposure` 时主动调用
+  `loadExposure()`（沿用 SBOM 深链教训）；切换 tab 才加载，实例明细点「加载实例明细」后才请求 include_instances=true，
+  逐部署「查看实例」展开；切换制品时清空 exposure 状态。
+- 验证：`npm run type-check` PASS、`npm run build-only` PASS。
+- 头less Chrome 实测真实 API：`?tab=exposure` 深度链成功显示面板（6 个 deployments 初始、0 个实例 DOM），
+  摘要「精确部署 1 / exact running 1 / active 入口 1 / 观测覆盖 1/6」；点击「加载实例明细」后仍不渲染实例，
+  再点「查看实例」后 1 个实例出现，含 gateway 容器和 observed digest；无 runtime exception。
+- 下一步 P5：全量验收（再次完整 sync、API 边缘、性能 SQL 计数与最终 review）。
