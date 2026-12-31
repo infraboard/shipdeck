@@ -102,8 +102,10 @@ func NewQueryServiceDeployRequest() *QueryServiceDeployRequest {
 
 type QueryServiceDeployRequest struct {
 	*request.PageRequest
-	Namespace        string          `json:"namespace" form:"namespace" description:"所属空间 code"`
-	DeployUnitId     string          `json:"deploy_unit_id" form:"deploy_unit_id" description:"部署单元 Id"`
+	Namespace    string `json:"namespace" form:"namespace" description:"所属空间 code"`
+	DeployUnitId string `json:"deploy_unit_id" form:"deploy_unit_id" description:"部署单元 Id"`
+	// DeployUnitIds 批量按多个部署单元查（发版详情 live 制品预热用；与 DeployUnitId 同时传时 AND）。
+	DeployUnitIds    []string        `json:"deploy_unit_ids,omitempty" form:"deploy_unit_ids" description:"部署单元 Id 列表（批量）"`
 	ReleaseSessionId string          `json:"release_session_id" form:"release_session_id" description:"发布会话 Id"`
 	Status           DEPLOY_STATUS   `json:"status" form:"status" description:"状态"`
 	Strategy         DEPLOY_STRATEGY `json:"strategy" form:"strategy" description:"策略"`

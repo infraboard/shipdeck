@@ -2202,11 +2202,18 @@ func remediationTrafficAligned(
 	}
 	q.SlotRole = slot
 	q.PageSize = 8
-	set, err := deployunit.GetService().QueryDeployUnit(ctx, q)
-	if err != nil || set == nil || len(set.Items) == 0 {
+	items, fromPrefetch := queryUnitsFromEnvPrefetch(ctx, q)
+	if !fromPrefetch {
+		set, err := deployunit.GetService().QueryDeployUnit(ctx, q)
+		if err != nil || set == nil || len(set.Items) == 0 {
+			return unit.TrafficBinding != nil && unit.TrafficBinding.IsActive && unit.SlotRole == slot
+		}
+		items = set.Items
+	}
+	if len(items) == 0 {
 		return unit.TrafficBinding != nil && unit.TrafficBinding.IsActive && unit.SlotRole == slot
 	}
-	for _, u := range set.Items {
+	for _, u := range items {
 		if u != nil && u.TrafficBinding != nil && u.TrafficBinding.IsActive {
 			return true
 		}
@@ -2871,26 +2878,26 @@ func (i *ApplicationReleaseServiceImpl) ReadStageTracks(ctx context.Context, in 
 	if err != nil {
 		return nil, err
 	}
-		stageKey := strings.TrimSpace(in.StageKey)
-		for si := range rel.Stages {
-			if rel.Stages[si].StageKey != stageKey {
-				continue
-			}
-			// 直接读库里的追加记录；不改写、不落库 ✓（只读接口 ✗ 无副作用）。
-			view := &apprelease.StageTracksView{
-				StageKey: stageKey,
-				Tracks:   append([]apprelease.ReleaseStageTrack(nil), rel.Stages[si].Tracks...),
-				Phases:   append([]apprelease.ReleasePhase(nil), rel.Stages[si].Phases...),
-			}
-			if !in.IncludeHistory {
-				view.Tracks, view.Folded = apprelease.FoldTrackRunHistory(view.Tracks)
-				for pi := range view.Phases {
-					view.Phases[pi].Tracks, _ = apprelease.FoldTrackRunHistory(view.Phases[pi].Tracks)
-				}
-			}
-			return view, nil
+	stageKey := strings.TrimSpace(in.StageKey)
+	for si := range rel.Stages {
+		if rel.Stages[si].StageKey != stageKey {
+			continue
 		}
-		return nil, exception.NewBadRequest("阶段 %s 不在发版单 %s 上", stageKey, rel.Id)
+		// 直接读库里的追加记录；不改写、不落库 ✓（只读接口 ✗ 无副作用）。
+		view := &apprelease.StageTracksView{
+			StageKey: stageKey,
+			Tracks:   append([]apprelease.ReleaseStageTrack(nil), rel.Stages[si].Tracks...),
+			Phases:   append([]apprelease.ReleasePhase(nil), rel.Stages[si].Phases...),
+		}
+		if !in.IncludeHistory {
+			view.Tracks, view.Folded = apprelease.FoldTrackRunHistory(view.Tracks)
+			for pi := range view.Phases {
+				view.Phases[pi].Tracks, _ = apprelease.FoldTrackRunHistory(view.Phases[pi].Tracks)
+			}
+		}
+		return view, nil
+	}
+	return nil, exception.NewBadRequest("阶段 %s 不在发版单 %s 上", stageKey, rel.Id)
 }
 
 func (i *ApplicationReleaseServiceImpl) DecideStageTrack(ctx context.Context, in *apprelease.DecideStageTrackRequest) (*apprelease.ApplicationRelease, error) {

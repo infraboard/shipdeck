@@ -26,6 +26,7 @@ func TestQueryServiceDeployCacheKeyCoversEveryFilter(t *testing.T) {
 	mutations := map[string]func(*servicedeploy.QueryServiceDeployRequest){
 		"namespace":          func(q *servicedeploy.QueryServiceDeployRequest) { q.Namespace = "other" },
 		"deploy_unit_id":     func(q *servicedeploy.QueryServiceDeployRequest) { q.DeployUnitId = "u2" },
+		"deploy_unit_ids":    func(q *servicedeploy.QueryServiceDeployRequest) { q.DeployUnitIds = []string{"u2"} },
 		"release_session_id": func(q *servicedeploy.QueryServiceDeployRequest) { q.ReleaseSessionId = "s1" },
 		"status":             func(q *servicedeploy.QueryServiceDeployRequest) { q.Status = servicedeploy.DEPLOY_STATUS("success") },
 		"strategy": func(q *servicedeploy.QueryServiceDeployRequest) {

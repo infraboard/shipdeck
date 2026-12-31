@@ -782,7 +782,7 @@
                         </thead>
                         <tbody>
                           <tr
-                            v-for="row in stageServiceRows(record)"
+                            v-for="row in visibleStageRows(record)"
                             :key="row.service_id"
                             :class="{ 'is-blocked': row.gate_blocked }"
                           >
@@ -1108,6 +1108,13 @@
                                 </a-dropdown>
                               </div>
                               <span v-else class="is-muted">—</span>
+                            </td>
+                          </tr>
+                          <tr v-if="hiddenStageRowCount(record) > 0" class="stage-services-more">
+                            <td colspan="8">
+                              <a-button type="text" size="small" @click="showMoreStageRows(record)">
+                                展开更多服务（已显示 {{ visibleStageRows(record).length }} / {{ stageServiceRows(record).length }}）
+                              </a-button>
                             </td>
                           </tr>
                         </tbody>
@@ -2468,8 +2475,28 @@ const memberDisplayName = (m) => {
   return `${app} / ${svc}`
 }
 
+/** 阶段内按服务建索引：避免每行再在成员/绑定/成员执行里 find（几十服务时 O(n²)）。 */
+const stageMemberLookups = (stage) => {
+  const bindingBySvc = new Map()
+  for (const b of stage?.bindings || []) {
+    if (b?.service_id && !bindingBySvc.has(b.service_id)) bindingBySvc.set(b.service_id, b)
+  }
+  const phaseMemberBySvc = new Map()
+  for (const item of activePhaseOf(stage)?.members || []) {
+    if (item?.service_id && !phaseMemberBySvc.has(item.service_id)) phaseMemberBySvc.set(item.service_id, item)
+  }
+  const phase = activePhaseOf(stage)?.phase
+  const execBySvc = new Map()
+  for (const e of memberExecutions.value || []) {
+    if (e?.stage_key !== stage?.stage_key) continue
+    if (phase && e?.release_phase !== phase) continue
+    if (e?.service_id && !execBySvc.has(e.service_id)) execBySvc.set(e.service_id, e)
+  }
+  return { bindingBySvc, phaseMemberBySvc, execBySvc }
+}
+
 /** 阶段级汇总：准备齐了（绑定/基线）≠ 已发完（会话办结） */
-const stageProgress = (stage) => {
+const buildStageProgress = (stage) => {
   const members = detail.value?.members || []
   const total = members.length
   const bindings = stage?.bindings || []
@@ -2487,12 +2514,11 @@ const stageProgress = (stage) => {
   let rollbackFailed = 0
   let rollbackPending = 0
   const remObserve = stage?.status === 'rolling_back'
+  const lookups = stageMemberLookups(stage)
   for (const m of members) {
-    const exec = memberExecOf(stage, m.service_id)
-    const b = bindings.find((x) => x.service_id === m.service_id)
-    const phaseMember = (activePhaseOf(stage)?.members || []).find(
-      (item) => item.service_id === m.service_id,
-    )
+    const exec = lookups.execBySvc.get(m.service_id)
+    const b = lookups.bindingBySvc.get(m.service_id)
+    const phaseMember = lookups.phaseMemberBySvc.get(m.service_id)
     const sid = String(
       phaseMember?.session_id || exec?.session_id || sessionIdForService(b, stage) || '',
     ).trim()
@@ -2531,6 +2557,20 @@ const stageProgress = (stage) => {
     rollback_pending: rollbackPending,
     executing: opened,
   }
+}
+
+// 同一次渲染里 schema 会多次调用 stageProgress(s)，这里按 stage_key 只算一遍；
+// 依赖的 detail/memberExecutions 等变化时 computed 自动重算。
+const stageProgressByKey = computed(() => {
+  const out = new Map()
+  for (const st of stages.value || detail.value?.stages || []) {
+    out.set(st.stage_key, buildStageProgress(st))
+  }
+  return out
+})
+const stageProgress = (stage) => {
+  if (!stage) return buildStageProgress(stage)
+  return stageProgressByKey.value.get(stage.stage_key) || buildStageProgress(stage)
 }
 
 const stageProgressTitle = (stage) => {
@@ -3043,7 +3083,7 @@ const phaseOpenBlock = (stage) => {
 }
 
 /** 按成员拼出本阶段每服务状态行（制品 / 基线 / 执行 / 门禁） */
-const stageServiceRows = (stage) => {
+const buildStageServiceRows = (stage) => {
   const members = detail.value?.members || []
   const bindings = stage?.bindings || []
   const baselineBySvc = new Map(
@@ -3061,14 +3101,16 @@ const stageServiceRows = (stage) => {
     ).map((m) => [m.service_id, m]),
   )
   const inProgram = !!stage?.execution_ref?.release_program_id
+  const lookups = stageMemberLookups(stage)
+  const remObserve = stage?.status === 'rolling_back'
+  const isPathStart = isFirstReleaseStage(stage)
+  const nextStage = nextStageAfter(stage)
 
   return members.map((m) => {
-    const binding = bindings.find((b) => b.service_id === m.service_id)
+    const binding = lookups.bindingBySvc.get(m.service_id)
     const artifactId = binding?.artifact_id || ''
-    const phaseMember = (activePhaseOf(stage)?.members || []).find(
-      (item) => item.service_id === m.service_id,
-    )
-    const exec = memberExecOf(stage, m.service_id)
+    const phaseMember = lookups.phaseMemberBySvc.get(m.service_id)
+    const exec = lookups.execBySvc.get(m.service_id)
     // 阶段成员 / 水合成员行 / 绑定：任一有会话都算已开，避免「未开」再撞 409
     const sessionId = String(
       phaseMember?.session_id || exec?.session_id || sessionIdForService(binding, stage) || '',
@@ -3077,8 +3119,6 @@ const stageServiceRows = (stage) => {
     const baselineOk = isBaselineMemberCaptured(baseline)
     const gate = gateBySvc.get(m.service_id)
     const rem = remBySvc.get(m.service_id)
-    // 仅阶段 rolling_back 观察期盖回滚脸；ready/failed 再访一律正向（即使历史 rem 未终止）。
-    const remObserve = stage?.status === 'rolling_back'
 
     let gateLabel = ''
     let gateColor = 'gray'
@@ -3105,7 +3145,6 @@ const stageServiceRows = (stage) => {
     const artifactOnLive = bound && liveArtifactId !== '' && liveArtifactId === artifactId
     const artifactBehind = bound && liveArtifactId !== '' && liveArtifactId !== artifactId
     const lineageFlag = binding?.lineage_ok
-    const isPathStart = isFirstReleaseStage(stage)
     let lineageLabel = ''
     let lineageColor = ''
     if (bound && !isPathStart) {
@@ -3208,7 +3247,7 @@ const stageServiceRows = (stage) => {
     else if (sessionStatus === 'completed' && artifactBehind) nextHint = '本行可点「去发布」'
     else if (sessionStatus === 'completed') nextHint = '本服务已办结'
     else if (stage?.status === 'verified') {
-      const next = nextStageAfter(stage)
+      const next = nextStage
       if (next && nextStageLineageMissingCount(stage, next) > 0) {
         nextHint = '下一环境尚未登记本单同源制品，先点「晋升制品」'
       } else {
@@ -3274,6 +3313,33 @@ const stageServiceRows = (stage) => {
       next_hint: nextHint,
     }
   })
+}
+
+// 模板对选中阶段反复调用 stageServiceRows(record)（统计、行操作、表格 v-for 等）；
+// 选中阶段结果用 computed 缓存，detail/memberExecutions/remediation 等变化时才重算。
+const selectedStageRows = computed(() => buildStageServiceRows(selectedStage.value))
+const stageServiceRows = (stage) => {
+  if (!stage) return []
+  if (stage === selectedStage.value) return selectedStageRows.value
+  return buildStageServiceRows(stage)
+}
+
+// 几十个服务时首屏只渲染前 20 行（DOM 节点数随服务数放大），用户需要时再增量展开；
+// 统计/校验仍基于 stageServiceRows 全量（同一 computed 缓存），不会漏服务。
+const STAGE_SERVICE_ROWS_PAGE = 20
+const stageRowsShown = ref({})
+const visibleStageRows = (stage) => {
+  const all = stageServiceRows(stage)
+  const limit = Number(stageRowsShown.value[stage?.stage_key] || STAGE_SERVICE_ROWS_PAGE)
+  return all.length > limit ? all.slice(0, limit) : all
+}
+const hiddenStageRowCount = (stage) =>
+  Math.max(0, stageServiceRows(stage).length - visibleStageRows(stage).length)
+const showMoreStageRows = (stage) => {
+  const key = stage?.stage_key
+  if (!key) return
+  const next = Number(stageRowsShown.value[key] || STAGE_SERVICE_ROWS_PAGE) + STAGE_SERVICE_ROWS_PAGE
+  stageRowsShown.value = { ...stageRowsShown.value, [key]: next }
 }
 
 function gatePolicyMonitorText(decision, enforced = false) {
@@ -5596,7 +5662,17 @@ const selectedStagePathHint = computed(() => {
   return `按环境顺序发布：上方点选环境（「焦点」= 当前正在发）。本环境路径：${journey.steps.join(' → ')}。`
 })
 
+let lastNameMapsKey = ''
+let lastNameMapsAt = 0
 const loadNameMaps = async (rel) => {
+  const appIds = new Set()
+  if (rel?.application_id) appIds.add(rel.application_id)
+  for (const m of rel?.members || []) {
+    if (m?.application_id) appIds.add(m.application_id)
+  }
+  const nameMapsKey = [...appIds].sort().join(',') || '-'
+  if (nameMapsKey === lastNameMapsKey && Date.now() - lastNameMapsAt < 60000) return
+
   try {
     const envResp = await API.mdeploy.ApplicationReleaseVisibleEnvironments()
     const emap = new Map()
@@ -5625,15 +5701,12 @@ const loadNameMaps = async (rel) => {
     }
   }
 
-  const appIds = new Set()
-  if (rel?.application_id) appIds.add(rel.application_id)
-  for (const m of rel?.members || []) {
-    if (m?.application_id) appIds.add(m.application_id)
-  }
   if (!appIds.size) {
     appLabel.value = '-'
     serviceNameMap.value = new Map()
     appNameMap.value = new Map()
+    lastNameMapsKey = nameMapsKey
+    lastNameMapsAt = Date.now()
     return
   }
 
@@ -5660,6 +5733,8 @@ const loadNameMaps = async (rel) => {
   serviceNameMap.value = smap
   const names = [...appIds].map((id) => amap.get(id) || shortId(id))
   appLabel.value = names.join('、') || '-'
+  lastNameMapsKey = nameMapsKey
+  lastNameMapsAt = Date.now()
 }
 
 const loadRemediation = async (rel) => {

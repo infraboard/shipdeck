@@ -2,6 +2,7 @@ package impl
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	servicedeploy "github.com/infraboard/shipdeck/server/mdeploy/service_deploy"
@@ -25,6 +26,7 @@ func queryServiceDeployCacheKey(in *servicedeploy.QueryServiceDeployRequest) str
 		"servicedeploy.Query",
 		strings.TrimSpace(in.Namespace),
 		strings.TrimSpace(in.DeployUnitId),
+		canonicalDeployUnitIDs(in.DeployUnitIds),
 		strings.TrimSpace(in.ReleaseSessionId),
 		string(in.Status),
 		string(in.Strategy),
@@ -43,4 +45,26 @@ func describeServiceDeployCacheKey(in *servicedeploy.DescribeServiceDeployReques
 	return reqcache.Join("servicedeploy.Describe",
 		strings.TrimSpace(in.ServiceDeployId), strings.TrimSpace(in.Namespace),
 		fmt.Sprintf("%t", in.SyncPipeline))
+}
+
+// canonicalDeployUnitIDs 让同一组单元、不同顺序的批量查询命中同一个请求缓存键。
+func canonicalDeployUnitIDs(ids []string) string {
+	if len(ids) == 0 {
+		return ""
+	}
+	cleaned := make([]string, 0, len(ids))
+	seen := map[string]struct{}{}
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		cleaned = append(cleaned, id)
+	}
+	sort.Strings(cleaned)
+	return strings.Join(cleaned, ",")
 }

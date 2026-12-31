@@ -60,6 +60,7 @@ func (i *ApplicationReleaseServiceImpl) DescribeApplicationRelease(ctx context.C
 	if err != nil {
 		return nil, err
 	}
+	prefetchReleaseReadCaches(ctx, rel)
 	if i.settleVerifyRuns(ctx, rel) {
 		if saved, serr := saveRelease(ctx, rel); serr == nil && saved != nil {
 			rel = saved
@@ -78,11 +79,77 @@ func (i *ApplicationReleaseServiceImpl) detailResponse(ctx context.Context, rel 
 	return apprelease.ApplyTrackReadProjection(i.hydrateDetail(ctx, rel), "")
 }
 
+// releaseReadPrefetchMinMembers 只在大单（数十服务）启用环境级批量预热；
+// 小单仍走原有的 (服务,环境) 命中缓存，避免把整个环境的单元全部拉出来造成反向放大。
+const releaseReadPrefetchMinMembers = 4
+
+// prefetchReleaseReadCaches 把发版详情里「服务×环境」的部署单元和线上制品读合并：
+// 1) 每个环境一次 QueryDeployUnit 全量取回；2) 一次 QueryServiceDeploy(DeployUnitIds=...) 批量取 live 制品。
+// 仅 DescribeApplicationRelease 打开了 apreleaseReadCache，写路径调用时这里直接 no-op。
+func prefetchReleaseReadCaches(ctx context.Context, rel *apprelease.ApplicationRelease) {
+	if rel == nil || len(rel.Members) < releaseReadPrefetchMinMembers {
+		return
+	}
+	c := readCacheFromCtx(ctx)
+	if c == nil {
+		return
+	}
+	duSvc := deployunit.GetService()
+	if duSvc == nil {
+		return
+	}
+	for _, st := range rel.Stages {
+		if strings.TrimSpace(st.EnvironmentId) == "" {
+			continue
+		}
+		_ = prefetchUnitsForEnvironmentCached(ctx, duSvc, rel.Namespace, st.EnvironmentId)
+	}
+	serviceIDs := map[string]struct{}{}
+	for _, m := range rel.Members {
+		if id := strings.TrimSpace(m.ServiceId); id != "" {
+			serviceIDs[id] = struct{}{}
+		}
+	}
+	for _, st := range rel.Stages {
+		for _, b := range st.Bindings {
+			if id := strings.TrimSpace(b.ServiceId); id != "" {
+				serviceIDs[id] = struct{}{}
+			}
+		}
+		for _, ph := range st.Phases {
+			for _, m := range ph.Members {
+				if id := strings.TrimSpace(m.ServiceId); id != "" {
+					serviceIDs[id] = struct{}{}
+				}
+			}
+		}
+	}
+	units := make([]*deployunit.DeployUnit, 0)
+	seen := map[string]struct{}{}
+	for _, envUnits := range c.unitsByEnv {
+		for _, u := range envUnits {
+			if u == nil || strings.TrimSpace(u.Id) == "" {
+				continue
+			}
+			if _, ok := serviceIDs[strings.TrimSpace(u.ServiceId)]; !ok {
+				continue
+			}
+			if _, ok := seen[u.Id]; ok {
+				continue
+			}
+			seen[u.Id] = struct{}{}
+			units = append(units, u)
+		}
+	}
+	prefetchLiveArtifactsForUnitsCached(ctx, rel.Namespace, units, servicedeploy.GetService())
+}
+
 func (i *ApplicationReleaseServiceImpl) hydrateDetail(ctx context.Context, rel *apprelease.ApplicationRelease) *apprelease.ApplicationReleaseDetail {
 	out := &apprelease.ApplicationReleaseDetail{ApplicationRelease: rel}
 	if rel == nil {
 		return out
 	}
+	prefetchReleaseReadCaches(ctx, rel)
 	syncBindingSessionFromPhases(rel)
 	i.annotatePhaseUnits(ctx, rel)
 	i.fillBindingGit(ctx, rel)

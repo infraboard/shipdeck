@@ -956,6 +956,9 @@ func (i *ServiceDeployServiceImpl) queryServiceDeploy(ctx context.Context, in *s
 	if v := strings.TrimSpace(in.DeployUnitId); v != "" {
 		query = query.Where("deploy_unit_id = ?", v)
 	}
+	if len(in.DeployUnitIds) > 0 {
+		query = query.Where("deploy_unit_id IN ?", in.DeployUnitIds)
+	}
 	if v := strings.TrimSpace(in.ReleaseSessionId); v != "" {
 		query = query.Where("release_session_id = ?", v)
 	}
