@@ -4,6 +4,7 @@ import (
 	"github.com/infraboard/shipdeck/server/flow/artifact"
 	"github.com/infraboard/shipdeck/server/mcenter/permission"
 	"github.com/infraboard/shipdeck/server/mcenter/token/middleware"
+	artifactexposure "github.com/infraboard/shipdeck/server/mdeploy/artifact_exposure"
 
 	restfulspec "github.com/emicklei/go-restful-openapi/v2"
 	"github.com/emicklei/go-restful/v3"
@@ -17,15 +18,44 @@ func init() {
 
 type ArtifactRestfulApiHandler struct {
 	ioc.ObjectImpl
-	svc artifact.Service
+	svc      artifact.Service
+	exposure artifactexposure.Service
 }
 
 func (h *ArtifactRestfulApiHandler) Name() string { return artifact.APP_NAME }
 
 func (h *ArtifactRestfulApiHandler) Init() error {
 	h.svc = artifact.GetService()
+	h.exposure = artifactexposure.GetService()
 	tags := []string{"应用制品"}
 	ws := gorestful.ObjectRouter(h)
+
+	// 静态 batch 路由必须在 /{id}/runtime-exposures 之前注册；只读暴露面接口用专用权限。
+	ws.Route(ws.POST("/runtime-exposures/batch").To(h.RuntimeExposuresBatch).
+		Doc("批量查询制品运行时暴露面").
+		Notes("按 artifact_ids 或 digests 批量查询当前运行实例与入口。需 artifact_exposure:read 专用权限；namespace 来自当前空间。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployArtifactExposureRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Reads(artifactexposure.BatchQueryRequest{}).
+		Writes(artifactexposure.QueryResponse{}).
+		Returns(200, "OK", artifactexposure.QueryResponse{}))
+	ws.Route(ws.GET("/{id}/runtime-exposures").To(h.RuntimeExposures).
+		Doc("查询制品运行时暴露面").
+		Notes("按制品 digest 聚合当前运行实例、部署单元和入口；默认只读当前状态，不带实例明细。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployArtifactExposureRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("id", "制品 Id")).
+		Param(restful.QueryParameter("include_instances", "是否返回实例明细").DataType("boolean")).
+		Param(restful.QueryParameter("include_inactive", "是否包含非当前实例").DataType("boolean")).
+		Param(restful.QueryParameter("environment_ids", "环境 Id，可重复或逗号分隔").DataType("string")).
+		Param(restful.QueryParameter("page_number", "页码").DataType("integer")).
+		Param(restful.QueryParameter("page_size", "每页条数").DataType("integer")).
+		Writes(artifactexposure.QueryResponse{}).
+		Returns(200, "OK", artifactexposure.QueryResponse{}))
 
 	ws.Route(ws.GET("/catalog").To(h.Catalog).
 		Doc("制品字典").

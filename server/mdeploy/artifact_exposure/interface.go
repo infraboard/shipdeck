@@ -113,6 +113,17 @@ func (r *QueryRequest) Validate() error {
 	return nil
 }
 
+// BatchQueryRequest 是 /artifact/runtime-exposures/batch 的 HTTP 输入；namespace 来自登录上下文。
+type BatchQueryRequest struct {
+	ArtifactIds      []string `json:"artifact_ids,omitempty"`
+	Digests          []string `json:"digests,omitempty"`
+	EnvironmentIds   []string `json:"environment_ids,omitempty"`
+	IncludeInstances bool     `json:"include_instances"`
+	IncludeInactive  bool     `json:"include_inactive"`
+	PageNumber       int      `json:"page_number,omitempty"`
+	PageSize         int      `json:"page_size,omitempty"`
+}
+
 type QueryResponse struct {
 	GeneratedAt time.Time         `json:"generated_at"`
 	Items       []*DigestExposure `json:"items"`

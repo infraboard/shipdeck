@@ -152,6 +152,7 @@ func (r *UpdateArtifactRequest) Validate() error {
 type QueryArtifactRequest struct {
 	*request.PageRequest
 	Namespace     string          `json:"namespace" form:"namespace" description:"所属空间 code"`
+	ArtifactIds   []string        `json:"artifact_ids,omitempty" form:"artifact_ids" description:"制品 Id 列表（批量过滤，供运行时暴露面 batch 查询使用）"`
 	EnvironmentId string          `json:"environment_id" form:"environment_id" description:"环境 Id"`
 	ServiceId     string          `json:"service_id" form:"service_id" description:"服务 Id"`
 	ApplicationId string          `json:"application_id" form:"application_id" description:"应用 Id"`

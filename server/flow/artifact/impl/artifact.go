@@ -187,6 +187,24 @@ func (i *ArtifactServiceImpl) QueryArtifact(ctx context.Context, in *artifact.Qu
 	if ns := strings.TrimSpace(in.Namespace); ns != "" {
 		query = query.Where("namespace = ?", ns)
 	}
+	if len(in.ArtifactIds) > 0 {
+		ids := make([]string, 0, len(in.ArtifactIds))
+		seen := map[string]struct{}{}
+		for _, id := range in.ArtifactIds {
+			id = strings.TrimSpace(id)
+			if id == "" {
+				continue
+			}
+			if _, ok := seen[id]; ok {
+				continue
+			}
+			seen[id] = struct{}{}
+			ids = append(ids, id)
+		}
+		if len(ids) > 0 {
+			query = query.Where("id IN ?", ids)
+		}
+	}
 	if v := strings.TrimSpace(in.EnvironmentId); v != "" {
 		query = query.Where("environment_id = ?", v)
 	}

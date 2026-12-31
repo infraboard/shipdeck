@@ -238,3 +238,22 @@ Review 6：**通过，且用真实 kubelet 数据验证了 P0 方案可行**：8
 
 - 实施补充：全量 `go test ./...` 的 registry 守门用例发现 `artifact_exposure/impl` 未在 `server/mdeploy/registry.go` 注册；
   已补 blank import，`go test ./server/mdeploy ./server/mdeploy/artifact_exposure/...` PASS。
+
+---
+
+# 实施 Review P3：API、权限与审计
+
+- 在 artifact API 新增：
+  - `GET /api/devops-server/v1/artifact/{id}/runtime-exposures`
+  - `POST /api/devops-server/v1/artifact/runtime-exposures/batch`（静态路由先于参数路由注册）
+- Handler 通过 artifact Service 解析 artifact -> digest；batch 用新增 `QueryArtifactRequest.ArtifactIds` 一次批量解析，
+  缺失 id 返回 404，非法 digest 400，无 token 401，类型不支持 / digest 为空 400。namespace 从 token 来。
+- 新增专用权限 `mdeploy.artifact_exposure:read`（enum + catalog）；内建角色中原本有 `mdeploy.deploy:read` 的角色同步加入。
+- 新增 `artifact.exposure_queried` 事件、`artifact` 资源类型以及 artifact_id/digest labels。每次成功查询用
+  `event.Record` 写审计，只含 digest/数量/操作者，不含实例列表。
+- 真实 MySQL/API smoke（admin、default namespace）：
+  - GET → 200，返回 1 个 exact 部署/实例及其他 desired_only/unresolved 候选；
+  - batch 用 artifact_ids 与 digests → 200；artifact_ids-only 也 200，related_artifact_ids=3（同 digest 多环境记录）；
+  - 不存在 artifact → 404；非法 digest → 400；无 token → 401；
+  - `devops_pipeline_events` 查到 `artifact.exposure_queried` 记录，label 含 digest/operator/artifact_id。
+- 验证：`go test ./server/flow/artifact/api ./server/mdeploy/artifact_exposure/... ./server/mcenter/permission ./server/flow/event` PASS。
