@@ -11,6 +11,7 @@
         </p>
       </div>
       <div class="detail-hero-actions">
+        <a-button @click="router.push({ name: 'ArtifactSecurityImpact' })">漏洞 / 组件影响面</a-button>
         <a-button @click="router.back()">返回</a-button>
         <a-button type="primary" :loading="loading" @click="search">刷新</a-button>
       </div>

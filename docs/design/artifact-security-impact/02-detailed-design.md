@@ -7,7 +7,10 @@
 - `server/flow/artifact/impl/security_lookup.go`：只读 snapshot 查询 + artifact 元数据补齐。
 - `server/flow/artifact/api/security_impact.go`：新 handler 与 API 请求/响应类型（协议层）。
 - `server/flow/artifact/api/api.go`：新路由（放静态 `/runtime-exposures/...` 边界）。
-- `web/src/api/flow.js` + `ArtifactSBOMSearchPage.vue`：SBOM 命中项直达该制品暴露面 tab；可选调用新接口。
+- `web/src/api/flow.js`：新增 security-impact wrapper。
+- `web/src/pages/develop/ArtifactSecurityImpactPage.vue` + `router/index.ts`：安全影响面页面（漏洞 / 组件两种模式）；
+  展示 matches、warnings 与每个 digest 的 exposure 摘要，并可跳制品暴露面 tab。
+- `ArtifactSBOMSearchPage.vue` / `AppArtifactList.vue`：进入安全影响面的入口；SBOM 行保留「运行暴露面 →」直达。
 
 依赖：api → artifact Service + artifactexposure.Service；impl → artifact domain + datasource。不 import 对方 impl。
 

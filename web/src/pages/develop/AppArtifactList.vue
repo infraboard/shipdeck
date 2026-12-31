@@ -19,6 +19,10 @@
           <template #icon><icon-search /></template>
           SBOM 组件
         </a-button>
+        <a-button @click="goSecurityImpact">
+          <template #icon><icon-exclamation-circle /></template>
+          安全影响面
+        </a-button>
         <a-button @click="goPluginManifests">
           <template #icon><icon-code /></template>
           插件契约
@@ -700,6 +704,10 @@ function onYank(record) {
 
 function goSbomSearch() {
   router.push({ name: 'ArtifactSBOMSearch' })
+}
+
+function goSecurityImpact() {
+  router.push({ name: 'ArtifactSecurityImpact' })
 }
 
 function goPluginManifests() {

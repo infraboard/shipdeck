@@ -785,6 +785,16 @@ const router = createRouter({
           },
         },
         {
+          path: 'artifacts/security-impact',
+          name: 'ArtifactSecurityImpact',
+          component: () => import('@/pages/develop/ArtifactSecurityImpactPage.vue'),
+          meta: {
+            title: '安全影响面',
+            parentTitle: '发版计划',
+            activeMenu: 'AppArtifactList',
+          },
+        },
+        {
           path: 'artifacts/:id',
           name: 'AppArtifactDetail',
           component: () => import('@/pages/develop/AppArtifactDetailPage.vue'),
