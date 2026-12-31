@@ -33,13 +33,14 @@
 | OIDC -> ShipDeck Runtime Token | 真实 MySQL/API：持久 binding 创建后 exchange 200；用 token 调允许接口 200；越权 403；删除 binding 后 exchange 403 |
 | OPA Rego 规则 | OPA 1.23.3；`opa test` 3/3；真实 OPA HTTP 决策 deny/allow 已验证 |
 | Provenance 密码学验签 | 真实 Vault Transit Ed25519：签名、验签、篡改 false；verifier Job DRY_RUN 输出 verified=true |
+| Finding Normalizer → snapshot → baseline | 真机 server + MySQL：`go run finding_normalizer`（dry_run=false）上报 plugin evidence → CreateFindingBaseline → snapshot succeeded、JSON_LENGTH(findings)=1 → baseline entries=1（HIGH，有 fingerprint）；随后 revoke baseline、删除临时制品清理完成 |
 
 ## 仅部分验证 / 尚未 E2E
 
 | 能力 | 已做 | 未做 |
 |---|---|---|
 | OPA stage gate | 决策函数 / OPA client 单测；monitor 写 gate snapshot 与决策日志的测试 | 真实 ApplicationRelease 阶段开单 + OPA enforce 的 E2E；enforce 默认未开 |
-| Finding Normalizer / snapshot / baseline | 插件解析单测、SQLite snapshot 集成测试（含 stale 防护） | 真实 Job 容器 -> MySQL -> gate eval 的完整链路 |
+| Finding Normalizer / snapshot / baseline | 真机 `go run` 插件 → API → MySQL snapshot/baseline 已跑通（见上）；SQLite stale 防护测试 | 真实 Job 容器化运行、真实 gate 评估 E2E 未做 |
 | IaC apply gate | precheck API + guard Job 单测；plan digest / blocked 判断代码 | 真正 pipeline 把 guard 作为 apply 强制前置；真实 Terraform/OpenTofu plan 扫描 E2E |
 | Provenance 接入 | Vault 签名验签、verifier Job dry-run、manifest 已注册 | 真实 verifier POST 证据 -> gate eval；默认质量规则未启用 |
 | Runner / egress | K8s Job + egress YAML schema dry-run | 平台 API 自动创建 Job；NetworkPolicy 真实执行；Job 容器 E2E |

@@ -1152,3 +1152,13 @@ Vault Transit provenance、dev shipdeck-minio、API/MySQL E2E 范围。
 - 响应用户「核心功能是否都本地验证通过了」：重跑 `devsecops-local-check.sh` 全绿；确认并非所有核心功能都已本地端到端验证。
 - 新增 `09-core-local-validation-review.md`：区分真实通过、单测/SQLite 部分验证、尚未 E2E 三类；指出 OPA enforce 发版、Finding 真实 Job、IaC pipeline 强制、provenance evidence 进 gate、runner 实际 Job、浏览器 E2E 尚未完整验证。
 - 修正口径：「本地默认方案验收通过」不能等同于「核心功能全部本地验证通过」。
+
+---
+
+# Finding Normalizer 真实链路验证 Review
+
+- 在真实 MySQL/server 上创建临时 test 环境制品 → 上报 SAST evidence → 运行 `finding_normalizer`（`dry_run=false`）→ plugin evidence schema `devsecops/sast_findings@v1` 200。
+- 调用 CreateFindingBaseline 触发懒 snapshot：`mflow_artifact_finding_snapshots.status=succeeded`、findings 长度 1；baseline entries=1、severity HIGH、fingerprint 有值。
+- 随后 revoke baseline + 删除临时制品，清理完成。
+- 过程中确认插件默认 `dry_run=true`、server_url 不带 `/api/devops-server/v1`、需 namespace/service_id；已见上轮测试排查记录。
+- 仍未做：实际容器 Job 中同一链路、质量评估应用 baseline 的端到端。
