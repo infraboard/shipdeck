@@ -22,13 +22,13 @@
 
 该脚本不覆盖真实 server/API/MySQL/MinIO/发版流程；那些依赖前面轮次的实机冒烟记录。
 
-## 本地已经实际跑通的
+## 本地已有验证的方式（真机冒烟 / 自动化测试）
 
 | 能力 | 证据 |
 |---|---|
 | PluginEvidence + manifest/schema/metrics 校验 | 真实 MySQL：注册 6 条 manifest；未知 metric / 类型错误 400；合法 SBOM plugin evidence 200 |
 | SBOM 组件索引 | 真实 dev 环境 MinIO：upload-url -> PUT 200 -> evidence -> report presign GET 200 -> SBOM query 1 |
-| 质量门禁例外 pending/approve | SQLite 单测（pending inactive、自批拒绝、批准生效、active_only）；MySQL 迁移后 active_only 列表 200 |
+| 质量门禁例外 pending/approve | SQLite 单测（pending inactive、自批拒绝、批准生效、active_only）；MySQL 迁移后 active_only 列表 200；**未做双用户真实 API 审批 E2E** |
 | OIDC -> Vault JWT | 真实 Kubernetes SA token：Vault 登录 200，lease 900s，允许路径 200，禁止路径 403 |
 | OIDC -> ShipDeck Runtime Token | 真实 MySQL/API：持久 binding 创建后 exchange 200；用 token 调允许接口 200；越权 403；删除 binding 后 exchange 403 |
 | OPA Rego 规则 | OPA 1.23.3；`opa test` 3/3；真实 OPA HTTP 决策 deny/allow 已验证 |
