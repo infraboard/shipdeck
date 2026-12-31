@@ -374,3 +374,13 @@ kube 真实容器镜像观测 → 事务持久化 → 按 digest 的运行时暴
   同一个部署从 1 个 exact 实例扩到 20 个 exact 实例后，`exact_running_instances=20`，但语句数相同（不增加逐实例查询）。
 - `go test ./server/mdeploy/artifact_exposure/...` PASS。
 - 这把「读模型无 per-instance N+1」从一次性人工测量变成自动化回归约束。
+
+---
+
+# 文档与实现对齐（最终）
+
+- 响应契约对齐实际实现：GET/batch 都返回 `QueryResponse{generated_at, items:[DigestExposure]}`；
+  `DigestExposure` 含 `digest/related_artifact_ids/summary/deployments/unresolved/page_number/page_size/total_deployments/truncated`；
+  `include_instances=false` 时 `instances` 不返回但 `instance_count` 保留。
+- batch 请求字段对齐为 `page_number/page_size`（而非早期草案的 `limit`），并补充 `matched_artifact_ids`、`instance_count` 示例。
+- 已在 README §6 更新，避免“设计样例”和真实 API 形状不一致。

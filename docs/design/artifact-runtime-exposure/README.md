@@ -140,44 +140,53 @@ POST /api/devops-server/v1/artifact/runtime-exposures/batch
   "environment_ids": [],
   "include_instances": false,
   "include_inactive": false,
-  "limit": 100
+  "page_number": 1,
+  "page_size": 50
 }
 ```
 
 两个输入二选一或并集；`digests` 设置上限（如 200），超过返回 400。
 
-响应核心字段：
+单条 GET 与 batch 都返回 `QueryResponse` 信封：
 
 ```json
 {
   "generated_at": "2026-12-31T10:00:00Z",
-  "artifact": {"id": "art-1", "digest": "sha256:...", "related_artifact_ids": ["art-2"]},
-  "summary": {
-    "exact_deployments": 3, "exact_running_instances": 12, "ready_instances": 11,
-    "active_entrypoints": 2, "stale_instances": 1, "unresolved_instances": 4,
-    "coverage": {"observed_instances": 12, "total_instances": 16, "last_observed_at": "..."}
-  },
-  "deployments": [{
-    "service_id": "svc-1", "service_name": "order",
-    "environment_id": "env-prod", "environment_name": "prod",
-    "deploy_unit_id": "du-1", "slot_role": "stable",
-    "desired_artifact_id": "art-1",
-    "match": {"confidence": "exact", "basis": "observed_digest", "digest": "sha256:..."},
-    "instances": [{
-      "id": "inst-1", "status": "running", "ready": true,
-      "node_name": "node-a", "pod_name": "order-6d5-abc", "address": "10.0.0.8",
-      "observed_at": "...", "stale": false,
-      "images": [{"container": "app", "image": "...", "image_id": "...", "observed_digest": "sha256:..."}]
+  "items": [{
+    "digest": "sha256:...",
+    "related_artifact_ids": ["art-1", "art-2"],
+    "summary": {
+      "exact_deployments": 3, "exact_running_instances": 12, "ready_instances": 11,
+      "active_entrypoints": 2, "stale_instances": 1, "unresolved_instances": 4,
+      "coverage": {"observed_instances": 12, "total_instances": 16, "last_observed_at": "..."}
+    },
+    "deployments": [{
+      "service_id": "svc-1", "service_name": "order",
+      "environment_id": "env-prod", "environment_name": "prod",
+      "deploy_unit_id": "du-1", "slot_role": "stable",
+      "desired_artifact_id": "art-1",
+      "matched_artifact_ids": ["art-1"],
+      "match": {"confidence": "exact", "basis": "observed_digest", "digest": "sha256:..."},
+      "instance_count": 1, "ready_instance_count": 1,
+      "instances": [{
+        "id": "inst-1", "status": "running", "ready": true,
+        "node_name": "node-a", "pod_name": "order-6d5-abc", "address": "10.0.0.8",
+        "observed_at": "...", "stale": false,
+        "images": [{"container": "app", "image": "...", "image_id": "...", "observed_digest": "sha256:..."}]
+      }],
+      "entrypoints": {
+        "declared": [{"scope": "external", "host": "...", "path": "...", "protocol": "https", "ports": [443]}],
+        "active": [{"host": "...", "path": "...", "gateway_facility_id": "...", "evidence": "traffic_binding", "reachability": "unverified"}]
+      }
     }],
-    "entrypoints": {
-      "declared": [{"scope": "external", "host": "...", "path": "...", "protocol": "https", "ports": [443]}],
-      "active": [{"host": "...", "path": "...", "gateway_facility_id": "...", "evidence": "traffic_binding", "reachability": "unverified"}]
-    }
-  }],
-  "unresolved": [{"deploy_unit_id": "du-2", "reason": "no_container_status_image", "instance_count": 4}],
-  "truncated": false
+    "unresolved": [{"deploy_unit_id": "du-2", "reason": "no_container_status_image", "instance_count": 4}],
+    "page_number": 1, "page_size": 50, "total_deployments": 1, "truncated": false
+  }]
 }
 ```
+
+`include_instances=false`（默认）时 `deployments[].instances` 不返回，`instance_count` 仍有值；单条 GET 的 `items` 长度为 1。
+batch 的每个 digest 各自分页（`page_number/page_size`）；页内 `total_deployments` 不受当前页限制。
 
 ## 7. 取数与性能（避免 N+1）
 
