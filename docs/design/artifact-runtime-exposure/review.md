@@ -206,3 +206,18 @@ Review 6：**通过，且用真实 kubelet 数据验证了 P0 方案可行**：8
   无 statuses 的 Pod、真实 testdata `pod_running_ready.json` 的 imageID。
 - 验证：`go test ./server/pkg/kube` PASS。
 - 状态：P0 完成；下一步 P1（instance images 子表 + observed_at + 事务 sync）。
+
+---
+
+# 实施 Review P1：实例 image 观测持久化
+
+- 新增 `ServiceInstanceImage` 模型（`mdeploy_service_instance_images`）与 `ObservedAt` 字段；`impl.go` AutoMigrate 注册新表。
+- `syncK8sPods` 改为每 Pod 一个事务：Upsert 实例（写 `observed_at`）+ 替换 `service_instance_images` 子表；
+  delete/失联/placeholder 缩容路径同步清理子表。重复 sync 幂等，无 image 时 digest 为空。
+- 增加 `NormalizeObservedDigest`：仅 `sha256:<64hex>`；image/imageID 不同候选冲突时返回空，不猜。
+- 测试：digest 归一化表驱动；SQLite 测试替换/级联删除/observed_at 保留。
+  `go test ./server/mdeploy/service_instance/...` PASS。
+- 真机验证：server 启动后自动迁移新表；通过平台 API 对 `demo-gateway-prod-gray` 执行 `POST /service_instance/sync`，
+  running 实例 `observed_at` 写入；`service_instance_images` 一行，container_statuses imageID 规范化 digest 与 kubelet 实际一致；
+  failed 实例无 container statuses 时没有伪 image 行。
+- 状态：P1 完成；下一步 P2（artifact_exposure 读模型）。

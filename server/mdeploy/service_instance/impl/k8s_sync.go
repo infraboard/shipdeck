@@ -4,12 +4,14 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 	serviceinstance "github.com/infraboard/shipdeck/server/mdeploy/service_instance"
 	"github.com/infraboard/shipdeck/server/pkg/kube"
 
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
+	"gorm.io/gorm"
 )
 
 func (i *ServiceInstanceServiceImpl) syncK8sPods(ctx context.Context, unit *deployunit.DeployUnit) (int, error) {
@@ -37,46 +39,7 @@ func (i *ServiceInstanceServiceImpl) syncK8sPods(ctx context.Context, unit *depl
 	for _, pod := range pods {
 		key := pod.Name
 		liveKeys[key] = struct{}{}
-		status := mapPodStatus(pod)
-		_, err := i.UpsertServiceInstance(ctx, &serviceinstance.UpsertServiceInstanceRequest{
-			CreateServiceInstanceSpec: serviceinstance.CreateServiceInstanceSpec{
-				Namespace:    unit.Namespace,
-				DeployUnitId: unit.Id,
-				InstanceKey:  key,
-				Kind:         serviceinstance.INSTANCE_KIND_POD,
-				Location: serviceinstance.InstanceLocation{
-					PodName:       pod.Name,
-					PodUID:        pod.UID,
-					PodNamespace:  pod.Namespace,
-					NodeName:      pod.NodeName,
-					Address:       pod.PodIP,
-					ContainerName: pod.ContainerName,
-				},
-				Runtime: serviceinstance.InstanceRuntime{
-					Image:        pod.Image,
-					ArtifactRef:  unit.WorkloadSpec.ArtifactRef,
-					ArtifactTag:  unit.WorkloadSpec.ArtifactTag,
-					RestartCount: pod.RestartCount,
-				},
-			},
-			ServiceInstanceStatus: serviceinstance.ServiceInstanceStatus{
-				Status:  status,
-				Ready:   pod.Ready,
-				Phase:   pod.Phase,
-				Message: podStatusMessage(pod),
-				// 启动时间 / 就绪时间来自 k8s 真值 ✓：
-				// `containerStatuses[].state.running.startedAt` 与 Pod Ready 条件的 `lastTransitionTime` ✓。
-				// 取不到（Pending / CrashLoopBackOff）时为 nil ✓，
-				// 由 `UpsertServiceInstance` 的合并规则保留既有值 ✓（别在这里清零 ✗）。
-				StartedAt: pod.StartedAt,
-				ReadyAt:   pod.ReadyAt,
-				Extras: map[string]string{
-					"source":            "k8s_sync",
-					"container_waiting": pod.ContainerWaiting,
-				},
-			},
-		})
-		if err != nil {
+		if err := i.syncK8sPodInstance(ctx, unit, pod); err != nil {
 			return 0, err
 		}
 	}
@@ -85,7 +48,6 @@ func (i *ServiceInstanceServiceImpl) syncK8sPods(ctx context.Context, unit *depl
 	if err != nil {
 		return len(pods), err
 	}
-	db := datasource.DBFromCtx(ctx)
 	for _, item := range existing.Items {
 		if item == nil {
 			continue
@@ -98,10 +60,60 @@ func (i *ServiceInstanceServiceImpl) syncK8sPods(ctx context.Context, unit *depl
 			src = item.Extras["source"]
 		}
 		if src == "k8s_sync" || src == "mdeploy_sync" {
-			_ = db.Where("id = ?", item.Id).Delete(&serviceinstance.ServiceInstance{}).Error
+			_ = deleteServiceInstanceCascade(ctx, item.Id)
 		}
 	}
 	return len(pods), nil
+}
+
+// syncK8sPodInstance 在一个事务中 upsert 实例并替换其 containerStatuses 观测镜像子表。
+// 失败回滚，避免出现只有实例没有观测行或反过来的半套状态。
+func (i *ServiceInstanceServiceImpl) syncK8sPodInstance(ctx context.Context, unit *deployunit.DeployUnit, pod kube.Pod) error {
+	now := time.Now()
+	status := mapPodStatus(pod)
+	req := &serviceinstance.UpsertServiceInstanceRequest{
+		CreateServiceInstanceSpec: serviceinstance.CreateServiceInstanceSpec{
+			Namespace:    unit.Namespace,
+			DeployUnitId: unit.Id,
+			InstanceKey:  pod.Name,
+			Kind:         serviceinstance.INSTANCE_KIND_POD,
+			Location: serviceinstance.InstanceLocation{
+				PodName:       pod.Name,
+				PodUID:        pod.UID,
+				PodNamespace:  pod.Namespace,
+				NodeName:      pod.NodeName,
+				Address:       pod.PodIP,
+				ContainerName: pod.ContainerName,
+			},
+			Runtime: serviceinstance.InstanceRuntime{
+				Image:        pod.Image,
+				ArtifactRef:  unit.WorkloadSpec.ArtifactRef,
+				ArtifactTag:  unit.WorkloadSpec.ArtifactTag,
+				RestartCount: pod.RestartCount,
+			},
+		},
+		ServiceInstanceStatus: serviceinstance.ServiceInstanceStatus{
+			Status:     status,
+			Ready:      pod.Ready,
+			Phase:      pod.Phase,
+			Message:    podStatusMessage(pod),
+			StartedAt:  pod.StartedAt,
+			ReadyAt:    pod.ReadyAt,
+			ObservedAt: &now,
+			Extras: map[string]string{
+				"source":            "k8s_sync",
+				"container_waiting": pod.ContainerWaiting,
+			},
+		},
+	}
+	return datasource.DBFromCtx(ctx).Transaction(func(tx *gorm.DB) error {
+		txCtx := datasource.WithTransactionCtx(ctx, tx)
+		ins, err := i.UpsertServiceInstance(txCtx, req)
+		if err != nil {
+			return err
+		}
+		return replaceInstanceImages(txCtx, ins.Id, unit.Namespace, pod.ContainerImages, now)
+	})
 }
 
 // reconcileK8sDesiredReplicas 把单元 Desired 推回集群 Deployment.spec.replicas。

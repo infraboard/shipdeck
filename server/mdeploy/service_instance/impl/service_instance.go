@@ -180,7 +180,7 @@ func (i *ServiceInstanceServiceImpl) ensureReplicaPlaceholders(
 			continue
 		}
 		if item.Extras != nil && item.Extras["source"] == "mdeploy_sync" {
-			_ = datasource.DBFromCtx(ctx).Where("id = ?", item.Id).Delete(&serviceinstance.ServiceInstance{}).Error
+			_ = deleteServiceInstanceCascade(ctx, item.Id)
 		}
 	}
 	return nil
@@ -252,8 +252,13 @@ func (i *ServiceInstanceServiceImpl) UpsertServiceInstance(ctx context.Context, 
 	// 合并规则只有一处实现（`serviceinstance.MergeInstanceTimes` ✓）。
 	times := serviceinstance.MergeInstanceTimes(in.ServiceInstanceStatus, existing.Times(), now)
 
+	prevObservedAt := existing.ObservedAt
 	existing.CreateServiceInstanceSpec = in.CreateServiceInstanceSpec
 	existing.ServiceInstanceStatus = in.ServiceInstanceStatus
+	// 通用 upsert 未带 observed_at 时保留已有观测时间；只有 k8s sync 显式传入才更新。
+	if existing.ObservedAt == nil {
+		existing.ObservedAt = prevObservedAt
+	}
 	existing.StartedAt = times.StartedAt
 	existing.ReadyAt = times.ReadyAt
 	if existing.Extras == nil {
@@ -371,7 +376,7 @@ func (i *ServiceInstanceServiceImpl) DeleteServiceInstance(ctx context.Context, 
 	if err != nil {
 		return nil, err
 	}
-	if err := datasource.DBFromCtx(ctx).Where("id = ?", ins.Id).Delete(&serviceinstance.ServiceInstance{}).Error; err != nil {
+	if err := deleteServiceInstanceCascade(ctx, ins.Id); err != nil {
 		return nil, err
 	}
 	event.Record(ctx, event.NewEventSpec().

@@ -25,7 +25,7 @@ func (i *ServiceInstanceServiceImpl) Name() string { return serviceinstance.APP_
 func (i *ServiceInstanceServiceImpl) Init() error {
 	i.log = log.Sub(i.Name())
 	if datasource.Get().AutoMigrate {
-		if err := datasource.DB().AutoMigrate(&serviceinstance.ServiceInstance{}); err != nil {
+		if err := datasource.DB().AutoMigrate(&serviceinstance.ServiceInstance{}, &serviceinstance.ServiceInstanceImage{}); err != nil {
 			i.log.Error().Msgf("auto migrate error, %s", err)
 			return err
 		}
