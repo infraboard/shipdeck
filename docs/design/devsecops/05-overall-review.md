@@ -230,3 +230,14 @@ docker-desktop Kubernetes）为验收范围；production enforcement 不包含�
 仅部分/未端到端：OPA 阶段门禁 enforce、Finding normalizer 真实 Job、IaC pipeline 强制、provenance evidence 进 gate、runner 实际 Job、浏览器/发版 E2E。
 
 此前「本地默认方案验收通过」只说明选定的本地技术栈和演示链路可运行，不代表核心功能全部本地验证通过。
+
+---
+
+# 整体 Review 8：四项优先本地 E2E 补验完成
+
+- OPA enforce 阶段门禁（真机 ApplicationRelease + PolicyDecision deny）通过。
+- Finding normalizer → snapshot → baseline 真机 MySQL 链路通过。
+- Provenance Vault 签名 → verifier POST evidence → gate pass 通过。
+- Chrome 基础 UI 回归通过（登录、artifacts、SBOM global/detail deep link、plugin manifests、OIDC workload binding），并修复 SBOM tab 深链加载 bug。
+- 仍未完成：IaC pipeline 强制、runner Job 平台 API + NetworkPolicy、cosign keyless/云 STS、旧页面全量浏览器回归。
+- 因此「四项优先本地端到端验证」完成；「全部核心功能本地验证通过」仍不成立。

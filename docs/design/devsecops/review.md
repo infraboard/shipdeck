@@ -1201,3 +1201,10 @@ Vault Transit provenance、dev shipdeck-minio、API/MySQL E2E 范围。
   - 临时制品详情 `?tab=sbom` 显示 1/1 组件与 openssl
 - 回归发现 bug：直接打开 `?tab=sbom` 时 activeTab 初始为 sbom，watch 不触发，SBOM 组件显示 0；已修 `bootstrap()` 在 activeTab=sbom 时主动 `loadSBOM()`，修后真机 Chrome 验证 1/1 正确。
 - 这是 Chrome 基础 UI 回归，不是全站 E2E；旧页面点击链路和全部按钮未回归。
+
+---
+
+# 整体 Review 8：四项优先本地 E2E 补验完成
+
+- 四轮补验：OPA enforce 阶段门禁、Finding normalizer 真实链路、Provenance evidence→gate、Chrome 基础 UI（含深链 bug 修复）。
+- 结论：四项优先本地 E2E 均通过；剩余 production backlog 仍未完成，不能宣称全部核心功能本地验证通过。

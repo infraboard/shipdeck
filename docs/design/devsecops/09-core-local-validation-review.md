@@ -63,3 +63,20 @@
 
 **Conditional / partial：本地可运行的默认栈通过；核心功能并非全部本地验证通过。**
 以下是上一节「未做」项完成并留痕后，才可升级为 fully verified：真实发版 E2E、IaC pipeline 强制、runner 平台 API、finding / provenance 真实 Job 链路、浏览器 E2E。
+
+---
+
+## 补验结果（2026-12-31，后续三轮）
+
+四项优先本地 E2E 已全部补齐：
+
+1. **OPA enforce 阶段门禁**：真实 ApplicationRelease + `SHIPDECK_OPA_MODE=enforce`，`bind-artifacts` 400，message 含
+   `blocked by policy: quality gate blocked the stage binding`；PolicyDecision engine=opa / action=apprelease.stage.gate / result=deny。
+2. **Finding Normalizer**：真实 server/MySQL + `finding_normalizer`（dry_run=false）→ plugin evidence → CreateFindingBaseline
+   → snapshot succeeded / findings=1 / baseline entries=1（HIGH + fingerprint）；revoke/delete 清理完成。
+3. **Provenance evidence→gate**：真实 Vault Transit 签名 + `provenance_verifier` non-dry-run → verified plugin evidence；
+   临时 low profile 只含 provenance rule → quality-eval pass / plugin passed=true。
+4. **Chrome 浏览器基础 UI**：真实 headless Chrome 登录 + 制品列表 + SBOM 全局搜索 + 插件契约 + OIDC workload binding + 制品详情
+   `?tab=sbom`；发现并修复深链加载 bug，修后显示 1/1 组件和 openssl。
+
+更新后的结论：**四项优先补验均本地通过；其他 production backlog（IaC pipeline 强制、runner 平台 Job/NetworkPolicy、cosign keyless、云 STS、旧页面全量浏览器回归）仍未完成，不能宣称「全部核心功能本地验证通过」。**
