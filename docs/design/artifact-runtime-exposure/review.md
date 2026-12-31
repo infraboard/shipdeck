@@ -314,3 +314,20 @@ kube 真实容器镜像观测 → 事务持久化 → 按 digest 的运行时暴
 （如 registry digest 强校验/生产角色审批/告警）。本轮验收为本地环境，不宣称任意规模成本恒定。
 
 整体 review：通过；进入上线前评审 / 生产加固（如有）即可。
+
+---
+
+# P5 追加验证：多环境真实暴露
+
+在 `demo-gateway-prod` 同一 digest 的 3 个 running 部署单元（slot-a / pre / gray）上通过平台 API 重新
+`POST /service_instance/sync` 并查询：
+
+- `exact_deployments=3`，`exact_running_instances=4`，`ready_instances=4`，`active_entrypoints=3`；
+- 仍有 3 个 desired_only（test/部署中的槽 + dev stopped 期望），unresolved=2；
+- `coverage=4/6`，说明「未观测」不被当作 exact；
+- 相比之前 1 个 exact 部署/1 个实例，查询只读的 Query/Execute 仍是 14 条（预热后 general_log），
+  证明读模型查询量不随命中部署/实例数线性增长；
+- 这 3 个部署单元是 `demo-gateway-prod` 全部 running prod 单元；其余 global k8s 单元未全量 sync，
+  未观测的部署保持 desired_only/unresolved。
+
+结论：多环境 exact 关联与入口聚合通过；仅本地 3 个 prod 单元已同步，不是全环境覆盖率证明。
