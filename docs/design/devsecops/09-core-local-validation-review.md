@@ -36,6 +36,7 @@
 | Provenance 密码学验签 | 真实 Vault Transit Ed25519：签名、验签、篡改 false；verifier Job DRY_RUN 输出 verified=true |
 | Finding Normalizer → snapshot → baseline | 真机 server + MySQL：`go run finding_normalizer`（dry_run=false）上报 plugin evidence → CreateFindingBaseline → snapshot succeeded、JSON_LENGTH(findings)=1 → baseline entries=1（HIGH，有 fingerprint）；随后 revoke baseline、删除临时制品清理完成 |
 | Provenance verifier → gate | 真实 Vault 签名 + `provenance_verifier`（dry_run=false）上报 plugin evidence；临时仅含 provenance plugin rule 的 low 质量档位 → EvaluateQuality pass、blocked=false、plugin kind_result passed=true；随后恢复档位、删除临时制品 |
+| Chrome 基础 UI | 真实 headless Chrome（独立 profile）UI 登录 → 制品列表（SBOM/插件契约入口）→ 点击进全局 SBOM 搜索（显示 openssl）→ 插件契约页（显示 sbom/provenance）→ OIDC workload 绑定页 → 制品详情直开 `?tab=sbom`。发现并修复深链未加载 SBOM 的 bug，修后显示 1/1 组件与 openssl |
 
 ## 仅部分验证 / 尚未 E2E
 
@@ -46,7 +47,7 @@
 | IaC apply gate | precheck API + guard Job 单测；plan digest / blocked 判断代码 | 真正 pipeline 把 guard 作为 apply 强制前置；真实 Terraform/OpenTofu plan 扫描 E2E |
 | Provenance 接入 | 已补真实 Vault 签名 → verifier POST evidence → gate eval E2E（见上）；临时规则 | 默认质量策略仍未要求 provenance；cosign keyless 未做 |
 | Runner / egress | K8s Job + egress YAML schema dry-run | 平台 API 自动创建 Job；NetworkPolicy 真实执行；Job 容器 E2E |
-| UI | 新页面 type-check / build-only | 浏览器实际点击流程、旧页面回归点击 |
+| UI | 已补 Chrome 基础 UI 回归（5 个新页面 + 登录 + SBOM 深链；发现并修复 1 个深链加载 bug） | 旧页面全面浏览器回归、所有交互按钮 click-through 未做 |
 | 合规证据包 / DAST 默认轨等早期 P1/P2/P3 | 阶段单测 / handler 测试 / 全量 build | 真实发版单 / 浏览器 E2E |
 | 发版整体流程 / 发布审批 / 回滚 | 依赖已有代码与测试 | 这次 DevSecOps 新能力的真实完整发版 E2E |
 

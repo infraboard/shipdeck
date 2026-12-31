@@ -1187,3 +1187,17 @@ Vault Transit provenance、dev shipdeck-minio、API/MySQL E2E 范围。
 - 清理：恢复 low 档位原规则；删除临时制品。真实签名的 subject digest 与制品 digest 相同。
 - 仍未做：默认质量规则强制 provenance、cosign keyless、真实发布发版 E2E。
 - 结论：**本地 Provenance evidence→gate 真实链路通过**。
+
+---
+
+# Chrome 基础 UI 回归 Review
+
+- 使用本地 Chrome 159 headless（独立 profile，CDP）完成：
+  - UI 登录 admin → Dashboard
+  - `/develop/artifacts` 列表 + 「SBOM 组件」「插件契约」入口
+  - 点击进入 `/develop/artifacts/sbom-components`，显示已有 openssl 组件
+  - `/develop/artifacts/plugin-manifests` 显示 shipdeck-sbom-components / shipdeck-provenance-verifier
+  - `/project/1/service-accounts/9/workload-identities` 显示 OIDC 绑定管理页
+  - 临时制品详情 `?tab=sbom` 显示 1/1 组件与 openssl
+- 回归发现 bug：直接打开 `?tab=sbom` 时 activeTab 初始为 sbom，watch 不触发，SBOM 组件显示 0；已修 `bootstrap()` 在 activeTab=sbom 时主动 `loadSBOM()`，修后真机 Chrome 验证 1/1 正确。
+- 这是 Chrome 基础 UI 回归，不是全站 E2E；旧页面点击链路和全部按钮未回归。

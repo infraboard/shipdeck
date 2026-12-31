@@ -1875,6 +1875,8 @@ async function bootstrap() {
   // 门禁条的「通过/缺失/未过」依赖 evidenceBundle.latest；
   // 不能只在 evidence Tab 才加载，否则首屏基础信息会显示「缺失 9」。
   await loadEvidence()
+  // 直接打开 ?tab=sbom 时 activeTab 初始就是 sbom，watch 不会触发，需在此主动加载。
+  if (activeTab.value === 'sbom') await loadSBOM()
 }
 
 onMounted(bootstrap)
