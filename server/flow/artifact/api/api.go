@@ -41,6 +41,16 @@ func (h *ArtifactRestfulApiHandler) Init() error {
 		Reads(artifactexposure.BatchQueryRequest{}).
 		Writes(artifactexposure.QueryResponse{}).
 		Returns(200, "OK", artifactexposure.QueryResponse{}))
+	ws.Route(ws.POST("/runtime-exposures/security-impact").To(h.SecurityImpact).
+		Doc("按漏洞或 SBOM 组件查询运行时暴露面").
+		Notes("vulnerability_id 与 component_* 二选一；返回命中的 artifact/digest 与现有 exposure QueryResponse。只匹配已索引数据，空结果不代表不受影响。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMdeployArtifactExposureRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Reads(ArtifactSecurityImpactRequest{}).
+		Writes(ArtifactSecurityImpactResponse{}).
+		Returns(200, "OK", ArtifactSecurityImpactResponse{}))
 	ws.Route(ws.GET("/{id}/runtime-exposures").To(h.RuntimeExposures).
 		Doc("查询制品运行时暴露面").
 		Notes("按制品 digest 聚合当前运行实例、部署单元和入口；默认只读当前状态，不带实例明细。").

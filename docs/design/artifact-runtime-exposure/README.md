@@ -2,6 +2,8 @@
 
 状态：设计 v2.1（Review 2/3 通过），**已实施并完成本地验收（2026-12-31）**。
 review 记录：[review.md](review.md)
+
+延伸：CVE / SBOM 组件 → 暴露面联动查询见 [artifact-security-impact](../artifact-security-impact/01-overview-design.md)。
 详细设计：[detailed-design.md](detailed-design.md)
 实施计划：[implementation-plan.md](implementation-plan.md)
 

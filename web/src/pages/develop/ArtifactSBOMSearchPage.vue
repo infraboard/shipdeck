@@ -53,6 +53,13 @@
               >
                 {{ c.artifact_name || c.artifact_id }}{{ c.tag ? `@${c.tag}` : '' }}
               </router-link>
+              <router-link
+                v-if="c.artifact_id"
+                class="primary-link"
+                :to="{ name: 'AppArtifactDetail', params: { id: c.artifact_id }, query: { tab: 'exposure' } }"
+              >
+                运行暴露面 →
+              </router-link>
             </div>
           </div>
         </a-spin>

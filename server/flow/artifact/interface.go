@@ -62,6 +62,7 @@ type Service interface {
 	IndexArtifactSBOM(ctx context.Context, in *IndexArtifactSBOMRequest) (*SBOMIndexResult, error)
 	CheckIACApply(ctx context.Context, in *CheckIACApplyRequest) (*CheckIACApplyResponse, error)
 	QuerySBOMComponents(ctx context.Context, in *QuerySBOMComponentsRequest) (*SBOMComponentHitSet, error)
+	QueryArtifactsByVulnerability(ctx context.Context, in *QueryArtifactsByVulnerabilityRequest) (*ArtifactVulnerabilityMatchSet, error)
 	RegisterPluginManifest(ctx context.Context, in *RegisterPluginManifestRequest) (*PluginManifest, error)
 	QueryPluginManifests(ctx context.Context, in *QueryPluginManifestsRequest) (*PluginManifestSet, error)
 	QueryArtifactAnalytics(ctx context.Context, in *QueryArtifactAnalyticsRequest) (*ArtifactAnalytics, error)
