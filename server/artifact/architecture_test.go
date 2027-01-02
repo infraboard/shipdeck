@@ -18,6 +18,9 @@ func TestArtifactModuleLayout(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(domain, "interface.go")); err != nil {
 			t.Errorf("domain %s missing interface.go: %v", domain, err)
 		}
+		if _, err := os.Stat(filepath.Join(domain, "README.md")); err != nil {
+			t.Errorf("domain %s missing business design README.md: %v", domain, err)
+		}
 		for _, layer := range []string{"api", "impl"} {
 			entries, err := os.ReadDir(filepath.Join(domain, layer))
 			if err != nil {

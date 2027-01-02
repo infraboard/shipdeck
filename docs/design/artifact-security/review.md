@@ -227,3 +227,12 @@
 - 测试：新增/保留 architecture guard；`go test ./server/artifact/...` PASS、`go test ./...` PASS；
   `go vet ./...` PASS；真实 HTTP smoke 通过（artifact details / sbom-components / finding-baselines /
   quality-profiles / quality-waivers / plugin-manifests / sbom-dispositions / attestation / quality-eval）。
+
+
+## P9 文档：每个领域模块补齐业务设计 README
+
+- `server/artifact/{artifact,sbom,finding,assessment,evidence,policy,attestation}/README.md` 已新增，分别说明
+  业务定位、核心概念、业务规则/不变量、数据所有权、API、依赖协作与扩展约定。
+- 顶层 [server/artifact/README.md](/Users/yumaojun/Projects/infraboard/shipdeck/server/artifact/README.md) 增加领域文档索引。
+- architecture guard 现在强制每个领域存在 README.md、interface.go、api/、impl/；后续领域扩展同步更新该模块 README。
+- 文档只描述已实现语义，不新增 API/数据行为。

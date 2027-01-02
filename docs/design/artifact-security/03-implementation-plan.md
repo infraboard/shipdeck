@@ -64,3 +64,5 @@
 - P7 后续：artifact 提升为 `server/artifact` 顶层领域模块（与 mdeploy 同级）；见 review.md P7。
 
 - P8 完成：各子域按 mcube 组件规范补齐 interface.go / api / impl；IoC 组件名 artifact_<domain>。
+
+- P9 文档：各领域 README 业务设计基线已补齐，顶层 README 增加领域文档索引。

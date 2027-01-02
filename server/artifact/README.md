@@ -4,6 +4,22 @@
 > 顶层模块 `registry.go` 注册 core 与六个子域：`sbom`、`finding`、`assessment`、`evidence`、`policy`、`attestation`；每个领域模块都有 `interface.go`、`api/`、`impl/`。core `artifact/` 保留共享契约、模型与兼容 `artifact.Service`。
 
 
+## 业务领域设计文档
+
+各业务领域的核心概念、所有权、业务规则、API 与扩展约定写在模块自己的 README：
+
+| 领域 | 设计文档 | 说明 |
+|------|----------|------|
+| Artifact Core | [artifact/README.md](./artifact/README.md) | 制品主数据、生命周期、留存与共享契约 |
+| SBOM | [sbom/README.md](./sbom/README.md) | 组件主数据、artifact-component 关联、SBOM 安全视图 |
+| Findings | [finding/README.md](./finding/README.md) | finding snapshot、first-seen、baseline、CVE 反查 |
+| Assessment | [assessment/README.md](./assessment/README.md) | 安全团队人工评估标签（warn / not_affected） |
+| Evidence | [evidence/README.md](./evidence/README.md) | 证据上报、查询、报告存储、plugin manifest |
+| Policy | [policy/README.md](./policy/README.md) | quality profile / env settings / eval / waiver |
+| Attestation | [attestation/README.md](./attestation/README.md) | provenance / signature 验证状态只读视图 |
+
+修改业务概念、数据表、规则或 API 前，先更新对应模块的 README（业务设计基线），再更新代码。
+
 > 设计见 [DESIGN.md](./DESIGN.md)
 
 构建完成后登记「某应用服务在某环境下可用」的制品；部署时按环境 +（vm）目标架构选择，并钉 digest。
