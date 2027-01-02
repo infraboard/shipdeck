@@ -61,3 +61,17 @@
   改为 64-hex 后重启成功：`mflow_sbom_components=2`, `mflow_artifact_sbom_component_links=2`，重复 group 检查为 0；
   `/artifact/sbom-components?name=openssl&version=1.0.0` 返回 1 条带 component_id，`/artifact/{id}/sbom-security` 与原结论一致（vulnerable + no_known_finding），
   再次 sbom-index 后 component_count=2 且无重复 link。
+
+## P3 实施 Review：Assessment 子域抽取
+
+- 新增 `server/flow/artifact/assessment`（`Service`、`ServiceImpl`、`NewService`）：
+  - Create / Query / Approve / Revoke SBOM finding 人工安全评估；
+  - 保留 owner/reason/expiry、pending→approved、自审批拒绝、重复校验等全部原行为；
+  - 依赖 `artifact/sbom.Service.QueryArtifactSBOMSecurity` 校验 finding 是否属于当前视图，不 import sbom impl。
+- 原 `artifact/impl/sbom_disposition.go` 移入 Assessment；`artifact/impl/sbom_facade.go` 为旧 `artifact.Service`
+  保留 4 个同名 facade wrapper（过渡兼容，API handler 未改）。
+- 新增 `assessment/boundary_test.go`：禁止 Assessment import artifact/impl、artifact/api、mdeploy、flow/event。
+- 验证：`go test ./server/flow/artifact/...` PASS（评估生命周期、自审批、effective verdict 等原测试通过）。
+- 已知待迁（P4/P6）：`sbom.QueryArtifactSBOMSecurity` 仍直接读 `mflow_artifact_sbom_finding_dispositions` 挂
+  effective verdict；这是组合安全视图对 Assessment 事实的跨域只读，下一阶段可迁到 query/securityview 层或加只读接口。
+- 偏差：请求/响应类型仍在 artifact root（同 P1 的共享契约策略），仅实现迁入子域；旧 Service 方法保留。

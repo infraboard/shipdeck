@@ -1,4 +1,4 @@
-package impl
+package assessment
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 	"github.com/infraboard/shipdeck/server/flow/artifact"
 )
 
-func (i *ArtifactServiceImpl) CreateSBOMDisposition(ctx context.Context, in *artifact.CreateSBOMDispositionRequest) (*artifact.ArtifactSBOMFindingDisposition, error) {
+func (i *ServiceImpl) CreateSBOMDisposition(ctx context.Context, in *artifact.CreateSBOMDispositionRequest) (*artifact.ArtifactSBOMFindingDisposition, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
 	}
@@ -20,7 +20,7 @@ func (i *ArtifactServiceImpl) CreateSBOMDisposition(ctx context.Context, in *art
 	if err := in.Validate(); err != nil {
 		return nil, err
 	}
-	view, err := i.QueryArtifactSBOMSecurity(ctx, &artifact.QueryArtifactSBOMSecurityRequest{
+	view, err := i.sbomSvc.QueryArtifactSBOMSecurity(ctx, &artifact.QueryArtifactSBOMSecurityRequest{
 		ArtifactId: in.ArtifactId, Namespace: in.Namespace,
 	})
 	if err != nil {
@@ -89,7 +89,7 @@ func findingVulnerability(f artifact.Finding) string {
 	return strings.TrimSpace(f.RuleId)
 }
 
-func (i *ArtifactServiceImpl) QuerySBOMDispositions(ctx context.Context, in *artifact.QuerySBOMDispositionsRequest) (*artifact.ArtifactSBOMFindingDispositionSet, error) {
+func (i *ServiceImpl) QuerySBOMDispositions(ctx context.Context, in *artifact.QuerySBOMDispositionsRequest) (*artifact.ArtifactSBOMFindingDispositionSet, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
 	}
@@ -113,7 +113,7 @@ func (i *ArtifactServiceImpl) QuerySBOMDispositions(ctx context.Context, in *art
 	return &artifact.ArtifactSBOMFindingDispositionSet{Items: items}, nil
 }
 
-func (i *ArtifactServiceImpl) ApproveSBOMDisposition(ctx context.Context, in *artifact.ApproveSBOMDispositionRequest) (*artifact.ArtifactSBOMFindingDisposition, error) {
+func (i *ServiceImpl) ApproveSBOMDisposition(ctx context.Context, in *artifact.ApproveSBOMDispositionRequest) (*artifact.ArtifactSBOMFindingDisposition, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
 	}
@@ -150,7 +150,7 @@ func (i *ArtifactServiceImpl) ApproveSBOMDisposition(ctx context.Context, in *ar
 	return &d, nil
 }
 
-func (i *ArtifactServiceImpl) RevokeSBOMDisposition(ctx context.Context, in *artifact.RevokeSBOMDispositionRequest) (*artifact.ArtifactSBOMFindingDisposition, error) {
+func (i *ServiceImpl) RevokeSBOMDisposition(ctx context.Context, in *artifact.RevokeSBOMDispositionRequest) (*artifact.ArtifactSBOMFindingDisposition, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
 	}
