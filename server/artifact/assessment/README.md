@@ -44,9 +44,9 @@ API：
 
 ## 依赖与协作
 
-- 通过 `sbom.Service.QueryArtifactSBOMSecurity` 校验 finding fingerprint 并读取原始 verdict。
+- 通过 artifact core 兼容 facade 调用 SBOM 安全视图（`QueryArtifactSBOMSecurity`）校验 finding fingerprint 并读取原始 verdict；这样避免 assessment↔sbom 的 package 循环依赖。
 - Finding 事实由 Findings 子域拥有；SBOM 组件由 SBOM 子域拥有；本子域只写自己的 disposition 表。
-- SBOM security 组合视图读取 disposition 来产生 effective verdict；这是当前允许的只读依赖（未来可收口到 query 端口）。
+- SBOM security 组合视图通过 `assessment.Service.QuerySBOMDispositions` 读取 disposition 并产生 effective verdict，不直接查评估表。
 
 ## 扩展指引
 

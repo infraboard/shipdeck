@@ -10,7 +10,6 @@ import (
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
 
 	"github.com/infraboard/shipdeck/server/artifact/artifact"
-	artifactsbom "github.com/infraboard/shipdeck/server/artifact/sbom"
 )
 
 // CreateSBOMDisposition 为当前 SBOM finding fingerprint 创建 pending 状态的人工安全评估。
@@ -22,11 +21,7 @@ func (i *ServiceImpl) CreateSBOMDisposition(ctx context.Context, in *artifact.Cr
 	if err := in.Validate(); err != nil {
 		return nil, err
 	}
-	svc := i.sbomSvc
-	if svc == nil {
-		svc = artifactsbom.GetService()
-	}
-	view, err := svc.QueryArtifactSBOMSecurity(ctx, &artifact.QueryArtifactSBOMSecurityRequest{
+	view, err := artifact.GetService().QueryArtifactSBOMSecurity(ctx, &artifact.QueryArtifactSBOMSecurityRequest{
 		ArtifactId: in.ArtifactId, Namespace: in.Namespace,
 	})
 	if err != nil {

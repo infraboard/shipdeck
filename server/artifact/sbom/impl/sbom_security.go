@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/infraboard/shipdeck/server/artifact/artifact"
+	artifactassessment "github.com/infraboard/shipdeck/server/artifact/assessment"
 )
 
 // QueryArtifactSBOMSecurity 组合现有 SBOM 组件索引、最新 finding snapshot 与 SBOM evidence hash。
@@ -87,16 +88,18 @@ func (i *ServiceImpl) QueryArtifactSBOMSecurity(
 	}
 
 	now := time.Now()
-	var dispositions []artifact.ArtifactSBOMFindingDisposition
-	if err := db.Where("namespace = ? AND artifact_id = ?", in.Namespace, art.Id).
-		Order("create_at DESC").Find(&dispositions).Error; err != nil {
+	// 通过 Assessment 子域 Service 读取人工安全评估；SBOM 不直接读 disposition 表。
+	dispositionSet, err := artifactassessment.GetService().QuerySBOMDispositions(ctx, &artifact.QuerySBOMDispositionsRequest{
+		Namespace: in.Namespace, ArtifactId: art.Id,
+	})
+	if err != nil {
 		return nil, err
 	}
+	dispositions := dispositionSet.Items
 	dispositionByFinding := map[string]*artifact.ArtifactSBOMFindingDisposition{}
 	for idx := range dispositions {
-		dispositions[idx].FillStatus(now)
 		if _, ok := dispositionByFinding[dispositions[idx].FindingFingerprint]; !ok {
-			dispositionByFinding[dispositions[idx].FindingFingerprint] = &dispositions[idx]
+			dispositionByFinding[dispositions[idx].FindingFingerprint] = dispositions[idx]
 		}
 	}
 

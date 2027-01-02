@@ -3,7 +3,6 @@ package impl
 import (
 	"github.com/infraboard/mcube/v2/ioc"
 	"github.com/infraboard/shipdeck/server/artifact/assessment"
-	artifactsbom "github.com/infraboard/shipdeck/server/artifact/sbom"
 )
 
 func init() {
@@ -12,12 +11,10 @@ func init() {
 
 var _ assessment.Service = (*ServiceImpl)(nil)
 
-// ServiceImpl depends on the SBOM subdomain for validating that a finding
-// fingerprint exists in the current SBOM security view. It uses datasource for
-// its own disposition table only.
+// ServiceImpl 通过 artifact core facade 获取 SBOM 安全视图来校验 finding fingerprint；
+// 这样避免 assessment↔sbom 的 package 循环依赖。disposition 表仍只归本子域所有。
 type ServiceImpl struct {
 	ioc.ObjectImpl
-	sbomSvc artifactsbom.Service
 }
 
 // Name 返回当前组件在 IoC 容器中的名称。

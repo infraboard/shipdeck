@@ -78,7 +78,7 @@ server/artifact/                 # 顶层服务模块，与 mdeploy 同级
 - 因为 `/artifact` 是同一个 go-restful 根路径，核心 `artifact/api` 保留唯一 WebService 注册入口，
   路由委托给各领域 `api.Handler`；各子域 api 不再重复注册根路径。
 - 领域根 package 依赖共享契约 `server/artifact/artifact`；impl 只依赖允许的上游 service
-  （assessment→sbom、evidence→sbom、policy→finding）。
+  （sbom→assessment、evidence→sbom、policy→finding；assessment 通过 artifact core facade 查询 SBOM 安全视图）。
 - 旧 `artifact.Service` 仍为兼容 facade；核心 API wrapper 与旧测试保持兼容。
 
 ## 5. 各子域契约（方向性，实施时再画精确 Go 接口）
@@ -131,7 +131,7 @@ server/artifact/                 # 顶层服务模块，与 mdeploy 同级
 ## 8. 测试与守门
 
 - `go test ./...` + `go vet ./...`；web `type-check`/build 不受本轮包重构影响。
-- 依赖守门：单测解析 import 图，断言 `artifact/sbom` 不 import `assessment/finding/policy` 等；禁止跨域 impl。
+- 依赖守门：单测解析 import 图，禁止跨域 impl；允许的跨域服务依赖为 sbom→assessment、evidence→sbom、policy→finding。
 - 旧 API 合同回归：现有 handler tests + 关键 response JSON snapshot；每阶段抽 1 个真实 API smoke。
 - SBOM canonicalization SQLite tests：同 component 两 artifact → 1 master + 2 links；同 artifact 重复 → 1 link；
   purl 不同同 name/version 不合并；按 fastjson 查回两个 artifact 后接 batch exposure。

@@ -264,3 +264,12 @@
 - 修正了 group 注释误当字段 Doc 的问题；`refKey` 这类多字段单行本地结构改为逐字段注释。
 - 注释守门新增 struct 字段校验，并继续要求 Doc 以标识符名开头；现在 core + 六个子域的字段/顶层导出/接口方法均通过。
 - 验证：`go test ./server/artifact/...` PASS、`go test ./...` PASS、`go vet ./...` PASS。
+
+## P13 消除 SBOM→Assessment 的直读表耦合
+
+- 将 `sbom.QueryArtifactSBOMSecurity` 从直接查询 `mflow_artifact_sbom_finding_dispositions` 改为调用
+  `assessment.Service.QuerySBOMDispositions`，组合视图保持原来的 disposition/effective verdict 语义。
+- 依赖方向改为 `sbom → assessment`（允许的服务依赖），`assessment` 不再 import sbom；finding fingerprint 校验改走
+  artifact core 兼容 facade 的 `QueryArtifactSBOMSecurity`，避免 package 循环。
+- architecture guard 的跨域依赖白名单同步为：sbom→assessment、evidence→sbom、policy→finding。
+- SBOM / Assessment README 与详细设计已同步；验证：`go test ./server/artifact/...` PASS、`go test ./...` PASS、`go vet ./...` PASS。

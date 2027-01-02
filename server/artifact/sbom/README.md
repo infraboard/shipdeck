@@ -31,7 +31,7 @@ SBOM（Software Bill of Materials）描述一个 artifact 里有哪些组件。�
 
 - 自有：`mflow_sbom_components`、`mflow_artifact_sbom_component_links`
 - 兼容/回滚：`mflow_artifact_sbom_components`（legacy source only）
-- 组合读取：Assessment 的 `mflow_artifact_sbom_finding_dispositions`。当前 `QueryArtifactSBOMSecurity` 直接读取该表；后续要严格隔离可迁至 query/service 端口（见架构 review）。
+- 组合读取：通过 Assessment Service 的 `QuerySBOMDispositions` 获取人工安全评估，不直接读 disposition 表。
 
 ## API 入口
 
