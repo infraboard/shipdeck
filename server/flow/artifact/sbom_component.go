@@ -40,7 +40,8 @@ type SBOMComponent struct {
 	Hashes   []string `json:"hashes,omitempty"`
 }
 
-// ArtifactSBOMComponent 是「制品 × 组件」的检索行；每次重建该制品的索引时整组替换。
+// ArtifactSBOMComponent 是 P2 之前的遗留「制品 × 组件」投影行。
+// 新代码只读 SBOMComponentMaster + ArtifactSBOMComponentLink；旧表仅用于一次性 backfill/回滚。
 type ArtifactSBOMComponent struct {
 	Id            string    `json:"id" gorm:"column:id;type:varchar(64);primaryKey" description:"资源 Id"`
 	Namespace     string    `json:"namespace" gorm:"column:namespace;type:varchar(100);index" description:"所属空间 code"`
@@ -59,6 +60,57 @@ type ArtifactSBOMComponent struct {
 }
 
 func (c *ArtifactSBOMComponent) TableName() string { return "mflow_artifact_sbom_components" }
+
+// SBOMComponentMaster is the canonical component record. Its IdentityHash is the
+// stable globally-shared identity; use canonical purl when present, otherwise
+// type + name + version. A component may be linked to many artifacts.
+type SBOMComponentMaster struct {
+	Id           string    `json:"id" gorm:"column:id;type:varchar(64);primaryKey" description:"组件 Id"`
+	IdentityHash string    `json:"identity_hash" gorm:"column:identity_hash;type:varchar(64);not null;uniqueIndex:uk_mflow_sbom_components_identity" description:"组件身份 sha256（64 hex）"`
+	Purl         string    `json:"purl,omitempty" gorm:"column:purl;type:varchar(1024);index:idx_mflow_sbom_components_purl,length:512" description:"Package URL（索引前缀 512）"`
+	Name         string    `json:"name" gorm:"column:name;type:varchar(512);index:idx_mflow_sbom_components_name_version,priority:1" description:"组件名称"`
+	Version      string    `json:"version,omitempty" gorm:"column:version;type:varchar(255);index:idx_mflow_sbom_components_name_version,priority:2" description:"组件版本"`
+	Type         string    `json:"type,omitempty" gorm:"column:type;type:varchar(64)" description:"组件类型"`
+	Supplier     string    `json:"supplier,omitempty" gorm:"column:supplier;type:varchar(512)"`
+	Hashes       []string  `json:"hashes,omitempty" gorm:"column:hashes;serializer:json;type:json" description:"组件摘要"`
+	FirstSeenAt  time.Time `json:"first_seen_at" gorm:"column:first_seen_at" description:"首次被引用时间"`
+	LastSeenAt   time.Time `json:"last_seen_at" gorm:"column:last_seen_at" description:"最近被引用时间"`
+	CreateAt     time.Time `json:"create_at" gorm:"column:create_at"`
+	UpdateAt     time.Time `json:"update_at" gorm:"column:update_at"`
+}
+
+func (c *SBOMComponentMaster) TableName() string { return "mflow_sbom_components" }
+
+// ArtifactSBOMComponentLink is the artifact × canonical component relation.
+// A unique (artifact_id, component_id) link prevents duplicate component entries
+// within the same artifact while allowing reuse across artifacts.
+type ArtifactSBOMComponentLink struct {
+	Id             string    `json:"id" gorm:"column:id;type:varchar(64);primaryKey"`
+	Namespace      string    `json:"namespace" gorm:"column:namespace;type:varchar(100);index" description:"所属空间 code"`
+	ArtifactId     string    `json:"artifact_id" gorm:"column:artifact_id;type:varchar(64);not null;uniqueIndex:uk_artifact_sbom_component_link,priority:1" description:"制品 Id"`
+	ArtifactDigest string    `json:"artifact_digest,omitempty" gorm:"column:artifact_digest;type:varchar(256);index" description:"制品 digest"`
+	ComponentId    string    `json:"component_id" gorm:"column:component_id;type:varchar(64);not null;uniqueIndex:uk_artifact_sbom_component_link,priority:2;index:idx_artifact_sbom_component_link_component" description:"SBOM 组件 Id"`
+	EvidenceId     string    `json:"evidence_id" gorm:"column:evidence_id;type:varchar(64);index" description:"来源 SBOM evidence Id"`
+	IndexedAt      time.Time `json:"indexed_at" gorm:"column:indexed_at"`
+}
+
+func (l *ArtifactSBOMComponentLink) TableName() string {
+	return "mflow_artifact_sbom_component_links"
+}
+
+// SBOMComponentIdentityHash returns a deterministic component identity. A purl
+// contains ecosystem/type/namespace/name/version, so equal purls are the same
+// component across artifacts. Fallback never uses just name+version.
+func SBOMComponentIdentityHash(c SBOMComponent) string {
+	key := ""
+	if purl := strings.TrimSpace(c.Purl); purl != "" {
+		key = "purl\x00" + purl
+	} else {
+		key = "fallback\x00" + strings.ToLower(strings.TrimSpace(c.Type)) + "\x00" +
+			strings.ToLower(strings.TrimSpace(c.Name)) + "\x00" + strings.TrimSpace(c.Version)
+	}
+	return sha256Hex(key)
+}
 
 const SBOMComponentsSchema = "devsecops/sbom_components@v1"
 
@@ -100,6 +152,7 @@ func (r *QuerySBOMComponentsRequest) Validate() error {
 }
 
 type SBOMComponentHit struct {
+	ComponentId   string `json:"component_id,omitempty"`
 	ArtifactId    string `json:"artifact_id"`
 	ArtifactName  string `json:"artifact_name,omitempty"`
 	Digest        string `json:"digest,omitempty"`

@@ -2,17 +2,17 @@ package sbom
 
 import (
 	"context"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/infraboard/shipdeck/server/flow/artifact"
-
 	"github.com/infraboard/mcube/v2/exception"
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
 	"gorm.io/gorm"
-)
 
-const sbomReportMaxBytes = 12 << 20
+	"github.com/infraboard/shipdeck/server/flow/artifact"
+)
 
 // IndexArtifactSBOM 读取制品最新成功 sbom evidence 的报告，重建该制品的组件索引。
 // 它只替换已成功解析的索引；解析失败时保留旧索引并返回 error。
@@ -37,8 +37,7 @@ func (i *ServiceImpl) IndexArtifactSBOM(ctx context.Context, in *artifact.IndexA
 		return nil, err
 	}
 	var pluginEv artifact.PluginEvidence
-	perr := datasource.DBFromCtx(ctx).
-		Where("artifact_id = ? AND `schema` = ? AND status = ?", art.Id, artifact.SBOMComponentsSchema, artifact.EVIDENCE_STATUS_SUCCEEDED).
+	perr := db.Where("artifact_id = ? AND `schema` = ? AND status = ?", art.Id, artifact.SBOMComponentsSchema, artifact.EVIDENCE_STATUS_SUCCEEDED).
 		Order("recorded_at DESC").First(&pluginEv).Error
 	if perr == gorm.ErrRecordNotFound {
 		return nil, exception.NewBadRequest("no successful SBOM components plugin evidence; register manifest and run the shipdeck-sbom-components Job first")
@@ -53,41 +52,138 @@ func (i *ServiceImpl) IndexArtifactSBOM(ctx context.Context, in *artifact.IndexA
 	return i.replaceSBOMComponents(ctx, &art, pluginEv.Id, components)
 }
 
-// replaceSBOMComponents 在事务里替换某制品的组件索引；调用方已经确认 components 解析成功。
-func (i *ServiceImpl) replaceSBOMComponents(ctx context.Context, art *artifact.AppArtifact, evidenceID string, components []artifact.SBOMComponent) (*artifact.SBOMIndexResult, error) {
-	now := time.Now()
-	rows := make([]*artifact.ArtifactSBOMComponent, 0, len(components))
-	for _, c := range components {
-		rows = append(rows, &artifact.ArtifactSBOMComponent{
-			Id:            uuid.NewString(),
-			Namespace:     art.Namespace,
-			ServiceId:     art.ServiceId,
-			EnvironmentId: art.EnvironmentId,
-			ArtifactId:    art.Id,
-			Digest:        art.Digest,
-			EvidenceId:    evidenceID,
-			ComponentName: c.Name,
-			Version:       c.Version,
-			Type:          c.Type,
-			Purl:          c.Purl,
-			Supplier:      c.Supplier,
-			Hashes:        c.Hashes,
-			IndexedAt:     now,
-		})
+// normalizeSBOMComponentList trims fields and deduplicates by canonical identity.
+// Same identity within one artifact becomes one component link; hashes are unioned.
+func normalizeSBOMComponentList(components []artifact.SBOMComponent) []artifact.SBOMComponent {
+	out := make([]artifact.SBOMComponent, 0, len(components))
+	index := map[string]int{}
+	for _, raw := range components {
+		c := raw
+		c.Name = strings.TrimSpace(c.Name)
+		c.Version = strings.TrimSpace(c.Version)
+		c.Type = strings.TrimSpace(c.Type)
+		c.Purl = strings.TrimSpace(c.Purl)
+		c.Supplier = strings.TrimSpace(c.Supplier)
+		if c.Name == "" {
+			continue
+		}
+		identity := artifact.SBOMComponentIdentityHash(c)
+		if idx, ok := index[identity]; ok {
+			out[idx].Hashes = mergeSBOMHashes(out[idx].Hashes, c.Hashes)
+			if out[idx].Supplier == "" {
+				out[idx].Supplier = c.Supplier
+			}
+			continue
+		}
+		c.Hashes = mergeSBOMHashes(nil, c.Hashes)
+		index[identity] = len(out)
+		out = append(out, c)
 	}
-	err := datasource.DBFromCtx(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("artifact_id = ?", art.Id).Delete(&artifact.ArtifactSBOMComponent{}).Error; err != nil {
+	return out
+}
+
+func mergeSBOMHashes(a, b []string) []string {
+	seen := map[string]struct{}{}
+	out := make([]string, 0, len(a)+len(b))
+	for _, h := range append(append([]string{}, a...), b...) {
+		h = strings.TrimSpace(h)
+		if h == "" {
+			continue
+		}
+		if _, ok := seen[h]; ok {
+			continue
+		}
+		seen[h] = struct{}{}
+		out = append(out, h)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// replaceSBOMComponents 在事务里 upsert 组件主数据，并重建该 artifact 的关联。
+func (i *ServiceImpl) replaceSBOMComponents(ctx context.Context, art *artifact.AppArtifact, evidenceID string, components []artifact.SBOMComponent) (*artifact.SBOMIndexResult, error) {
+	unique := normalizeSBOMComponentList(components)
+	now := time.Now()
+	db := datasource.DBFromCtx(ctx)
+	hashes := make([]string, 0, len(unique))
+	for _, c := range unique {
+		hashes = append(hashes, artifact.SBOMComponentIdentityHash(c))
+	}
+	mastersByHash := map[string]*artifact.SBOMComponentMaster{}
+
+	err := db.Transaction(func(tx *gorm.DB) error {
+		if len(hashes) > 0 {
+			var existing []*artifact.SBOMComponentMaster
+			if err := tx.Where("identity_hash IN ?", hashes).Find(&existing).Error; err != nil {
+				return err
+			}
+			for _, m := range existing {
+				mastersByHash[m.IdentityHash] = m
+			}
+		}
+		newMasters := make([]*artifact.SBOMComponentMaster, 0)
+		for idx, c := range unique {
+			h := hashes[idx]
+			if _, ok := mastersByHash[h]; ok {
+				continue
+			}
+			m := &artifact.SBOMComponentMaster{
+				Id: uuid.NewString(), IdentityHash: h, Purl: c.Purl, Name: c.Name, Version: c.Version,
+				Type: c.Type, Supplier: c.Supplier, Hashes: c.Hashes, FirstSeenAt: now, LastSeenAt: now,
+				CreateAt: now, UpdateAt: now,
+			}
+			mastersByHash[h] = m
+			newMasters = append(newMasters, m)
+		}
+		if len(newMasters) > 0 {
+			if err := tx.CreateInBatches(newMasters, 200).Error; err != nil {
+				return err
+			}
+		}
+		if len(hashes) > 0 {
+			if err := tx.Model(&artifact.SBOMComponentMaster{}).Where("identity_hash IN ?", hashes).
+				Updates(map[string]any{"last_seen_at": now, "update_at": now}).Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.Where("artifact_id = ?", art.Id).Delete(&artifact.ArtifactSBOMComponentLink{}).Error; err != nil {
 			return err
 		}
-		if len(rows) == 0 {
+		if len(unique) == 0 {
 			return nil
 		}
-		return tx.CreateInBatches(rows, 200).Error
+		links := make([]*artifact.ArtifactSBOMComponentLink, 0, len(unique))
+		for idx := range unique {
+			links = append(links, &artifact.ArtifactSBOMComponentLink{
+				Id: uuid.NewString(), Namespace: art.Namespace, ArtifactId: art.Id, ArtifactDigest: art.Digest,
+				ComponentId: mastersByHash[hashes[idx]].Id, EvidenceId: evidenceID, IndexedAt: now,
+			})
+		}
+		return tx.CreateInBatches(links, 200).Error
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &artifact.SBOMIndexResult{ArtifactId: art.Id, EvidenceId: evidenceID, ComponentCount: len(rows)}, nil
+	return &artifact.SBOMIndexResult{ArtifactId: art.Id, EvidenceId: evidenceID, ComponentCount: len(unique)}, nil
+}
+
+type sbomComponentJoinRow struct {
+	ComponentId    string   `gorm:"column:component_id"`
+	Namespace      string   `gorm:"column:namespace"`
+	ArtifactId     string   `gorm:"column:artifact_id"`
+	ArtifactDigest string   `gorm:"column:artifact_digest"`
+	EvidenceId     string   `gorm:"column:evidence_id"`
+	ComponentName  string   `gorm:"column:component_name"`
+	Version        string   `gorm:"column:version"`
+	Type           string   `gorm:"column:type"`
+	Purl           string   `gorm:"column:purl"`
+	Supplier       string   `gorm:"column:supplier"`
+	Hashes         []string `gorm:"column:hashes;serializer:json"`
+	ArtifactName   string   `gorm:"column:artifact_name"`
+	Repository     string   `gorm:"column:repository"`
+	Tag            string   `gorm:"column:tag"`
+	ServiceId      string   `gorm:"column:service_id"`
+	EnvironmentId  string   `gorm:"column:environment_id"`
 }
 
 func (i *ServiceImpl) QuerySBOMComponents(ctx context.Context, in *artifact.QuerySBOMComponentsRequest) (*artifact.SBOMComponentHitSet, error) {
@@ -99,80 +195,127 @@ func (i *ServiceImpl) QuerySBOMComponents(ctx context.Context, in *artifact.Quer
 		return nil, err
 	}
 	db := datasource.DBFromCtx(ctx)
-	q := db.Model(&artifact.ArtifactSBOMComponent{}).Where("namespace = ?", in.Namespace)
+	q := db.Table("mflow_artifact_sbom_component_links AS l").
+		Joins("JOIN mflow_sbom_components AS c ON c.id = l.component_id").
+		Joins("JOIN mflow_app_artifacts AS a ON a.id = l.artifact_id AND a.namespace = l.namespace").
+		Where("l.namespace = ?", in.Namespace)
 	if in.Name != "" {
-		q = q.Where("component_name = ?", in.Name)
+		q = q.Where("c.name = ?", in.Name)
 	}
 	if in.Version != "" {
-		q = q.Where("version = ?", in.Version)
+		q = q.Where("c.version = ?", in.Version)
 	}
 	if in.Purl != "" {
-		q = q.Where("purl = ?", in.Purl)
+		q = q.Where("c.purl = ?", in.Purl)
 	}
 	if in.ServiceId != "" {
-		q = q.Where("service_id = ?", in.ServiceId)
+		q = q.Where("a.service_id = ?", in.ServiceId)
 	}
 	if in.EnvironmentId != "" {
-		q = q.Where("environment_id = ?", in.EnvironmentId)
+		q = q.Where("a.environment_id = ?", in.EnvironmentId)
 	}
 	if in.ArtifactId != "" {
-		q = q.Where("artifact_id = ?", in.ArtifactId)
+		q = q.Where("l.artifact_id = ?", in.ArtifactId)
 	}
 
 	var total int64
 	if err := q.Session(&gorm.Session{}).Count(&total).Error; err != nil {
 		return nil, err
 	}
-	rows := make([]*artifact.ArtifactSBOMComponent, 0)
+	rows := make([]sbomComponentJoinRow, 0)
 	if err := q.Session(&gorm.Session{}).
-		Order("component_name ASC, version ASC, artifact_id ASC").
-		Limit(in.Limit).Find(&rows).Error; err != nil {
+		Select(`l.namespace, l.artifact_id, l.artifact_digest, l.evidence_id,
+			c.id AS component_id, c.name AS component_name, c.version, c.type, c.purl, c.supplier, c.hashes,
+			a.name AS artifact_name, a.repository, a.tag, a.service_id, a.environment_id`).
+		Order("c.name ASC, c.version ASC, l.artifact_id ASC").
+		Limit(in.Limit).Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 
-	artifactIDs := make([]string, 0, len(rows))
-	seen := map[string]bool{}
-	for _, row := range rows {
-		if !seen[row.ArtifactId] {
-			seen[row.ArtifactId] = true
+	items := make([]*artifact.SBOMComponentHit, 0, len(rows))
+	for _, r := range rows {
+		items = append(items, &artifact.SBOMComponentHit{
+			ComponentId: r.ComponentId,
+			ArtifactId:  r.ArtifactId, ArtifactName: r.ArtifactName, Digest: r.ArtifactDigest,
+			Repository: r.Repository, Tag: r.Tag, ServiceId: r.ServiceId, EnvironmentId: r.EnvironmentId,
+			Namespace: r.Namespace, EvidenceId: r.EvidenceId,
+			SBOMComponent: artifact.SBOMComponent{
+				Name: r.ComponentName, Version: r.Version, Type: r.Type, Purl: r.Purl, Supplier: r.Supplier, Hashes: r.Hashes,
+			},
+		})
+	}
+	return &artifact.SBOMComponentHitSet{Total: int(total), Items: items}, nil
+}
+
+// BackfillLegacySBOMComponents migrates legacy artifact×component rows into
+// canonical component master + link rows once per artifact. It is idempotent:
+// artifacts that already have normalized links are skipped.
+func BackfillLegacySBOMComponents(ctx context.Context) error {
+	db := datasource.DBFromCtx(ctx)
+	var legacy []*artifact.ArtifactSBOMComponent
+	if err := db.Where("artifact_id <> ''").Find(&legacy).Error; err != nil {
+		return err
+	}
+	if len(legacy) == 0 {
+		return nil
+	}
+	artifactIDs := make([]string, 0)
+	seenArtifact := map[string]struct{}{}
+	for _, row := range legacy {
+		if _, ok := seenArtifact[row.ArtifactId]; !ok {
+			seenArtifact[row.ArtifactId] = struct{}{}
 			artifactIDs = append(artifactIDs, row.ArtifactId)
 		}
 	}
-	arts := make(map[string]*artifact.AppArtifact)
-	if len(artifactIDs) > 0 {
-		var list []*artifact.AppArtifact
-		if err := db.Where("id IN ?", artifactIDs).Find(&list).Error; err != nil {
-			return nil, err
-		}
-		for _, a := range list {
-			arts[a.Id] = a
+	var linkedIDs []string
+	if err := db.Model(&artifact.ArtifactSBOMComponentLink{}).
+		Where("artifact_id IN ?", artifactIDs).Distinct().Pluck("artifact_id", &linkedIDs).Error; err != nil {
+		return err
+	}
+	already := map[string]struct{}{}
+	for _, id := range linkedIDs {
+		already[id] = struct{}{}
+	}
+	missing := make([]string, 0)
+	for _, id := range artifactIDs {
+		if _, ok := already[id]; !ok {
+			missing = append(missing, id)
 		}
 	}
-
-	items := make([]*artifact.SBOMComponentHit, 0, len(rows))
-	for _, row := range rows {
-		hit := &artifact.SBOMComponentHit{
-			ArtifactId:    row.ArtifactId,
-			Digest:        row.Digest,
-			ServiceId:     row.ServiceId,
-			EnvironmentId: row.EnvironmentId,
-			Namespace:     row.Namespace,
-			EvidenceId:    row.EvidenceId,
-			SBOMComponent: artifact.SBOMComponent{
-				Name:     row.ComponentName,
-				Version:  row.Version,
-				Type:     row.Type,
-				Purl:     row.Purl,
-				Supplier: row.Supplier,
-				Hashes:   row.Hashes,
-			},
-		}
-		if a := arts[row.ArtifactId]; a != nil {
-			hit.ArtifactName = a.Name
-			hit.Repository = a.Repository
-			hit.Tag = a.Tag
-		}
-		items = append(items, hit)
+	if len(missing) == 0 {
+		return nil
 	}
-	return &artifact.SBOMComponentHitSet{Total: int(total), Items: items}, nil
+	var arts []*artifact.AppArtifact
+	if err := db.Where("id IN ?", missing).Find(&arts).Error; err != nil {
+		return err
+	}
+	artByID := map[string]*artifact.AppArtifact{}
+	for _, art := range arts {
+		artByID[art.Id] = art
+	}
+	group := map[string][]artifact.SBOMComponent{}
+	evidence := map[string]string{}
+	for _, row := range legacy {
+		if _, ok := artByID[row.ArtifactId]; !ok {
+			continue
+		}
+		group[row.ArtifactId] = append(group[row.ArtifactId], artifact.SBOMComponent{
+			Name: row.ComponentName, Version: row.Version, Type: row.Type, Purl: row.Purl,
+			Supplier: row.Supplier, Hashes: row.Hashes,
+		})
+		if evidence[row.ArtifactId] == "" {
+			evidence[row.ArtifactId] = row.EvidenceId
+		}
+	}
+	svc := &ServiceImpl{}
+	for _, id := range missing {
+		art := artByID[id]
+		if art == nil {
+			continue
+		}
+		if _, err := svc.replaceSBOMComponents(ctx, art, evidence[id], group[id]); err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -17,11 +17,14 @@ func TestDeleteEvidenceForArtifactCleansSBOMAndSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&artifact.ArtifactSBOMComponent{}, &artifact.ArtifactFindingSnapshot{}); err != nil {
+	if err := db.AutoMigrate(&artifact.ArtifactSBOMComponent{}, &artifact.ArtifactSBOMComponentLink{}, &artifact.ArtifactFindingSnapshot{}); err != nil {
 		t.Fatal(err)
 	}
 	ctx := datasource.WithTransactionCtx(context.Background(), db)
 	if err := db.Create(&artifact.ArtifactSBOMComponent{Id: "c1", ArtifactId: "a1", ComponentName: "openssl"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&artifact.ArtifactSBOMComponentLink{Id: "l1", Namespace: "ns", ArtifactId: "a1", ComponentId: "m1"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Create(&artifact.ArtifactFindingSnapshot{EvidenceId: "e1", ArtifactId: "a1"}).Error; err != nil {
@@ -33,7 +36,9 @@ func TestDeleteEvidenceForArtifactCleansSBOMAndSnapshot(t *testing.T) {
 	db.Model(&artifact.ArtifactSBOMComponent{}).Where("artifact_id = ?", "a1").Count(&sn)
 	var sn2 int64
 	db.Model(&artifact.ArtifactFindingSnapshot{}).Where("artifact_id = ?", "a1").Count(&sn2)
-	if sn != 0 || sn2 != 0 {
-		t.Fatalf("derived rows leaked after artifact delete: sbom=%d snapshot=%d", sn, sn2)
+	var sn3 int64
+	db.Model(&artifact.ArtifactSBOMComponentLink{}).Where("artifact_id = ?", "a1").Count(&sn3)
+	if sn != 0 || sn2 != 0 || sn3 != 0 {
+		t.Fatalf("derived rows leaked after artifact delete: sbom=%d snapshot=%d links=%d", sn, sn2, sn3)
 	}
 }

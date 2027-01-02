@@ -18,7 +18,7 @@ func sbomSecurityTestCtx(t *testing.T) context.Context {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&artifact.AppArtifact{}, &artifact.ArtifactSBOMComponent{}, &artifact.ArtifactFindingSnapshot{}, &artifact.SbomEvidence{}, &artifact.ArtifactSBOMFindingDisposition{}); err != nil {
+	if err := db.AutoMigrate(&artifact.AppArtifact{}, &artifact.ArtifactSBOMComponent{}, &artifact.SBOMComponentMaster{}, &artifact.ArtifactSBOMComponentLink{}, &artifact.ArtifactFindingSnapshot{}, &artifact.SbomEvidence{}, &artifact.ArtifactSBOMFindingDisposition{}); err != nil {
 		t.Fatal(err)
 	}
 	return datasource.WithTransactionCtx(context.Background(), db)
@@ -38,12 +38,28 @@ func addSBOMSecurityArtifact(t *testing.T, ctx context.Context, id string) {
 
 func addSBOMSecurityComponent(t *testing.T, ctx context.Context, id, artifactID, name, version, purl string) {
 	t.Helper()
-	row := &artifact.ArtifactSBOMComponent{
-		Id: id, Namespace: "ns", ServiceId: "svc-1", EnvironmentId: "env-1", ArtifactId: artifactID,
-		Digest: "sha256:" + artifactID + "000000000000000000000000000000000000000000000000000000000000000", EvidenceId: "plugin-ev-1",
-		ComponentName: name, Version: version, Type: "library", Purl: purl, IndexedAt: time.Now(),
+	db := datasource.DBFromCtx(ctx)
+	c := artifact.SBOMComponent{Name: name, Version: version, Type: "library", Purl: purl}
+	h := artifact.SBOMComponentIdentityHash(c)
+	var master artifact.SBOMComponentMaster
+	err := db.Where("identity_hash = ?", h).First(&master).Error
+	if err == gorm.ErrRecordNotFound {
+		master = artifact.SBOMComponentMaster{
+			Id: "master-" + id, IdentityHash: h, Purl: purl, Name: name, Version: version, Type: "library",
+			FirstSeenAt: time.Now(), LastSeenAt: time.Now(), CreateAt: time.Now(), UpdateAt: time.Now(),
+		}
+		if err := db.Create(&master).Error; err != nil {
+			t.Fatal(err)
+		}
+	} else if err != nil {
+		t.Fatal(err)
 	}
-	if err := datasource.DBFromCtx(ctx).Create(row).Error; err != nil {
+	link := &artifact.ArtifactSBOMComponentLink{
+		Id: id, Namespace: "ns", ArtifactId: artifactID,
+		ArtifactDigest: "sha256:" + artifactID + "000000000000000000000000000000000000000000000000000000000000000",
+		ComponentId:    master.Id, EvidenceId: "plugin-ev-1", IndexedAt: time.Now(),
+	}
+	if err := db.Create(link).Error; err != nil {
 		t.Fatal(err)
 	}
 }

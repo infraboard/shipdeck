@@ -55,4 +55,5 @@
 
 - P0 设计冻结：设计文档已提交（`34887fd`），Review 记录中。
 - P1 SBOM 子域抽取：**完成**（见 review.md P1）。旧 `artifact.Service` SBOM 方法暂为 facade wrapper。
-- P2 及以后：待做。
+- P2 SBOM 规范化：**完成**（见 review.md P2）。
+- P3 及以后：待做。

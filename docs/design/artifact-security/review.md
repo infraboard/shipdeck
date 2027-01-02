@@ -30,3 +30,34 @@
   `go list` 验证根 `artifact` 包 imports 中无 `flow/artifact/sbom`。
 - 偏差：未把 `IndexArtifactSBOM`/`QuerySBOMComponents` 从旧 `artifact.Service` 接口删除（过渡期 facade 必须保留），
   未改 HTTP handler；属于计划的“子域实现切片”，不是最终接口收缩。下一步按计划处理 SBOM 规范化/SBOM 相关接口迁移。
+
+## P2 实施 Review：SBOM 组件主数据 + artifact 关联
+
+- 新增模型 `SBOMComponentMaster`（表 `mflow_sbom_components`）：
+  - 全局唯一 `identity_hash`（64 位 hex；不存 `sha256:` 前缀以适配 varchar(64) 列），canonical purl 优先；无 purl 时 fallback type+name+version（当前接口无独立 namespace 字段）。
+  - 字段：purl/name/version/type/supplier/hashes/first_seen_at/last_seen_at。
+- 新增 `ArtifactSBOMComponentLink`（表 `mflow_artifact_sbom_component_links`）：
+  - `UNIQUE(artifact_id, component_id)` + component 索引；`artifact_digest`、`evidence_id`、`namespace`。
+  - 同一 canonical component 可被多个 artifact 引用；同一 artifact 重复输入在 normalize 阶段去重并合并 hashes。
+- `IndexArtifactSBOM`：改为 upsert 主数据 + 重建该 artifact 的 links；返回 ComponentCount 为去重后数量。
+- `QuerySBOMComponents`：改为 `links JOIN masters JOIN artifacts` 查询（保留原 name/version/purl/service/env/artifact 过滤、
+  排序、limit、total 及响应；新增 additive `component_id`）；返回的 `EvidenceId/Digest/ServiceId/EnvironmentId` 与旧语义一致。
+- 迁移：`Init()` 的 AutoMigrate 新增两表；启动时执行 `BackfillLegacySBOMComponents(ctx)`，按旧
+  `mflow_artifact_sbom_components` 一行一组件回填/去重（已有 normalized links 的 artifact 跳过，幂等）。
+  旧表仍保留用于回滚，但 **已不再是读路径**（保留旧表+backfill，查询切换到新表）；未做 dual-write，
+  旧表新写入已停止（后续 P6 再决定兼容 view/删除）。
+- 删除/GC：artifact 删除清理新增 links；orphan GC 列表包含 links；旧表删除仍保留。
+- 测试：
+  - `TestIndexSBOMNormalizesSharedComponentAndDedupes`（sbom 子域）：同 purl 两 artifact → 1 master、两 link；
+    同一 artifact 重复 maven purl → 去重并为不同 npm purl 保留独立 component；all query total=3。
+  - `TestBackfillLegacySBOMComponents`：旧行 → 新表，重复调用幂等只 1 link，query 可读。
+  - 原 `TestQuerySBOMComponents`、`TestQueryArtifactSBOMSecurity*`、`TestSBOMDispositionLifecycle*` 改用 normalized fixture 后全 PASS。
+  - `go test ./server/flow/artifact/...` PASS。
+- 偏差：为兼容根类型/旧读取，仍保留旧 `ArtifactSBOMComponent` 类型与表，不自动删除；后续 P6 可做兼容 view/删除。
+- 下一步 P3 抽 Assessment 子域。
+
+
+- 真机补丁：第一次 MySQL backfill 报 `Data too long for column identity_hash`（原 `sha256:`+64hex 为 71 字符，列是 varchar(64)）；
+  改为 64-hex 后重启成功：`mflow_sbom_components=2`, `mflow_artifact_sbom_component_links=2`，重复 group 检查为 0；
+  `/artifact/sbom-components?name=openssl&version=1.0.0` 返回 1 条带 component_id，`/artifact/{id}/sbom-security` 与原结论一致（vulnerable + no_known_finding），
+  再次 sbom-index 后 component_count=2 且无重复 link。

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/infraboard/shipdeck/server/flow/artifact"
+	artifactsbom "github.com/infraboard/shipdeck/server/flow/artifact/sbom"
 
 	"github.com/infraboard/mcube/v2/ioc"
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
@@ -52,11 +53,18 @@ func (i *ArtifactServiceImpl) Init() error {
 			&artifact.ArtifactFindingBaseline{},
 			&artifact.ArtifactFindingFirstSeen{},
 			&artifact.ArtifactSBOMComponent{},
+			&artifact.SBOMComponentMaster{},
+			&artifact.ArtifactSBOMComponentLink{},
 			&artifact.ArtifactSBOMFindingDisposition{},
 		); err != nil {
 			i.log.Error().Msgf("auto migrate error, %s", err)
 			return err
 		}
+	}
+	// One-time, idempotent migration from the legacy artifact×component mirror
+	// to component master + link rows. The legacy table is kept for rollback.
+	if err := artifactsbom.BackfillLegacySBOMComponents(context.Background()); err != nil {
+		i.log.Warn().Err(err).Msg("backfill legacy sbom components failed")
 	}
 	if err := i.ensureQualityProfiles(context.Background()); err != nil {
 		i.log.Warn().Msgf("seed quality profiles: %s", err)

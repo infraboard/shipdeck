@@ -92,8 +92,8 @@ server/flow/artifact/                 # capability 根（保留原 import path�
 - 现有 `mflow_artifact_sbom_components` 是 artifact×component 关联 + 展开组件字段，**不是**规范化组件主数据；
   同一 component version 被多 artifact 引用会重复多行。
 - 建议 SBOM 目标（后续实施）：
-  - `mflow_sbom_components`：`id`, `identity_hash` unique，purl/type/namespace/name/version/supplier/hashes，
-    first/last seen；identity 用 canonical purl（无 purl 时 fallback type+namespace+name+version），不能只用 name+version。
+  - `mflow_sbom_components`：`id`, `identity_hash`（64 hex） unique，purl/type/name/version/supplier/hashes，
+    first/last seen；identity 用 canonical purl（无 purl 时 fallback type+name+version；当前 SBOMComponent 无独立 namespace 字段），不能只用 name+version。
   - `mflow_artifact_sbom_component_links`：`artifact_id + component_id` unique、`evidence_id`、`artifact_digest`；
     `(component_id, artifact_id)` 索引。
   - `replaceSBOMComponents` 变为「upsert component master + 重建该 artifact 的 links」；同一 artifact 去重。

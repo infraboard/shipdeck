@@ -677,6 +677,7 @@ func (i *ArtifactServiceImpl) deleteEvidenceForArtifact(ctx context.Context, art
 		i.deleteEvidenceWhere(db, "artifact_id = ?", art.Id)
 		// 派生索引/快照不依赖外键级联；删制品时必须一起清理，避免 SBOM 反查 / snapshot 残留孤儿行。
 		_ = db.Where("artifact_id = ?", art.Id).Delete(&artifact.ArtifactSBOMComponent{}).Error
+		_ = db.Where("artifact_id = ?", art.Id).Delete(&artifact.ArtifactSBOMComponentLink{}).Error
 		_ = db.Where("artifact_id = ?", art.Id).Delete(&artifact.ArtifactFindingSnapshot{}).Error
 	}
 	dig := strings.TrimSpace(art.Digest)
@@ -794,7 +795,7 @@ func (i *ArtifactServiceImpl) gcOrphanEvidence(ctx context.Context, dryRun bool)
 	}
 	orphanDerived := `artifact_id <> '' AND artifact_id IS NOT NULL AND artifact_id NOT IN (SELECT id FROM mflow_app_artifacts)`
 	if dryRun {
-		for _, m := range []any{&artifact.ArtifactSBOMComponent{}, &artifact.ArtifactFindingSnapshot{}} {
+		for _, m := range []any{&artifact.ArtifactSBOMComponent{}, &artifact.ArtifactSBOMComponentLink{}, &artifact.ArtifactFindingSnapshot{}} {
 			var n int64
 			if err := db.Model(m).Where(orphanDerived).Count(&n).Error; err != nil {
 				return total, err
@@ -803,7 +804,7 @@ func (i *ArtifactServiceImpl) gcOrphanEvidence(ctx context.Context, dryRun bool)
 		}
 		return total, nil
 	}
-	for _, m := range []any{&artifact.ArtifactSBOMComponent{}, &artifact.ArtifactFindingSnapshot{}} {
+	for _, m := range []any{&artifact.ArtifactSBOMComponent{}, &artifact.ArtifactSBOMComponentLink{}, &artifact.ArtifactFindingSnapshot{}} {
 		res := db.Where(orphanDerived).Delete(m)
 		if res.Error != nil {
 			return total, res.Error
