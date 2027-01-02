@@ -168,3 +168,28 @@
 - 说明/偏差：provenance/signature 的 GORM/领域类型仍留在 artifact root（与 EvidenceMeta/EvidenceKind 共享），
   本轮抽的是 Attestation 的读服务与 API 边界；全量类型搬移会引入 EvidenceMeta 循环依赖，留 P6 整体整理或后续。
 - 验证：`go test ./server/flow/artifact/...` PASS；`go test ./...` PASS；`go vet ./...` PASS。
+
+## P6 整体 Review：边界重构完成
+
+- 六个子域已独立：`artifact/sbom`、`artifact/finding`、`artifact/assessment`、`artifact/evidence`、
+  `artifact/policy`、`artifact/attestation`；各自有 Service 接口、实现与服务层构造器。
+- 核心包 `artifact` 仍 hold 共享 value types/enums，且 `go list` 验证不 import 任何子域（无环）。
+- 依赖方向：sbom/finding/attestation → artifact root；assessment → sbom；evidence → sbom+facade；policy → finding+public
+  artifact/application/cmdb/event interfaces；均不 import artifact/impl、artifact/api、mdeploy。
+- 新增中心 `artifact/architecture_test.go` 守卫：验证子域依赖白名单和根包不反向依赖子域；各子域另有 boundary_test。
+- API/数据兼容：HTTP 路由、JSON 字段、DB 表名未破坏；旧 `artifact.Service` 保留兼容 facade，所有旧 caller/测试继续通过；
+  新代码可使用子域 `Service`。
+- P6 的「完全删除旧 facade」刻意不做：旧接口还被跨域 caller 使用，删除会破坏 API/内部兼容；保留为兼容层，不
+  把 façade 当业务实现。后续如需彻底 slim 可逐个 caller 迁移（非本目标阻塞）。
+- 保留技术债（已记录，不是行为回归）：
+  1. SBOM security view 仍直接读 Assessment 的 disposition 表做组合视图；
+  2. Findings snapshot 仍直接读 plugin evidence / artifact 表（已有 EvidenceReader 可用于基线）；
+  3. provenance/signature GORM 类型尚在 artifact root（与共享 EvidenceMeta 紧耦合）；
+  4. `artifact.Service` facade 尚未删除。
+- 最终验证：`go test ./...` PASS、`go vet ./...` PASS；各子域 boundary / 中心 architecture guard PASS；
+  本阶段无 web/API 行为修改（除新增只读 `/artifact/{id}/attestation`，已做真实 API smoke）。
+
+## 最终结论
+
+制品安全域已从单一大 `artifact.Service` 拆出 SBOM / Findings / Assessment / Evidence / Policy / Attestation 六个子域，
+保持既有 API/数据兼容与逐步迁移过渡层，测试与边界守门全部通过；剩余是明确的后续整理事项，不是功能缺口。

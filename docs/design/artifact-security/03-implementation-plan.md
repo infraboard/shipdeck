@@ -59,4 +59,4 @@
 - P3 Assessment 子域：**完成**（见 review.md P3）。
 - P4 Findings：**完成**（P4a 查询 + P4b snapshot/baseline/first_seen/apply）。
 - P5 Evidence/Attestation/Policy：**完成**（P5a-c Policy、P5d Evidence、P5e Attestation read subdomain；Attestation 全量类型迁移归 P6 整理）。
-- P6 facade 收缩：待做。
+- P6 整体 review + 架构守门：**完成**。旧 Service facade 保留兼容（不删）；技术债见 review.md P6。
