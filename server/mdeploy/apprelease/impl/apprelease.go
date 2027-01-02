@@ -9,7 +9,7 @@ import (
 
 	"github.com/infraboard/shipdeck/server/cmdb/environment"
 	"github.com/infraboard/shipdeck/server/flow/application"
-	"github.com/infraboard/shipdeck/server/artifact"
+	"github.com/infraboard/shipdeck/server/artifact/artifact"
 	"github.com/infraboard/shipdeck/server/mdeploy/apprelease"
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 	"github.com/infraboard/shipdeck/server/mdeploy/discovery"

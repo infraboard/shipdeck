@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/infraboard/shipdeck/server/artifact"
+	"github.com/infraboard/shipdeck/server/artifact/artifact"
 	"github.com/infraboard/shipdeck/server/flow/event"
 	"github.com/infraboard/shipdeck/server/mcenter/namespace"
 

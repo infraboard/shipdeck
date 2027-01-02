@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/infraboard/shipdeck/server/artifact"
+	"github.com/infraboard/shipdeck/server/artifact/artifact"
 	"github.com/infraboard/shipdeck/server/flow/policy"
 	"github.com/infraboard/shipdeck/server/mdeploy/apprelease"
 

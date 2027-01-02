@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/infraboard/mcube/v2/exception"
-	"github.com/infraboard/shipdeck/server/artifact"
+	"github.com/infraboard/shipdeck/server/artifact/artifact"
 )
 
 // ListSastFindingsRequest SAST 结构化问题清单（规则聚合 + file:line）。

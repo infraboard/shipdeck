@@ -195,12 +195,16 @@
 保持既有 API/数据兼容与逐步迁移过渡层，测试与边界守门全部通过；剩余是明确的后续整理事项，不是功能缺口。
 
 
-## P7 后续调整：artifact 提升为 `server/artifact` 顶层领域模块
+## P7 后续调整：artifact 提升为 `server/artifact` 顶层领域模块（按 mdeploy 约定纠正）
 
-- 按用户要求，将 `server/flow/artifact` 整体迁为 `server/artifact`，与 `mdeploy` / `flow` / `mcenter` 同级；
-  子域继续位于 `server/artifact/{sbom,finding,assessment,evidence,policy,attestation}`。
-- 全仓 Go import 与文档引用已替换；`server/flow/registry.go` 移除 artifact api/impl 注册；
-- 新增 `server/artifact/bootstrap`，由 `server/main.go` 空导入以注册 artifact api/impl（避免根 package import cycle）；
-- 修复 mdeploy 的 relative reader test 从 `../flow/artifact/api/api.go` 改为 `../artifact/api/api.go`。
-- HTTP API prefix `/artifact/...`、DB 表、JSON 字段未改；`server/flow` 不再作为 artifact 的注册父模块。
-- 验证：`go test ./...` PASS、`go vet ./...` PASS、artifact 架构守门 PASS；真实 API smoke 通过（登录 200、artifact 详情 200、sbom-components 200、attestation 200）。
+- `server/flow/artifact` 整体迁为 `server/artifact`，与 `mdeploy` / `flow` / `mcenter` 同级。
+- 顶层按 mdeploy 的模块约定：`server/artifact/registry.go` 只负责注册子模块；不存在顶层 `api/`、`impl/`
+  或 `bootstrap/`。
+- 原 core（共享契约、模型、artifact.Service 兼容接口、全部 HTTP API 与 impl）迁入核心领域模块
+  `server/artifact/artifact/`（其内 `api/`、`impl/` 保留）。
+- 六个子域继续位于 `server/artifact/{sbom,finding,assessment,evidence,policy,attestation}`；
+  它们是内部 service 领域模块，不各自注册 HTTP。
+- `server/main.go` 只空导入 `server/artifact`（由 registry.go 注册 artifact 模块）；`server/flow/registry.go` 不再注册 artifact。
+- 全仓 Go import 与相关文档引用已同步；修复 mdeploy relative reader test 的旧路径。
+- HTTP API prefix `/artifact/...`、DB 表、JSON 字段未改。
+- 验证：`go test ./...` PASS、`go vet ./...` PASS、中心架构守门 PASS；真实 API smoke 200（登录、artifact 详情、sbom-components、attestation）。

@@ -60,12 +60,12 @@
 | 位置 | 改动 | 依赖方向 |
 |------|------|----------|
 | `server/artifact/quality_waiver.go` | 模型、请求、校验、纯匹配函数 | 领域包依赖 mcube `exception`；不依赖 API / DB |
-| `server/artifact/impl/quality_waiver.go` | CRUD 与评估用读取 | impl → 领域、mcube `datasource` |
-| `server/artifact/impl/quality_eval.go` | 失败项匹配例外，决定 `Blocked` | impl → 领域匹配函数 |
+| `server/artifact/artifact/impl/quality_waiver.go` | CRUD 与评估用读取 | impl → 领域、mcube `datasource` |
+| `server/artifact/artifact/impl/quality_eval.go` | 失败项匹配例外，决定 `Blocked` | impl → 领域匹配函数 |
 | `server/artifact/quality_eval.go` | 扩展评估字段并新增 `waived_count` | 领域包内 |
 | `server/artifact/interface.go` | Service 增加 3 个方法 | 领域接口 |
-| `server/artifact/api/api.go`、`handlers.go` | 3 条路由与协议转换 | API → Service |
-| `server/artifact/impl/impl.go` | AutoMigrate 新表 | 启动初始化 |
+| `server/artifact/artifact/api/api.go`、`handlers.go` | 3 条路由与协议转换 | API → Service |
+| `server/artifact/artifact/impl/impl.go` | AutoMigrate 新表 | 启动初始化 |
 | `web/src/api/flow.js`、`web/src/pages/develop/AppArtifactDetailPage.vue` | 读取例外、申请 / 撤销、显示已豁免项 | 前端 → API |
 | `server/artifact/quality_waiver_test.go` | 纯领域测试 | 不依赖数据库 / 真实时间 |
 

@@ -11,7 +11,7 @@ import (
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
 	"gorm.io/gorm"
 
-	"github.com/infraboard/shipdeck/server/artifact"
+	"github.com/infraboard/shipdeck/server/artifact/artifact"
 )
 
 // IndexArtifactSBOM 读取制品最新成功 sbom evidence 的报告，重建该制品的组件索引。

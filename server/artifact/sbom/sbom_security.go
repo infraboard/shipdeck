@@ -10,7 +10,7 @@ import (
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
 	"gorm.io/gorm"
 
-	"github.com/infraboard/shipdeck/server/artifact"
+	"github.com/infraboard/shipdeck/server/artifact/artifact"
 )
 
 // QueryArtifactSBOMSecurity 组合现有 SBOM 组件索引、最新 finding snapshot 与 SBOM evidence hash。

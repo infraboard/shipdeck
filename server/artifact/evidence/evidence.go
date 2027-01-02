@@ -4,9 +4,9 @@ import (
 	"context"
 	"strings"
 
-	"github.com/infraboard/shipdeck/server/flow/application"
-	"github.com/infraboard/shipdeck/server/artifact"
+	"github.com/infraboard/shipdeck/server/artifact/artifact"
 	artifactsbom "github.com/infraboard/shipdeck/server/artifact/sbom"
+	"github.com/infraboard/shipdeck/server/flow/application"
 
 	"github.com/infraboard/mcube/v2/exception"
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"

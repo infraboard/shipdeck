@@ -4,9 +4,9 @@
 
 - `server/artifact/security_lookup.go`：新请求/结果类型与纯匹配函数。
 - `server/artifact/interface.go`：新增 `QueryArtifactsByVulnerability`。
-- `server/artifact/impl/security_lookup.go`：只读 snapshot 查询 + artifact 元数据补齐。
-- `server/artifact/api/security_impact.go`：新 handler 与 API 请求/响应类型（协议层）。
-- `server/artifact/api/api.go`：新路由（放静态 `/runtime-exposures/...` 边界）。
+- `server/artifact/artifact/impl/security_lookup.go`：只读 snapshot 查询 + artifact 元数据补齐。
+- `server/artifact/artifact/api/security_impact.go`：新 handler 与 API 请求/响应类型（协议层）。
+- `server/artifact/artifact/api/api.go`：新路由（放静态 `/runtime-exposures/...` 边界）。
 - `web/src/api/flow.js`：新增 security-impact wrapper。
 - `web/src/pages/develop/ArtifactSecurityImpactPage.vue` + `router/index.ts`：安全影响面页面（漏洞 / 组件两种模式）；
   展示 matches、warnings 与每个 digest 的 exposure 摘要，并可跳制品暴露面 tab。
@@ -92,7 +92,7 @@ QueryArtifactsByVulnerability(ctx, *QueryArtifactsByVulnerabilityRequest) (*Arti
 ## 测试计划
 
 - `server/artifact/security_lookup_test.go`：纯 `FindingMatchesVulnerability` 大小写、CveIds、RuleId。
-- `server/artifact/impl/security_lookup_test.go`：SQLite AutoMigrate；命中 CveIds 的 SCA、命中 RuleId 的
+- `server/artifact/artifact/impl/security_lookup_test.go`：SQLite AutoMigrate；命中 CveIds 的 SCA、命中 RuleId 的
   image_scan、同 artifact 去重取最新、无匹配空集、校验错误；不写库。
 - 真实 API smoke：现有 SBOM 索引一条；component 查询 200 且有 match；非法请求 400；
   vulnerability 查询 200（本地无 snapshot，matches=[]，warning 存在）。

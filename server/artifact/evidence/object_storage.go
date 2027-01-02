@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/infraboard/shipdeck/server/artifact/artifact"
 	"github.com/infraboard/shipdeck/server/cmdb/facility"
-	"github.com/infraboard/shipdeck/server/artifact"
 
 	"github.com/infraboard/mcube/v2/exception"
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"

@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/infraboard/mcube/v2/exception"
-	"github.com/infraboard/shipdeck/server/artifact"
+	"github.com/infraboard/shipdeck/server/artifact/artifact"
 )
 
 // ListImageFindingsRequest 镜像扫描结构化漏洞清单（指导修复，不靠干瞪眼计数）。

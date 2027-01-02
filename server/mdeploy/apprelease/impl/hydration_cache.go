@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/infraboard/shipdeck/server/artifact"
+	"github.com/infraboard/shipdeck/server/artifact/artifact"
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"
 	servicedeploy "github.com/infraboard/shipdeck/server/mdeploy/service_deploy"

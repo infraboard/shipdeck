@@ -11,7 +11,7 @@
    - 验证：`gofmt -w server/artifact/quality_waiver*.go`，`go test ./server/artifact/...`。
 
 2. **持久化与服务**
-   - 新增 `server/artifact/impl/quality_waiver.go`：创建（校验 artifact 归属）、列表（`active_only`）、撤销。
+   - 新增 `server/artifact/artifact/impl/quality_waiver.go`：创建（校验 artifact 归属）、列表（`active_only`）、撤销。
    - `impl.go` 的 AutoMigrate 加 `ArtifactQualityWaiver`；表名 `mflow_artifact_quality_waivers`。
    - Service interface 加 3 个方法。
    - 验证：同上的 `go test`；手工审查无新表 / 字段破坏旧表。

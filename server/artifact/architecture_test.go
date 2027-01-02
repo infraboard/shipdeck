@@ -9,18 +9,22 @@ import (
 	"testing"
 )
 
-// The artifact health refactor established six subdomain packages. They may
-// depend on the public artifact value types and on declared upstream
-// subdomains, but never on transport, another domain's impl, or deployment.
+// server/artifact is a top-level service module like server/mdeploy:
+// registry.go wires child domain modules; each child module owns its code.
+// Domain packages may depend on the shared artifact contract
+// (server/artifact/artifact) and on the explicitly allowed upstream domains,
+// but never on the public API or impl layer, or on mdeploy impl.
 func TestArtifactSecuritySubdomainDependencies(t *testing.T) {
-	subdomains := []string{"attestation", "assessment", "evidence", "finding", "policy", "sbom"}
-	forbidden := []string{"/server/artifact/impl", "/server/artifact/api", "/server/mdeploy/"}
+	const root = "github.com/infraboard/shipdeck/server/artifact"
+	const core = root + "/artifact"
+	domains := []string{"artifact", "attestation", "assessment", "evidence", "finding", "policy", "sbom"}
+	forbidden := []string{root + "/artifact/api", root + "/artifact/impl", "/server/mdeploy/"}
 	fset := token.NewFileSet()
-	for _, sub := range subdomains {
-		dir := sub
+	for _, domain := range domains {
+		dir := domain
 		entries, err := os.ReadDir(dir)
 		if err != nil {
-			t.Fatalf("subdomain %s not found: %v", sub, err)
+			t.Fatalf("domain %s not found: %v", domain, err)
 		}
 		for _, e := range entries {
 			if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {
@@ -34,21 +38,26 @@ func TestArtifactSecuritySubdomainDependencies(t *testing.T) {
 				path := strings.Trim(imp.Path.Value, `"`)
 				for _, bad := range forbidden {
 					if strings.Contains(path, bad) {
-						t.Errorf("%s/%s imports forbidden layer %q", sub, e.Name(), path)
+						t.Errorf("%s/%s imports forbidden layer %q", domain, e.Name(), path)
 					}
 				}
-				if strings.Contains(path, "/server/artifact/") {
-					allowed := (sub == "assessment" && strings.HasSuffix(path, "/sbom")) ||
-						(sub == "evidence" && strings.HasSuffix(path, "/sbom")) ||
-						(sub == "policy" && strings.HasSuffix(path, "/finding"))
+				if path == core {
+					continue // shared artifact contract/kernel
+				}
+				if strings.Contains(path, root+"/") {
+					allowed := (domain == "assessment" && strings.HasSuffix(path, root+"/sbom")) ||
+						(domain == "evidence" && strings.HasSuffix(path, root+"/sbom")) ||
+						(domain == "policy" && strings.HasSuffix(path, root+"/finding"))
 					if !allowed {
-						t.Errorf("%s/%s has unexpected subdomain dependency %q", sub, e.Name(), path)
+						t.Errorf("%s/%s has unexpected domain dependency %q", domain, e.Name(), path)
 					}
 				}
 			}
 		}
 	}
-	// The shared root must not depend on any subdomain (would be a cycle).
+	// The parent package is a registry only: it may wire the core API/impl but
+	// must not import domain implementation packages directly (no cycles).
+	allowedRoot := map[string]bool{core + "/api": true, core + "/impl": true}
 	entries, err := os.ReadDir(".")
 	if err != nil {
 		t.Fatal(err)
@@ -63,8 +72,8 @@ func TestArtifactSecuritySubdomainDependencies(t *testing.T) {
 		}
 		for _, imp := range f.Imports {
 			path := strings.Trim(imp.Path.Value, `"`)
-			if strings.Contains(path, "/server/artifact/") {
-				t.Errorf("root %s imports subdomain %q", e.Name(), path)
+			if strings.HasPrefix(path, root+"/") && !allowedRoot[path] {
+				t.Errorf("root %s imports unexpected module %q", e.Name(), path)
 			}
 		}
 	}

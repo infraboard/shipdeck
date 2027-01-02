@@ -5,7 +5,7 @@ package assessment
 import (
 	"context"
 
-	"github.com/infraboard/shipdeck/server/artifact"
+	"github.com/infraboard/shipdeck/server/artifact/artifact"
 	artifactsbom "github.com/infraboard/shipdeck/server/artifact/sbom"
 )
 

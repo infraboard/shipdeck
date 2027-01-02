@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/infraboard/mcube/v2/exception"
-	"github.com/infraboard/shipdeck/server/artifact"
+	"github.com/infraboard/shipdeck/server/artifact/artifact"
 )
 
 // ListScaFindingsRequest SCA 结构化依赖漏洞清单。

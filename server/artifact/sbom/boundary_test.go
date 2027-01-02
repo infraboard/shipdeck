@@ -16,8 +16,8 @@ func TestSubdomainImportBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	forbid := []string{
-		"/server/artifact/impl",
-		"/server/artifact/api",
+		"/server/artifact/artifact/impl",
+		"/server/artifact/artifact/api",
 		"/server/mdeploy/",
 		"/server/flow/event",
 	}

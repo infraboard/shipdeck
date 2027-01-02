@@ -24,7 +24,7 @@ func TestSubdomainImportBoundary(t *testing.T) {
 		}
 		for _, imp := range f.Imports {
 			path := strings.Trim(imp.Path.Value, `"`)
-			for _, bad := range []string{"/server/artifact/impl", "/server/artifact/api", "/server/mdeploy/", "/server/flow/event"} {
+			for _, bad := range []string{"/server/artifact/artifact/impl", "/server/artifact/artifact/api", "/server/mdeploy/", "/server/flow/event"} {
 				if strings.Contains(path, bad) {
 					t.Errorf("%s imports forbidden dependency %q", e.Name(), path)
 				}

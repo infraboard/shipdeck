@@ -8,7 +8,7 @@ package sbom
 import (
 	"context"
 
-	"github.com/infraboard/shipdeck/server/artifact"
+	"github.com/infraboard/shipdeck/server/artifact/artifact"
 )
 
 type Service interface {

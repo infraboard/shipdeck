@@ -135,8 +135,8 @@ Review 日期：2026-12-30
 ## 实际落地
 
 - 领域：`server/artifact/quality_waiver.go`、`quality_waiver_test.go`
-- 服务：`server/artifact/impl/quality_waiver.go`，`quality_eval.go` 接入例外匹配，`impl.go` AutoMigrate
-- 接口：`server/artifact/api/api.go`、`handlers.go` 新增 3 条路由；接口权限 / 审计 metadata；`server/artifact/api/quality_waiver_test.go` 覆盖参数绑定与 token 透传
+- 服务：`server/artifact/artifact/impl/quality_waiver.go`，`quality_eval.go` 接入例外匹配，`impl.go` AutoMigrate
+- 接口：`server/artifact/artifact/api/api.go`、`handlers.go` 新增 3 条路由；接口权限 / 审计 metadata；`server/artifact/artifact/api/quality_waiver_test.go` 覆盖参数绑定与 token 透传
 - 页面：`web/src/api/flow.js`、`web/src/pages/develop/AppArtifactDetailPage.vue`
 - 文档：`01-overview-design.md`、`02-detailed-design.md`、`03-implementation-plan.md`、本 `review.md`
 
@@ -163,7 +163,7 @@ Review 日期：2026-12-30
 
 初次实施 review 登记了「缺 handler 测试」这一实现问题，没有当作后置项。已按 review → 加固 → 复验补做：
 
-- 新增 `server/artifact/api/quality_waiver_test.go`，用 stub 覆盖 3 个 handler 的参数绑定、token 上下文（namespace / user）和成功响应；
+- 新增 `server/artifact/artifact/api/quality_waiver_test.go`，用 stub 覆盖 3 个 handler 的参数绑定、token 上下文（namespace / user）和成功响应；
 - 重新执行 `gofmt`、`go test ./server/artifact/...`，接口测试通过；
 - 未发现新的未关闭问题。
 

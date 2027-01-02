@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
-	"github.com/infraboard/shipdeck/server/artifact"
+	"github.com/infraboard/shipdeck/server/artifact/artifact"
 	"gorm.io/gorm"
 )
 

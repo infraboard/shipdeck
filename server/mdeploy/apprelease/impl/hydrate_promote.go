@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/infraboard/shipdeck/server/cmdb/environment"
-	"github.com/infraboard/shipdeck/server/artifact"
+	"github.com/infraboard/shipdeck/server/artifact/artifact"
 	"github.com/infraboard/shipdeck/server/flow/pipeline"
 	"github.com/infraboard/shipdeck/server/mdeploy/apprelease"
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"

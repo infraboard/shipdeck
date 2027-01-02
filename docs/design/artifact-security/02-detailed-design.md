@@ -53,36 +53,32 @@ Owner（安全团队），其 lifecycle 不同于扫描事实。Assessment 的 k
 6. `security-impact`、`ArtifactSBOMSecurityView` 等是 Query/Application 编排，不成为新聚合根/新持久事实。
 7. 禁止循环依赖；`go list`/依赖守门测试阻断非法 import。
 
-## 4. 目标文件布局（建议，Go 包名在实施时按依赖可行性微调）
+## 4. 目标文件布局（按 mdeploy 顶层模块约定）
 
 ```text
-server/artifact/                 # 顶层领域模块（与 mdeploy 同级；原 server/flow/artifact）
-  *.go                           # shared kernel: identity, enum, EvidenceMeta, request/response types
-  evidence/                      # Evidence subdomain
-  sbom/                          # SBOM subdomain
-  finding/                       # Findings subdomain
-  assessment/                    # Assessment subdomain
-  attestation/                   # Attestation read subdomain
-  policy/                        # Policy/Gate subdomain
-  api/                           # HTTP 路由 / 协议转换（路径不变）
-  impl/                          # legacy artifact.Service facade（兼容层）
-  bootstrap/                     # 仅注册 api/impl，避免 package artifact import cycle
+server/artifact/                 # 顶层服务模块，与 mdeploy 同级；无根级 api/impl
+  registry.go                    # 只注册各领域模块的 api / impl
+  architecture_test.go           # 顶层模块依赖守门
+  artifact/                      # Artifact core 领域模块
+    *.go                         # package artifact：共享契约、模型、枚举与兼容 artifact.Service 接口
+    api/                         # HTTP 路由 / 协议转换（路径不变）
+    impl/                        # artifact.Service 的 legacy facade + core 实现
+  evidence/                      # Evidence 领域模块（内部 service）
+  sbom/                          # SBOM 领域模块
+  finding/                       # Findings 领域模块
+  assessment/                    # Assessment 领域模块
+  attestation/                   # Attestation read 领域模块
+  policy/                        # Policy/Gate 领域模块
 ```
 
 约束：
-- 顶层模块名 `server/artifact`；原本的子域路径改为 `server/artifact/<subdomain>`。
-- 根 package 仍是 shared kernel；`api`/`impl`/各子域都 import 根 package，因此根 package 不能再 import 这些子域。
+- 顶层 `server/artifact` 只做 module registry，不再直接放业务模型、api 或 impl。
+- 与 mdeploy 相同，`registry.go` 空导入各领域模块；`server/main.go` 只导入顶层 `server/artifact`。
+- `artifact/` 是 core 领域模块；`artifact/api`、`artifact/impl` 仍在该模块内，其他子域是可被 API/impl 编排的内部 service。
+- 子域模块依赖共享契约 `server/artifact/artifact`，并仅允许方向性依赖：assessment→sbom、evidence→sbom、policy→finding。
 - 旧 `artifact.Service` 保留为 facade/deprecated alias，逐步 delegate 到子域 service，最后再删除（兼容层，不是业务实现）。
-- `/artifact/...` 路径和 JSON 字段不变，不新起 public API prefix；子域不各自暴露 HTTP 路由（仍是 Artifact Security facade）。
-- 现有表名不改；新表采用 `mflow_artifact_<subdomain>_...` 或更清晰前缀，配合迁移。
-- `server/main.go` 导入 `server/artifact/bootstrap`；`server/flow/registry.go` 不再注册 artifact。
-
-
-约束：
-- 若 Go 包循环阻止直接移动，先抽 `sharedkernel`（ArtifactRef/Digest/EvidenceKind/Severity）而不是复制类型；
-- 旧 `artifact.Service` 保留为 facade/deprecated alias，逐步 delegate 到子域 service，最后再删除；
-- `/artifact/...` 路径和 JSON 字段不变，不新起 public API prefix；子域不各自暴露 HTTP 路由（仍是 Artifact Security facade）。
-- 现有表名不改；新表采用 `mflow_artifact_<subdomain>_...` 或更清晰前缀，配合迁移。
+- `/artifact/...` 路径和 JSON 字段不变；现有表名不改。
+- `server/flow/registry.go` 不再注册 artifact。
 
 ## 5. 各子域契约（方向性，实施时再画精确 Go 接口）
 

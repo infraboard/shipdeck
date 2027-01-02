@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/infraboard/shipdeck/server/artifact"
+	"github.com/infraboard/shipdeck/server/artifact/artifact"
 )
 
 // applyFindingBaselines 将有 active baseline 的 sast / sca 证据的有效计数替换为“未接受的新增数量”。

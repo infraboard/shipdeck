@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/infraboard/shipdeck/server/cmdb/environment"
-	"github.com/infraboard/shipdeck/server/artifact"
+	"github.com/infraboard/shipdeck/server/artifact/artifact"
 	"github.com/infraboard/shipdeck/server/flow/event"
 	"github.com/infraboard/shipdeck/server/flow/pipeline"
 	"github.com/infraboard/shipdeck/server/flow/template"

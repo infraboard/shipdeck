@@ -7,7 +7,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/infraboard/shipdeck/server/artifact"
+	"github.com/infraboard/shipdeck/server/artifact/artifact"
 )
 
 type EvidenceReader interface {

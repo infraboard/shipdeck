@@ -5,10 +5,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/infraboard/shipdeck/server/artifact/artifact"
+	artifactfinding "github.com/infraboard/shipdeck/server/artifact/finding"
 	"github.com/infraboard/shipdeck/server/cmdb/environment"
 	"github.com/infraboard/shipdeck/server/flow/application"
-	"github.com/infraboard/shipdeck/server/artifact"
-	artifactfinding "github.com/infraboard/shipdeck/server/artifact/finding"
 
 	"github.com/infraboard/mcube/v2/exception"
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"

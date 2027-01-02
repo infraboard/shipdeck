@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/infraboard/shipdeck/server/artifact"
+	"github.com/infraboard/shipdeck/server/artifact/artifact"
 )
 
 type attestationEvidenceStub struct {
