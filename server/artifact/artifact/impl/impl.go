@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/infraboard/shipdeck/server/artifact/artifact"
-	artifactsbom "github.com/infraboard/shipdeck/server/artifact/sbom"
+	artifactsbomimpl "github.com/infraboard/shipdeck/server/artifact/sbom/impl"
 
 	"github.com/infraboard/mcube/v2/ioc"
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
@@ -63,7 +63,7 @@ func (i *ArtifactServiceImpl) Init() error {
 	}
 	// One-time, idempotent migration from the legacy artifact×component mirror
 	// to component master + link rows. The legacy table is kept for rollback.
-	if err := artifactsbom.BackfillLegacySBOMComponents(context.Background()); err != nil {
+	if err := artifactsbomimpl.BackfillLegacySBOMComponents(context.Background()); err != nil {
 		i.log.Warn().Err(err).Msg("backfill legacy sbom components failed")
 	}
 	if err := i.ensureQualityProfiles(context.Background()); err != nil {

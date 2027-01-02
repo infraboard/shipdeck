@@ -618,7 +618,3 @@ type ArtifactSet struct {
 	Total int64                   `json:"total" description:"总数"`
 	Items []*artifact.AppArtifact `json:"items" description:"列表项"`
 }
-
-type QualityProfileSet struct {
-	Items []*artifact.ArtifactQualityProfile `json:"items" description:"列表项"`
-}

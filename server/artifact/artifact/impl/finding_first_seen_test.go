@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/infraboard/shipdeck/server/artifact/artifact"
+	artifactfinding "github.com/infraboard/shipdeck/server/artifact/finding"
 
 	"github.com/glebarez/sqlite"
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
@@ -27,7 +28,7 @@ func TestRecordFindingFirstSeenUsesEvidenceRecordedAt(t *testing.T) {
 		Namespace: "ns", ServiceId: "svc", EnvironmentId: "env", Kind: artifact.EVIDENCE_SAST,
 		Findings: []artifact.Finding{{Fingerprint: "fp1", FingerprintVersion: artifact.FindingFingerprintVersion, Kind: artifact.EVIDENCE_SAST, Severity: "HIGH"}},
 	}
-	if err := artifactFindingService.RecordFindingFirstSeen(ctx, snap, base); err != nil {
+	if err := artifactfinding.GetService().RecordFindingFirstSeen(ctx, snap, base); err != nil {
 		t.Fatal(err)
 	}
 	var row artifact.ArtifactFindingFirstSeen
@@ -38,7 +39,7 @@ func TestRecordFindingFirstSeenUsesEvidenceRecordedAt(t *testing.T) {
 		t.Fatalf("unexpected first/last: %v / %v", row.FirstSeenAt, row.LastSeenAt)
 	}
 
-	if err := artifactFindingService.RecordFindingFirstSeen(ctx, snap, base.Add(24*time.Hour)); err != nil {
+	if err := artifactfinding.GetService().RecordFindingFirstSeen(ctx, snap, base.Add(24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.First(&row).Error; err != nil {
@@ -48,7 +49,7 @@ func TestRecordFindingFirstSeenUsesEvidenceRecordedAt(t *testing.T) {
 		t.Fatalf("later snapshot should only move last_seen: %v / %v", row.FirstSeenAt, row.LastSeenAt)
 	}
 
-	if err := artifactFindingService.RecordFindingFirstSeen(ctx, snap, base.Add(-time.Hour)); err != nil {
+	if err := artifactfinding.GetService().RecordFindingFirstSeen(ctx, snap, base.Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.First(&row).Error; err != nil {

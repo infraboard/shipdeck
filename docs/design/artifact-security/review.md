@@ -208,3 +208,22 @@
 - 全仓 Go import 与相关文档引用已同步；修复 mdeploy relative reader test 的旧路径。
 - HTTP API prefix `/artifact/...`、DB 表、JSON 字段未改。
 - 验证：`go test ./...` PASS、`go vet ./...` PASS、中心架构守门 PASS；真实 API smoke 200（登录、artifact 详情、sbom-components、attestation）。
+
+
+## P8 完成：artifact 各业务模块按 mcube 组件规范补齐 interface/api/impl
+
+- 六个子域全部从「同一 package 内 Service+ServiceImpl」改为 mcube 标准层次：
+  `interface.go`（Service + GetService + APP_NAME）/ `api/`（HTTP 协议转换）/ `impl/`（IoC 控制器实现）。
+- core `artifact` 模块保留共享契约、模型与兼容 artifact.Service；其 `artifact/api` 成为唯一根路径
+  WebService 注册入口，将原有 handler 委托到各子域 api Handler（`QuerySBOM*` / disposition / baseline /
+  evidence / quality / attestation 等）。
+- 所有子域实现通过 `ioc.Controller().Registry` 注册；`GetService()` 延迟取服务，避免全局变量在 IoC 初始化前求值。
+  IoC 组件名改为 `artifact_sbom` / `artifact_assessment` / `artifact_attestation` / `artifact_evidence` /
+  `artifact_finding` / `artifact_policy`，修复与 mcenter `policy` 的命名冲突。
+- 依赖：builder `assessment/impl` 用 sbom Service；`policy/impl` 用 finding Service；`evidence/impl` 用 sbom Service；
+  sbom/assessment/evidence/finding/attestation 通过共享 artifact core 类型通信，无 impl→impl 跨域依赖
+  （core legacy impl 的 backfill 迁移为明确兼容例外）。
+- `Policy.API Service` 采用 API 所需窄接口（finding/evidence/policy），core API 可直接用旧 artifact.Service mock 测试。
+- 测试：新增/保留 architecture guard；`go test ./server/artifact/...` PASS、`go test ./...` PASS；
+  `go vet ./...` PASS；真实 HTTP smoke 通过（artifact details / sbom-components / finding-baselines /
+  quality-profiles / quality-waivers / plugin-manifests / sbom-dispositions / attestation / quality-eval）。

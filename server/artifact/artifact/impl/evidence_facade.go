@@ -9,7 +9,7 @@ import (
 )
 
 func (i *ArtifactServiceImpl) evidenceService() artifactevidence.Service {
-	return artifactevidence.NewServiceWithArtifactReader(i)
+	return artifactevidence.GetService()
 }
 
 func (i *ArtifactServiceImpl) ReportEvidence(ctx context.Context, in *artifact.ReportEvidenceRequest) (*artifact.EvidenceSummary, error) {

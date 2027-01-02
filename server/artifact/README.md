@@ -1,7 +1,7 @@
 # 应用制品（artifact） / Artifact Security
 
 > 顶层领域模块，与 `mdeploy` / `mcenter` / `cmdb` / `flow` 同级。HTTP API 前缀仍为 `/api/devops-server/v1/artifact`，DB 表名不变。
-> 顶层模块含 core 领域 `artifact/`（共享契约、API、impl facade）与 `sbom`、`finding`、`assessment`、`evidence`、`policy`、`attestation` 子域；`registry.go` 负责注册。
+> 顶层模块 `registry.go` 注册 core 与六个子域：`sbom`、`finding`、`assessment`、`evidence`、`policy`、`attestation`；每个领域模块都有 `interface.go`、`api/`、`impl/`。core `artifact/` 保留共享契约、模型与兼容 `artifact.Service`。
 
 
 > 设计见 [DESIGN.md](./DESIGN.md)

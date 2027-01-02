@@ -62,3 +62,5 @@
 - P6 整体 review + 架构守门：**完成**。旧 Service facade 保留兼容（不删）；技术债见 review.md P6。
 
 - P7 后续：artifact 提升为 `server/artifact` 顶层领域模块（与 mdeploy 同级）；见 review.md P7。
+
+- P8 完成：各子域按 mcube 组件规范补齐 interface.go / api / impl；IoC 组件名 artifact_<domain>。

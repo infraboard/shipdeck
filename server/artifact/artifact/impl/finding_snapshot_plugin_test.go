@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/infraboard/shipdeck/server/artifact/artifact"
+	artifactfinding "github.com/infraboard/shipdeck/server/artifact/finding"
 
 	"github.com/glebarez/sqlite"
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
@@ -49,7 +50,7 @@ func TestEnsureFindingSnapshotUsesPluginEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	summary := &artifact.EvidenceSummary{Id: "ev1", Kind: artifact.EVIDENCE_SAST, ArtifactId: "art1", Namespace: "ns", ServiceId: "svc", Status: artifact.EVIDENCE_STATUS_SUCCEEDED, RecordedAt: now}
-	snap, err := artifactFindingService.EnsureFindingSnapshot(ctx, summary)
+	snap, err := artifactfinding.GetService().EnsureFindingSnapshot(ctx, summary)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +79,7 @@ func TestEnsureFindingSnapshotRejectsStalePluginEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	summary := &artifact.EvidenceSummary{Id: "ev1", Kind: artifact.EVIDENCE_SAST, ArtifactId: "art1", Namespace: "ns", ServiceId: "svc", Status: artifact.EVIDENCE_STATUS_SUCCEEDED, RecordedAt: now}
-	snap, err := artifactFindingService.EnsureFindingSnapshot(ctx, summary)
+	snap, err := artifactfinding.GetService().EnsureFindingSnapshot(ctx, summary)
 	if err != nil {
 		t.Fatal(err)
 	}
