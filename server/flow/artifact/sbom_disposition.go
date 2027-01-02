@@ -30,8 +30,9 @@ const (
 	SBOM_DISPOSITION_STATUS_REVOKED = "revoked"
 )
 
-// ArtifactSBOMFindingDisposition 是对「具体 artifact × component × finding」的人工安全处置。
-// 不挂到全局 component 上：同一组件在不同制品/环境的风险上下文不同，全局 bypass 会影响所有使用者。
+// ArtifactSBOMFindingDisposition 是安全团队对「具体 artifact × component × finding」的人工安全评估标签。
+// 它不是 bypass：原始检测事实仍保留，只是把 active 评估标签纳入 effective_verdict。
+// 不挂到全局 component 上：同一组件在不同制品/环境的风险上下文不同，全局人工标签会影响所有使用者。
 type ArtifactSBOMFindingDisposition struct {
 	Id                 string                  `json:"id" gorm:"column:id;type:varchar(64);primaryKey"`
 	Namespace          string                  `json:"namespace" gorm:"column:namespace;type:varchar(100);index;not null"`

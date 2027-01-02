@@ -41,12 +41,12 @@ RevokeSBOMDisposition(ctx, *RevokeSBOMDispositionRequest) (*ArtifactSBOMFindingD
 
 ## 「生效」语义
 
-- `ArtifactSBOMFindingView` 增加 `disposition`（该 finding 最新一条处置，包括 pending/expired/revoked）和
+- `ArtifactSBOMFindingView` 增加 `disposition`（该 finding 最新一条人工安全评估，包括 pending/expired/revoked）和
   `effective_verdict`（只有 active disposition 才改写；否则为原 severity 映射的 vulnerable/attention）。
 - `ArtifactSBOMComponentSecurity` 增加 `effective_verdict`；原 `verdict` 不变。
 - 组件 effective 聚合：任一 finding vulnerable → vulnerable；否则 attention → attention；warn → warn；全部 not_affected →
   not_affected；无 snapshot/unassessed/no_known_finding 维持原值。
-- 前端「SBOM 与安全结论」同时显示原始 summary 和「处置后」计数，并展开每个 finding 显示处置状态、owner、到期、原因。
+- 前端「SBOM 与安全结论」同时显示原始 summary 和「人工安全评估后」计数，并展开每个 finding 显示人工安全评估状态、owner、到期、原因。
 - 仅有 active 才影响 effective；pending 在 UI 显示待审批，审批按钮调用 approve；active/任何状态可撤销。
 
 ## 测试
@@ -54,4 +54,4 @@ RevokeSBOMDisposition(ctx, *RevokeSBOMDispositionRequest) (*ArtifactSBOMFindingD
 - SQLite：`TestSBOMDispositionLifecycleAndEffectiveVerdict` 覆盖 create pending → 自审批拒绝 → bob 审批 → effective warn →
   active_only list=1 → revoke → 回原 verdict 且 active list=0。
 - 既有 SBOM security 测试全部保留。
-- 真实 API smoke：create/approve/revoke + 无效 fingerprint/自审批 400 + effective 变化；前端 Chrome Tab 显示处置。
+- 真实 API smoke：create/approve/revoke + 无效 fingerprint/自审批 400 + effective 变化；前端 Chrome Tab 显示人工安全评估。

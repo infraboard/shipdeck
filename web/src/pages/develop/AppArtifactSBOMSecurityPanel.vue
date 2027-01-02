@@ -41,7 +41,7 @@
           <a-tag color="gray" size="small">未评估 {{ view.summary?.unassessed || 0 }}</a-tag>
         </div>
         <div v-if="hasDisposition" class="sbom-summary">
-          <span class="muted">处置后（仅已审批生效）</span>
+          <span class="muted">安全团队评估后（仅已审批生效）</span>
           <a-tag color="red" size="small">未缓解高危 {{ effectiveSummary.vulnerable }}</a-tag>
           <a-tag color="orange" size="small">中低危 {{ effectiveSummary.attention }}</a-tag>
           <a-tag color="orange" size="small">warn {{ effectiveSummary.warn }}</a-tag>
@@ -91,7 +91,7 @@
                     size="mini"
                     @click="openDisposition(c, f)"
                   >
-                    申请评估处置
+                    人工安全评估
                   </a-button>
                   <template v-else-if="f.disposition?.status === 'pending'">
                     <a-button type="text" size="mini" @click="approveDisposition(f.disposition)">审批通过</a-button>
@@ -126,13 +126,13 @@
 
     <a-modal
       v-model:visible="dispositionDialogVisible"
-      title="申请 SBOM 组件 finding 评估处置"
+      title="SBOM 组件 finding 人工安全评估"
       :ok-loading="dispositionSubmitting"
       :on-before-ok="submitDisposition"
     >
       <a-form layout="vertical">
         <a-alert type="info" class="sbom-warning">
-          处置只针对当前 artifact × 组件 × 当前 finding fingerprint，不是对组件全局免疫；
+          该人工评估只针对当前 artifact × 组件 × 当前 finding fingerprint，不是对组件全局免疫；
           需另一名空间管理员审批后生效，默认最长 90 天。原始 finding 与严重级始终保留。
         </a-alert>
         <a-form-item label="组件">
@@ -268,7 +268,7 @@ function openDisposition(component, finding) {
 
 async function submitDisposition() {
   if (!dispositionTarget.finding?.fingerprint) {
-    Message.warning('该 finding 缺少 fingerprint，无法绑定处置')
+    Message.warning('该 finding 缺少 fingerprint，无法绑定人工评估')
     return false
   }
   if (!String(dispositionForm.owner || '').trim()) {
@@ -298,12 +298,12 @@ async function submitDisposition() {
       ticket: String(dispositionForm.ticket || '').trim(),
       expires_at: expires.toISOString(),
     })
-    Message.success('已提交组件 finding 评估处置，等待另一名空间管理员审批')
+    Message.success('已提交组件 finding 人工安全评估，等待另一名空间管理员审批')
     dispositionDialogVisible.value = false
     emit('refresh')
     return true
   } catch (e) {
-    Message.error(e?.message || '申请组件 finding 评估处置失败')
+    Message.error(e?.message || '提交组件 finding 人工安全评估失败')
     return false
   } finally {
     dispositionSubmitting.value = false
@@ -313,7 +313,7 @@ async function submitDisposition() {
 async function approveDisposition(d) {
   try {
     await API.flow.ArtifactSBOMDispositionApprove(props.view.artifact_id, d.id)
-    Message.success('已审批通过，处置立即生效')
+    Message.success('已审批通过，人工评估立即生效')
     emit('refresh')
   } catch (e) {
     Message.error(e?.message || '审批失败')
