@@ -127,3 +127,16 @@
 - 验证：`go test ./server/flow/artifact/...` PASS；quality profile/space policy/read cache tests 全 PASS。
 - **P5 仍未完成**：`quality_eval.go`（EvaluateQuality/BatchEvaluateQuality/EnvSettings 等）和 Evidence/Attestation
   尚在 impl/root；后续 P5c 继续拆分。P5b 完成后 Policy 只有 waiver + profile + space policy 已入子域。
+
+## P5c 实施 Review：Policy evaluation 抽取
+
+- 将 `quality_eval.go` 和 `plugin_latest.go` 移入 `artifact/policy`：
+  - Get/UpdateQualityEnvSettings、EvaluateQuality、BatchEvaluateQuality
+  - quality eval 的 deploy-verify 辅助与 resolveServiceCriticality
+  - plugin schema 最新证据 expand（本地查询 public plugin evidence，不 import Evidence impl）
+- Policy 增加 `ArtifactReader` 端口（DescribeArtifact/ListArtifactEvidence）；`NewServiceWithArtifactReader`；
+  `impl/policy_facade.go` 的 EvaluateQuality/BatchEvaluateQuality wrapper 传入 `i`。
+- quality eval 直接通过 finding 子域 service 调用 ApplyFindingBaselines；policy 依赖 sbom/finding 均通过公开 Service。
+- 旧 `artifact.Service` 的 EvaluateQuality/BatchEvaluateQuality/EnvSettings 方法保留 facade wrapper；API 与响应不变。
+- 验证：`go test ./server/flow/artifact/...` PASS（quality eval/read cache/waiver 等测试通过）。
+- **P5 仍未完成**：Evidence（上报/读取/plugin）和 Attestation 子域尚未迁移；下一步 P5d。

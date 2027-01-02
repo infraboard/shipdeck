@@ -57,3 +57,19 @@ func (i *ArtifactServiceImpl) UpsertSpaceQualityPolicy(ctx context.Context, in *
 func (i *ArtifactServiceImpl) loadSpaceQualityPolicy(ctx context.Context, nsCode string) (*artifact.SpaceQualityPolicy, error) {
 	return artifactPolicyService.LoadSpaceQualityPolicy(ctx, nsCode)
 }
+
+func (i *ArtifactServiceImpl) GetQualityEnvSettings(ctx context.Context, in *artifact.GetQualityEnvSettingsRequest) (*artifact.ArtifactQualityEnvSettings, error) {
+	return artifactPolicyService.GetQualityEnvSettings(ctx, in)
+}
+
+func (i *ArtifactServiceImpl) UpdateQualityEnvSettings(ctx context.Context, in *artifact.UpdateQualityEnvSettingsRequest) (*artifact.ArtifactQualityEnvSettings, error) {
+	return artifactPolicyService.UpdateQualityEnvSettings(ctx, in)
+}
+
+func (i *ArtifactServiceImpl) EvaluateQuality(ctx context.Context, in *artifact.EvaluateQualityRequest) (*artifact.ArtifactQualityEval, error) {
+	return artifactpolicy.NewServiceWithArtifactReader(i).EvaluateQuality(ctx, in)
+}
+
+func (i *ArtifactServiceImpl) BatchEvaluateQuality(ctx context.Context, in *artifact.BatchEvaluateQualityRequest) (*artifact.BatchEvaluateQualityResponse, error) {
+	return artifactpolicy.NewServiceWithArtifactReader(i).BatchEvaluateQuality(ctx, in)
+}

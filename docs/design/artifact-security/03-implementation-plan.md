@@ -58,5 +58,5 @@
 - P2 SBOM 规范化：**完成**（见 review.md P2）。
 - P3 Assessment 子域：**完成**（见 review.md P3）。
 - P4 Findings：**完成**（P4a 查询 + P4b snapshot/baseline/first_seen/apply）。
-- P5 Evidence/Attestation/Policy：**进行中**（P5a waiver + P5b profile/space policy 已抽入 policy；quality eval 与 Evidence/Attestation 待 P5c）。
+- P5 Evidence/Attestation/Policy：**进行中**（P5a waiver + P5b profile/space policy + P5c quality eval 已入 policy；Evidence/Attestation 待 P5d）。
 - P6 facade 收缩：待做。

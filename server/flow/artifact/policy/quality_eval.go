@@ -1,4 +1,4 @@
-package impl
+package policy
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"github.com/infraboard/shipdeck/server/cmdb/environment"
 	"github.com/infraboard/shipdeck/server/flow/application"
 	"github.com/infraboard/shipdeck/server/flow/artifact"
+	artifactfinding "github.com/infraboard/shipdeck/server/flow/artifact/finding"
 
 	"github.com/infraboard/mcube/v2/exception"
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
@@ -33,7 +34,7 @@ type deployVerifyPick struct {
 	unresolved map[string]string
 }
 
-func (i *ArtifactServiceImpl) acceptedDeployVerify(ctx context.Context, digest string) deployVerifyPick {
+func (i *ServiceImpl) acceptedDeployVerify(ctx context.Context, digest string) deployVerifyPick {
 	pick := deployVerifyPick{
 		matched:    map[string]*artifact.EvidenceSummary{},
 		unresolved: map[string]string{},
@@ -114,7 +115,7 @@ func payloadString(payload map[string]any, key string) string {
 	return strings.TrimSpace(s)
 }
 
-func (i *ArtifactServiceImpl) GetQualityEnvSettings(ctx context.Context, in *artifact.GetQualityEnvSettingsRequest) (*artifact.ArtifactQualityEnvSettings, error) {
+func (i *ServiceImpl) GetQualityEnvSettings(ctx context.Context, in *artifact.GetQualityEnvSettingsRequest) (*artifact.ArtifactQualityEnvSettings, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
 	}
@@ -146,7 +147,7 @@ func (i *ArtifactServiceImpl) GetQualityEnvSettings(ctx context.Context, in *art
 	return &row, nil
 }
 
-func (i *ArtifactServiceImpl) UpdateQualityEnvSettings(ctx context.Context, in *artifact.UpdateQualityEnvSettingsRequest) (*artifact.ArtifactQualityEnvSettings, error) {
+func (i *ServiceImpl) UpdateQualityEnvSettings(ctx context.Context, in *artifact.UpdateQualityEnvSettingsRequest) (*artifact.ArtifactQualityEnvSettings, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
 	}
@@ -185,7 +186,7 @@ func (i *ArtifactServiceImpl) UpdateQualityEnvSettings(ctx context.Context, in *
 	return &row, nil
 }
 
-func (i *ArtifactServiceImpl) EvaluateQuality(ctx context.Context, in *artifact.EvaluateQualityRequest) (*artifact.ArtifactQualityEval, error) {
+func (i *ServiceImpl) EvaluateQuality(ctx context.Context, in *artifact.EvaluateQualityRequest) (*artifact.ArtifactQualityEval, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
 	}
@@ -194,7 +195,7 @@ func (i *ArtifactServiceImpl) EvaluateQuality(ctx context.Context, in *artifact.
 		return nil, err
 	}
 
-	art, err := i.DescribeArtifact(ctx, artifact.NewDescribeArtifactRequest(in.ArtifactId))
+	art, err := i.artifactReader.DescribeArtifact(ctx, artifact.NewDescribeArtifactRequest(in.ArtifactId))
 	if err != nil {
 		return nil, err
 	}
@@ -232,7 +233,7 @@ func (i *ArtifactServiceImpl) EvaluateQuality(ctx context.Context, in *artifact.
 	if nsForSpace == "" {
 		nsForSpace = in.Namespace
 	}
-	if spacePol, serr := i.loadSpaceQualityPolicy(ctx, nsForSpace); serr != nil {
+	if spacePol, serr := i.LoadSpaceQualityPolicy(ctx, nsForSpace); serr != nil {
 		return nil, serr
 	} else if spacePol != nil {
 		resolved := artifact.ResolveSpaceQualityProfile(profile, spacePol)
@@ -242,7 +243,7 @@ func (i *ArtifactServiceImpl) EvaluateQuality(ctx context.Context, in *artifact.
 		profile = resolved
 	}
 
-	bundle, err := i.ListArtifactEvidence(ctx, &artifact.ListArtifactEvidenceRequest{
+	bundle, err := i.artifactReader.ListArtifactEvidence(ctx, &artifact.ListArtifactEvidenceRequest{
 		ArtifactId: art.Id,
 		History:    false,
 		Namespace:  art.Namespace,
@@ -282,7 +283,7 @@ func (i *ArtifactServiceImpl) EvaluateQuality(ctx context.Context, in *artifact.
 	}
 
 	now := eval.EvaluatedAt
-	effectiveLatest, baselineSummaries, appliedBaselines, berr := artifactFindingService.ApplyFindingBaselines(ctx, art, envID, latest, now)
+	effectiveLatest, baselineSummaries, appliedBaselines, berr := artifactfinding.NewService().ApplyFindingBaselines(ctx, art, envID, latest, now)
 	if berr != nil {
 		return nil, berr
 	}
@@ -300,7 +301,7 @@ func (i *ArtifactServiceImpl) EvaluateQuality(ctx context.Context, in *artifact.
 	}
 	waivedCount := 0
 	if !profilePass {
-		waivers, werr := i.listActiveQualityWaiversForEval(ctx, art.Namespace, art.ServiceId, envID, now)
+		waivers, werr := i.ListActiveQualityWaiversForEval(ctx, art.Namespace, art.ServiceId, envID, now)
 		if werr != nil {
 			return nil, werr
 		}
@@ -348,7 +349,7 @@ func (i *ArtifactServiceImpl) EvaluateQuality(ctx context.Context, in *artifact.
 	return eval, nil
 }
 
-func (i *ArtifactServiceImpl) BatchEvaluateQuality(ctx context.Context, in *artifact.BatchEvaluateQualityRequest) (*artifact.BatchEvaluateQualityResponse, error) {
+func (i *ServiceImpl) BatchEvaluateQuality(ctx context.Context, in *artifact.BatchEvaluateQualityRequest) (*artifact.BatchEvaluateQualityResponse, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
 	}
@@ -387,7 +388,7 @@ func (i *ArtifactServiceImpl) BatchEvaluateQuality(ctx context.Context, in *arti
 	return out, nil
 }
 
-func (i *ArtifactServiceImpl) resolveServiceCriticality(ctx context.Context, art *artifact.AppArtifact) string {
+func (i *ServiceImpl) resolveServiceCriticality(ctx context.Context, art *artifact.AppArtifact) string {
 	if art == nil || strings.TrimSpace(art.ServiceId) == "" {
 		return ""
 	}
