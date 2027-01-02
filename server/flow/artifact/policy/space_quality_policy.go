@@ -1,4 +1,4 @@
-package impl
+package policy
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func (i *ArtifactServiceImpl) DescribeSpaceQualityPolicy(ctx context.Context, nsCode string) (*artifact.SpaceQualityPolicy, error) {
+func (i *ServiceImpl) DescribeSpaceQualityPolicy(ctx context.Context, nsCode string) (*artifact.SpaceQualityPolicy, error) {
 	nsCode = strings.TrimSpace(nsCode)
 	if nsCode == "" {
 		return nil, exception.NewBadRequest("namespace is required")
@@ -44,7 +44,7 @@ func (i *ArtifactServiceImpl) DescribeSpaceQualityPolicy(ctx context.Context, ns
 	return &row, nil
 }
 
-func (i *ArtifactServiceImpl) UpsertSpaceQualityPolicy(ctx context.Context, in *artifact.UpsertSpaceQualityPolicyRequest) (*artifact.SpaceQualityPolicy, error) {
+func (i *ServiceImpl) UpsertSpaceQualityPolicy(ctx context.Context, in *artifact.UpsertSpaceQualityPolicyRequest) (*artifact.SpaceQualityPolicy, error) {
 	if err := in.Validate(); err != nil {
 		return nil, err
 	}
@@ -109,7 +109,7 @@ func (i *ArtifactServiceImpl) UpsertSpaceQualityPolicy(ctx context.Context, in *
 	return &row, nil
 }
 
-func (i *ArtifactServiceImpl) attachSpaceQualityViews(p *artifact.SpaceQualityPolicy, system []*artifact.ArtifactQualityProfile) {
+func (i *ServiceImpl) attachSpaceQualityViews(p *artifact.SpaceQualityPolicy, system []*artifact.ArtifactQualityProfile) {
 	if p == nil {
 		return
 	}
@@ -126,7 +126,7 @@ func (i *ArtifactServiceImpl) attachSpaceQualityViews(p *artifact.SpaceQualityPo
 	}
 }
 
-func (i *ArtifactServiceImpl) loadSpaceQualityPolicy(ctx context.Context, nsCode string) (*artifact.SpaceQualityPolicy, error) {
+func (i *ServiceImpl) LoadSpaceQualityPolicy(ctx context.Context, nsCode string) (*artifact.SpaceQualityPolicy, error) {
 	nsCode = strings.TrimSpace(nsCode)
 	if nsCode == "" {
 		return nil, nil

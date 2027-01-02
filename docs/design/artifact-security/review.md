@@ -117,3 +117,13 @@
 - 验证：`go test ./server/flow/artifact/...` PASS；waiver 审批测试（自审批拒绝等）经 facade 通过。
 - **P5 未完成**：quality profile / env settings / evaluation / space policy、evidence/attestation 仍未抽入子域。
   后续 P5b/c 继续。
+
+## P5b 实施 Review：Policy profile / space policy 抽取
+
+- 将 `quality_profile.go`、`space_quality_policy.go` 移入 `artifact/policy` 子域（policy service 增加对应方法）。
+- 旧 `artifact.Service` 方法保留为 `impl/policy_facade.go` facade wrapper；`quality_eval` 仍通过 wrapper 调用
+  `GetQualityProfile` / `loadSpaceQualityPolicy`，行为未变。`Init` 仍调用 `i.ensureQualityProfiles` wrapper。
+- Policy boundary guard 允许 `flow/event`（只经公共事件接口写审计，不 import event impl，也不读其数据库）；这是明确例外。
+- 验证：`go test ./server/flow/artifact/...` PASS；quality profile/space policy/read cache tests 全 PASS。
+- **P5 仍未完成**：`quality_eval.go`（EvaluateQuality/BatchEvaluateQuality/EnvSettings 等）和 Evidence/Attestation
+  尚在 impl/root；后续 P5c 继续拆分。P5b 完成后 Policy 只有 waiver + profile + space policy 已入子域。

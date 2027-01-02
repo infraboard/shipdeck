@@ -13,7 +13,7 @@ func TestSubdomainImportBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	forbid := []string{"/server/flow/artifact/impl", "/server/flow/artifact/api", "/server/mdeploy/", "/server/flow/event"}
+	forbid := []string{"/server/flow/artifact/impl", "/server/flow/artifact/api", "/server/mdeploy/"}
 	fset := token.NewFileSet()
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {

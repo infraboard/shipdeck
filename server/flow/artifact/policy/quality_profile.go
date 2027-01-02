@@ -1,4 +1,4 @@
-package impl
+package policy
 
 import (
 	"context"
@@ -11,7 +11,7 @@ import (
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
 )
 
-func (i *ArtifactServiceImpl) ensureQualityProfiles(ctx context.Context) error {
+func (i *ServiceImpl) EnsureQualityProfiles(ctx context.Context) error {
 	db := datasource.DBFromCtx(ctx)
 	for _, p := range artifact.DefaultQualityProfiles() {
 		var n int64
@@ -34,7 +34,7 @@ func (i *ArtifactServiceImpl) ensureQualityProfiles(ctx context.Context) error {
 }
 
 // backfillMinDiffRate 对 critical/high 的 coverage 规则，在 MinDiffRate 为空时写入默认值。
-func (i *ArtifactServiceImpl) backfillMinDiffRate(ctx context.Context, def *artifact.ArtifactQualityProfile) error {
+func (i *ServiceImpl) backfillMinDiffRate(ctx context.Context, def *artifact.ArtifactQualityProfile) error {
 	if def == nil {
 		return nil
 	}
@@ -73,12 +73,12 @@ func (i *ArtifactServiceImpl) backfillMinDiffRate(ctx context.Context, def *arti
 }
 
 // ensureQualityProfilesOnce 在请求级缓存存在时只跑一次（档位种子/回填是幂等的 ✓）。
-func (i *ArtifactServiceImpl) ensureQualityProfilesOnce(ctx context.Context) error {
+func (i *ServiceImpl) ensureQualityProfilesOnce(ctx context.Context) error {
 	cache := artifact.QualityReadCacheFromCtx(ctx)
 	if cache != nil && cache.ProfilesEnsured() {
 		return nil
 	}
-	if err := i.ensureQualityProfiles(ctx); err != nil {
+	if err := i.EnsureQualityProfiles(ctx); err != nil {
 		return err
 	}
 	if cache != nil {
@@ -87,7 +87,7 @@ func (i *ArtifactServiceImpl) ensureQualityProfilesOnce(ctx context.Context) err
 	return nil
 }
 
-func (i *ArtifactServiceImpl) ListQualityProfiles(ctx context.Context) ([]*artifact.ArtifactQualityProfile, error) {
+func (i *ServiceImpl) ListQualityProfiles(ctx context.Context) ([]*artifact.ArtifactQualityProfile, error) {
 	if err := i.ensureQualityProfilesOnce(ctx); err != nil {
 		return nil, err
 	}
@@ -110,7 +110,7 @@ func (i *ArtifactServiceImpl) ListQualityProfiles(ctx context.Context) ([]*artif
 	return items, nil
 }
 
-func (i *ArtifactServiceImpl) GetQualityProfile(ctx context.Context, criticality string) (*artifact.ArtifactQualityProfile, error) {
+func (i *ServiceImpl) GetQualityProfile(ctx context.Context, criticality string) (*artifact.ArtifactQualityProfile, error) {
 	criticality = strings.ToLower(strings.TrimSpace(criticality))
 	if !artifact.ValidProfileCriticality(criticality) {
 		return nil, exception.NewBadRequest("invalid criticality: %s", criticality)
@@ -135,7 +135,7 @@ func (i *ArtifactServiceImpl) GetQualityProfile(ctx context.Context, criticality
 	return p, nil
 }
 
-func (i *ArtifactServiceImpl) UpdateQualityProfile(ctx context.Context, in *artifact.UpdateQualityProfileRequest) (*artifact.ArtifactQualityProfile, error) {
+func (i *ServiceImpl) UpdateQualityProfile(ctx context.Context, in *artifact.UpdateQualityProfileRequest) (*artifact.ArtifactQualityProfile, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
 	}
