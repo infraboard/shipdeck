@@ -619,6 +619,8 @@ func (h *ArtifactRestfulApiHandler) Init() error {
 
 // ArtifactSet 是制品列表响应集合。
 type ArtifactSet struct {
-	Total int64                   `json:"total" description:"总数"`
+	// Total：总数。
+	Total int64 `json:"total" description:"总数"`
+	// Items：列表项。
 	Items []*artifact.AppArtifact `json:"items" description:"列表项"`
 }

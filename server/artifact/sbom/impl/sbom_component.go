@@ -168,22 +168,38 @@ func (i *ServiceImpl) replaceSBOMComponents(ctx context.Context, art *artifact.A
 }
 
 type sbomComponentJoinRow struct {
-	ComponentId    string   `gorm:"column:component_id"`
-	Namespace      string   `gorm:"column:namespace"`
-	ArtifactId     string   `gorm:"column:artifact_id"`
-	ArtifactDigest string   `gorm:"column:artifact_digest"`
-	EvidenceId     string   `gorm:"column:evidence_id"`
-	ComponentName  string   `gorm:"column:component_name"`
-	Version        string   `gorm:"column:version"`
-	Type           string   `gorm:"column:type"`
-	Purl           string   `gorm:"column:purl"`
-	Supplier       string   `gorm:"column:supplier"`
-	Hashes         []string `gorm:"column:hashes;serializer:json"`
-	ArtifactName   string   `gorm:"column:artifact_name"`
-	Repository     string   `gorm:"column:repository"`
-	Tag            string   `gorm:"column:tag"`
-	ServiceId      string   `gorm:"column:service_id"`
-	EnvironmentId  string   `gorm:"column:environment_id"`
+	// ComponentId：规范化组件主数据 Id。
+	ComponentId string `gorm:"column:component_id"`
+	// Namespace：所属空间 code。
+	Namespace string `gorm:"column:namespace"`
+	// ArtifactId：所属 artifact Id。
+	ArtifactId string `gorm:"column:artifact_id"`
+	// ArtifactDigest：所属 artifact 的 digest。
+	ArtifactDigest string `gorm:"column:artifact_digest"`
+	// EvidenceId：关联的 evidence Id。
+	EvidenceId string `gorm:"column:evidence_id"`
+	// ComponentName：组件名称。
+	ComponentName string `gorm:"column:component_name"`
+	// Version：版本。
+	Version string `gorm:"column:version"`
+	// Type：类型。
+	Type string `gorm:"column:type"`
+	// Purl：Package URL。
+	Purl string `gorm:"column:purl"`
+	// Supplier：供应商。
+	Supplier string `gorm:"column:supplier"`
+	// Hashes：组件哈希列表。
+	Hashes []string `gorm:"column:hashes;serializer:json"`
+	// ArtifactName：制品名称。
+	ArtifactName string `gorm:"column:artifact_name"`
+	// Repository：制品仓库路径。
+	Repository string `gorm:"column:repository"`
+	// Tag：镜像 tag / 版本标签。
+	Tag string `gorm:"column:tag"`
+	// ServiceId：服务 Id。
+	ServiceId string `gorm:"column:service_id"`
+	// EnvironmentId：环境 Id。
+	EnvironmentId string `gorm:"column:environment_id"`
 }
 
 // QuerySBOMComponents 按名称、版本、purl、artifact 等条件查询 SBOM 组件命中。

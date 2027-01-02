@@ -142,6 +142,15 @@ func TestArtifactDomainExportDocComments(t *testing.T) {
 									}
 								}
 							}
+							if st, ok := s.Type.(*ast.StructType); ok {
+								for _, field := range st.Fields.List {
+									for _, n := range field.Names {
+										if n.IsExported() {
+											check(path, n.Name, field.Doc)
+										}
+									}
+								}
+							}
 						case *ast.ValueSpec:
 							for _, n := range s.Names {
 								if n.IsExported() {

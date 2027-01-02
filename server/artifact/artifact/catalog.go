@@ -10,20 +10,35 @@ import (
 
 // CatalogResponse 是制品字典与枚举选项的响应。
 type CatalogResponse struct {
-	Types             []*catalog.Option `json:"types" description:"类型枚举"`
-	Statuses          []*catalog.Option `json:"statuses" description:"状态枚举"`
-	Variants          []*catalog.Option `json:"variants" description:"变体枚举"`
-	Platforms         []*catalog.Option `json:"platforms" description:"平台枚举"`
-	Priorities        []*catalog.Option `json:"priorities" description:"优先级枚举"`
-	EvidenceKinds     []*catalog.Option `json:"evidence_kinds" description:"证据类型枚举"`
-	EvidenceStatuses  []*catalog.Option `json:"evidence_statuses" description:"证据状态枚举"`
-	QualityOnFails    []*catalog.Option `json:"quality_on_fails" description:"质量失败策略枚举"`
-	DurationWindows   []*catalog.Option `json:"duration_windows" description:"运营时间窗"`
-	EvalResults       []*catalog.Option `json:"eval_results" description:"门禁结论"`
-	Criticalities     []*catalog.Option `json:"criticalities" description:"服务关键级"`
-	VulnFilters       []*catalog.Option `json:"vuln_filters" description:"严重漏洞数下限"`
-	VulnHist          []*catalog.Option `json:"vuln_hist" description:"窗口严重漏洞分布桶"`
+	// Types：类型枚举。
+	Types []*catalog.Option `json:"types" description:"类型枚举"`
+	// Statuses：状态枚举。
+	Statuses []*catalog.Option `json:"statuses" description:"状态枚举"`
+	// Variants：变体枚举。
+	Variants []*catalog.Option `json:"variants" description:"变体枚举"`
+	// Platforms：平台枚举。
+	Platforms []*catalog.Option `json:"platforms" description:"平台枚举"`
+	// Priorities：优先级枚举。
+	Priorities []*catalog.Option `json:"priorities" description:"优先级枚举"`
+	// EvidenceKinds：证据类型枚举。
+	EvidenceKinds []*catalog.Option `json:"evidence_kinds" description:"证据类型枚举"`
+	// EvidenceStatuses：证据状态枚举。
+	EvidenceStatuses []*catalog.Option `json:"evidence_statuses" description:"证据状态枚举"`
+	// QualityOnFails：质量失败策略枚举。
+	QualityOnFails []*catalog.Option `json:"quality_on_fails" description:"质量失败策略枚举"`
+	// DurationWindows：运营时间窗。
+	DurationWindows []*catalog.Option `json:"duration_windows" description:"运营时间窗"`
+	// EvalResults：门禁结论。
+	EvalResults []*catalog.Option `json:"eval_results" description:"门禁结论"`
+	// Criticalities：服务关键级。
+	Criticalities []*catalog.Option `json:"criticalities" description:"服务关键级"`
+	// VulnFilters：严重漏洞数下限。
+	VulnFilters []*catalog.Option `json:"vuln_filters" description:"严重漏洞数下限"`
+	// VulnHist：窗口严重漏洞分布桶。
+	VulnHist []*catalog.Option `json:"vuln_hist" description:"窗口严重漏洞分布桶"`
+	// CoreEvidenceKinds：门禁六项证据。
 	CoreEvidenceKinds []*catalog.Option `json:"core_evidence_kinds" description:"门禁六项证据"`
+	// DeployVerifyKinds：生产门禁可选的发布验证。
 	DeployVerifyKinds []*catalog.Option `json:"deploy_verify_kinds" description:"生产门禁可选的发布验证"`
 }
 

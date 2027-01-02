@@ -45,8 +45,10 @@ const (
 
 // QueryArtifactSBOMSecurityRequest 是 SBOM 组件安全视图查询请求。
 type QueryArtifactSBOMSecurityRequest struct {
+	// ArtifactId：制品 Id。
 	ArtifactId string `json:"-" validate:"required" description:"制品 Id"`
-	Namespace  string `json:"-" description:"所属空间 code，由当前会话决定"`
+	// Namespace：所属空间 code，由当前会话决定。
+	Namespace string `json:"-" description:"所属空间 code，由当前会话决定"`
 }
 
 // Normalize 规范化 t 的空白、枚举和缺省值。
@@ -76,50 +78,77 @@ func (r *QueryArtifactSBOMSecurityRequest) Validate() error {
 // Finding 内嵌后原有 severity/cve_ids/rule_id 等 JSON 字段保持扁平；disposition 仅绑定该 finding 和当前 artifact。
 type ArtifactSBOMFindingView struct {
 	Finding
-	Disposition      *ArtifactSBOMFindingDisposition `json:"disposition,omitempty"`
-	EffectiveVerdict string                          `json:"effective_verdict,omitempty" description:"处置后的 finding 结论"`
+	// Disposition：生效中的人工安全评估。
+	Disposition *ArtifactSBOMFindingDisposition `json:"disposition,omitempty"`
+	// EffectiveVerdict：处置后的 finding 结论。
+	EffectiveVerdict string `json:"effective_verdict,omitempty" description:"处置后的 finding 结论"`
 }
 
 // ArtifactSBOMComponentSecurity 是组件索引 + 当前 finding snapshot 推导出的安全结论。
 type ArtifactSBOMComponentSecurity struct {
 	SBOMComponent
-	Verdict          string                    `json:"verdict" description:"原始 finding verdict：vulnerable|attention|no_known_finding|unassessed"`
-	EffectiveVerdict string                    `json:"effective_verdict" description:"应用 active disposition 后的 verdict；可能有 warn / not_affected"`
-	HighestSeverity  string                    `json:"highest_severity,omitempty" description:"最高 finding 严重级（如 CRITICAL）"`
-	Findings         []ArtifactSBOMFindingView `json:"findings,omitempty" description:"与该组件 name+installed_version 匹配的当前 finding"`
+	// Verdict：原始 finding verdict：vulnerable|attention|no_known_finding|unassessed。
+	Verdict string `json:"verdict" description:"原始 finding verdict：vulnerable|attention|no_known_finding|unassessed"`
+	// EffectiveVerdict：应用 active disposition 后的 verdict；可能有 warn / not_affected。
+	EffectiveVerdict string `json:"effective_verdict" description:"应用 active disposition 后的 verdict；可能有 warn / not_affected"`
+	// HighestSeverity：最高 finding 严重级（如 CRITICAL）。
+	HighestSeverity string `json:"highest_severity,omitempty" description:"最高 finding 严重级（如 CRITICAL）"`
+	// Findings：与该组件 name+installed_version 匹配的当前 finding。
+	Findings []ArtifactSBOMFindingView `json:"findings,omitempty" description:"与该组件 name+installed_version 匹配的当前 finding"`
 }
 
 // SBOMSecuritySummary 是 SBOM 安全视图的组件计数摘要。
 type SBOMSecuritySummary struct {
-	Total          int `json:"total"`
-	Vulnerable     int `json:"vulnerable"`
-	Attention      int `json:"attention"`
+	// Total：总数。
+	Total int `json:"total"`
+	// Vulnerable：存在风险漏洞的组件数。
+	Vulnerable int `json:"vulnerable"`
+	// Attention：需关注（非阻断）的组件数。
+	Attention int `json:"attention"`
+	// NoKnownFinding：无可匹配已知 finding 的组件数。
 	NoKnownFinding int `json:"no_known_finding"`
-	Unassessed     int `json:"unassessed"`
+	// Unassessed：缺少可控 finding snapshot 的组件数。
+	Unassessed int `json:"unassessed"`
 }
 
 // SBOMFindingSnapshotRef 是 SBOM 安全视图中引用的 finding snapshot 元数据。
 type SBOMFindingSnapshotRef struct {
-	EvidenceId string        `json:"evidence_id"`
-	Kind       EVIDENCE_KIND `json:"kind"`
-	Tool       string        `json:"tool,omitempty"`
-	RecordedAt time.Time     `json:"recorded_at"`
+	// EvidenceId：关联的 evidence Id。
+	EvidenceId string `json:"evidence_id"`
+	// Kind：类型。
+	Kind EVIDENCE_KIND `json:"kind"`
+	// Tool：采集工具。
+	Tool string `json:"tool,omitempty"`
+	// RecordedAt：证据记录时间。
+	RecordedAt time.Time `json:"recorded_at"`
 }
 
 // ArtifactSBOMSecurityView 是制品详情 SBOM 安全 tab 的响应。
 type ArtifactSBOMSecurityView struct {
-	ArtifactId       string                           `json:"artifact_id"`
-	Digest           string                           `json:"digest,omitempty"`
-	SBOMEvidenceId   string                           `json:"sbom_evidence_id,omitempty"`
-	Format           string                           `json:"format,omitempty"`
-	SBOMSha256       string                           `json:"sbom_sha256,omitempty"`
-	ComponentsSha256 string                           `json:"components_sha256,omitempty"`
-	ComponentCount   int                              `json:"component_count"`
-	Conclusion       string                           `json:"conclusion"`
-	Summary          SBOMSecuritySummary              `json:"summary"`
-	Components       []*ArtifactSBOMComponentSecurity `json:"components"`
-	FindingSnapshots []*SBOMFindingSnapshotRef        `json:"finding_snapshots,omitempty"`
-	Warnings         []string                         `json:"warnings,omitempty"`
+	// ArtifactId：所属 artifact Id。
+	ArtifactId string `json:"artifact_id"`
+	// Digest：内容摘要 digest。
+	Digest string `json:"digest,omitempty"`
+	// SBOMEvidenceId：SBOM 证据 Id。
+	SBOMEvidenceId string `json:"sbom_evidence_id,omitempty"`
+	// Format：格式（如 spdx|cyclonedx）。
+	Format string `json:"format,omitempty"`
+	// SBOMSha256：SBOM 原报告摘要。
+	SBOMSha256 string `json:"sbom_sha256,omitempty"`
+	// ComponentsSha256：规范化组件集合的摘要。
+	ComponentsSha256 string `json:"components_sha256,omitempty"`
+	// ComponentCount：组件数。
+	ComponentCount int `json:"component_count"`
+	// Conclusion：组合安全结论。
+	Conclusion string `json:"conclusion"`
+	// Summary：摘要。
+	Summary SBOMSecuritySummary `json:"summary"`
+	// Components：组件列表。
+	Components []*ArtifactSBOMComponentSecurity `json:"components"`
+	// FindingSnapshots：引用的 finding snapshot 元数据列表。
+	FindingSnapshots []*SBOMFindingSnapshotRef `json:"finding_snapshots,omitempty"`
+	// Warnings：告警列表。
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // FindingMatchesSBOMComponent 按 package/module 名称 + installed_version 匹配 finding。

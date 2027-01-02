@@ -9,7 +9,9 @@ import (
 // QueryArtifactsByVulnerabilityRequest 按 CVE / OSV / GHSA 等漏洞标识查询已建立 finding snapshot 的 artifact。
 // 只读查询；不懒生成 snapshot，也不扫描报告。
 type QueryArtifactsByVulnerabilityRequest struct {
-	Namespace       string `json:"-"`
+	// Namespace：所属空间 code。
+	Namespace string `json:"-"`
+	// VulnerabilityId：漏洞编号。
 	VulnerabilityId string `json:"vulnerability_id"`
 }
 
@@ -38,18 +40,27 @@ func (r *QueryArtifactsByVulnerabilityRequest) Validate() error {
 
 // ArtifactVulnerabilityMatch 是 finding snapshot 命中的 artifact；exposure 查询按 Digest 再聚合。
 type ArtifactVulnerabilityMatch struct {
-	ArtifactId    string        `json:"artifact_id"`
-	Digest        string        `json:"digest,omitempty"`
-	ServiceId     string        `json:"service_id,omitempty"`
-	EnvironmentId string        `json:"environment_id,omitempty"`
-	EvidenceId    string        `json:"evidence_id,omitempty"`
-	EvidenceKind  EVIDENCE_KIND `json:"evidence_kind,omitempty"`
-	Tool          string        `json:"tool,omitempty"`
+	// ArtifactId：所属 artifact Id。
+	ArtifactId string `json:"artifact_id"`
+	// Digest：内容摘要 digest。
+	Digest string `json:"digest,omitempty"`
+	// ServiceId：服务 Id。
+	ServiceId string `json:"service_id,omitempty"`
+	// EnvironmentId：环境 Id。
+	EnvironmentId string `json:"environment_id,omitempty"`
+	// EvidenceId：关联的 evidence Id。
+	EvidenceId string `json:"evidence_id,omitempty"`
+	// EvidenceKind：证据类型。
+	EvidenceKind EVIDENCE_KIND `json:"evidence_kind,omitempty"`
+	// Tool：采集工具。
+	Tool string `json:"tool,omitempty"`
 }
 
 // ArtifactVulnerabilityMatchSet 是漏洞反查命中制品的结果集合。
 type ArtifactVulnerabilityMatchSet struct {
-	Total int                           `json:"total"`
+	// Total：总数。
+	Total int `json:"total"`
+	// Items：列表项。
 	Items []*ArtifactVulnerabilityMatch `json:"items"`
 }
 

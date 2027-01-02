@@ -149,11 +149,16 @@ func (i *ArtifactServiceImpl) RunGC(ctx context.Context, in *artifact.RunGCReque
 
 	// 2) 按矩阵格 keep_last
 	type cell struct {
+		// ServiceId：服务 Id。
 		ServiceId string
-		Type      artifact.ARTIFACT_TYPE
-		Slot      string
-		Variant   string
-		Platform  string
+		// Type：类型。
+		Type artifact.ARTIFACT_TYPE
+		// Slot：制品槽位。
+		Slot string
+		// Variant：制品变体。
+		Variant string
+		// Platform：平台架构。
+		Platform string
 	}
 	var cells []cell
 	rows, err := datasource.DBFromCtx(ctx).Raw(`
@@ -334,6 +339,7 @@ func (i *ArtifactServiceImpl) protectedArtifactIDs(ctx context.Context, envId st
 	out := map[string]bool{}
 	_ = pol
 	type row struct {
+		// WorkloadSpec：工作负载规格。
 		WorkloadSpec json.RawMessage `gorm:"column:workload_spec"`
 	}
 	var rows []row
@@ -344,7 +350,12 @@ func (i *ArtifactServiceImpl) protectedArtifactIDs(ctx context.Context, envId st
 		return out
 	}
 
-	type refKey struct{ Ref, Tag string }
+	type refKey struct {
+		// Ref 是制品引用（仓库或 URI）。
+		Ref string
+		// Tag 是镜像 tag 或版本标签。
+		Tag string
+	}
 	refTags := map[refKey]struct{}{}
 
 	for _, r := range rows {
@@ -352,8 +363,11 @@ func (i *ArtifactServiceImpl) protectedArtifactIDs(ctx context.Context, envId st
 			continue
 		}
 		var ws struct {
-			ArtifactId  string `json:"artifact_id" description:"制品 Id"`
+			// ArtifactId：制品 Id。
+			ArtifactId string `json:"artifact_id" description:"制品 Id"`
+			// ArtifactRef：制品引用。
 			ArtifactRef string `json:"artifact_ref" description:"制品引用"`
+			// ArtifactTag：制品 Tag。
 			ArtifactTag string `json:"artifact_tag" description:"制品 Tag"`
 		}
 		if json.Unmarshal(r.WorkloadSpec, &ws) != nil {

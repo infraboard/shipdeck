@@ -256,3 +256,11 @@
 - `TestArtifactDomainExportDocComments` 的检查范围扩展到 core + 六个子域，并新增“Doc 必须以 identifier 名开头”校验；
   现在该守门覆盖全 `server/artifact` 的导出声明与接口方法，全部通过。
 - 验证：`go test ./server/artifact/...`、`go test ./...`、`go vet ./...` 全部通过。
+
+## P12 注释续：结构体字段 Go doc
+
+- 补齐 `server/artifact` 全部导出结构体字段的 Go doc（约 870 个字段，来源为已有 `description` 业务语义或人工补写）；
+  字段注释统一为 `字段名：语义。`，满足 skill 对字段单位、来源、可空性的要求（无法从 tag 得到的按字段名语义补齐）。
+- 修正了 group 注释误当字段 Doc 的问题；`refKey` 这类多字段单行本地结构改为逐字段注释。
+- 注释守门新增 struct 字段校验，并继续要求 Doc 以标识符名开头；现在 core + 六个子域的字段/顶层导出/接口方法均通过。
+- 验证：`go test ./server/artifact/...` PASS、`go test ./...` PASS、`go vet ./...` PASS。

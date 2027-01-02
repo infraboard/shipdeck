@@ -43,24 +43,42 @@ const (
 // 也不能代替发布审批。ArtifactId 为空时作用于整个 服务 × 环境 × 检查项；
 // 非空时只作用于该制品。
 type ArtifactQualityWaiver struct {
-	Id             string                      `json:"id" gorm:"column:id;type:varchar(64);primaryKey" description:"资源 Id"`
-	Namespace      string                      `json:"namespace" gorm:"column:namespace;type:varchar(100);index;not null" description:"所属空间 code"`
-	ServiceId      string                      `json:"service_id" gorm:"column:service_id;type:varchar(64);index;not null" description:"服务 Id"`
-	EnvironmentId  string                      `json:"environment_id" gorm:"column:environment_id;type:varchar(64);index;not null" description:"环境 Id"`
-	Kind           EVIDENCE_KIND               `json:"kind" gorm:"column:kind;type:varchar(32);index;not null" description:"证据类型，如 sast / sca / coverage"`
-	ArtifactId     string                      `json:"artifact_id,omitempty" gorm:"column:artifact_id;type:varchar(64);index" description:"制品 Id；空表示服务×环境范围"`
-	Owner          string                      `json:"owner" gorm:"column:owner;type:varchar(100);not null" description:"豁免负责人"`
-	Reason         string                      `json:"reason" gorm:"column:reason;type:varchar(1000);not null" description:"豁免原因"`
-	Ticket         string                      `json:"ticket,omitempty" gorm:"column:ticket;type:varchar(255)" description:"工单 / 审批链接"`
-	ExpiresAt      time.Time                   `json:"expires_at" gorm:"column:expires_at;not null;index" description:"到期时间"`
-	CreatedBy      string                      `json:"created_by" gorm:"column:created_by;type:varchar(60)" description:"申请人"`
-	CreateAt       time.Time                   `json:"created_at" gorm:"column:create_at" description:"创建时间"`
+	// Id：资源 Id。
+	Id string `json:"id" gorm:"column:id;type:varchar(64);primaryKey" description:"资源 Id"`
+	// Namespace：所属空间 code。
+	Namespace string `json:"namespace" gorm:"column:namespace;type:varchar(100);index;not null" description:"所属空间 code"`
+	// ServiceId：服务 Id。
+	ServiceId string `json:"service_id" gorm:"column:service_id;type:varchar(64);index;not null" description:"服务 Id"`
+	// EnvironmentId：环境 Id。
+	EnvironmentId string `json:"environment_id" gorm:"column:environment_id;type:varchar(64);index;not null" description:"环境 Id"`
+	// Kind：证据类型，如 sast / sca / coverage。
+	Kind EVIDENCE_KIND `json:"kind" gorm:"column:kind;type:varchar(32);index;not null" description:"证据类型，如 sast / sca / coverage"`
+	// ArtifactId：制品 Id；空表示服务×环境范围。
+	ArtifactId string `json:"artifact_id,omitempty" gorm:"column:artifact_id;type:varchar(64);index" description:"制品 Id；空表示服务×环境范围"`
+	// Owner：豁免负责人。
+	Owner string `json:"owner" gorm:"column:owner;type:varchar(100);not null" description:"豁免负责人"`
+	// Reason：豁免原因。
+	Reason string `json:"reason" gorm:"column:reason;type:varchar(1000);not null" description:"豁免原因"`
+	// Ticket：工单 / 审批链接。
+	Ticket string `json:"ticket,omitempty" gorm:"column:ticket;type:varchar(255)" description:"工单 / 审批链接"`
+	// ExpiresAt：到期时间。
+	ExpiresAt time.Time `json:"expires_at" gorm:"column:expires_at;not null;index" description:"到期时间"`
+	// CreatedBy：申请人。
+	CreatedBy string `json:"created_by" gorm:"column:created_by;type:varchar(60)" description:"申请人"`
+	// CreateAt：创建时间。
+	CreateAt time.Time `json:"created_at" gorm:"column:create_at" description:"创建时间"`
+	// ApprovalStatus：pending|approved|rejected；空=兼容旧数据按已通过。
 	ApprovalStatus QualityWaiverApprovalStatus `json:"approval_status" gorm:"column:approval_status;type:varchar(16);not null;default:''" description:"pending|approved|rejected；空=兼容旧数据按已通过"`
-	ApprovedBy     string                      `json:"approved_by,omitempty" gorm:"column:approved_by;type:varchar(60)" description:"审批人（不可与申请人相同）"`
-	ApprovedAt     *time.Time                  `json:"approved_at,omitempty" gorm:"column:approved_at" description:"审批时间"`
-	RevokedBy      string                      `json:"revoked_by,omitempty" gorm:"column:revoked_by;type:varchar(60)" description:"撤销人"`
-	RevokedAt      *time.Time                  `json:"revoked_at,omitempty" gorm:"column:revoked_at" description:"撤销时间"`
-	Status         QualityWaiverStatus         `json:"status" gorm:"-" description:"active|revoked|expired（读取时计算）"`
+	// ApprovedBy：审批人（不可与申请人相同）。
+	ApprovedBy string `json:"approved_by,omitempty" gorm:"column:approved_by;type:varchar(60)" description:"审批人（不可与申请人相同）"`
+	// ApprovedAt：审批时间。
+	ApprovedAt *time.Time `json:"approved_at,omitempty" gorm:"column:approved_at" description:"审批时间"`
+	// RevokedBy：撤销人。
+	RevokedBy string `json:"revoked_by,omitempty" gorm:"column:revoked_by;type:varchar(60)" description:"撤销人"`
+	// RevokedAt：撤销时间。
+	RevokedAt *time.Time `json:"revoked_at,omitempty" gorm:"column:revoked_at" description:"撤销时间"`
+	// Status：active|revoked|expired（读取时计算）。
+	Status QualityWaiverStatus `json:"status" gorm:"-" description:"active|revoked|expired（读取时计算）"`
 }
 
 // TableName 返回 r 的数据库表名。
@@ -100,16 +118,26 @@ func (w *ArtifactQualityWaiver) FillStatus(now time.Time) {
 
 // CreateArtifactQualityWaiverRequest 是创建质量 waiver 的请求。
 type CreateArtifactQualityWaiverRequest struct {
-	Namespace     string        `json:"-" description:"所属空间 code，由当前会话决定"`
-	ServiceId     string        `json:"service_id" description:"服务 Id"`
-	EnvironmentId string        `json:"environment_id" description:"环境 Id"`
-	Kind          EVIDENCE_KIND `json:"kind" description:"证据类型，如 sast / sca / coverage"`
-	ArtifactId    string        `json:"artifact_id,omitempty" description:"制品 Id；空表示服务×环境范围"`
-	Owner         string        `json:"owner" description:"豁免负责人"`
-	Reason        string        `json:"reason" description:"豁免原因"`
-	Ticket        string        `json:"ticket,omitempty" description:"工单 / 审批链接"`
-	ExpiresAt     time.Time     `json:"expires_at" description:"到期时间（必填，最长 90 天）"`
-	CreatedBy     string        `json:"-" description:"创建人，由当前会话决定"`
+	// Namespace：所属空间 code，由当前会话决定。
+	Namespace string `json:"-" description:"所属空间 code，由当前会话决定"`
+	// ServiceId：服务 Id。
+	ServiceId string `json:"service_id" description:"服务 Id"`
+	// EnvironmentId：环境 Id。
+	EnvironmentId string `json:"environment_id" description:"环境 Id"`
+	// Kind：证据类型，如 sast / sca / coverage。
+	Kind EVIDENCE_KIND `json:"kind" description:"证据类型，如 sast / sca / coverage"`
+	// ArtifactId：制品 Id；空表示服务×环境范围。
+	ArtifactId string `json:"artifact_id,omitempty" description:"制品 Id；空表示服务×环境范围"`
+	// Owner：豁免负责人。
+	Owner string `json:"owner" description:"豁免负责人"`
+	// Reason：豁免原因。
+	Reason string `json:"reason" description:"豁免原因"`
+	// Ticket：工单 / 审批链接。
+	Ticket string `json:"ticket,omitempty" description:"工单 / 审批链接"`
+	// ExpiresAt：到期时间（必填，最长 90 天）。
+	ExpiresAt time.Time `json:"expires_at" description:"到期时间（必填，最长 90 天）"`
+	// CreatedBy：创建人，由当前会话决定。
+	CreatedBy string `json:"-" description:"创建人，由当前会话决定"`
 }
 
 // Normalize 规范化 t 的空白、枚举和缺省值。
@@ -163,11 +191,16 @@ func (r *CreateArtifactQualityWaiverRequest) Validate() error {
 
 // QueryArtifactQualityWaiversRequest 是质量 waiver 查询条件。
 type QueryArtifactQualityWaiversRequest struct {
-	Namespace     string        `json:"-"`
-	ServiceId     string        `json:"service_id" form:"service_id"`
-	EnvironmentId string        `json:"environment_id" form:"environment_id"`
-	Kind          EVIDENCE_KIND `json:"kind" form:"kind"`
-	ActiveOnly    bool          `json:"active_only" form:"active_only"`
+	// Namespace：所属空间 code。
+	Namespace string `json:"-"`
+	// ServiceId：服务 Id。
+	ServiceId string `json:"service_id" form:"service_id"`
+	// EnvironmentId：环境 Id。
+	EnvironmentId string `json:"environment_id" form:"environment_id"`
+	// Kind：类型。
+	Kind EVIDENCE_KIND `json:"kind" form:"kind"`
+	// ActiveOnly：是否只返回仍生效的记录。
+	ActiveOnly bool `json:"active_only" form:"active_only"`
 }
 
 // Normalize 规范化 t 的空白、枚举和缺省值。
@@ -194,8 +227,11 @@ func (r *QueryArtifactQualityWaiversRequest) Validate() error {
 
 // ApproveArtifactQualityWaiverRequest 是审批质量 waiver 的请求。
 type ApproveArtifactQualityWaiverRequest struct {
-	Id         string `json:"id"`
-	Namespace  string `json:"-"`
+	// Id：资源 Id。
+	Id string `json:"id"`
+	// Namespace：所属空间 code。
+	Namespace string `json:"-"`
+	// ApprovedBy：审批人。
 	ApprovedBy string `json:"-"`
 }
 
@@ -222,8 +258,11 @@ func (r *ApproveArtifactQualityWaiverRequest) Validate() error {
 
 // RevokeArtifactQualityWaiverRequest 是撤销质量 waiver 的请求。
 type RevokeArtifactQualityWaiverRequest struct {
-	Id        string `json:"id" description:"例外 Id"`
+	// Id：例外 Id。
+	Id string `json:"id" description:"例外 Id"`
+	// Namespace：所属空间 code，由当前会话决定。
 	Namespace string `json:"-" description:"所属空间 code，由当前会话决定"`
+	// RevokedBy：撤销人，由当前会话决定。
 	RevokedBy string `json:"-" description:"撤销人，由当前会话决定"`
 }
 
@@ -247,6 +286,7 @@ func (r *RevokeArtifactQualityWaiverRequest) Validate() error {
 
 // ArtifactQualityWaiverSet 是质量 waiver 查询结果集合。
 type ArtifactQualityWaiverSet struct {
+	// Items：质量门禁例外列表。
 	Items []*ArtifactQualityWaiver `json:"items" description:"质量门禁例外列表"`
 }
 

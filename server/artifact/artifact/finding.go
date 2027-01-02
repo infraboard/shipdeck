@@ -16,22 +16,38 @@ const FindingFingerprintVersion = "v1"
 // 它不是门禁数字：原始计数仍由证据专有列提供；Finding 只用来按 fingerprint
 // 判断一个发现是否被 baseline 接受。Code 仅用于计算 Fingerprint，不写入快照。
 type Finding struct {
-	Fingerprint        string        `json:"fingerprint"`
-	FingerprintVersion string        `json:"fingerprint_version"`
-	Kind               EVIDENCE_KIND `json:"kind"`
-	Tool               string        `json:"tool,omitempty"`
-	Severity           string        `json:"severity"`
-	RuleId             string        `json:"rule_id,omitempty"`
-	Title              string        `json:"title,omitempty"`
-	File               string        `json:"file,omitempty"`
-	Line               int           `json:"line,omitempty"`
-	Column             int           `json:"column,omitempty"`
-	Package            string        `json:"package,omitempty"`
-	Module             string        `json:"module,omitempty"`
-	Target             string        `json:"target,omitempty"`
-	InstalledVersion   string        `json:"installed_version,omitempty"`
-	FixedVersion       string        `json:"fixed_version,omitempty"`
-	CveIds             []string      `json:"cve_ids,omitempty"`
+	// Fingerprint：finding 指纹。
+	Fingerprint string `json:"fingerprint"`
+	// FingerprintVersion：指纹规则版本。
+	FingerprintVersion string `json:"fingerprint_version"`
+	// Kind：类型。
+	Kind EVIDENCE_KIND `json:"kind"`
+	// Tool：采集工具。
+	Tool string `json:"tool,omitempty"`
+	// Severity：严重级。
+	Severity string `json:"severity"`
+	// RuleId：规则 Id。
+	RuleId string `json:"rule_id,omitempty"`
+	// Title：标题。
+	Title string `json:"title,omitempty"`
+	// File：问题所在文件路径。
+	File string `json:"file,omitempty"`
+	// Line：问题所在行号。
+	Line int `json:"line,omitempty"`
+	// Column：问题所在列号。
+	Column int `json:"column,omitempty"`
+	// Package：所属包。
+	Package string `json:"package,omitempty"`
+	// Module：所属模块。
+	Module string `json:"module,omitempty"`
+	// Target：扫描目标。
+	Target string `json:"target,omitempty"`
+	// InstalledVersion：已安装版本。
+	InstalledVersion string `json:"installed_version,omitempty"`
+	// FixedVersion：修复版本。
+	FixedVersion string `json:"fixed_version,omitempty"`
+	// CveIds：关联的 CVE 编号列表。
+	CveIds []string `json:"cve_ids,omitempty"`
 	// Code 只在解析时用于指纹，不参与 JSON 持久化 / API 输出。
 	Code string `json:"-"`
 }

@@ -69,8 +69,11 @@ func (i *ServiceImpl) CreateEvidenceUploadURL(ctx context.Context, in *artifact.
 }
 
 type evidenceReportRow struct {
-	Meta      artifact.EvidenceMeta
-	Kind      artifact.EVIDENCE_KIND
+	// Meta：证据元数据。
+	Meta artifact.EvidenceMeta
+	// Kind：类型。
+	Kind artifact.EVIDENCE_KIND
+	// Namespace：所属空间 code。
 	Namespace string
 }
 

@@ -18,86 +18,136 @@ const maxEvidenceReports = 8
 
 // ReportEvidenceRequest 上报证据（body 含信封 + 分型字段；kind 来自路径）。
 type ReportEvidenceRequest struct {
-	Kind           EVIDENCE_KIND         `json:"-"`
-	Digest         string                `json:"digest" description:"制品 digest，与 artifact_id 二选一"`
-	ArtifactId     string                `json:"artifact_id" description:"已登记制品 Id，与 digest 二选一"`
-	BuildId        string                `json:"build_id" description:"构建 Id"`
-	PipelineTaskId string                `json:"pipeline_task_id" description:"流水线任务 Id"`
-	ServiceId      string                `json:"service_id" description:"应用服务 Id"`
-	Namespace      string                `json:"namespace" description:"所属空间 code"`
-	GitSha         string                `json:"git_sha" description:"Git commit SHA"`
-	GitRef         string                `json:"git_ref" description:"Git 分支/Tag"`
-	Tool           string                `json:"tool" description:"扫描/测试工具名"`
-	ToolVersion    string                `json:"tool_version" description:"工具版本"`
-	Status         EVIDENCE_STATUS       `json:"status" description:"证据状态，如 passed|failed|error"`
-	Summary        string                `json:"summary" description:"一句话摘要"`
-	ReportURI      string                `json:"report_uri" description:"完整报告地址"`
-	RawRef         string                `json:"raw_ref" description:"主报告对象存储引用；有 reports 时由 sort 最小的一份回填"`
-	Reports        []EvidenceReportInput `json:"reports" description:"多份报告；任何 kind 都可带"`
-	IdempotencyKey string                `json:"idempotency_key" description:"幂等键，避免重复上报"`
-	CreateBy       string                `json:"-"`
+	// Kind：类型。
+	Kind EVIDENCE_KIND `json:"-"`
+	// Digest：制品 digest，与 artifact_id 二选一。
+	Digest string `json:"digest" description:"制品 digest，与 artifact_id 二选一"`
+	// ArtifactId：已登记制品 Id，与 digest 二选一。
+	ArtifactId string `json:"artifact_id" description:"已登记制品 Id，与 digest 二选一"`
+	// BuildId：构建 Id。
+	BuildId string `json:"build_id" description:"构建 Id"`
+	// PipelineTaskId：流水线任务 Id。
+	PipelineTaskId string `json:"pipeline_task_id" description:"流水线任务 Id"`
+	// ServiceId：应用服务 Id。
+	ServiceId string `json:"service_id" description:"应用服务 Id"`
+	// Namespace：所属空间 code。
+	Namespace string `json:"namespace" description:"所属空间 code"`
+	// GitSha：Git commit SHA。
+	GitSha string `json:"git_sha" description:"Git commit SHA"`
+	// GitRef：Git 分支/Tag。
+	GitRef string `json:"git_ref" description:"Git 分支/Tag"`
+	// Tool：扫描/测试工具名。
+	Tool string `json:"tool" description:"扫描/测试工具名"`
+	// ToolVersion：工具版本。
+	ToolVersion string `json:"tool_version" description:"工具版本"`
+	// Status：证据状态，如 passed|failed|error。
+	Status EVIDENCE_STATUS `json:"status" description:"证据状态，如 passed|failed|error"`
+	// Summary：一句话摘要。
+	Summary string `json:"summary" description:"一句话摘要"`
+	// ReportURI：完整报告地址。
+	ReportURI string `json:"report_uri" description:"完整报告地址"`
+	// RawRef：主报告对象存储引用；有 reports 时由 sort 最小的一份回填。
+	RawRef string `json:"raw_ref" description:"主报告对象存储引用；有 reports 时由 sort 最小的一份回填"`
+	// Reports：多份报告；任何 kind 都可带。
+	Reports []EvidenceReportInput `json:"reports" description:"多份报告；任何 kind 都可带"`
+	// IdempotencyKey：幂等键，避免重复上报。
+	IdempotencyKey string `json:"idempotency_key" description:"幂等键，避免重复上报"`
+	// CreateBy：创建人。
+	CreateBy string `json:"-"`
 
-	// unit_test
-	Total      int     `json:"total" description:"用例总数（unit_test）"`
-	Passed     int     `json:"passed" description:"通过数（unit_test）"`
-	Failed     int     `json:"failed" description:"失败数（unit_test）"`
-	Skipped    int     `json:"skipped" description:"跳过数（unit_test）"`
-	PassRate   float64 `json:"pass_rate" description:"通过率 0–1（unit_test）"`
-	DurationMs int64   `json:"duration_ms" description:"耗时毫秒（unit_test）"`
+	// Total：用例总数（unit_test）。
+	Total int `json:"total" description:"用例总数（unit_test）"`
+	// Passed：通过数（unit_test）。
+	Passed int `json:"passed" description:"通过数（unit_test）"`
+	// Failed：失败数（unit_test）。
+	Failed int `json:"failed" description:"失败数（unit_test）"`
+	// Skipped：跳过数（unit_test）。
+	Skipped int `json:"skipped" description:"跳过数（unit_test）"`
+	// PassRate：通过率 0–1（unit_test）。
+	PassRate float64 `json:"pass_rate" description:"通过率 0–1（unit_test）"`
+	// DurationMs：耗时毫秒（unit_test）。
+	DurationMs int64 `json:"duration_ms" description:"耗时毫秒（unit_test）"`
 
-	// coverage
-	LineRate   float64 `json:"line_rate" description:"行覆盖率 0–1（coverage）"`
+	// LineRate：行覆盖率 0–1（coverage）。
+	LineRate float64 `json:"line_rate" description:"行覆盖率 0–1（coverage）"`
+	// BranchRate：分支覆盖率 0–1（coverage）。
 	BranchRate float64 `json:"branch_rate" description:"分支覆盖率 0–1（coverage）"`
-	DiffRate   float64 `json:"diff_rate" description:"增量覆盖率 0–1（coverage）"`
+	// DiffRate：增量覆盖率 0–1（coverage）。
+	DiffRate float64 `json:"diff_rate" description:"增量覆盖率 0–1（coverage）"`
 
-	// code_quality
-	Score          float64        `json:"score" description:"质量分（code_quality）"`
-	Rating         string         `json:"rating" description:"评级 A–E（code_quality）"`
-	GateStatus     string         `json:"gate_status" description:"门禁结果（code_quality）"`
-	SmellCount     int            `json:"smell_count" description:"异味数（code_quality）"`
-	DuplicationPct float64        `json:"duplication_pct" description:"重复率百分比（code_quality）"`
-	Dimensions     map[string]any `json:"dimensions" description:"分维度指标（code_quality）"`
+	// Score：质量分（code_quality）。
+	Score float64 `json:"score" description:"质量分（code_quality）"`
+	// Rating：评级 A–E（code_quality）。
+	Rating string `json:"rating" description:"评级 A–E（code_quality）"`
+	// GateStatus：门禁结果（code_quality）。
+	GateStatus string `json:"gate_status" description:"门禁结果（code_quality）"`
+	// SmellCount：异味数（code_quality）。
+	SmellCount int `json:"smell_count" description:"异味数（code_quality）"`
+	// DuplicationPct：重复率百分比（code_quality）。
+	DuplicationPct float64 `json:"duplication_pct" description:"重复率百分比（code_quality）"`
+	// Dimensions：分维度指标（code_quality）。
+	Dimensions map[string]any `json:"dimensions" description:"分维度指标（code_quality）"`
 
-	// sast / sca / image_scan
-	Critical       int    `json:"critical" description:"严重漏洞数"`
-	High           int    `json:"high" description:"高危数"`
-	Medium         int    `json:"medium" description:"中危数"`
-	Low            int    `json:"low" description:"低危数"`
-	FindingsCount  int    `json:"findings_count" description:"发现总数"`
-	ComponentCount int    `json:"component_count" description:"组件数（sca）"`
-	TargetImage    string `json:"target_image" description:"扫描目标镜像（image_scan）"`
+	// Critical：严重漏洞数。
+	Critical int `json:"critical" description:"严重漏洞数"`
+	// High：高危数。
+	High int `json:"high" description:"高危数"`
+	// Medium：中危数。
+	Medium int `json:"medium" description:"中危数"`
+	// Low：低危数。
+	Low int `json:"low" description:"低危数"`
+	// FindingsCount：发现总数。
+	FindingsCount int `json:"findings_count" description:"发现总数"`
+	// ComponentCount：组件数（sca）。
+	ComponentCount int `json:"component_count" description:"组件数（sca）"`
+	// TargetImage：扫描目标镜像（image_scan）。
+	TargetImage string `json:"target_image" description:"扫描目标镜像（image_scan）"`
 
-	// sbom
-	Format     string `json:"format" description:"SBOM 格式，如 spdx|cyclonedx"`
+	// Format：SBOM 格式，如 spdx|cyclonedx。
+	Format string `json:"format" description:"SBOM 格式，如 spdx|cyclonedx"`
+	// SBOMSha256：SBOM 原报告内容 SHA-256（sha256:<64hex>）；与 digest 共同做不可变绑定，空则未绑定。
 	SBOMSha256 string `json:"sbom_sha256,omitempty" description:"SBOM 原报告内容 SHA-256（sha256:<64hex>）；与 digest 共同做不可变绑定，空则未绑定"`
 
-	// signature
-	Scheme   string `json:"scheme" description:"签名方案"`
+	// Scheme：签名方案。
+	Scheme string `json:"scheme" description:"签名方案"`
+	// Identity：签名身份。
 	Identity string `json:"identity" description:"签名身份"`
-	Verified *bool  `json:"verified" description:"是否验签通过"`
+	// Verified：是否验签通过。
+	Verified *bool `json:"verified" description:"是否验签通过"`
 
-	// provenance
-	SubjectDigest string               `json:"subject_digest" description:"被证明的制品 digest（空则取 digest）"`
-	PredicateType string               `json:"predicate_type" description:"SLSA provenance / in-toto predicate 类型"`
-	BuilderId     string               `json:"builder_id" description:"构建器身份"`
-	BuildType     string               `json:"build_type" description:"构建类型"`
-	Materials     []ProvenanceMaterial `json:"materials" description:"构建输入引用"`
+	// SubjectDigest：被证明的制品 digest（空则取 digest）。
+	SubjectDigest string `json:"subject_digest" description:"被证明的制品 digest（空则取 digest）"`
+	// PredicateType：SLSA provenance / in-toto predicate 类型。
+	PredicateType string `json:"predicate_type" description:"SLSA provenance / in-toto predicate 类型"`
+	// BuilderId：构建器身份。
+	BuilderId string `json:"builder_id" description:"构建器身份"`
+	// BuildType：构建类型。
+	BuildType string `json:"build_type" description:"构建类型"`
+	// Materials：构建输入引用。
+	Materials []ProvenanceMaterial `json:"materials" description:"构建输入引用"`
 
-	// iac_plan
+	// PlanDigest：Terraform / OpenTofu plan 内容摘要。
 	PlanDigest string `json:"plan_digest" description:"Terraform / OpenTofu plan 内容摘要"`
-	Target     string `json:"target" description:"IaC 工作区 / 变更目标（非镜像）"`
+	// Target：IaC 工作区 / 变更目标（非镜像）。
+	Target string `json:"target" description:"IaC 工作区 / 变更目标（非镜像）"`
 
-	// plugin：通用 PluginEvidence（新插件应使用这一 kind，不再新增核心 evidence kind）
-	PluginName    string         `json:"plugin_name" description:"插件名"`
-	PluginVersion string         `json:"plugin_version" description:"插件版本"`
-	Schema        string         `json:"schema" description:"输出 schema，如 devsecops/iac_plan@v1"`
+	// PluginName：插件名。
+	PluginName string `json:"plugin_name" description:"插件名"`
+	// PluginVersion：插件版本。
+	PluginVersion string `json:"plugin_version" description:"插件版本"`
+	// Schema：输出 schema，如 devsecops/iac_plan@v1。
+	Schema string `json:"schema" description:"输出 schema，如 devsecops/iac_plan@v1"`
+	// PluginMetrics：插件声明并由核心校验的指标。
 	PluginMetrics map[string]any `json:"plugin_metrics" description:"插件声明并由核心校验的指标"`
-	FindingsRef   string         `json:"findings_ref,omitempty" description:"结构化 findings 的 raw_ref / 外部引用"`
+	// FindingsRef：结构化 findings 的 raw_ref / 外部引用。
+	FindingsRef string `json:"findings_ref,omitempty" description:"结构化 findings 的 raw_ref / 外部引用"`
 
-	// misc
-	MiscKind string         `json:"misc_kind" description:"杂项证据子类型"`
-	Title    string         `json:"title" description:"杂项标题"`
-	Payload  map[string]any `json:"payload" description:"杂项扩展载荷"`
+	// MiscKind：杂项证据子类型。
+	MiscKind string `json:"misc_kind" description:"杂项证据子类型"`
+	// Title：杂项标题。
+	Title string `json:"title" description:"杂项标题"`
+	// Payload：杂项扩展载荷。
+	Payload map[string]any `json:"payload" description:"杂项扩展载荷"`
 }
 
 // Normalize 规范化 t 的空白、枚举和缺省值。
@@ -317,9 +367,12 @@ func SelectReportRawRef(primary string, reports []EvidenceReport, name string) (
 
 // ListArtifactEvidenceRequest 是 artifact 证据查询请求。
 type ListArtifactEvidenceRequest struct {
+	// ArtifactId：制品 Id。
 	ArtifactId string `json:"artifact_id" validate:"required" description:"制品 Id"`
-	Namespace  string `json:"namespace" description:"所属空间 code"`
-	History    bool   `json:"history"` // true 返回多条历史；默认只要 latest
+	// Namespace：所属空间 code。
+	Namespace string `json:"namespace" description:"所属空间 code"`
+	// History：是否返回历史证据。
+	History bool `json:"history"` // true 返回多条历史；默认只要 latest
 }
 
 // ListQualityProfilesRequest 是质量档位列表查询的兼容请求类型。
@@ -327,16 +380,22 @@ type ListQualityProfilesRequest struct{}
 
 // GetQualityProfileRequest 是读取质量档位的兼容请求类型。
 type GetQualityProfileRequest struct {
+	// Criticality：业务关键级。
 	Criticality string `json:"criticality" validate:"required" description:"业务关键级"`
 }
 
 // UpdateQualityProfileRequest 是更新质量档位的请求。
 type UpdateQualityProfileRequest struct {
-	Criticality string        `json:"criticality" validate:"required" description:"档位：critical|high|medium|low"`
-	Name        string        `json:"name" description:"档位显示名"`
-	Enabled     *bool         `json:"enabled" description:"是否启用该档位规则"`
-	Rules       []QualityRule `json:"rules" description:"门禁规则列表（证据类型与阈值）"`
-	UpdateBy    string        `json:"update_by" description:"更新人"`
+	// Criticality：档位：critical|high|medium|low。
+	Criticality string `json:"criticality" validate:"required" description:"档位：critical|high|medium|low"`
+	// Name：档位显示名。
+	Name string `json:"name" description:"档位显示名"`
+	// Enabled：是否启用该档位规则。
+	Enabled *bool `json:"enabled" description:"是否启用该档位规则"`
+	// Rules：门禁规则列表（证据类型与阈值）。
+	Rules []QualityRule `json:"rules" description:"门禁规则列表（证据类型与阈值）"`
+	// UpdateBy：更新人。
+	UpdateBy string `json:"update_by" description:"更新人"`
 }
 
 // Normalize 规范化 t 的空白、枚举和缺省值。

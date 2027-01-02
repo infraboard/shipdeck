@@ -22,20 +22,31 @@ func NewAppArtifact(spec CreateAppArtifactSpec) *AppArtifact {
 
 // AppArtifact 应用制品实例（环境内可用版本）。
 type AppArtifact struct {
-	Id       string     `json:"id" gorm:"column:id;type:varchar(64);primaryKey" description:"制品 Id"`
-	CreateAt time.Time  `json:"create_at" gorm:"column:create_at;index" description:"创建时间"`
+	// Id：制品 Id。
+	Id string `json:"id" gorm:"column:id;type:varchar(64);primaryKey" description:"制品 Id"`
+	// CreateAt：创建时间。
+	CreateAt time.Time `json:"create_at" gorm:"column:create_at;index" description:"创建时间"`
+	// UpdateAt：更新时间。
 	UpdateAt *time.Time `json:"update_at" gorm:"column:update_at" description:"更新时间"`
 
 	CreateAppArtifactSpec
+	// Status：制品状态。
 	Status ARTIFACT_STATUS `json:"status" gorm:"column:status;type:varchar(32);index" description:"制品状态"`
 
-	Pinned          bool             `json:"pinned" gorm:"column:pinned;index" description:"是否钉住（免 GC）"`
+	// Pinned：是否钉住（免 GC）。
+	Pinned bool `json:"pinned" gorm:"column:pinned;index" description:"是否钉住（免 GC）"`
+	// StoragePriority：存储优先级。
 	StoragePriority STORAGE_PRIORITY `json:"storage_priority" gorm:"column:storage_priority;type:varchar(32);index" description:"存储优先级"`
-	LastSelectedAt  *time.Time       `json:"last_selected_at,omitempty" gorm:"column:last_selected_at" description:"最近选版时间"`
-	PromotedFromId  string           `json:"promoted_from_id,omitempty" gorm:"column:promoted_from_id;type:varchar(64);index" description:"晋级来源制品 Id"`
+	// LastSelectedAt：最近选版时间。
+	LastSelectedAt *time.Time `json:"last_selected_at,omitempty" gorm:"column:last_selected_at" description:"最近选版时间"`
+	// PromotedFromId：晋级来源制品 Id。
+	PromotedFromId string `json:"promoted_from_id,omitempty" gorm:"column:promoted_from_id;type:varchar(64);index" description:"晋级来源制品 Id"`
 
-	ServiceName     string `json:"service_name,omitempty" gorm:"-" description:"服务名称（详情装配）"`
+	// ServiceName：服务名称（详情装配）。
+	ServiceName string `json:"service_name,omitempty" gorm:"-" description:"服务名称（详情装配）"`
+	// ApplicationName：应用名称（详情装配）。
 	ApplicationName string `json:"application_name,omitempty" gorm:"-" description:"应用名称（详情装配）"`
+	// EnvironmentName：环境名称（详情装配）。
 	EnvironmentName string `json:"environment_name,omitempty" gorm:"-" description:"环境名称（详情装配）"`
 }
 
@@ -47,33 +58,56 @@ func (a *AppArtifact) String() string { return pretty.ToJSON(a) }
 
 // CreateAppArtifactSpec 是创建/登记制品时的业务归属和内容信息。
 type CreateAppArtifactSpec struct {
-	Namespace     string `json:"namespace" gorm:"column:namespace;type:varchar(100);index" validate:"required" description:"所属空间 code"`
-	CreateBy      string `json:"create_by" gorm:"column:create_by;type:varchar(60)" description:"创建人（服务账号/用户名）"`
+	// Namespace：所属空间 code。
+	Namespace string `json:"namespace" gorm:"column:namespace;type:varchar(100);index" validate:"required" description:"所属空间 code"`
+	// CreateBy：创建人（服务账号/用户名）。
+	CreateBy string `json:"create_by" gorm:"column:create_by;type:varchar(60)" description:"创建人（服务账号/用户名）"`
+	// ApplicationId：应用 Id，可选。
 	ApplicationId string `json:"application_id" gorm:"column:application_id;type:varchar(64);index" description:"应用 Id，可选"`
-	ServiceId     string `json:"service_id" gorm:"column:service_id;type:varchar(64);index" validate:"required" description:"应用服务 Id"`
+	// ServiceId：应用服务 Id。
+	ServiceId string `json:"service_id" gorm:"column:service_id;type:varchar(64);index" validate:"required" description:"应用服务 Id"`
+	// EnvironmentId：目标环境 Id。
 	EnvironmentId string `json:"environment_id" gorm:"column:environment_id;type:varchar(64);index" validate:"required" description:"目标环境 Id"`
-	EnvName       string `json:"env_name" gorm:"column:env_name;type:varchar(64);index" description:"环境名称（冗余，便于展示）"`
+	// EnvName：环境名称（冗余，便于展示）。
+	EnvName string `json:"env_name" gorm:"column:env_name;type:varchar(64);index" description:"环境名称（冗余，便于展示）"`
 
-	Type     ARTIFACT_TYPE `json:"type" gorm:"column:type;type:varchar(32);index" validate:"required" description:"制品类型，如 image/helm/file"`
-	Slot     string        `json:"slot" gorm:"column:slot;type:varchar(64);index" description:"槽位，默认 main"`
-	Variant  string        `json:"variant" gorm:"column:variant;type:varchar(64);index" description:"变体，默认 release"`
-	Platform string        `json:"platform" gorm:"column:platform;type:varchar(64);index" description:"平台架构，如 linux/amd64"`
+	// Type：制品类型，如 image/helm/file。
+	Type ARTIFACT_TYPE `json:"type" gorm:"column:type;type:varchar(32);index" validate:"required" description:"制品类型，如 image/helm/file"`
+	// Slot：槽位，默认 main。
+	Slot string `json:"slot" gorm:"column:slot;type:varchar(64);index" description:"槽位，默认 main"`
+	// Variant：变体，默认 release。
+	Variant string `json:"variant" gorm:"column:variant;type:varchar(64);index" description:"变体，默认 release"`
+	// Platform：平台架构，如 linux/amd64。
+	Platform string `json:"platform" gorm:"column:platform;type:varchar(64);index" description:"平台架构，如 linux/amd64"`
 
-	Name               string `json:"name" gorm:"column:name;type:varchar(256)" description:"制品显示名"`
-	Repository         string `json:"repository" gorm:"column:repository;type:varchar(512)" description:"仓库路径/项目名"`
-	Tag                string `json:"tag" gorm:"column:tag;type:varchar(128);index" description:"镜像 tag / 版本号"`
-	Digest             string `json:"digest" gorm:"column:digest;type:varchar(256);index" description:"内容摘要（如 sha256:...），幂等键之一"`
+	// Name：制品显示名。
+	Name string `json:"name" gorm:"column:name;type:varchar(256)" description:"制品显示名"`
+	// Repository：仓库路径/项目名。
+	Repository string `json:"repository" gorm:"column:repository;type:varchar(512)" description:"仓库路径/项目名"`
+	// Tag：镜像 tag / 版本号。
+	Tag string `json:"tag" gorm:"column:tag;type:varchar(128);index" description:"镜像 tag / 版本号"`
+	// Digest：内容摘要（如 sha256:...），幂等键之一。
+	Digest string `json:"digest" gorm:"column:digest;type:varchar(256);index" description:"内容摘要（如 sha256:...），幂等键之一"`
+	// RegistryFacilityId：制品库设施 Id。
 	RegistryFacilityId string `json:"registry_facility_id" gorm:"column:registry_facility_id;type:varchar(64)" description:"制品库设施 Id"`
-	URI                string `json:"uri" gorm:"column:uri;type:varchar(1024)" description:"拉取/下载地址"`
+	// URI：拉取/下载地址。
+	URI string `json:"uri" gorm:"column:uri;type:varchar(1024)" description:"拉取/下载地址"`
 
-	BuildId        string `json:"build_id" gorm:"column:build_id;type:varchar(64);index" description:"构建 Id；可与流水线任务 Id 对齐"`
+	// BuildId：构建 Id；可与流水线任务 Id 对齐。
+	BuildId string `json:"build_id" gorm:"column:build_id;type:varchar(64);index" description:"构建 Id；可与流水线任务 Id 对齐"`
+	// PipelineTaskId：流水线任务 Id。
 	PipelineTaskId string `json:"pipeline_task_id" gorm:"column:pipeline_task_id;type:varchar(64);index" description:"流水线任务 Id"`
-	GitSha         string `json:"git_sha" gorm:"column:git_sha;type:varchar(64);index" description:"Git commit SHA"`
-	GitRef         string `json:"git_ref" gorm:"column:git_ref;type:varchar(256)" description:"Git 分支/Tag 引用"`
+	// GitSha：Git commit SHA。
+	GitSha string `json:"git_sha" gorm:"column:git_sha;type:varchar(64);index" description:"Git commit SHA"`
+	// GitRef：Git 分支/Tag 引用。
+	GitRef string `json:"git_ref" gorm:"column:git_ref;type:varchar(256)" description:"Git 分支/Tag 引用"`
 
-	Deployable *bool             `json:"deployable" gorm:"column:deployable;index" description:"是否允许部署；空表示未判定"`
-	Labels     map[string]string `json:"labels" gorm:"column:labels;serializer:json;type:json" description:"扩展标签"`
-	Remark     string            `json:"remark" gorm:"column:remark;type:varchar(512)" description:"备注"`
+	// Deployable：是否允许部署；空表示未判定。
+	Deployable *bool `json:"deployable" gorm:"column:deployable;index" description:"是否允许部署；空表示未判定"`
+	// Labels：扩展标签。
+	Labels map[string]string `json:"labels" gorm:"column:labels;serializer:json;type:json" description:"扩展标签"`
+	// Remark：备注。
+	Remark string `json:"remark" gorm:"column:remark;type:varchar(512)" description:"备注"`
 }
 
 // Validate 校验 c 的必填字段和业务约束。
@@ -210,20 +244,33 @@ func DefaultRetentionPolicy(environmentId string) *ArtifactRetentionPolicy {
 
 // ArtifactRetentionPolicy 环境级制品清理策略。
 type ArtifactRetentionPolicy struct {
-	Id            string     `json:"id" gorm:"column:id;type:varchar(64);primaryKey" description:"资源 Id"`
-	EnvironmentId string     `json:"environment_id" gorm:"column:environment_id;type:varchar(64);uniqueIndex" validate:"required" description:"环境 Id"`
-	Namespace     string     `json:"namespace" gorm:"column:namespace;type:varchar(100);index" description:"所属空间 code"`
-	CreateAt      time.Time  `json:"create_at" gorm:"column:create_at" description:"创建时间"`
-	UpdateAt      *time.Time `json:"update_at" gorm:"column:update_at" description:"更新时间"`
-	UpdateBy      string     `json:"update_by" gorm:"column:update_by;type:varchar(60)" description:"更新人"`
+	// Id：资源 Id。
+	Id string `json:"id" gorm:"column:id;type:varchar(64);primaryKey" description:"资源 Id"`
+	// EnvironmentId：环境 Id。
+	EnvironmentId string `json:"environment_id" gorm:"column:environment_id;type:varchar(64);uniqueIndex" validate:"required" description:"环境 Id"`
+	// Namespace：所属空间 code。
+	Namespace string `json:"namespace" gorm:"column:namespace;type:varchar(100);index" description:"所属空间 code"`
+	// CreateAt：创建时间。
+	CreateAt time.Time `json:"create_at" gorm:"column:create_at" description:"创建时间"`
+	// UpdateAt：更新时间。
+	UpdateAt *time.Time `json:"update_at" gorm:"column:update_at" description:"更新时间"`
+	// UpdateBy：更新人。
+	UpdateBy string `json:"update_by" gorm:"column:update_by;type:varchar(60)" description:"更新人"`
 
-	Enabled              bool           `json:"enabled" gorm:"column:enabled" description:"是否启用"`
-	KeepLast             int            `json:"keep_last" gorm:"column:keep_last" description:"保留最近 N 个"`
-	PendingTTLDays       int            `json:"pending_ttl_days" gorm:"column:pending_ttl_days" description:"pending TTL（天）"`
-	DeprecatedTTLDays    int            `json:"deprecated_ttl_days" gorm:"column:deprecated_ttl_days" description:"deprecated TTL（天）"`
-	YankedTTLDays        int            `json:"yanked_ttl_days" gorm:"column:yanked_ttl_days" description:"yanked TTL（天）"`
-	ProtectRecentDeploys int            `json:"protect_recent_deploys" gorm:"column:protect_recent_deploys" description:"保护最近部署数"`
-	VariantOverrides     map[string]int `json:"variant_overrides" gorm:"column:variant_overrides;serializer:json;type:json" description:"变体覆盖"`
+	// Enabled：是否启用。
+	Enabled bool `json:"enabled" gorm:"column:enabled" description:"是否启用"`
+	// KeepLast：保留最近 N 个。
+	KeepLast int `json:"keep_last" gorm:"column:keep_last" description:"保留最近 N 个"`
+	// PendingTTLDays：pending TTL（天）。
+	PendingTTLDays int `json:"pending_ttl_days" gorm:"column:pending_ttl_days" description:"pending TTL（天）"`
+	// DeprecatedTTLDays：deprecated TTL（天）。
+	DeprecatedTTLDays int `json:"deprecated_ttl_days" gorm:"column:deprecated_ttl_days" description:"deprecated TTL（天）"`
+	// YankedTTLDays：yanked TTL（天）。
+	YankedTTLDays int `json:"yanked_ttl_days" gorm:"column:yanked_ttl_days" description:"yanked TTL（天）"`
+	// ProtectRecentDeploys：保护最近部署数。
+	ProtectRecentDeploys int `json:"protect_recent_deploys" gorm:"column:protect_recent_deploys" description:"保护最近部署数"`
+	// VariantOverrides：变体覆盖。
+	VariantOverrides map[string]int `json:"variant_overrides" gorm:"column:variant_overrides;serializer:json;type:json" description:"变体覆盖"`
 }
 
 // TableName 返回 y 的数据库表名。

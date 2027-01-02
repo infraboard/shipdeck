@@ -42,29 +42,52 @@ const (
 // 它不是 bypass：原始检测事实仍保留，只是把 active 评估标签纳入 effective_verdict。
 // 不挂到全局 component 上：同一组件在不同制品/环境的风险上下文不同，全局人工标签会影响所有使用者。
 type ArtifactSBOMFindingDisposition struct {
-	Id                 string                  `json:"id" gorm:"column:id;type:varchar(64);primaryKey"`
-	Namespace          string                  `json:"namespace" gorm:"column:namespace;type:varchar(100);index;not null"`
-	ArtifactId         string                  `json:"artifact_id" gorm:"column:artifact_id;type:varchar(64);index;not null"`
-	ArtifactDigest     string                  `json:"artifact_digest,omitempty" gorm:"column:artifact_digest;type:varchar(256)"`
-	ComponentName      string                  `json:"component_name" gorm:"column:component_name;type:varchar(512);not null"`
-	ComponentVersion   string                  `json:"component_version,omitempty" gorm:"column:component_version;type:varchar(255)"`
-	ComponentPurl      string                  `json:"component_purl,omitempty" gorm:"column:component_purl;type:varchar(1024)"`
-	FindingFingerprint string                  `json:"finding_fingerprint" gorm:"column:finding_fingerprint;type:varchar(128);index;not null"`
-	VulnerabilityId    string                  `json:"vulnerability_id,omitempty" gorm:"column:vulnerability_id;type:varchar(128)"`
-	Severity           string                  `json:"severity,omitempty" gorm:"column:severity;type:varchar(32)"`
-	Decision           SBOMDispositionDecision `json:"decision" gorm:"column:decision;type:varchar(32);not null"`
-	Owner              string                  `json:"owner" gorm:"column:owner;type:varchar(100);not null"`
-	Reason             string                  `json:"reason" gorm:"column:reason;type:varchar(1000);not null"`
-	Ticket             string                  `json:"ticket,omitempty" gorm:"column:ticket;type:varchar(255)"`
-	ExpiresAt          time.Time               `json:"expires_at" gorm:"column:expires_at;not null;index"`
-	ApprovalStatus     string                  `json:"approval_status" gorm:"column:approval_status;type:varchar(16);not null;default:'pending'"`
-	CreatedBy          string                  `json:"created_by" gorm:"column:created_by;type:varchar(60)"`
-	CreateAt           time.Time               `json:"created_at" gorm:"column:create_at"`
-	ApprovedBy         string                  `json:"approved_by,omitempty" gorm:"column:approved_by;type:varchar(60)"`
-	ApprovedAt         *time.Time              `json:"approved_at,omitempty" gorm:"column:approved_at"`
-	RevokedBy          string                  `json:"revoked_by,omitempty" gorm:"column:revoked_by;type:varchar(60)"`
-	RevokedAt          *time.Time              `json:"revoked_at,omitempty" gorm:"column:revoked_at"`
-	Status             string                  `json:"status" gorm:"-"`
+	// Id：资源 Id。
+	Id string `json:"id" gorm:"column:id;type:varchar(64);primaryKey"`
+	// Namespace：所属空间 code。
+	Namespace string `json:"namespace" gorm:"column:namespace;type:varchar(100);index;not null"`
+	// ArtifactId：所属 artifact Id。
+	ArtifactId string `json:"artifact_id" gorm:"column:artifact_id;type:varchar(64);index;not null"`
+	// ArtifactDigest：所属 artifact 的 digest。
+	ArtifactDigest string `json:"artifact_digest,omitempty" gorm:"column:artifact_digest;type:varchar(256)"`
+	// ComponentName：组件名称。
+	ComponentName string `json:"component_name" gorm:"column:component_name;type:varchar(512);not null"`
+	// ComponentVersion：组件版本。
+	ComponentVersion string `json:"component_version,omitempty" gorm:"column:component_version;type:varchar(255)"`
+	// ComponentPurl：组件 purl。
+	ComponentPurl string `json:"component_purl,omitempty" gorm:"column:component_purl;type:varchar(1024)"`
+	// FindingFingerprint：finding 指纹。
+	FindingFingerprint string `json:"finding_fingerprint" gorm:"column:finding_fingerprint;type:varchar(128);index;not null"`
+	// VulnerabilityId：漏洞编号。
+	VulnerabilityId string `json:"vulnerability_id,omitempty" gorm:"column:vulnerability_id;type:varchar(128)"`
+	// Severity：严重级。
+	Severity string `json:"severity,omitempty" gorm:"column:severity;type:varchar(32)"`
+	// Decision：人工安全评估 decision（warn|not_affected）。
+	Decision SBOMDispositionDecision `json:"decision" gorm:"column:decision;type:varchar(32);not null"`
+	// Owner：负责人。
+	Owner string `json:"owner" gorm:"column:owner;type:varchar(100);not null"`
+	// Reason：原因。
+	Reason string `json:"reason" gorm:"column:reason;type:varchar(1000);not null"`
+	// Ticket：工单或审批链接。
+	Ticket string `json:"ticket,omitempty" gorm:"column:ticket;type:varchar(255)"`
+	// ExpiresAt：到期时间。
+	ExpiresAt time.Time `json:"expires_at" gorm:"column:expires_at;not null;index"`
+	// ApprovalStatus：审批状态（pending|approved 等）。
+	ApprovalStatus string `json:"approval_status" gorm:"column:approval_status;type:varchar(16);not null;default:'pending'"`
+	// CreatedBy：创建人。
+	CreatedBy string `json:"created_by" gorm:"column:created_by;type:varchar(60)"`
+	// CreateAt：创建时间。
+	CreateAt time.Time `json:"created_at" gorm:"column:create_at"`
+	// ApprovedBy：审批人。
+	ApprovedBy string `json:"approved_by,omitempty" gorm:"column:approved_by;type:varchar(60)"`
+	// ApprovedAt：审批时间。
+	ApprovedAt *time.Time `json:"approved_at,omitempty" gorm:"column:approved_at"`
+	// RevokedBy：撤销人。
+	RevokedBy string `json:"revoked_by,omitempty" gorm:"column:revoked_by;type:varchar(60)"`
+	// RevokedAt：撤销时间。
+	RevokedAt *time.Time `json:"revoked_at,omitempty" gorm:"column:revoked_at"`
+	// Status：状态。
+	Status string `json:"status" gorm:"-"`
 }
 
 // TableName 返回 n 的数据库表名。
@@ -94,15 +117,24 @@ func (d *ArtifactSBOMFindingDisposition) IsActive(now time.Time) bool {
 
 // CreateSBOMDispositionRequest 是创建 SBOM finding 人工安全评估的请求。
 type CreateSBOMDispositionRequest struct {
-	Namespace          string                  `json:"-"`
-	ArtifactId         string                  `json:"-"`
-	FindingFingerprint string                  `json:"finding_fingerprint"`
-	Decision           SBOMDispositionDecision `json:"decision"`
-	Owner              string                  `json:"owner"`
-	Reason             string                  `json:"reason"`
-	Ticket             string                  `json:"ticket,omitempty"`
-	ExpiresAt          time.Time               `json:"expires_at"`
-	CreatedBy          string                  `json:"-"`
+	// Namespace：所属空间 code。
+	Namespace string `json:"-"`
+	// ArtifactId：所属 artifact Id。
+	ArtifactId string `json:"-"`
+	// FindingFingerprint：finding 指纹。
+	FindingFingerprint string `json:"finding_fingerprint"`
+	// Decision：人工安全评估 decision（warn|not_affected）。
+	Decision SBOMDispositionDecision `json:"decision"`
+	// Owner：负责人。
+	Owner string `json:"owner"`
+	// Reason：原因。
+	Reason string `json:"reason"`
+	// Ticket：工单或审批链接。
+	Ticket string `json:"ticket,omitempty"`
+	// ExpiresAt：到期时间。
+	ExpiresAt time.Time `json:"expires_at"`
+	// CreatedBy：创建人。
+	CreatedBy string `json:"-"`
 }
 
 // Normalize 规范化 t 的空白、枚举和缺省值。
@@ -155,9 +187,12 @@ func (r *CreateSBOMDispositionRequest) Validate() error {
 
 // QuerySBOMDispositionsRequest 是 SBOM finding 人工安全评估查询条件。
 type QuerySBOMDispositionsRequest struct {
-	Namespace  string `json:"-"`
+	// Namespace：所属空间 code。
+	Namespace string `json:"-"`
+	// ArtifactId：所属 artifact Id。
 	ArtifactId string `json:"-"`
-	ActiveOnly bool   `json:"active_only" form:"active_only"`
+	// ActiveOnly：是否只返回仍生效的记录。
+	ActiveOnly bool `json:"active_only" form:"active_only"`
 }
 
 // Normalize 规范化 t 的空白、枚举和缺省值。
@@ -179,9 +214,13 @@ func (r *QuerySBOMDispositionsRequest) Validate() error {
 
 // ApproveSBOMDispositionRequest 是审批人工安全评估的请求。
 type ApproveSBOMDispositionRequest struct {
-	Namespace  string `json:"-"`
+	// Namespace：所属空间 code。
+	Namespace string `json:"-"`
+	// ArtifactId：所属 artifact Id。
 	ArtifactId string `json:"-"`
-	Id         string `json:"id"`
+	// Id：资源 Id。
+	Id string `json:"id"`
+	// ApprovedBy：审批人。
 	ApprovedBy string `json:"-"`
 }
 
@@ -203,10 +242,14 @@ func (r *ApproveSBOMDispositionRequest) Validate() error {
 
 // RevokeSBOMDispositionRequest 是撤销人工安全评估的请求。
 type RevokeSBOMDispositionRequest struct {
-	Namespace  string `json:"-"`
+	// Namespace：所属空间 code。
+	Namespace string `json:"-"`
+	// ArtifactId：所属 artifact Id。
 	ArtifactId string `json:"-"`
-	Id         string `json:"id"`
-	RevokedBy  string `json:"-"`
+	// Id：资源 Id。
+	Id string `json:"id"`
+	// RevokedBy：撤销人。
+	RevokedBy string `json:"-"`
 }
 
 // Normalize 规范化 t 的空白、枚举和缺省值。
@@ -227,5 +270,6 @@ func (r *RevokeSBOMDispositionRequest) Validate() error {
 
 // ArtifactSBOMFindingDispositionSet 是人工安全评估查询结果集合。
 type ArtifactSBOMFindingDispositionSet struct {
+	// Items：列表项。
 	Items []*ArtifactSBOMFindingDisposition `json:"items"`
 }

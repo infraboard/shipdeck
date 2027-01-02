@@ -128,6 +128,7 @@ type Service interface {
 // CreateArtifactRequest 是创建/补录制品的请求。
 type CreateArtifactRequest struct {
 	CreateAppArtifactSpec
+	// Status：状态。
 	Status ARTIFACT_STATUS `json:"status" description:"状态"`
 }
 
@@ -160,23 +161,39 @@ func (r *RegisterArtifactRequest) Validate() error {
 
 // UpdateArtifactRequest 是更新制品元数据的请求。
 type UpdateArtifactRequest struct {
+	// ArtifactId：资源 Id。
 	ArtifactId string `json:"id" validate:"required" description:"资源 Id"`
-	UpdateBy   string `json:"update_by" description:"更新人"`
-	Namespace  string `json:"-"`
+	// UpdateBy：更新人。
+	UpdateBy string `json:"update_by" description:"更新人"`
+	// Namespace：所属空间 code。
+	Namespace string `json:"-"`
 
-	Name               string            `json:"name" description:"名称"`
-	Tag                string            `json:"tag" description:"tag"`
-	Digest             string            `json:"digest" description:"内容摘要"`
-	URI                string            `json:"uri" description:"uri"`
-	RegistryFacilityId string            `json:"registry_facility_id" description:"registry facility Id"`
-	Slot               string            `json:"slot" description:"slot"`
-	Variant            string            `json:"variant" description:"variant"`
-	Platform           string            `json:"platform" description:"平台"`
-	Deployable         *bool             `json:"deployable" description:"deployable"`
-	Labels             map[string]string `json:"labels" description:"标签"`
-	Remark             string            `json:"remark" description:"备注"`
-	Status             ARTIFACT_STATUS   `json:"status" description:"状态"`
-	StoragePriority    STORAGE_PRIORITY  `json:"storage_priority" description:"storage priority"`
+	// Name：名称。
+	Name string `json:"name" description:"名称"`
+	// Tag：tag。
+	Tag string `json:"tag" description:"tag"`
+	// Digest：内容摘要。
+	Digest string `json:"digest" description:"内容摘要"`
+	// URI：uri。
+	URI string `json:"uri" description:"uri"`
+	// RegistryFacilityId：registry facility Id。
+	RegistryFacilityId string `json:"registry_facility_id" description:"registry facility Id"`
+	// Slot：slot。
+	Slot string `json:"slot" description:"slot"`
+	// Variant：variant。
+	Variant string `json:"variant" description:"variant"`
+	// Platform：平台。
+	Platform string `json:"platform" description:"平台"`
+	// Deployable：deployable。
+	Deployable *bool `json:"deployable" description:"deployable"`
+	// Labels：标签。
+	Labels map[string]string `json:"labels" description:"标签"`
+	// Remark：备注。
+	Remark string `json:"remark" description:"备注"`
+	// Status：状态。
+	Status ARTIFACT_STATUS `json:"status" description:"状态"`
+	// StoragePriority：storage priority。
+	StoragePriority STORAGE_PRIORITY `json:"storage_priority" description:"storage priority"`
 }
 
 // Normalize 规范化 t 的空白、枚举和缺省值。
@@ -216,27 +233,48 @@ func (r *UpdateArtifactRequest) Validate() error {
 // QueryArtifactRequest 是制品分页查询条件。
 type QueryArtifactRequest struct {
 	*request.PageRequest
-	Namespace     string          `json:"namespace" form:"namespace" description:"所属空间 code"`
-	ArtifactIds   []string        `json:"artifact_ids,omitempty" form:"artifact_ids" description:"制品 Id 列表（批量过滤，供运行时暴露面 batch 查询使用）"`
-	EnvironmentId string          `json:"environment_id" form:"environment_id" description:"环境 Id"`
-	ServiceId     string          `json:"service_id" form:"service_id" description:"服务 Id"`
-	ApplicationId string          `json:"application_id" form:"application_id" description:"应用 Id"`
-	Type          ARTIFACT_TYPE   `json:"type" form:"type"`
-	Status        ARTIFACT_STATUS `json:"status" form:"status" description:"状态"`
-	Slot          string          `json:"slot" form:"slot"`
-	Variant       string          `json:"variant" form:"variant"`
-	Platform      string          `json:"platform" form:"platform" description:"平台"`
-	BuildId       string          `json:"build_id" form:"build_id" description:"构建 Id"`
-	Keywords      string          `json:"keywords" form:"keywords" description:"关键词"`
-	Deployable    *bool           `json:"deployable" form:"deployable"`
-	Pinned        *bool           `json:"pinned" form:"pinned"`
-	Window        string          `json:"window" form:"window" description:"时间窗 24h|7d|30d"`
-	Since         string          `json:"since" form:"since" description:"登记时间下界 RFC3339"`
-	Eval          string          `json:"eval" form:"eval" description:"门禁结论 pass|warn|fail|off"`
-	Missing       string          `json:"missing" form:"missing" description:"缺某类成功证据 kind"`
-	Criticality   string          `json:"criticality" form:"criticality" description:"服务关键级"`
-	MinCritical   int             `json:"min_critical" form:"min_critical" description:"SCA 或镜像扫描 critical 下限"`
-	MinHigh       int             `json:"min_high" form:"min_high" description:"SCA 或镜像扫描 high 下限"`
+	// Namespace：所属空间 code。
+	Namespace string `json:"namespace" form:"namespace" description:"所属空间 code"`
+	// ArtifactIds：制品 Id 列表（批量过滤，供运行时暴露面 batch 查询使用）。
+	ArtifactIds []string `json:"artifact_ids,omitempty" form:"artifact_ids" description:"制品 Id 列表（批量过滤，供运行时暴露面 batch 查询使用）"`
+	// EnvironmentId：环境 Id。
+	EnvironmentId string `json:"environment_id" form:"environment_id" description:"环境 Id"`
+	// ServiceId：服务 Id。
+	ServiceId string `json:"service_id" form:"service_id" description:"服务 Id"`
+	// ApplicationId：应用 Id。
+	ApplicationId string `json:"application_id" form:"application_id" description:"应用 Id"`
+	// Type：类型。
+	Type ARTIFACT_TYPE `json:"type" form:"type"`
+	// Status：状态。
+	Status ARTIFACT_STATUS `json:"status" form:"status" description:"状态"`
+	// Slot：制品槽位。
+	Slot string `json:"slot" form:"slot"`
+	// Variant：制品变体。
+	Variant string `json:"variant" form:"variant"`
+	// Platform：平台。
+	Platform string `json:"platform" form:"platform" description:"平台"`
+	// BuildId：构建 Id。
+	BuildId string `json:"build_id" form:"build_id" description:"构建 Id"`
+	// Keywords：关键词。
+	Keywords string `json:"keywords" form:"keywords" description:"关键词"`
+	// Deployable：是否可部署。
+	Deployable *bool `json:"deployable" form:"deployable"`
+	// Pinned：是否钉住。
+	Pinned *bool `json:"pinned" form:"pinned"`
+	// Window：时间窗 24h|7d|30d。
+	Window string `json:"window" form:"window" description:"时间窗 24h|7d|30d"`
+	// Since：登记时间下界 RFC3339。
+	Since string `json:"since" form:"since" description:"登记时间下界 RFC3339"`
+	// Eval：门禁结论 pass|warn|fail|off。
+	Eval string `json:"eval" form:"eval" description:"门禁结论 pass|warn|fail|off"`
+	// Missing：缺某类成功证据 kind。
+	Missing string `json:"missing" form:"missing" description:"缺某类成功证据 kind"`
+	// Criticality：服务关键级。
+	Criticality string `json:"criticality" form:"criticality" description:"服务关键级"`
+	// MinCritical：SCA 或镜像扫描 critical 下限。
+	MinCritical int `json:"min_critical" form:"min_critical" description:"SCA 或镜像扫描 critical 下限"`
+	// MinHigh：SCA 或镜像扫描 high 下限。
+	MinHigh int `json:"min_high" form:"min_high" description:"SCA 或镜像扫描 high 下限"`
 }
 
 // NewQueryArtifactRequest 返回带默认分页的制品查询条件。
@@ -246,8 +284,10 @@ func NewQueryArtifactRequest() *QueryArtifactRequest {
 
 // DescribeArtifactRequest 是读取制品详情的请求。
 type DescribeArtifactRequest struct {
+	// ArtifactId：资源 Id。
 	ArtifactId string `json:"id" validate:"required" description:"资源 Id"`
-	Namespace  string `json:"namespace" description:"所属空间 code"`
+	// Namespace：所属空间 code。
+	Namespace string `json:"namespace" description:"所属空间 code"`
 }
 
 // NewDescribeArtifactRequest 构造按 Id 查询制品的请求。
@@ -260,9 +300,12 @@ func (r *DescribeArtifactRequest) Validate() error { return validator.Validate(r
 
 // DeleteArtifactRequest 是删除制品的请求。
 type DeleteArtifactRequest struct {
+	// ArtifactId：资源 Id。
 	ArtifactId string `json:"id" validate:"required" description:"资源 Id"`
-	Namespace  string `json:"namespace" description:"所属空间 code"`
-	Operator   string `json:"-"`
+	// Namespace：所属空间 code。
+	Namespace string `json:"namespace" description:"所属空间 code"`
+	// Operator：操作人。
+	Operator string `json:"-"`
 }
 
 // Validate 校验 t 的必填字段和业务约束。
@@ -270,9 +313,12 @@ func (r *DeleteArtifactRequest) Validate() error { return validator.Validate(r) 
 
 // ChangeStatusRequest 是制品状态变更（deprecate/yank）的请求。
 type ChangeStatusRequest struct {
+	// ArtifactId：资源 Id。
 	ArtifactId string `json:"id" validate:"required" description:"资源 Id"`
-	Namespace  string `json:"namespace" description:"所属空间 code"`
-	Operator   string `json:"-"`
+	// Namespace：所属空间 code。
+	Namespace string `json:"namespace" description:"所属空间 code"`
+	// Operator：操作人。
+	Operator string `json:"-"`
 }
 
 // Validate 校验 t 的必填字段和业务约束。
@@ -280,10 +326,14 @@ func (r *ChangeStatusRequest) Validate() error { return validator.Validate(r) }
 
 // PinArtifactRequest 是钉住或取消钉住制品的请求。
 type PinArtifactRequest struct {
+	// ArtifactId：资源 Id。
 	ArtifactId string `json:"id" validate:"required" description:"资源 Id"`
-	Namespace  string `json:"namespace" description:"所属空间 code"`
-	Pinned     bool   `json:"pinned" description:"pinned"`
-	Operator   string `json:"-"`
+	// Namespace：所属空间 code。
+	Namespace string `json:"namespace" description:"所属空间 code"`
+	// Pinned：pinned。
+	Pinned bool `json:"pinned" description:"pinned"`
+	// Operator：操作人。
+	Operator string `json:"-"`
 }
 
 // Validate 校验 t 的必填字段和业务约束。
@@ -296,8 +346,10 @@ func (r *PinArtifactRequest) Validate() error {
 
 // GetRetentionPolicyRequest 是读取环境制品保留策略的请求。
 type GetRetentionPolicyRequest struct {
+	// EnvironmentId：环境 Id。
 	EnvironmentId string `json:"environment_id" form:"environment_id" validate:"required" description:"环境 Id"`
-	Namespace     string `json:"namespace" form:"namespace" description:"所属空间 code"`
+	// Namespace：所属空间 code。
+	Namespace string `json:"namespace" form:"namespace" description:"所属空间 code"`
 }
 
 // Validate 校验 t 的必填字段和业务约束。
@@ -310,16 +362,26 @@ func (r *GetRetentionPolicyRequest) Validate() error {
 
 // UpdateRetentionPolicyRequest 是更新环境制品保留策略的请求。
 type UpdateRetentionPolicyRequest struct {
-	EnvironmentId        string         `json:"environment_id" validate:"required" description:"环境 Id"`
-	Namespace            string         `json:"namespace" description:"所属空间 code"`
-	UpdateBy             string         `json:"update_by" description:"更新人"`
-	Enabled              *bool          `json:"enabled" description:"是否启用保留策略"`
-	KeepLast             *int           `json:"keep_last" description:"每种变体至少保留最近 N 个"`
-	PendingTTLDays       *int           `json:"pending_ttl_days" description:"pending 状态 TTL（天）"`
-	DeprecatedTTLDays    *int           `json:"deprecated_ttl_days" description:"deprecated 状态 TTL（天）"`
-	YankedTTLDays        *int           `json:"yanked_ttl_days" description:"yanked 状态 TTL（天）"`
-	ProtectRecentDeploys *int           `json:"protect_recent_deploys" description:"保护最近 N 次部署用过的制品"`
-	VariantOverrides     map[string]int `json:"variant_overrides" description:"按 variant 覆盖 keep_last"`
+	// EnvironmentId：环境 Id。
+	EnvironmentId string `json:"environment_id" validate:"required" description:"环境 Id"`
+	// Namespace：所属空间 code。
+	Namespace string `json:"namespace" description:"所属空间 code"`
+	// UpdateBy：更新人。
+	UpdateBy string `json:"update_by" description:"更新人"`
+	// Enabled：是否启用保留策略。
+	Enabled *bool `json:"enabled" description:"是否启用保留策略"`
+	// KeepLast：每种变体至少保留最近 N 个。
+	KeepLast *int `json:"keep_last" description:"每种变体至少保留最近 N 个"`
+	// PendingTTLDays：pending 状态 TTL（天）。
+	PendingTTLDays *int `json:"pending_ttl_days" description:"pending 状态 TTL（天）"`
+	// DeprecatedTTLDays：deprecated 状态 TTL（天）。
+	DeprecatedTTLDays *int `json:"deprecated_ttl_days" description:"deprecated 状态 TTL（天）"`
+	// YankedTTLDays：yanked 状态 TTL（天）。
+	YankedTTLDays *int `json:"yanked_ttl_days" description:"yanked 状态 TTL（天）"`
+	// ProtectRecentDeploys：保护最近 N 次部署用过的制品。
+	ProtectRecentDeploys *int `json:"protect_recent_deploys" description:"保护最近 N 次部署用过的制品"`
+	// VariantOverrides：按 variant 覆盖 keep_last。
+	VariantOverrides map[string]int `json:"variant_overrides" description:"按 variant 覆盖 keep_last"`
 }
 
 // Normalize 规范化 t 的空白、枚举和缺省值。
@@ -339,10 +401,14 @@ func (r *UpdateRetentionPolicyRequest) Validate() error {
 
 // RunGCRequest 是执行环境制品清理的请求。
 type RunGCRequest struct {
+	// EnvironmentId：环境 Id。
 	EnvironmentId string `json:"environment_id" validate:"required" description:"环境 Id"`
-	Namespace     string `json:"namespace" description:"所属空间 code"`
-	DryRun        bool   `json:"dry_run" description:"dry run"`
-	Operator      string `json:"-"`
+	// Namespace：所属空间 code。
+	Namespace string `json:"namespace" description:"所属空间 code"`
+	// DryRun：dry run。
+	DryRun bool `json:"dry_run" description:"dry run"`
+	// Operator：操作人。
+	Operator string `json:"-"`
 }
 
 // Validate 校验 t 的必填字段和业务约束。
@@ -355,11 +421,18 @@ func (r *RunGCRequest) Validate() error {
 
 // RunGCResult 是制品清理结果统计。
 type RunGCResult struct {
-	EnvironmentId        string   `json:"environment_id" description:"环境 Id"`
-	DryRun               bool     `json:"dry_run" description:"dry run"`
-	DeletedCount         int      `json:"deleted_count" description:"deleted count"`
-	DeprecatedCount      int      `json:"deprecated_count" description:"deprecated count"`
-	EvidenceDeletedCount int      `json:"evidence_deleted_count" description:"evidence deleted count"`
-	DeletedIds           []string `json:"deleted_ids,omitempty" description:"deleted ids"`
-	Message              string   `json:"message" description:"说明信息"`
+	// EnvironmentId：环境 Id。
+	EnvironmentId string `json:"environment_id" description:"环境 Id"`
+	// DryRun：dry run。
+	DryRun bool `json:"dry_run" description:"dry run"`
+	// DeletedCount：deleted count。
+	DeletedCount int `json:"deleted_count" description:"deleted count"`
+	// DeprecatedCount：deprecated count。
+	DeprecatedCount int `json:"deprecated_count" description:"deprecated count"`
+	// EvidenceDeletedCount：evidence deleted count。
+	EvidenceDeletedCount int `json:"evidence_deleted_count" description:"evidence deleted count"`
+	// DeletedIds：deleted ids。
+	DeletedIds []string `json:"deleted_ids,omitempty" description:"deleted ids"`
+	// Message：说明信息。
+	Message string `json:"message" description:"说明信息"`
 }

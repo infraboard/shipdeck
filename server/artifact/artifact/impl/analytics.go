@@ -133,10 +133,14 @@ func fillWindowVulnHist(db *gorm.DB, ns string, since time.Time, out *artifact.A
 		out.VulnHist = artifact.EmptyVulnHist()
 	}
 	type sevRow struct {
-		Digest     string
+		// Digest：内容摘要 digest。
+		Digest string
+		// ArtifactId：所属 artifact Id。
 		ArtifactId string
-		Critical   int
-		High       int
+		// Critical：严重级 finding 数。
+		Critical int
+		// High：高危 finding 数。
+		High int
 	}
 	load := func(table string) ([]sevRow, error) {
 		var rows []sevRow
@@ -215,7 +219,9 @@ func (i *ArtifactServiceImpl) serviceNames(ctx context.Context, items []*artifac
 		return out
 	}
 	type row struct {
-		Id   string
+		// Id：资源 Id。
+		Id string
+		// Name：名称。
 		Name string
 	}
 	var rows []row

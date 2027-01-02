@@ -32,31 +32,47 @@ func ValidSpaceQualityMode(v string) bool {
 
 // SpaceQualityProfileSpec 空间对某一 criticality 的完整档位覆盖（clone 后编辑）。
 type SpaceQualityProfileSpec struct {
-	Criticality string        `json:"criticality" description:"业务关键级"`
-	Name        string        `json:"name" description:"档位名称"`
-	Enabled     bool          `json:"enabled" description:"是否启用"`
-	Rules       []QualityRule `json:"rules" description:"规则列表"`
+	// Criticality：业务关键级。
+	Criticality string `json:"criticality" description:"业务关键级"`
+	// Name：档位名称。
+	Name string `json:"name" description:"档位名称"`
+	// Enabled：是否启用。
+	Enabled bool `json:"enabled" description:"是否启用"`
+	// Rules：规则列表。
+	Rules []QualityRule `json:"rules" description:"规则列表"`
 }
 
 // SpaceQualityPolicy 空间级质量门禁策略（每空间至多一行）。
 // Mode=inherit：评估直接用系统 ArtifactQualityProfile。
 // Mode=custom：对 Profiles 中出现的档位用空间规则（须不低于系统基线，除非 AllowRelax）。
 type SpaceQualityPolicy struct {
-	Id         string                    `json:"id" gorm:"column:id;type:varchar(64);primaryKey" description:"资源 Id"`
-	Namespace  string                    `json:"namespace" gorm:"column:namespace;type:varchar(64);not null;uniqueIndex" description:"空间编码"`
-	Mode       SPACE_QUALITY_MODE        `json:"mode" gorm:"column:mode;type:varchar(16);not null;default:inherit" description:"inherit|custom"`
-	Profiles   []SpaceQualityProfileSpec `json:"profiles" gorm:"column:profiles;serializer:json;type:json" description:"自定义档位（custom 时）"`
-	AllowRelax bool                      `json:"allow_relax" gorm:"column:allow_relax" description:"是否允许比系统更松（默认否）"`
-	CreateAt   time.Time                 `json:"create_at" gorm:"column:create_at" description:"创建时间"`
-	UpdateAt   *time.Time                `json:"update_at,omitempty" gorm:"column:update_at" description:"更新时间"`
-	CreateBy   string                    `json:"create_by,omitempty" gorm:"column:create_by;type:varchar(100)" description:"创建人"`
-	UpdateBy   string                    `json:"update_by,omitempty" gorm:"column:update_by;type:varchar(100)" description:"更新人"`
+	// Id：资源 Id。
+	Id string `json:"id" gorm:"column:id;type:varchar(64);primaryKey" description:"资源 Id"`
+	// Namespace：空间编码。
+	Namespace string `json:"namespace" gorm:"column:namespace;type:varchar(64);not null;uniqueIndex" description:"空间编码"`
+	// Mode：inherit|custom。
+	Mode SPACE_QUALITY_MODE `json:"mode" gorm:"column:mode;type:varchar(16);not null;default:inherit" description:"inherit|custom"`
+	// Profiles：自定义档位（custom 时）。
+	Profiles []SpaceQualityProfileSpec `json:"profiles" gorm:"column:profiles;serializer:json;type:json" description:"自定义档位（custom 时）"`
+	// AllowRelax：是否允许比系统更松（默认否）。
+	AllowRelax bool `json:"allow_relax" gorm:"column:allow_relax" description:"是否允许比系统更松（默认否）"`
+	// CreateAt：创建时间。
+	CreateAt time.Time `json:"create_at" gorm:"column:create_at" description:"创建时间"`
+	// UpdateAt：更新时间。
+	UpdateAt *time.Time `json:"update_at,omitempty" gorm:"column:update_at" description:"更新时间"`
+	// CreateBy：创建人。
+	CreateBy string `json:"create_by,omitempty" gorm:"column:create_by;type:varchar(100)" description:"创建人"`
+	// UpdateBy：更新人。
+	UpdateBy string `json:"update_by,omitempty" gorm:"column:update_by;type:varchar(100)" description:"更新人"`
 
-	// 响应装配（不落库）
+	// SystemBaseline：系统四档基线。
 	SystemBaseline []*ArtifactQualityProfile `json:"system_baseline,omitempty" gorm:"-" description:"系统四档基线"`
-	Effective      []*ArtifactQualityProfile `json:"effective,omitempty" gorm:"-" description:"合并后生效档位"`
-	OverrideCount  int                       `json:"override_count" gorm:"-" description:"custom 下覆盖档位数"`
-	Persisted      bool                      `json:"persisted" gorm:"-" description:"是否已落库"`
+	// Effective：合并后生效档位。
+	Effective []*ArtifactQualityProfile `json:"effective,omitempty" gorm:"-" description:"合并后生效档位"`
+	// OverrideCount：custom 下覆盖档位数。
+	OverrideCount int `json:"override_count" gorm:"-" description:"custom 下覆盖档位数"`
+	// Persisted：是否已落库。
+	Persisted bool `json:"persisted" gorm:"-" description:"是否已落库"`
 }
 
 // TableName 返回 y 的数据库表名。
@@ -114,11 +130,16 @@ func (p *SpaceQualityPolicy) Normalize() {
 
 // UpsertSpaceQualityPolicyRequest 是创建或更新空间质量策略的请求。
 type UpsertSpaceQualityPolicyRequest struct {
-	Namespace  string                    `json:"namespace" description:"空间编码"`
-	UpdateBy   string                    `json:"update_by" description:"更新人"`
-	Mode       SPACE_QUALITY_MODE        `json:"mode" description:"inherit|custom"`
-	Profiles   []SpaceQualityProfileSpec `json:"profiles" description:"custom 时的档位列表"`
-	AllowRelax bool                      `json:"allow_relax" description:"是否允许改松（默认 false；常规 API 忽略客户端 true）"`
+	// Namespace：空间编码。
+	Namespace string `json:"namespace" description:"空间编码"`
+	// UpdateBy：更新人。
+	UpdateBy string `json:"update_by" description:"更新人"`
+	// Mode：inherit|custom。
+	Mode SPACE_QUALITY_MODE `json:"mode" description:"inherit|custom"`
+	// Profiles：custom 时的档位列表。
+	Profiles []SpaceQualityProfileSpec `json:"profiles" description:"custom 时的档位列表"`
+	// AllowRelax：是否允许改松（默认 false；常规 API 忽略客户端 true）。
+	AllowRelax bool `json:"allow_relax" description:"是否允许改松（默认 false；常规 API 忽略客户端 true）"`
 }
 
 // Normalize 规范化 t 的空白、枚举和缺省值。

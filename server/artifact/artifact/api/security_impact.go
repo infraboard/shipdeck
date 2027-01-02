@@ -18,16 +18,26 @@ import (
 // ArtifactSecurityImpactRequest 是 security-impact 的 HTTP 输入。
 // vulnerability_id 与 component_* 必须严格二选一。
 type ArtifactSecurityImpactRequest struct {
-	VulnerabilityId  string   `json:"vulnerability_id,omitempty"`
-	ComponentName    string   `json:"component_name,omitempty"`
-	ComponentVersion string   `json:"component_version,omitempty"`
-	ComponentPurl    string   `json:"component_purl,omitempty"`
-	ServiceId        string   `json:"service_id,omitempty"`
-	EnvironmentIds   []string `json:"environment_ids,omitempty"`
-	IncludeInstances bool     `json:"include_instances"`
-	IncludeInactive  bool     `json:"include_inactive"`
-	PageNumber       int      `json:"page_number,omitempty"`
-	PageSize         int      `json:"page_size,omitempty"`
+	// VulnerabilityId：漏洞编号。
+	VulnerabilityId string `json:"vulnerability_id,omitempty"`
+	// ComponentName：组件名称。
+	ComponentName string `json:"component_name,omitempty"`
+	// ComponentVersion：组件版本。
+	ComponentVersion string `json:"component_version,omitempty"`
+	// ComponentPurl：组件 purl。
+	ComponentPurl string `json:"component_purl,omitempty"`
+	// ServiceId：服务 Id。
+	ServiceId string `json:"service_id,omitempty"`
+	// EnvironmentIds：环境 Id 列表。
+	EnvironmentIds []string `json:"environment_ids,omitempty"`
+	// IncludeInstances：是否返回实例详情。
+	IncludeInstances bool `json:"include_instances"`
+	// IncludeInactive：是否包含非活跃实例。
+	IncludeInactive bool `json:"include_inactive"`
+	// PageNumber：分页页码。
+	PageNumber int `json:"page_number,omitempty"`
+	// PageSize：分页大小。
+	PageSize int `json:"page_size,omitempty"`
 }
 
 func (r *ArtifactSecurityImpactRequest) normalize() {
@@ -69,25 +79,40 @@ func (r *ArtifactSecurityImpactRequest) validate() error {
 
 // ArtifactSecurityImpactMatch 是一条漏洞/组件到运行暴露面的安全影响命中。
 type ArtifactSecurityImpactMatch struct {
-	ArtifactId       string                 `json:"artifact_id"`
-	Digest           string                 `json:"digest,omitempty"`
-	ServiceId        string                 `json:"service_id,omitempty"`
-	EnvironmentId    string                 `json:"environment_id,omitempty"`
-	EvidenceId       string                 `json:"evidence_id,omitempty"`
-	EvidenceKind     artifact.EVIDENCE_KIND `json:"evidence_kind,omitempty"`
-	Tool             string                 `json:"tool,omitempty"`
-	ComponentName    string                 `json:"component_name,omitempty"`
-	ComponentVersion string                 `json:"component_version,omitempty"`
-	Purl             string                 `json:"purl,omitempty"`
+	// ArtifactId：所属 artifact Id。
+	ArtifactId string `json:"artifact_id"`
+	// Digest：内容摘要 digest。
+	Digest string `json:"digest,omitempty"`
+	// ServiceId：服务 Id。
+	ServiceId string `json:"service_id,omitempty"`
+	// EnvironmentId：环境 Id。
+	EnvironmentId string `json:"environment_id,omitempty"`
+	// EvidenceId：关联的 evidence Id。
+	EvidenceId string `json:"evidence_id,omitempty"`
+	// EvidenceKind：证据类型。
+	EvidenceKind artifact.EVIDENCE_KIND `json:"evidence_kind,omitempty"`
+	// Tool：采集工具。
+	Tool string `json:"tool,omitempty"`
+	// ComponentName：组件名称。
+	ComponentName string `json:"component_name,omitempty"`
+	// ComponentVersion：组件版本。
+	ComponentVersion string `json:"component_version,omitempty"`
+	// Purl：Package URL。
+	Purl string `json:"purl,omitempty"`
 }
 
 // ArtifactSecurityImpactResponse 是安全影响查询的组合响应。
 type ArtifactSecurityImpactResponse struct {
-	GeneratedAt time.Time                       `json:"generated_at"`
-	Source      string                          `json:"source"`
-	Matches     []*ArtifactSecurityImpactMatch  `json:"matches"`
-	Exposures   *artifactexposure.QueryResponse `json:"exposures"`
-	Warnings    []string                        `json:"warnings,omitempty"`
+	// GeneratedAt：响应生成时间。
+	GeneratedAt time.Time `json:"generated_at"`
+	// Source：来源。
+	Source string `json:"source"`
+	// Matches：命中列表。
+	Matches []*ArtifactSecurityImpactMatch `json:"matches"`
+	// Exposures：运行态暴露面查询结果。
+	Exposures *artifactexposure.QueryResponse `json:"exposures"`
+	// Warnings：告警列表。
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // SecurityImpact 按漏洞标识或 SBOM 组件定位 artifact/digest，再复用 exposure 读模型。

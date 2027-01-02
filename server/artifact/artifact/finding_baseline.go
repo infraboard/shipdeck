@@ -25,18 +25,30 @@ const (
 
 // FindingBaselineEntry 是 baseline 中一条被接受的 finding 指纹条目。
 type FindingBaselineEntry struct {
-	Fingerprint        string     `json:"fingerprint"`
-	FingerprintVersion string     `json:"fingerprint_version"`
-	Severity           string     `json:"severity"`
-	AcceptedCount      int        `json:"accepted_count"`
-	RuleId             string     `json:"rule_id,omitempty"`
-	Title              string     `json:"title,omitempty"`
-	File               string     `json:"file,omitempty"`
-	Package            string     `json:"package,omitempty"`
-	Module             string     `json:"module,omitempty"`
-	InstalledVersion   string     `json:"installed_version,omitempty"`
-	CveIds             []string   `json:"cve_ids,omitempty"`
-	FirstSeenAt        *time.Time `json:"first_seen_at,omitempty" description:"该 fingerprint 首次发现时间（若已记录）"`
+	// Fingerprint：finding 指纹。
+	Fingerprint string `json:"fingerprint"`
+	// FingerprintVersion：指纹规则版本。
+	FingerprintVersion string `json:"fingerprint_version"`
+	// Severity：严重级。
+	Severity string `json:"severity"`
+	// AcceptedCount：该 baseline 条目接受的 finding 数。
+	AcceptedCount int `json:"accepted_count"`
+	// RuleId：规则 Id。
+	RuleId string `json:"rule_id,omitempty"`
+	// Title：标题。
+	Title string `json:"title,omitempty"`
+	// File：问题所在文件路径。
+	File string `json:"file,omitempty"`
+	// Package：所属包。
+	Package string `json:"package,omitempty"`
+	// Module：所属模块。
+	Module string `json:"module,omitempty"`
+	// InstalledVersion：已安装版本。
+	InstalledVersion string `json:"installed_version,omitempty"`
+	// CveIds：关联的 CVE 编号列表。
+	CveIds []string `json:"cve_ids,omitempty"`
+	// FirstSeenAt：该 fingerprint 首次发现时间（若已记录）。
+	FirstSeenAt *time.Time `json:"first_seen_at,omitempty" description:"该 fingerprint 首次发现时间（若已记录）"`
 }
 
 // ArtifactFindingBaseline 是服务 × 环境 × 证据类型的一组存量 finding 有期限接受快照。
@@ -44,24 +56,42 @@ type FindingBaselineEntry struct {
 // 它不改变证据数字，只决定哪些 finding 属于“已经接受的存量”。
 // 同一 scope 同时只允许一个 active baseline。
 type ArtifactFindingBaseline struct {
-	Id               string                 `json:"id" gorm:"column:id;type:varchar(64);primaryKey" description:"资源 Id"`
-	Namespace        string                 `json:"namespace" gorm:"column:namespace;type:varchar(100);index" description:"所属空间 code"`
-	ServiceId        string                 `json:"service_id" gorm:"column:service_id;type:varchar(64);index" description:"服务 Id"`
-	EnvironmentId    string                 `json:"environment_id" gorm:"column:environment_id;type:varchar(64);index" description:"环境 Id"`
-	Kind             EVIDENCE_KIND          `json:"kind" gorm:"column:kind;type:varchar(32);index" description:"证据类型：sast|sca|image_scan"`
-	SourceArtifactId string                 `json:"source_artifact_id" gorm:"column:source_artifact_id;type:varchar(64)" description:"来源制品 Id"`
-	SourceEvidenceId string                 `json:"source_evidence_id" gorm:"column:source_evidence_id;type:varchar(64)" description:"来源证据 Id"`
-	Entries          []FindingBaselineEntry `json:"entries" gorm:"column:entries;serializer:json;type:json" description:"接受的 finding 指纹快照"`
-	Owner            string                 `json:"owner" gorm:"column:owner;type:varchar(100);not null" description:"负责人"`
-	Reason           string                 `json:"reason" gorm:"column:reason;type:varchar(1000);not null" description:"原因"`
-	Ticket           string                 `json:"ticket,omitempty" gorm:"column:ticket;type:varchar(255)" description:"工单 / 审批链接"`
-	ExpiresAt        time.Time              `json:"expires_at" gorm:"column:expires_at;not null;index" description:"到期时间"`
-	CreatedBy        string                 `json:"created_by" gorm:"column:created_by;type:varchar(60)" description:"创建人"`
-	CreateAt         time.Time              `json:"create_at" gorm:"column:create_at" description:"创建时间"`
-	RevokedBy        string                 `json:"revoked_by,omitempty" gorm:"column:revoked_by;type:varchar(60)" description:"撤销人"`
-	RevokedAt        *time.Time             `json:"revoked_at,omitempty" gorm:"column:revoked_at" description:"撤销时间"`
-	Status           FindingBaselineStatus  `json:"status" gorm:"-" description:"active|revoked|expired（读取时计算）"`
-	ActiveKey        *string                `json:"-" gorm:"column:active_key;type:varchar(64);uniqueIndex" description:"active 时唯一，撤销后置空以保留历史"`
+	// Id：资源 Id。
+	Id string `json:"id" gorm:"column:id;type:varchar(64);primaryKey" description:"资源 Id"`
+	// Namespace：所属空间 code。
+	Namespace string `json:"namespace" gorm:"column:namespace;type:varchar(100);index" description:"所属空间 code"`
+	// ServiceId：服务 Id。
+	ServiceId string `json:"service_id" gorm:"column:service_id;type:varchar(64);index" description:"服务 Id"`
+	// EnvironmentId：环境 Id。
+	EnvironmentId string `json:"environment_id" gorm:"column:environment_id;type:varchar(64);index" description:"环境 Id"`
+	// Kind：证据类型：sast|sca|image_scan。
+	Kind EVIDENCE_KIND `json:"kind" gorm:"column:kind;type:varchar(32);index" description:"证据类型：sast|sca|image_scan"`
+	// SourceArtifactId：来源制品 Id。
+	SourceArtifactId string `json:"source_artifact_id" gorm:"column:source_artifact_id;type:varchar(64)" description:"来源制品 Id"`
+	// SourceEvidenceId：来源证据 Id。
+	SourceEvidenceId string `json:"source_evidence_id" gorm:"column:source_evidence_id;type:varchar(64)" description:"来源证据 Id"`
+	// Entries：接受的 finding 指纹快照。
+	Entries []FindingBaselineEntry `json:"entries" gorm:"column:entries;serializer:json;type:json" description:"接受的 finding 指纹快照"`
+	// Owner：负责人。
+	Owner string `json:"owner" gorm:"column:owner;type:varchar(100);not null" description:"负责人"`
+	// Reason：原因。
+	Reason string `json:"reason" gorm:"column:reason;type:varchar(1000);not null" description:"原因"`
+	// Ticket：工单 / 审批链接。
+	Ticket string `json:"ticket,omitempty" gorm:"column:ticket;type:varchar(255)" description:"工单 / 审批链接"`
+	// ExpiresAt：到期时间。
+	ExpiresAt time.Time `json:"expires_at" gorm:"column:expires_at;not null;index" description:"到期时间"`
+	// CreatedBy：创建人。
+	CreatedBy string `json:"created_by" gorm:"column:created_by;type:varchar(60)" description:"创建人"`
+	// CreateAt：创建时间。
+	CreateAt time.Time `json:"create_at" gorm:"column:create_at" description:"创建时间"`
+	// RevokedBy：撤销人。
+	RevokedBy string `json:"revoked_by,omitempty" gorm:"column:revoked_by;type:varchar(60)" description:"撤销人"`
+	// RevokedAt：撤销时间。
+	RevokedAt *time.Time `json:"revoked_at,omitempty" gorm:"column:revoked_at" description:"撤销时间"`
+	// Status：active|revoked|expired（读取时计算）。
+	Status FindingBaselineStatus `json:"status" gorm:"-" description:"active|revoked|expired（读取时计算）"`
+	// ActiveKey：active 时唯一，撤销后置空以保留历史。
+	ActiveKey *string `json:"-" gorm:"column:active_key;type:varchar(64);uniqueIndex" description:"active 时唯一，撤销后置空以保留历史"`
 }
 
 // TableName 返回 e 的数据库表名。
@@ -89,16 +119,26 @@ func (b *ArtifactFindingBaseline) FillStatus(now time.Time) {
 
 // CreateFindingBaselineRequest 是创建 finding baseline 的请求。
 type CreateFindingBaselineRequest struct {
-	Namespace        string        `json:"-" description:"所属空间 code，由当前会话决定"`
-	ServiceId        string        `json:"service_id" description:"服务 Id"`
-	EnvironmentId    string        `json:"environment_id" description:"环境 Id"`
-	Kind             EVIDENCE_KIND `json:"kind" description:"证据类型：sast|sca"`
-	SourceArtifactId string        `json:"source_artifact_id" description:"从哪个制品接受当前 finding"`
-	Owner            string        `json:"owner" description:"负责人"`
-	Reason           string        `json:"reason" description:"接受原因"`
-	Ticket           string        `json:"ticket,omitempty" description:"工单 / 审批链接"`
-	ExpiresAt        time.Time     `json:"expires_at" description:"到期时间（必填，最长 90 天）"`
-	CreatedBy        string        `json:"-" description:"创建人，由当前会话决定"`
+	// Namespace：所属空间 code，由当前会话决定。
+	Namespace string `json:"-" description:"所属空间 code，由当前会话决定"`
+	// ServiceId：服务 Id。
+	ServiceId string `json:"service_id" description:"服务 Id"`
+	// EnvironmentId：环境 Id。
+	EnvironmentId string `json:"environment_id" description:"环境 Id"`
+	// Kind：证据类型：sast|sca。
+	Kind EVIDENCE_KIND `json:"kind" description:"证据类型：sast|sca"`
+	// SourceArtifactId：从哪个制品接受当前 finding。
+	SourceArtifactId string `json:"source_artifact_id" description:"从哪个制品接受当前 finding"`
+	// Owner：负责人。
+	Owner string `json:"owner" description:"负责人"`
+	// Reason：接受原因。
+	Reason string `json:"reason" description:"接受原因"`
+	// Ticket：工单 / 审批链接。
+	Ticket string `json:"ticket,omitempty" description:"工单 / 审批链接"`
+	// ExpiresAt：到期时间（必填，最长 90 天）。
+	ExpiresAt time.Time `json:"expires_at" description:"到期时间（必填，最长 90 天）"`
+	// CreatedBy：创建人，由当前会话决定。
+	CreatedBy string `json:"-" description:"创建人，由当前会话决定"`
 }
 
 // Normalize 规范化 t 的空白、枚举和缺省值。
@@ -155,11 +195,16 @@ func (r *CreateFindingBaselineRequest) Validate() error {
 
 // QueryFindingBaselinesRequest 是 finding baseline 查询条件。
 type QueryFindingBaselinesRequest struct {
-	Namespace     string        `json:"-"`
-	ServiceId     string        `json:"service_id" form:"service_id"`
-	EnvironmentId string        `json:"environment_id" form:"environment_id"`
-	Kind          EVIDENCE_KIND `json:"kind" form:"kind"`
-	ActiveOnly    bool          `json:"active_only" form:"active_only"`
+	// Namespace：所属空间 code。
+	Namespace string `json:"-"`
+	// ServiceId：服务 Id。
+	ServiceId string `json:"service_id" form:"service_id"`
+	// EnvironmentId：环境 Id。
+	EnvironmentId string `json:"environment_id" form:"environment_id"`
+	// Kind：类型。
+	Kind EVIDENCE_KIND `json:"kind" form:"kind"`
+	// ActiveOnly：是否只返回仍生效的记录。
+	ActiveOnly bool `json:"active_only" form:"active_only"`
 }
 
 // Normalize 规范化 t 的空白、枚举和缺省值。
@@ -183,8 +228,11 @@ func (r *QueryFindingBaselinesRequest) Validate() error {
 
 // RevokeFindingBaselineRequest 是撤销 finding baseline 的请求。
 type RevokeFindingBaselineRequest struct {
-	Id        string `json:"id" description:"基线 Id"`
+	// Id：基线 Id。
+	Id string `json:"id" description:"基线 Id"`
+	// Namespace：所属空间 code，由当前会话决定。
 	Namespace string `json:"-" description:"所属空间 code，由当前会话决定"`
+	// RevokedBy：撤销人，由当前会话决定。
 	RevokedBy string `json:"-" description:"撤销人，由当前会话决定"`
 }
 
@@ -208,31 +256,48 @@ func (r *RevokeFindingBaselineRequest) Validate() error {
 
 // ArtifactFindingBaselineSet 是 finding baseline 查询结果集合。
 type ArtifactFindingBaselineSet struct {
+	// Items：finding baseline 列表。
 	Items []*ArtifactFindingBaseline `json:"items" description:"finding baseline 列表"`
 }
 
 // FindingBaselineSummary 是质量门禁评估里的 baseline 应用摘要（给页面展示，不重新计算）。
 type FindingBaselineSummary struct {
-	Kind              EVIDENCE_KIND `json:"kind"`
-	BaselineId        string        `json:"baseline_id,omitempty"`
-	Owner             string        `json:"owner,omitempty"`
-	ExpiresAt         *time.Time    `json:"expires_at,omitempty"`
-	Accepted          int           `json:"accepted"`
-	New               int           `json:"new"`
-	NewCritical       int           `json:"new_critical"`
-	NewHigh           int           `json:"new_high"`
-	OldestFirstSeenAt *time.Time    `json:"oldest_first_seen_at,omitempty" description:"本 baseline 条目中最早的首次发现时间"`
-	Warning           string        `json:"warning,omitempty"`
+	// Kind：类型。
+	Kind EVIDENCE_KIND `json:"kind"`
+	// BaselineId：应用的 finding baseline Id。
+	BaselineId string `json:"baseline_id,omitempty"`
+	// Owner：负责人。
+	Owner string `json:"owner,omitempty"`
+	// ExpiresAt：到期时间。
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	// Accepted：已接受为存量的 finding 数。
+	Accepted int `json:"accepted"`
+	// New：未接受的新增 finding 数。
+	New int `json:"new"`
+	// NewCritical：未接受的新增严重 finding 数。
+	NewCritical int `json:"new_critical"`
+	// NewHigh：未接受的新增高危 finding 数。
+	NewHigh int `json:"new_high"`
+	// OldestFirstSeenAt：本 baseline 条目中最早的首次发现时间。
+	OldestFirstSeenAt *time.Time `json:"oldest_first_seen_at,omitempty" description:"本 baseline 条目中最早的首次发现时间"`
+	// Warning：告警信息。
+	Warning string `json:"warning,omitempty"`
 }
 
 // FindingBaselineDelta 表示一次 baseline 比较的结果；Accepted + New = 当前（可匹配）finding 总数。
 type FindingBaselineDelta struct {
-	Applied     bool `json:"applied"`
-	Total       int  `json:"total"`
-	Accepted    int  `json:"accepted"`
-	New         int  `json:"new"`
-	NewCritical int  `json:"new_critical"`
-	NewHigh     int  `json:"new_high"`
+	// Applied：baseline 是否成功应用。
+	Applied bool `json:"applied"`
+	// Total：总数。
+	Total int `json:"total"`
+	// Accepted：已接受为存量的 finding 数。
+	Accepted int `json:"accepted"`
+	// New：未接受的新增 finding 数。
+	New int `json:"new"`
+	// NewCritical：未接受的新增严重 finding 数。
+	NewCritical int `json:"new_critical"`
+	// NewHigh：未接受的新增高危 finding 数。
+	NewHigh int `json:"new_high"`
 }
 
 // NewFindingBaselineFromRequest 根据请求构造 finding baseline。

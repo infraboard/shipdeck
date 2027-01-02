@@ -26,6 +26,7 @@ type ArtifactReader interface {
 
 // QualityProfileSet 是质量档位列表的 API 响应集合。
 type QualityProfileSet struct {
+	// Items：列表项。
 	Items []*artifact.ArtifactQualityProfile `json:"items" description:"列表项"`
 }
 

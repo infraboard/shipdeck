@@ -9,9 +9,12 @@ import (
 // CheckIACApplyRequest 是 apply Job 在真正执行 Terraform/OpenTofu apply 之前调用的预检入参。
 // PlanDigest 必须等于本次 plan 文件的 sha256（由 iac_plan_normalizer Job 提交的 plugin metrics）。
 type CheckIACApplyRequest struct {
+	// ArtifactId：制品 Id。
 	ArtifactId string `json:"artifact_id" validate:"required" description:"制品 Id"`
+	// PlanDigest：本次 plan 文件的摘要，如 sha256:...
 	PlanDigest string `json:"plan_digest" validate:"required" description:"本次 plan 文件的摘要，如 sha256:..."`
-	Namespace  string `json:"-" description:"所属空间 code，由当前会话决定"`
+	// Namespace：所属空间 code，由当前会话决定。
+	Namespace string `json:"-" description:"所属空间 code，由当前会话决定"`
 }
 
 // Normalize 规范化 t 的空白、枚举和缺省值。
@@ -37,10 +40,16 @@ func (r *CheckIACApplyRequest) Validate() error {
 
 // CheckIACApplyResponse 为 apply 前置预检结果；allowed=false 时不应执行 apply。
 type CheckIACApplyResponse struct {
-	Allowed     bool                 `json:"allowed"`
-	ArtifactId  string               `json:"artifact_id"`
-	PlanDigest  string               `json:"plan_digest"`
-	EvidenceId  string               `json:"evidence_id,omitempty"`
-	Reason      string               `json:"reason,omitempty"`
+	// Allowed：是否允许执行。
+	Allowed bool `json:"allowed"`
+	// ArtifactId：所属 artifact Id。
+	ArtifactId string `json:"artifact_id"`
+	// PlanDigest：IaC plan 文件的摘要。
+	PlanDigest string `json:"plan_digest"`
+	// EvidenceId：关联的 evidence Id。
+	EvidenceId string `json:"evidence_id,omitempty"`
+	// Reason：原因。
+	Reason string `json:"reason,omitempty"`
+	// QualityEval：质量门禁评估结果。
 	QualityEval *ArtifactQualityEval `json:"quality_eval,omitempty"`
 }
