@@ -1,4 +1,4 @@
-package impl
+package evidence
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func (i *ArtifactServiceImpl) RegisterPluginManifest(ctx context.Context, in *artifact.RegisterPluginManifestRequest) (*artifact.PluginManifest, error) {
+func (i *ServiceImpl) RegisterPluginManifest(ctx context.Context, in *artifact.RegisterPluginManifestRequest) (*artifact.PluginManifest, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
 	}
@@ -69,7 +69,7 @@ func (i *ArtifactServiceImpl) RegisterPluginManifest(ctx context.Context, in *ar
 	return &m, nil
 }
 
-func (i *ArtifactServiceImpl) QueryPluginManifests(ctx context.Context, in *artifact.QueryPluginManifestsRequest) (*artifact.PluginManifestSet, error) {
+func (i *ServiceImpl) QueryPluginManifests(ctx context.Context, in *artifact.QueryPluginManifestsRequest) (*artifact.PluginManifestSet, error) {
 	if in == nil {
 		in = &artifact.QueryPluginManifestsRequest{}
 	}
@@ -97,7 +97,7 @@ func (i *ArtifactServiceImpl) QueryPluginManifests(ctx context.Context, in *arti
 
 // validatePluginEvidence 校验通用 plugin evidence 的 manifest 与 metrics 键。
 // 未注册或已禁用的插件拒绝上报；插件声明了 metrics 白名单时，多出的键拒绝。
-func (i *ArtifactServiceImpl) validatePluginEvidence(ctx context.Context, in *artifact.ReportEvidenceRequest) error {
+func (i *ServiceImpl) ValidatePluginEvidence(ctx context.Context, in *artifact.ReportEvidenceRequest) error {
 	var m artifact.PluginManifest
 	err := datasource.DBFromCtx(ctx).
 		Where("plugin_name = ? AND `schema` = ? AND enabled = ?", in.PluginName, in.Schema, true).

@@ -1,4 +1,4 @@
-package impl
+package evidence
 
 import (
 	"context"
@@ -6,13 +6,14 @@ import (
 
 	"github.com/infraboard/shipdeck/server/flow/application"
 	"github.com/infraboard/shipdeck/server/flow/artifact"
+	artifactsbom "github.com/infraboard/shipdeck/server/flow/artifact/sbom"
 
 	"github.com/infraboard/mcube/v2/exception"
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
 	"gorm.io/gorm"
 )
 
-func (i *ArtifactServiceImpl) ReportEvidence(ctx context.Context, in *artifact.ReportEvidenceRequest) (*artifact.EvidenceSummary, error) {
+func (i *ServiceImpl) ReportEvidence(ctx context.Context, in *artifact.ReportEvidenceRequest) (*artifact.EvidenceSummary, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
 	}
@@ -24,7 +25,7 @@ func (i *ArtifactServiceImpl) ReportEvidence(ctx context.Context, in *artifact.R
 		return nil, err
 	}
 	if in.Kind == artifact.EVIDENCE_PLUGIN {
-		if err := i.validatePluginEvidence(ctx, in); err != nil {
+		if err := i.ValidatePluginEvidence(ctx, in); err != nil {
 			return nil, err
 		}
 	}
@@ -145,12 +146,10 @@ func (i *ArtifactServiceImpl) ReportEvidence(ctx context.Context, in *artifact.R
 		}
 		out, err := finishEvidence(db, summarizePluginEvidence(row), in.Reports)
 		if err == nil && in.Schema == artifact.SBOMComponentsSchema && row.ArtifactId != "" {
-			if _, ierr := i.IndexArtifactSBOM(ctx, &artifact.IndexArtifactSBOMRequest{
+			_, _ = artifactsbom.NewService().IndexArtifactSBOM(ctx, &artifact.IndexArtifactSBOMRequest{
 				ArtifactId: row.ArtifactId,
 				Namespace:  row.Namespace,
-			}); ierr != nil && i.log != nil {
-				i.log.Warn().Err(ierr).Str("artifact_id", row.ArtifactId).Msg("index sbom components from plugin evidence failed")
-			}
+			})
 		}
 		return out, err
 	case artifact.EVIDENCE_MISC:
@@ -287,11 +286,11 @@ func loadEvidenceReports(db *gorm.DB, items []*artifact.EvidenceSummary) error {
 	return nil
 }
 
-func (i *ArtifactServiceImpl) ListArtifactEvidence(ctx context.Context, in *artifact.ListArtifactEvidenceRequest) (*artifact.ArtifactEvidenceBundle, error) {
+func (i *ServiceImpl) ListArtifactEvidence(ctx context.Context, in *artifact.ListArtifactEvidenceRequest) (*artifact.ArtifactEvidenceBundle, error) {
 	if in == nil || strings.TrimSpace(in.ArtifactId) == "" {
 		return nil, exception.NewBadRequest("artifact_id is required")
 	}
-	art, err := i.DescribeArtifact(ctx, artifact.NewDescribeArtifactRequest(in.ArtifactId))
+	art, err := i.artifactReader.DescribeArtifact(ctx, artifact.NewDescribeArtifactRequest(in.ArtifactId))
 	if err != nil {
 		return nil, err
 	}
@@ -397,13 +396,13 @@ func scopeEvidence(db *gorm.DB, art *artifact.AppArtifact, succeededOnly bool) *
 }
 
 // bindReportEvidenceScope 校验 artifact/service 属于请求 namespace，并回填 digest/build/service。
-func (i *ArtifactServiceImpl) bindReportEvidenceScope(ctx context.Context, in *artifact.ReportEvidenceRequest) error {
+func (i *ServiceImpl) bindReportEvidenceScope(ctx context.Context, in *artifact.ReportEvidenceRequest) error {
 	if in == nil {
 		return nil
 	}
 	db := datasource.DBFromCtx(ctx)
 	if aid := strings.TrimSpace(in.ArtifactId); aid != "" {
-		art, err := i.DescribeArtifact(ctx, artifact.NewDescribeArtifactRequest(aid))
+		art, err := i.artifactReader.DescribeArtifact(ctx, artifact.NewDescribeArtifactRequest(aid))
 		if err != nil {
 			return err
 		}
@@ -669,7 +668,7 @@ func summarizeMisc(e *artifact.MiscEvidence) *artifact.EvidenceSummary {
 
 // deleteEvidenceForArtifact 删除制品时清理关联证据：
 // 1) 按 artifact_id；2) 若 digest 全局已无 AppArtifact 引用，再按 digest 清内容级证据。
-func (i *ArtifactServiceImpl) deleteEvidenceForArtifact(ctx context.Context, art *artifact.AppArtifact) {
+func (i *ServiceImpl) DeleteEvidenceForArtifact(ctx context.Context, art *artifact.AppArtifact) {
 	if art == nil {
 		return
 	}
@@ -691,7 +690,7 @@ func (i *ArtifactServiceImpl) deleteEvidenceForArtifact(ctx context.Context, art
 	i.deleteEvidenceWhere(db, "digest = ?", dig)
 }
 
-func (i *ArtifactServiceImpl) digestStillReferenced(ctx context.Context, digest string) bool {
+func (i *ServiceImpl) digestStillReferenced(ctx context.Context, digest string) bool {
 	if strings.TrimSpace(digest) == "" {
 		return false
 	}
@@ -701,7 +700,7 @@ func (i *ArtifactServiceImpl) digestStillReferenced(ctx context.Context, digest 
 	return n > 0
 }
 
-func (i *ArtifactServiceImpl) deleteEvidenceWhere(db *gorm.DB, query string, args ...any) int {
+func (i *ServiceImpl) deleteEvidenceWhere(db *gorm.DB, query string, args ...any) int {
 	if db == nil {
 		return 0
 	}
@@ -735,18 +734,18 @@ func (i *ArtifactServiceImpl) deleteEvidenceWhere(db *gorm.DB, query string, arg
 }
 
 // hardDeleteArtifactRow 物理删除制品行并清理证据（保留策略 / 显式删除共用）。
-func (i *ArtifactServiceImpl) hardDeleteArtifactRow(ctx context.Context, art *artifact.AppArtifact) {
+func (i *ServiceImpl) HardDeleteArtifactRow(ctx context.Context, art *artifact.AppArtifact) {
 	if art == nil || art.Id == "" {
 		return
 	}
 	_ = datasource.DBFromCtx(ctx).Where("id = ?", art.Id).Delete(&artifact.AppArtifact{}).Error
-	i.deleteEvidenceForArtifact(ctx, art)
+	i.DeleteEvidenceForArtifact(ctx, art)
 }
 
 // gcOrphanEvidence 清扫孤儿证据：
 // - artifact_id 非空但制品已不存在；
 // - digest 非空且全局无任何 AppArtifact 引用该 digest。
-func (i *ArtifactServiceImpl) gcOrphanEvidence(ctx context.Context, dryRun bool) (int, error) {
+func (i *ServiceImpl) GCOrphanEvidence(ctx context.Context, dryRun bool) (int, error) {
 	db := datasource.DBFromCtx(ctx)
 	models := []any{
 		&artifact.UnitTestEvidence{},

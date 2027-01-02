@@ -1,4 +1,4 @@
-package impl
+package evidence
 
 import (
 	"context"
@@ -14,7 +14,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func (i *ArtifactServiceImpl) CreateEvidenceUploadURL(ctx context.Context, in *artifact.CreateEvidenceUploadURLRequest) (*artifact.CreateEvidenceUploadURLResponse, error) {
+func (i *ServiceImpl) CreateEvidenceUploadURL(ctx context.Context, in *artifact.CreateEvidenceUploadURLRequest) (*artifact.CreateEvidenceUploadURLResponse, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
 	}
@@ -73,7 +73,7 @@ type evidenceReportRow struct {
 	Namespace string
 }
 
-func (i *ArtifactServiceImpl) loadEvidenceMetaByID(ctx context.Context, evidenceID string) (*evidenceReportRow, error) {
+func (i *ServiceImpl) loadEvidenceMetaByID(ctx context.Context, evidenceID string) (*evidenceReportRow, error) {
 	evidenceID = strings.TrimSpace(evidenceID)
 	if evidenceID == "" {
 		return nil, exception.NewBadRequest("evidence_id is required")
@@ -157,7 +157,7 @@ func (i *ArtifactServiceImpl) loadEvidenceMetaByID(ctx context.Context, evidence
 	return nil, exception.NewNotFound("evidence %s not found", evidenceID)
 }
 
-func (i *ArtifactServiceImpl) resolveAccessForRawRef(ctx context.Context, rawRef, fallbackEnvID string) (*facility.ObjectStorageAccess, string, string, error) {
+func (i *ServiceImpl) resolveAccessForRawRef(ctx context.Context, rawRef, fallbackEnvID string) (*facility.ObjectStorageAccess, string, string, error) {
 	scheme, osf, bucket, key, err := facility.ParseObjectRef(rawRef)
 	if err != nil {
 		return nil, "", "", err
@@ -181,7 +181,7 @@ func (i *ArtifactServiceImpl) resolveAccessForRawRef(ctx context.Context, rawRef
 	return access, bucket, key, nil
 }
 
-func (i *ArtifactServiceImpl) GetEvidenceReportURL(ctx context.Context, in *artifact.GetEvidenceReportURLRequest) (*artifact.EvidenceReportURLResponse, error) {
+func (i *ServiceImpl) GetEvidenceReportURL(ctx context.Context, in *artifact.GetEvidenceReportURLRequest) (*artifact.EvidenceReportURLResponse, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
 	}
@@ -204,7 +204,7 @@ func (i *ArtifactServiceImpl) GetEvidenceReportURL(ctx context.Context, in *arti
 
 	fallbackEnv := ""
 	if row.Meta.ArtifactId != "" {
-		if art, e := i.DescribeArtifact(ctx, artifact.NewDescribeArtifactRequest(row.Meta.ArtifactId)); e == nil && art != nil {
+		if art, e := i.artifactReader.DescribeArtifact(ctx, artifact.NewDescribeArtifactRequest(row.Meta.ArtifactId)); e == nil && art != nil {
 			fallbackEnv = art.EnvironmentId
 		}
 	}
@@ -226,12 +226,12 @@ func (i *ArtifactServiceImpl) GetEvidenceReportURL(ctx context.Context, in *arti
 }
 
 // OpenEvidenceReport 控制面拉取对象流（反代用）。打开主报告。
-func (i *ArtifactServiceImpl) OpenEvidenceReport(ctx context.Context, evidenceID string) (body io.ReadCloser, contentType string, contentLength int64, meta artifact.EvidenceMeta, err error) {
+func (i *ServiceImpl) OpenEvidenceReport(ctx context.Context, evidenceID string) (body io.ReadCloser, contentType string, contentLength int64, meta artifact.EvidenceMeta, err error) {
 	return i.OpenEvidenceReportNamed(ctx, evidenceID, "")
 }
 
 // OpenEvidenceReportNamed name 为空打开主报告，否则按 reports.name 打开其中一份。
-func (i *ArtifactServiceImpl) OpenEvidenceReportNamed(ctx context.Context, evidenceID, name string) (body io.ReadCloser, contentType string, contentLength int64, meta artifact.EvidenceMeta, err error) {
+func (i *ServiceImpl) OpenEvidenceReportNamed(ctx context.Context, evidenceID, name string) (body io.ReadCloser, contentType string, contentLength int64, meta artifact.EvidenceMeta, err error) {
 	row, err := i.loadEvidenceMetaByID(ctx, evidenceID)
 	if err != nil {
 		return nil, "", 0, artifact.EvidenceMeta{}, err
@@ -246,7 +246,7 @@ func (i *ArtifactServiceImpl) OpenEvidenceReportNamed(ctx context.Context, evide
 	}
 	fallbackEnv := ""
 	if row.Meta.ArtifactId != "" {
-		if art, e := i.DescribeArtifact(ctx, artifact.NewDescribeArtifactRequest(row.Meta.ArtifactId)); e == nil && art != nil {
+		if art, e := i.artifactReader.DescribeArtifact(ctx, artifact.NewDescribeArtifactRequest(row.Meta.ArtifactId)); e == nil && art != nil {
 			fallbackEnv = art.EnvironmentId
 		}
 	}

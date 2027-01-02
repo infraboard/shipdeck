@@ -140,3 +140,18 @@
 - 旧 `artifact.Service` 的 EvaluateQuality/BatchEvaluateQuality/EnvSettings 方法保留 facade wrapper；API 与响应不变。
 - 验证：`go test ./server/flow/artifact/...` PASS（quality eval/read cache/waiver 等测试通过）。
 - **P5 仍未完成**：Evidence（上报/读取/plugin）和 Attestation 子域尚未迁移；下一步 P5d。
+
+## P5d 实施 Review：Evidence 子域抽取
+
+- 新增 `server/flow/artifact/evidence`，迁移 `evidence.go` / `object_storage.go` / `plugin_manifest.go`：
+  - ReportEvidence、ListArtifactEvidence
+  - evidence upload URL / report URL / OpenEvidenceReportNamed
+  - Register/Query plugin manifests、plugin evidence 校验
+  - deleteEvidenceForArtifact / hardDeleteArtifactRow / gcOrphanEvidence
+- 依赖端口：`ArtifactReader{DescribeArtifact}`；`impl/evidence_facade.go` 用 `NewServiceWithArtifactReader(i)` 构造 facade，
+  旧 `artifact.Service` 方法均保留兼容 wrapper。
+- Evidence 的 ReportEvidence 索引 SBOM 改由 `sbom.NewService().IndexArtifactSBOM` 直接调用（不 import impl）；
+  其余 evidence->artifact 查证走 ArtifactReader；未 import artifact/impl、api、mdeploy、event。
+- 新增 `evidence/boundary_test.go`。
+- 验证：`go test ./server/flow/artifact/...` PASS；旧 evidence/plugin_manifest 相关测试经 facade 通过。
+- **P5 仍未完成**：Attestation 子域尚未抽取（provenance/signature 仍以 evidence kind 存在于 root 类型与 Evidence 中）。
