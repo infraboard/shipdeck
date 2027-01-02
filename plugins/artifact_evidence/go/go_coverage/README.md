@@ -2,7 +2,7 @@
 
 > **阶段：P2b** — 已实现跑工具 + 解析 + 上报。  
 > 证据 kind：`coverage` · 工具：`go_cover`  
-> 设计：[flow/artifact DESIGN §12](../../../../server/flow/artifact/DESIGN.md) · [本目录总览](../../README.md)
+> 设计：[flow/artifact DESIGN §12](../../../../server/artifact/DESIGN.md) · [本目录总览](../../README.md)
 
 ## 平台约束与自主报告
 

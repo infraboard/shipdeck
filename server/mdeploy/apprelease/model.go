@@ -4,7 +4,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/infraboard/shipdeck/server/flow/artifact"
+	"github.com/infraboard/shipdeck/server/artifact"
 	"github.com/infraboard/shipdeck/server/flow/policy"
 
 	"github.com/google/uuid"

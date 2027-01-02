@@ -15,7 +15,7 @@
   component index；Evidence→SBOM 索引由应用层调用，不反向依赖 Finding/Assessment/Policy。
 - `artifact.Service` 保留旧方法为 facade/delegate；API 路径不变，手写测试继续过。
 - 依赖守门断言：sbom 不 import finding/assessment/policy/quality impl；无循环。
-- 验证：`go test ./server/flow/artifact/...`、`go test ./...`、`go vet ./...`；真实 API 查 SBOM security 同前。
+- 验证：`go test ./server/artifact/...`、`go test ./...`、`go vet ./...`；真实 API 查 SBOM security 同前。
 - 回退：恢复旧 facade/file split，同表未变。
 
 ## P2 SBOM 规范化 / 多对多（独立可回滚）
@@ -60,3 +60,5 @@
 - P4 Findings：**完成**（P4a 查询 + P4b snapshot/baseline/first_seen/apply）。
 - P5 Evidence/Attestation/Policy：**完成**（P5a-c Policy、P5d Evidence、P5e Attestation read subdomain；Attestation 全量类型迁移归 P6 整理）。
 - P6 整体 review + 架构守门：**完成**。旧 Service facade 保留兼容（不删）；技术债见 review.md P6。
+
+- P7 后续：artifact 提升为 `server/artifact` 顶层领域模块（与 mdeploy 同级）；见 review.md P7。

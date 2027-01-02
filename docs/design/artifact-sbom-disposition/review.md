@@ -21,7 +21,7 @@
   - POST `.../{disposition_id}/approve`、`.../revoke`（`mcenter.namespace:manage`）
   - 读 `flow.artifact:read`
 - 测试：`TestSBOMDispositionLifecycleAndEffectiveVerdict` 覆盖 pending→自审批 400→bob 审批→effective warn→active list=1→
-  revoke→恢复 vulnerable→not_affected 生效；重复 pending 400；未找到 finding 400。`go test ./server/flow/artifact/...` PASS。
+  revoke→恢复 vulnerable→not_affected 生效；重复 pending 400；未找到 finding 400。`go test ./server/artifact/...` PASS。
 - 真实 API（MySQL，c4d6... artifact）：
   - admin 创建 pending `warn`；admin self-approve → 400；无 `flow.artifact:manage` 的 dev01 创建 → 403。
   - 临时给 dev01 授予 namespace biz_dev 角色（1h，事后已删除）后，dev01 创建 pending 200；admin（另一用户）审批 → active 200；

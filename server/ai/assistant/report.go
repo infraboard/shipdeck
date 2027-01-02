@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/infraboard/mcube/v2/exception"
-	"github.com/infraboard/shipdeck/server/flow/artifact"
+	"github.com/infraboard/shipdeck/server/artifact"
 )
 
 // FetchReportExcerpt 经 OpenEvidenceReport 读全文，截断 + 脱敏后返回（§9.4）。

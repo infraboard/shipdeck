@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/infraboard/shipdeck/server/cmdb/facility"
-	"github.com/infraboard/shipdeck/server/flow/artifact"
+	"github.com/infraboard/shipdeck/server/artifact"
 	"github.com/infraboard/shipdeck/server/mdeploy/apprelease"
 
 	"github.com/infraboard/mcube/v2/exception"

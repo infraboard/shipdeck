@@ -6,12 +6,12 @@
 ## 步骤
 
 1. **领域模型与校验**
-   - 新增 `server/flow/artifact/quality_waiver.go`：`ArtifactQualityWaiver`、`CreateArtifactQualityWaiverRequest`、查询 / 撤销请求、`ApplyQualityWaivers`、`MatchQualityWaiver`。
+   - 新增 `server/artifact/quality_waiver.go`：`ArtifactQualityWaiver`、`CreateArtifactQualityWaiverRequest`、查询 / 撤销请求、`ApplyQualityWaivers`、`MatchQualityWaiver`。
    - 新增 `quality_waiver_test.go`，覆盖必填、90 天上限、过期、stale / revoked / artifact-specific / general 匹配。
-   - 验证：`gofmt -w server/flow/artifact/quality_waiver*.go`，`go test ./server/flow/artifact/...`。
+   - 验证：`gofmt -w server/artifact/quality_waiver*.go`，`go test ./server/artifact/...`。
 
 2. **持久化与服务**
-   - 新增 `server/flow/artifact/impl/quality_waiver.go`：创建（校验 artifact 归属）、列表（`active_only`）、撤销。
+   - 新增 `server/artifact/impl/quality_waiver.go`：创建（校验 artifact 归属）、列表（`active_only`）、撤销。
    - `impl.go` 的 AutoMigrate 加 `ArtifactQualityWaiver`；表名 `mflow_artifact_quality_waivers`。
    - Service interface 加 3 个方法。
    - 验证：同上的 `go test`；手工审查无新表 / 字段破坏旧表。
@@ -19,7 +19,7 @@
 3. **评估集成**
    - `QualityEvalReason` 增加 `waived` 等字段，`ArtifactQualityEval` / `QualityEvalSummary` 增加 `waived_count`。
    - `EvaluateQuality` 失败后查询有效例外并匹配；全部失败项被豁免时 `result=warn`、`blocked=false`；仍有未豁免失败时沿用原 `on_fail`。
-   - 验证：`go test ./server/flow/artifact/...`；逐条对照 02 §6。
+   - 验证：`go test ./server/artifact/...`；逐条对照 02 §6。
 
 4. **API**
    - `GET /quality-waivers`、`POST /quality-waivers`、`POST /quality-waivers/{id}/revoke`。
@@ -68,7 +68,7 @@
    - 把 `server/ai/assistant` 的 SAST / SCA 报告 JSON 解析抽成 `flow/artifact` 可复用的纯函数；assistant 改为调用同一份，行为不变。
    - 新增 `ArtifactFinding` 值对象和 fingerprint v1 计算；SAST 指纹用 `tool + rule_id + file + code`，SCA 用 `tool + osv_id + module + package + installed_version`，不含行号。
    - 单测：行号移动不变、字段变化会变、SCA 版本变化会变、重复片段按数量处理。
-   - 验证：`go test ./server/ai/assistant/... ./server/flow/artifact/...`。
+   - 验证：`go test ./server/ai/assistant/... ./server/artifact/...`。
 
 2. **Finding 快照**
    - 新表 `mflow_artifact_finding_snapshots`；按 evidence 存解析结果（不存代码片段、不存报告正文），记录 `succeeded / unsupported / error`。
@@ -87,13 +87,13 @@
    - `sast` / `sca` 的 reason 加 baseline 字段，`ArtifactQualityEval` 加 `finding_baselines` 摘要；无 baseline / 无快照继续原全量计数（fail-safe）。
    - 保留顺序：baseline → profile 评估 → P1a waiver；waiver 仍可覆盖剩余失败项。
    - 审计路径只读评估不能写大量记录；快照写只在缺失时发生。
-   - 验证：纯函数表驱动测试覆盖存量+新增、severity 变化、多数量、到期 / 撤销、快照失败；`go test ./server/flow/artifact/... ./server/mdeploy/...`。
+   - 验证：纯函数表驱动测试覆盖存量+新增、severity 变化、多数量、到期 / 撤销、快照失败；`go test ./server/artifact/... ./server/mdeploy/...`。
 
 5. **API**
    - `POST /artifact/finding-baselines`、`GET /artifact/finding-baselines`、`POST /artifact/finding-baselines/{id}/revoke`；路由放在 `/{id}` 之前。
    - 读 `flow.artifact:read`；写 `mcenter.namespace:manage` + `RequiredAudit(true)`；不开放 API Key 写入。
    - handler 测试：query / path / token namespace 和 user 透传，400 / 404。
-   - 验证：`go test ./server/flow/artifact/...`。
+   - 验证：`go test ./server/artifact/...`。
 
 6. **页面**
    - 制品详情质量证据页：展示 baseline 摘要（已接受 / 新增 / 到期 / warning）；空间管理员可「接受当前问题为基线」并撤销；复用 P1a 的 modal / list 样式。
@@ -101,7 +101,7 @@
    - 验证：`npm --prefix web run type-check`、`build-only`。
 
 7. **同步旧设计、review**
-   - 更新 `server/flow/artifact/DESIGN.md` §12.4：允许「从报告正文生成 finding 索引」，并写清不影响原证据计数；否则 P1b 与原设计冲突。
+   - 更新 `server/artifact/DESIGN.md` §12.4：允许「从报告正文生成 finding 索引」，并写清不影响原证据计数；否则 P1b 与原设计冲突。
    - 写 P1b 详细设计 / 实施计划 / 实施 review 和验证证据；未通过前不进入下一步。
    - 不再新增无关的 policy / OPA / provenance 工作。
 
@@ -125,7 +125,7 @@ P1b 详细设计 + 本计划先 review；review 通过后才开始步骤 1。若
 2. `ParseFindingsReport`、快照类型、baseline 请求校验、评估循环、页面候选 kind 增加 `image_scan`。
 3. 补 fingerprint / parser 单测（fixed_version 不影响指纹、installed_version 影响指纹），运行 artifact 与 assistant 回归。
 4. 更新文档 / review；不做 SBOM baseline，不新增表。
-5. 验证：`go test ./server/flow/artifact/... ./server/ai/assistant/...`、`go test ./...`、`npm --prefix web run type-check`、`build-only`。
+5. 验证：`go test ./server/artifact/... ./server/ai/assistant/...`、`go test ./...`、`npm --prefix web run type-check`、`build-only`。
 
 ---
 
@@ -135,7 +135,7 @@ P1b 详细设计 + 本计划先 review；review 通过后才开始步骤 1。若
 2. `GateSnapshotItem` 加可选 `quality_eval`；`evaluateStageGates` 在 `eval` 成功时保存完整结果；旧字段保留。
 3. 应用发版详情门禁列显示策略摘要，tooltip 展示完整 reasons / baseline / waiver / evidence。
 4. Review 重点：decision snapshot 不丢失败原因、策略更新后旧快照不被覆盖、旧 release JSON 兼容。
-5. 验证：`go test ./server/flow/artifact/... ./server/mdeploy/apprelease/...`、全量 `go test ./...`、`npm type-check`、`build-only`。
+5. 验证：`go test ./server/artifact/... ./server/mdeploy/apprelease/...`、全量 `go test ./...`、`npm type-check`、`build-only`。
 
 ---
 

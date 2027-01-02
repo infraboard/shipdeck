@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/infraboard/mcube/v2/exception"
-	"github.com/infraboard/shipdeck/server/flow/artifact"
+	"github.com/infraboard/shipdeck/server/artifact"
 )
 
 const ComplianceEvidenceSchemaVersion = "v1"

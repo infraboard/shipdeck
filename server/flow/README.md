@@ -40,7 +40,6 @@ DevOps 流水线域：从 **Job / Template** 定义，经 **Pipeline DAG** 异�
 | **crontab** | 定时 job 或 template | 发版编排 |
 | **blueprint** | **Frozen** 历史多 plan 编排 | 新需求、产品 UI |
 | **application** | 应用/服务元数据 | 某次发版、流水线执行 |
-| **artifact** | 制品登记 · 质量门 | 怎么发、发几次 |
 | **event** | 审计事件 | 业务状态机 |
 
 ## 统一约定
@@ -91,6 +90,6 @@ _ "devops/server/flow/blueprint/impl"
 | [../mdeploy/apprelease/DESIGN.md](../mdeploy/apprelease/DESIGN.md) | **应用发布**（mdeploy/apprelease） |
 | [application](./application/README.md) | 应用 / 服务元数据 |
 | [space_build_policy](../mdeploy/SPACE_DELIVERY_SETTINGS.md) | 空间构建策略（与 mdeploy 发版策略并列） |
-| [artifact](./artifact/DESIGN.md) | 制品与质量门 |
+| [../artifact](../artifact/README.md) | 制品安全（顶层模块；已从 flow 独立） |
 | [blueprint](./blueprint/README.md) | **Frozen** 多计划编排 |
 | [job](./job/README.md) | Job |

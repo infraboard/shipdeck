@@ -55,10 +55,10 @@
 
 ## 文件与测试
 
-- `server/flow/artifact/sbom_security.go`：新类型、verdict 常量、匹配 helper。
-- `server/flow/artifact/impl/sbom_security.go`：view 查询实现。
-- `server/flow/artifact/interface.go`：服务方法。
-- `server/flow/artifact/api/sbom_security.go` + api.go route：handler。
-- `server/flow/artifact/impl/sbom_security_test.go`：SQLite 组件/verdict/无 snapshot/hash/校验测试。
+- `server/artifact/sbom_security.go`：新类型、verdict 常量、匹配 helper。
+- `server/artifact/impl/sbom_security.go`：view 查询实现。
+- `server/artifact/interface.go`：服务方法。
+- `server/artifact/api/sbom_security.go` + api.go route：handler。
+- `server/artifact/impl/sbom_security_test.go`：SQLite 组件/verdict/无 snapshot/hash/校验测试。
 - `web/src/api/flow.js` + `AppArtifactDetailPage.vue` + 新 `AppArtifactSBOMSecurityPanel.vue`：tab 展示 verdict/hash/warnings。
-- 验证：`go test ./server/flow/artifact/...`、`go vet ./...`、`npm run type-check`、`npm run build-only`、真实 API smoke。
+- 验证：`go test ./server/artifact/...`、`go vet ./...`、`npm run type-check`、`npm run build-only`、真实 API smoke。

@@ -8,7 +8,7 @@ import (
 
 	"github.com/infraboard/mcube/v2/exception"
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
-	"github.com/infraboard/shipdeck/server/flow/artifact"
+	"github.com/infraboard/shipdeck/server/artifact"
 )
 
 var secretAssign = regexp.MustCompile(`(?i)(password|secret|api_key)\s*=\s*\S+`)

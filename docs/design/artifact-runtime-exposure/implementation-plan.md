@@ -108,7 +108,7 @@ server/mdeploy/artifact_exposure/
 
 ## P3 — API、权限与审计
 
-1. `server/flow/artifact/api/api.go` 的 `ArtifactRestfulApiHandler` 增加 `exposure artifact_exposure.Service` 字段，
+1. `server/artifact/api/api.go` 的 `ArtifactRestfulApiHandler` 增加 `exposure artifact_exposure.Service` 字段，
    `Init` 里取服务；新增 `runtime_exposure.go` handler（GET 单路径 + POST batch）。
 2. 路由（**batch 注册在 `/{id}` 同名路径前**）：
    - `GET /api/devops-server/v1/artifact/{id}/runtime-exposures`
@@ -119,7 +119,7 @@ server/mdeploy/artifact_exposure/
 4. Handler 使用 `RequiredPerm(PermMdeployArtifactExposureRead)`；namespace 从 token 来；环境可见性过滤。
 5. 新增审计事件类型并 `event.Record`（digest/artifact、namespace、命中 summary、耗时/operator；不含实例列表）。
 6. 测试：handler 参数校验（id/digest/empty/unsupported）、权限允许/拒绝、batch 上限、namespace 隔离；API smoke by curl。
-7. `server/flow/artifact/api` 的导入：`flow/artifact/api -> mdeploy/artifact_exposure -> flow/artifact` 是合法方向
+7. `server/artifact/api` 的导入：`flow/artifact/api -> mdeploy/artifact_exposure -> flow/artifact` 是合法方向
    （`flow/artifact` 不 import `flow/artifact/api`）；如编译出现 cycle，改为在 mdeploy 侧 application API 保持一致，记录偏差。
 
 **退出条件**：本地 GET/batch 返回正确，无权限 403，审计有记录，错误码符合约定。

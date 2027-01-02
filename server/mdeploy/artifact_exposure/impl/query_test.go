@@ -10,7 +10,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	"github.com/infraboard/shipdeck/server/flow/artifact"
+	"github.com/infraboard/shipdeck/server/artifact"
 	artifactexposure "github.com/infraboard/shipdeck/server/mdeploy/artifact_exposure"
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 	serviceinstance "github.com/infraboard/shipdeck/server/mdeploy/service_instance"

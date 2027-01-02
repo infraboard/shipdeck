@@ -11,6 +11,7 @@ import (
 
 	// 功能性模块
 	_ "github.com/infraboard/shipdeck/server/ai"
+	_ "github.com/infraboard/shipdeck/server/artifact/bootstrap"
 	_ "github.com/infraboard/shipdeck/server/cmd"
 	_ "github.com/infraboard/shipdeck/server/cmdb"
 	_ "github.com/infraboard/shipdeck/server/flow"

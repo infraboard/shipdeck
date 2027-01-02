@@ -2,7 +2,7 @@
 
 > **阶段：P3** — 通用插件（**不绑语言**）。  
 > 证据 kind：`sbom` · 工具：`trivy`（或解析已有 CycloneDX/SPDX）  
-> 设计：[flow/artifact DESIGN §12](../../../server/flow/artifact/DESIGN.md) · [本目录总览](../README.md)
+> 设计：[flow/artifact DESIGN §12](../../../server/artifact/DESIGN.md) · [本目录总览](../README.md)
 
 ## 平台约束与自主报告
 

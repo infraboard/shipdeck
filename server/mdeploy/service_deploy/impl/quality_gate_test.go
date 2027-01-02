@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/infraboard/shipdeck/server/flow/artifact"
+	"github.com/infraboard/shipdeck/server/artifact"
 )
 
 func TestFormatQualityGateBlockMessage(t *testing.T) {

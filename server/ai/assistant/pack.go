@@ -11,7 +11,7 @@ import (
 	"github.com/infraboard/shipdeck/server/ai/airesource"
 	"github.com/infraboard/shipdeck/server/ai/correlate"
 	"github.com/infraboard/shipdeck/server/ai/knowledge"
-	"github.com/infraboard/shipdeck/server/flow/artifact"
+	"github.com/infraboard/shipdeck/server/artifact"
 	"github.com/infraboard/shipdeck/server/flow/task"
 	tasklog "github.com/infraboard/shipdeck/server/flow/task_log"
 	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"

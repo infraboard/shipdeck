@@ -59,15 +59,15 @@
 
 | 位置 | 改动 | 依赖方向 |
 |------|------|----------|
-| `server/flow/artifact/quality_waiver.go` | 模型、请求、校验、纯匹配函数 | 领域包依赖 mcube `exception`；不依赖 API / DB |
-| `server/flow/artifact/impl/quality_waiver.go` | CRUD 与评估用读取 | impl → 领域、mcube `datasource` |
-| `server/flow/artifact/impl/quality_eval.go` | 失败项匹配例外，决定 `Blocked` | impl → 领域匹配函数 |
-| `server/flow/artifact/quality_eval.go` | 扩展评估字段并新增 `waived_count` | 领域包内 |
-| `server/flow/artifact/interface.go` | Service 增加 3 个方法 | 领域接口 |
-| `server/flow/artifact/api/api.go`、`handlers.go` | 3 条路由与协议转换 | API → Service |
-| `server/flow/artifact/impl/impl.go` | AutoMigrate 新表 | 启动初始化 |
+| `server/artifact/quality_waiver.go` | 模型、请求、校验、纯匹配函数 | 领域包依赖 mcube `exception`；不依赖 API / DB |
+| `server/artifact/impl/quality_waiver.go` | CRUD 与评估用读取 | impl → 领域、mcube `datasource` |
+| `server/artifact/impl/quality_eval.go` | 失败项匹配例外，决定 `Blocked` | impl → 领域匹配函数 |
+| `server/artifact/quality_eval.go` | 扩展评估字段并新增 `waived_count` | 领域包内 |
+| `server/artifact/interface.go` | Service 增加 3 个方法 | 领域接口 |
+| `server/artifact/api/api.go`、`handlers.go` | 3 条路由与协议转换 | API → Service |
+| `server/artifact/impl/impl.go` | AutoMigrate 新表 | 启动初始化 |
 | `web/src/api/flow.js`、`web/src/pages/develop/AppArtifactDetailPage.vue` | 读取例外、申请 / 撤销、显示已豁免项 | 前端 → API |
-| `server/flow/artifact/quality_waiver_test.go` | 纯领域测试 | 不依赖数据库 / 真实时间 |
+| `server/artifact/quality_waiver_test.go` | 纯领域测试 | 不依赖数据库 / 真实时间 |
 
 没有跨领域 import `impl`；handler 只做参数绑定 / token 上下文 / 响应，不写 SQL。
 
@@ -176,7 +176,7 @@
 - `MatchQualityWaiver`：过期 / 已撤销 / 其他制品 / 精确制品 / 通用回退；
 - 后续补 API handler 的 `httptest` 覆盖参数绑定与状态码（本切片先以纯领域测试和现有集成验证为准）。
 
-验证命令：`gofmt -w ...`、`go test ./server/flow/artifact/...`、`npm --prefix web run type-check`。
+验证命令：`gofmt -w ...`、`go test ./server/artifact/...`、`npm --prefix web run type-check`。
 
 ## 9. 可观测性、兼容与回退
 
@@ -250,7 +250,7 @@
 
 生命周期：同一个 evidence 重新索引时替换旧快照；报告不存在 / 不可解析时写 `unsupported/error`，不丢证据。旧 evidence 没有快照时**不默认按 0 个处理**，必须先索引成功才能使用 baseline。索引逻辑会复用现有 SAST / SCA 报告解析器（从 `server/ai/assistant` 抽成可复用的纯解析函数，助手和 baseline 共用一份，避免两套解析规则）。报告只在内存中按 JSON 解析，不执行脚本，保持现有 12 MiB 上限。
 
-**对旧设计边界的显式修订**：`server/flow/artifact/DESIGN.md` §12.4 之前规定报告正文只用于查看、不从正文得到门禁数字。P1b 仍不改变原始证据计数，但会从正文抽取 finding 索引，再把其中「未被 baseline 接受的数量」用于门禁。这是有意扩展报告正文的用途；实施时必须同步修订该设计文档并说明原因，不能让两套规则并存。
+**对旧设计边界的显式修订**：`server/artifact/DESIGN.md` §12.4 之前规定报告正文只用于查看、不从正文得到门禁数字。P1b 仍不改变原始证据计数，但会从正文抽取 finding 索引，再把其中「未被 baseline 接受的数量」用于门禁。这是有意扩展报告正文的用途；实施时必须同步修订该设计文档并说明原因，不能让两套规则并存。
 
 ### 2.3 ArtifactFindingBaseline（新增）
 
@@ -317,7 +317,7 @@
 - baseline 计数：存量 + 新增、严重级升级、到期 / 撤销、重复数量、无 baseline / 无快照回退。
 - 解析：复用现有 SAST / SCA 报告 fixture，覆盖报告缺锚点、空 findings、异常 JSON、大小上限。
 - API / handler：权限、参数、用 fake service 验证 namespace / token、400 / 404。
-- 回归：`go test ./server/flow/artifact/... ./server/ai/assistant/...`、全量 `go test ./...`、`npm --prefix web run type-check` / `build-only`。
+- 回归：`go test ./server/artifact/... ./server/ai/assistant/...`、全量 `go test ./...`、`npm --prefix web run type-check` / `build-only`。
 
 ## 7. 页面
 
@@ -414,7 +414,7 @@
 ## 验证
 
 - 单元测试：first-seen 记录使用 evidence 时间；后到的 snapshot 只更新 last_seen；更早证据可把 first_seen 前移；已有 baseline 的 first_seen 读取 / 空值不伪造。
-- 回归：`go test ./server/flow/artifact/...`、`go test ./...`、`npm type-check`、`build-only`。
+- 回归：`go test ./server/artifact/...`、`go test ./...`、`npm type-check`、`build-only`。
 
 ---
 

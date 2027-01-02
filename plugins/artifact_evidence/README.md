@@ -1,7 +1,7 @@
 # 制品证据 / 登记插件（artifact_evidence）
 
 > **阶段：P2b + P3 + register** — 证据六项 + SBOM/签名 + **制品登记**（默认 `dry_run=true`）。  
-> 设计：[flow/artifact DESIGN §12 / §12.10](../../server/flow/artifact/DESIGN.md)
+> 设计：[flow/artifact DESIGN §12 / §12.10](../../server/artifact/DESIGN.md)
 
 ## 目录怎么分（拍板）
 

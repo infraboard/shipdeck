@@ -24,7 +24,7 @@
     sbom_sha256 / components_sha256 存在；conclusion=vulnerable。
   - `TestQueryArtifactSBOMSecurityUnassessedWithoutSnapshot`：无 snapshot → 组件 unassessed。
   - `TestFindingMatchesSBOMComponentAndVerdict`、`TestReportEvidenceSBOMSha256Binding`（裸 hex 规范化、非法 hash 拒绝、空 hash 兼容）。
-  - `go test ./server/flow/artifact/...` PASS；`npm run type-check` PASS。
+  - `go test ./server/artifact/...` PASS；`npm run type-check` PASS。
 - 真实 API smoke（2027-01-02）：
   - c4d6...（有真实 image_scan finding snapshot `CVE-2027-4242`）通过插件上报 2 个组件（openssl 1.0.0 / zlib 1.2.11）；
     GET sbom-security → 200，结论 vulnerable，1 vulnerable（CRITICAL，CVE-2027-4242）+ 1 no_known_finding，无 unassessed。

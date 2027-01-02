@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/infraboard/mcube/v2/exception"
-	"github.com/infraboard/shipdeck/server/flow/artifact"
+	"github.com/infraboard/shipdeck/server/artifact"
 	deploycontrol "github.com/infraboard/shipdeck/server/mdeploy/deploy_control"
 	deployunit "github.com/infraboard/shipdeck/server/mdeploy/deploy_unit"
 	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"

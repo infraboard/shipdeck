@@ -2,7 +2,7 @@
 
 > **阶段：P2b** — 通用插件（**不绑语言**），已实现 Trivy + 解析 + 上报。  
 > 证据 kind：`image_scan` · 工具：`trivy`  
-> 设计：[flow/artifact DESIGN §12](../../../server/flow/artifact/DESIGN.md) · [本目录总览](../README.md)
+> 设计：[flow/artifact DESIGN §12](../../../server/artifact/DESIGN.md) · [本目录总览](../README.md)
 
 ## 为什么不放进 `go/`
 

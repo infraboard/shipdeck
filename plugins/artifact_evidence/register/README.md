@@ -22,7 +22,7 @@ git_clone → image_build → image_push
    - `server_url=${devops_api_token.metadata.server_url}`
    - `api_token=${devops_api_token.value}`
 
-详见 [flow/artifact README](../../../server/flow/artifact/README.md)「上报凭证」。
+详见 [flow/artifact README](../../../server/artifact/README.md)「上报凭证」。
 
 ## 构建
 

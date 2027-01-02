@@ -28,7 +28,7 @@
   制品详情 `?tab=exposure`。
 - 测试：新增 `security_lookup_test.go`（CveIds/RuleId/大小写/空值）与 SQLite `impl/security_lookup_test.go`
   （CveIds SCA 命中、image_scan RuleId 命中、错误 snapshot 排除、artifact 元数据补齐、校验错误）；
-  `go test ./server/flow/artifact/...` PASS。
+  `go test ./server/artifact/...` PASS。
 - 真实 API smoke（admin，default）：component_name=openssl/version=3.0 → 200，matches=1，带 artifact/digest/evidence/
   component 字段并返回 exposures（该 digest 无部署→ summary 全 0，属于候选不存在）；同一请求带该服务环境过滤→
   matches=1，带不存在环境→ matches=0；vulnerability_id 查询在本地 finding snapshot=0 时→200 matches=[] + warning；

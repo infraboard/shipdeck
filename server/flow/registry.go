@@ -3,7 +3,6 @@ package flow
 import (
 	_ "github.com/infraboard/shipdeck/server/flow/agent/api"
 	_ "github.com/infraboard/shipdeck/server/flow/application/api"
-	_ "github.com/infraboard/shipdeck/server/flow/artifact/api"
 	_ "github.com/infraboard/shipdeck/server/flow/blueprint/api"
 	_ "github.com/infraboard/shipdeck/server/flow/crontab/api"
 	_ "github.com/infraboard/shipdeck/server/flow/event/api"
@@ -20,7 +19,6 @@ import (
 	_ "github.com/infraboard/shipdeck/server/flow/agent/impl"
 	_ "github.com/infraboard/shipdeck/server/flow/agent/presence"
 	_ "github.com/infraboard/shipdeck/server/flow/application/impl"
-	_ "github.com/infraboard/shipdeck/server/flow/artifact/impl"
 	// blueprint 领域包：挂载 pipeline.AfterPipelineTerminal；impl 注册业务 handler
 	_ "github.com/infraboard/shipdeck/server/flow/agent_metric/impl"
 	_ "github.com/infraboard/shipdeck/server/flow/blueprint"

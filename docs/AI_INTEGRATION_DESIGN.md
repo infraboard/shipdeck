@@ -6,7 +6,7 @@
 > **CD 一等用户**：[AI_CD_FIRST_CLASS.md](./AI_CD_FIRST_CLASS.md) I1–V6 已闭环（C7 环境缺口）。  
 > **状态栏「明确不做」修订**：无审计写仍禁止；**有审计的高危写改由项目授权 + 醒目提醒**，平台不代决策。Bot 长连接托管；现场 A5-3；P5 用户委托。Secret / 自管 Key / chat 对 API Key 仍硬禁。
 > 归属：跨域 — **`server/ai`**（assistant / provider / mcp / …）+ `mcenter` + `flow` + `mdeploy` + `web`。  
-> 相关：[产品说明](./产品说明.md)、[AUTHZ_DESIGN.md](../server/mcenter/AUTHZ_DESIGN.md)、[artifact DESIGN](../server/flow/artifact/DESIGN.md)、[mdeploy DESIGN](../server/mdeploy/DESIGN.md)、[OBJECT_STORAGE_DESIGN.md](../server/cmdb/facility/OBJECT_STORAGE_DESIGN.md)、[AI_AGENT_AUTHZ_DESIGN.md](../server/ai/AI_AGENT_AUTHZ_DESIGN.md)、[TEAM_AI_PROFILE_DESIGN.md](../server/ai/TEAM_AI_PROFILE_DESIGN.md)（空间 AI 资源中心）。
+> 相关：[产品说明](./产品说明.md)、[AUTHZ_DESIGN.md](../server/mcenter/AUTHZ_DESIGN.md)、[artifact DESIGN](../server/artifact/DESIGN.md)、[mdeploy DESIGN](../server/mdeploy/DESIGN.md)、[OBJECT_STORAGE_DESIGN.md](../server/cmdb/facility/OBJECT_STORAGE_DESIGN.md)、[AI_AGENT_AUTHZ_DESIGN.md](../server/ai/AI_AGENT_AUTHZ_DESIGN.md)、[TEAM_AI_PROFILE_DESIGN.md](../server/ai/TEAM_AI_PROFILE_DESIGN.md)（空间 AI 资源中心）。
 
 ## 产品定调（上位，不在本文另起叙事）
 
@@ -254,7 +254,7 @@ ShipDeck 是 **人和 AI 一起交付** 的平台：日常在 IDE 跟 AI 完成�
 
 ### 5.2.1 SCM 块（冻结：有则必带）
 
-平台已有字段时，Pack **不得省略**（与 [artifact model](../server/flow/artifact/model.go) 对齐）：
+平台已有字段时，Pack **不得省略**（与 [artifact model](../server/artifact/model.go) 对齐）：
 
 ```json
 "scm": {
@@ -864,7 +864,7 @@ assistant:
 - [API_EXECUTION_APPROVAL.md](../server/mcenter/API_EXECUTION_APPROVAL.md) — **通用**高危 API 执行审批（Web / 后期飞书）  
 - [AI_AGENT_AUTHZ_DESIGN.md](../server/ai/AI_AGENT_AUTHZ_DESIGN.md) — **P4 Agent 默认只读 / 授权可写 / 消费执行审批**  
 - [API_KEY_MLE_DESIGN.md](../server/mcenter/API_KEY_MLE_DESIGN.md) — Key 安全（外部工具侧）  
-- [artifact DESIGN](../server/flow/artifact/DESIGN.md) — 证据与门禁、`git_sha`/`git_ref`  
+- [artifact DESIGN](../server/artifact/DESIGN.md) — 证据与门禁、`git_sha`/`git_ref`  
 - [OBJECT_STORAGE_DESIGN.md](../server/cmdb/facility/OBJECT_STORAGE_DESIGN.md) — 报告全文 `raw_ref`（§9.4 excerpt）  
 - [mdeploy DESIGN](../server/mdeploy/DESIGN.md) — 发布人在环  
 - 行业：GitHub Copilot（页内上下文）、GitLab Duo、Datadog Bits AI（告警+变更）、MCP 只读 Tool、ChatOps  

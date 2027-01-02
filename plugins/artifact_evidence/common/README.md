@@ -10,7 +10,7 @@
 | `diffcov.go` / `diff_report.go` | 增量覆盖报告（单独一份 HTML） |
 | `fullcov.go` / `coverage_bundle.go` | 全量覆盖报告（另一份 HTML，不和增量合成一份） |
 
-约定与 [flow/artifact DESIGN §12.10](../../../server/flow/artifact/DESIGN.md) 对齐。
+约定与 [flow/artifact DESIGN §12.10](../../../server/artifact/DESIGN.md) 对齐。
 
 - 默认 `dry_run=true`：只打印 JSON，不打真实 API（生产显式 `dry_run=false`）
 - 凭证：`api_token` 使用平台 API Token / PAT（Secret 注入），禁止匿名

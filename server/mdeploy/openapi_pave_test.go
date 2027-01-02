@@ -37,7 +37,7 @@ var closedHandlers = []struct {
 	{"gateway/api/api.go", "登记网关"},
 	{"gateway/api/api.go", "更新网关"},
 	{"gateway/api/api.go", "删除网关"},
-	{"../flow/artifact/api/api.go", "创建或更新空间质量门禁策略"},
+	{"../artifact/api/api.go", "创建或更新空间质量门禁策略"},
 	{"../flow/space_build_policy/api/api.go", "创建或更新空间构建策略"},
 }
 

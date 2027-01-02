@@ -134,9 +134,9 @@ Review 日期：2026-12-30
 
 ## 实际落地
 
-- 领域：`server/flow/artifact/quality_waiver.go`、`quality_waiver_test.go`
-- 服务：`server/flow/artifact/impl/quality_waiver.go`，`quality_eval.go` 接入例外匹配，`impl.go` AutoMigrate
-- 接口：`server/flow/artifact/api/api.go`、`handlers.go` 新增 3 条路由；接口权限 / 审计 metadata；`server/flow/artifact/api/quality_waiver_test.go` 覆盖参数绑定与 token 透传
+- 领域：`server/artifact/quality_waiver.go`、`quality_waiver_test.go`
+- 服务：`server/artifact/impl/quality_waiver.go`，`quality_eval.go` 接入例外匹配，`impl.go` AutoMigrate
+- 接口：`server/artifact/api/api.go`、`handlers.go` 新增 3 条路由；接口权限 / 审计 metadata；`server/artifact/api/quality_waiver_test.go` 覆盖参数绑定与 token 透传
 - 页面：`web/src/api/flow.js`、`web/src/pages/develop/AppArtifactDetailPage.vue`
 - 文档：`01-overview-design.md`、`02-detailed-design.md`、`03-implementation-plan.md`、本 `review.md`
 
@@ -151,10 +151,10 @@ Review 日期：2026-12-30
 
 ## 验证
 
-- `go test ./server/flow/artifact/...`：通过
+- `go test ./server/artifact/...`：通过
 - `go test ./server/mdeploy/apprelease/... ./server/mdeploy/service_deploy/...`：通过
 - `go test ./...`：通过
-- `go vet ./server/flow/artifact/...`：通过
+- `go vet ./server/artifact/...`：通过
 - `npm --prefix web run type-check`：通过
 - `npm --prefix web run build-only`：通过（构建只有依赖自身的 chunk 大小 / pure annotation 警告）
 - 未执行：连接真实数据库 / 服务器的浏览器冒烟测试；本轮没有新增真实环境 fixture。
@@ -163,8 +163,8 @@ Review 日期：2026-12-30
 
 初次实施 review 登记了「缺 handler 测试」这一实现问题，没有当作后置项。已按 review → 加固 → 复验补做：
 
-- 新增 `server/flow/artifact/api/quality_waiver_test.go`，用 stub 覆盖 3 个 handler 的参数绑定、token 上下文（namespace / user）和成功响应；
-- 重新执行 `gofmt`、`go test ./server/flow/artifact/...`，接口测试通过；
+- 新增 `server/artifact/api/quality_waiver_test.go`，用 stub 覆盖 3 个 handler 的参数绑定、token 上下文（namespace / user）和成功响应；
+- 重新执行 `gofmt`、`go test ./server/artifact/...`，接口测试通过；
 - 未发现新的未关闭问题。
 
 **复审结论：通过（P1a）。** 以后的每个阶段都按同样顺序执行：产物 → 阶段 review → 发现项加固 → 复验通过 → 等待确认进入下一阶段。
@@ -196,7 +196,7 @@ Review 日期：2026-12-30
 
 ## Review 发现与加固
 
-1. **与旧设计冲突**：`server/flow/artifact/DESIGN.md` §12.4 规定不从报告正文得到门禁数字。原 P1b 草案没写这一点。已把它改为显式设计变更：报告只生成 finding 索引与新增计数，原证据数字不改；实施时必须同步修订 DESIGN.md。
+1. **与旧设计冲突**：`server/artifact/DESIGN.md` §12.4 规定不从报告正文得到门禁数字。原 P1b 草案没写这一点。已把它改为显式设计变更：报告只生成 finding 索引与新增计数，原证据数字不改；实施时必须同步修订 DESIGN.md。
 2. **指纹缺少 tool 维度**：同 rule / file / code 的不同工具可能碰撞；已在 SAST / SCA 指纹输入加入 tool。
 3. **快照可能保存源码片段**：会多存一份可能敏感的代码；已决定代码只用于算指纹，不写入快照，只存 fingerprint 与定位元数据。
 4. **severity 变化语义含糊**：已明确基准 severity 必须一致才可抵扣，升级或降级都按未接受处理，避免悄悄接受更严重问题。
@@ -240,13 +240,13 @@ Review 日期：2026-12-30
 
 ## 实际落地
 
-- 解析器：`server/flow/artifact/finding.go`、`finding_test.go`；assistant 的 SAST / SCA payload 解析改为调用 artifact 的同一份实现
-- 快照：`server/flow/artifact/finding_snapshot.go`、`impl/finding_snapshot.go`；表 `mflow_artifact_finding_snapshots`
-- baseline：`server/flow/artifact/finding_baseline.go`、`finding_baseline_test.go`、`impl/finding_baseline.go`；表 `mflow_artifact_finding_baselines`
+- 解析器：`server/artifact/finding.go`、`finding_test.go`；assistant 的 SAST / SCA payload 解析改为调用 artifact 的同一份实现
+- 快照：`server/artifact/finding_snapshot.go`、`impl/finding_snapshot.go`；表 `mflow_artifact_finding_snapshots`
+- baseline：`server/artifact/finding_baseline.go`、`finding_baseline_test.go`、`impl/finding_baseline.go`；表 `mflow_artifact_finding_baselines`
 - 评估：`impl/finding_baseline_eval.go` + `impl/quality_eval.go`：baseline 只调整 SAST / SCA 的 critical / high 有效计数；之后仍走 profile 与 P1a waiver
 - API：`api/api.go`、`api/handlers.go` 新增 3 条 finding-baseline 路由；`api/finding_baseline_test.go`
 - 页面：`web/src/api/flow.js`、`web/src/pages/develop/AppArtifactDetailPage.vue`
-- 旧设计：`server/flow/artifact/DESIGN.md` §12.4 已按计划同步报告正文用途的例外
+- 旧设计：`server/artifact/DESIGN.md` §12.4 已按计划同步报告正文用途的例外
 
 ## 偏差
 
@@ -267,10 +267,10 @@ Review 日期：2026-12-30
 
 ## 验证
 
-- `go test ./server/flow/artifact/... ./server/ai/assistant/...`：通过
-- `go test ./server/flow/artifact/... ./server/ai/assistant/... ./server/mdeploy/apprelease/... ./server/mdeploy/service_deploy/...`：通过
+- `go test ./server/artifact/... ./server/ai/assistant/...`：通过
+- `go test ./server/artifact/... ./server/ai/assistant/... ./server/mdeploy/apprelease/... ./server/mdeploy/service_deploy/...`：通过
 - `go test ./...`：通过
-- `go vet ./server/flow/artifact/... ./server/ai/assistant/...`：通过
+- `go vet ./server/artifact/... ./server/ai/assistant/...`：通过
 - `npm --prefix web run type-check`：通过
 - `npm --prefix web run build-only`：通过（只有依赖自身的 chunk 大小 / pure annotation 警告）
 - 未执行：真实 MySQL / 对象存储 + 浏览器的完整 baseline 冒烟；当前用领域单测、handler stub、既有 fixture 和全量回归验证。
@@ -300,7 +300,7 @@ Review 日期：2026-12-30
 
 ## 验证
 
-- `go test ./server/flow/artifact/... ./server/ai/assistant/...`：通过
+- `go test ./server/artifact/... ./server/ai/assistant/...`：通过
 - `go test ./...`：通过
 - `npm --prefix web run type-check`：通过
 - `npm --prefix web run build-only`：通过
@@ -333,7 +333,7 @@ Review 日期：2026-12-30
 
 ## 验证
 
-- `go test ./server/flow/artifact/... ./server/mdeploy/apprelease/...`：通过
+- `go test ./server/artifact/... ./server/mdeploy/apprelease/...`：通过
 - 全量 `go test ./...`：通过
 - `npm --prefix web run type-check`：通过
 - `npm --prefix web run build-only`：通过
@@ -360,7 +360,7 @@ Review 日期：2026-12-30
 
 ## 验证
 
-- `go test ./server/flow/artifact/...`：通过
+- `go test ./server/artifact/...`：通过
 - `go test ./...`：通过
 - `npm --prefix web run type-check`：通过
 - `npm --prefix web run build-only`：通过
@@ -412,9 +412,9 @@ Review 日期：2026-12-30
 
 ## 验证
 
-- `go test ./server/flow/artifact/...`：通过
+- `go test ./server/artifact/...`：通过
 - 全量 `go test ./...`：通过
-- `go vet ./server/flow/artifact/...`：通过
+- `go vet ./server/artifact/...`：通过
 - `npm --prefix web run type-check`、`build-only`：通过（无 UI 变更）
 - 未执行：真实 MinIO / MySQL 的 SBOM 索引重建与大数据量查询。
 
@@ -438,9 +438,9 @@ Review 日期：2026-12-30
 
 ## 验证
 
-- `go test ./server/flow/artifact/...`：通过（含 provenance kind、table、verified 门禁测试）
+- `go test ./server/artifact/...`：通过（含 provenance kind、table、verified 门禁测试）
 - 全量 `go test ./...`：通过
-- `go vet ./server/flow/artifact/...`：通过
+- `go vet ./server/artifact/...`：通过
 - `npm --prefix web run type-check`、`build-only`：通过
 - 未执行：外部 in-toto / SLSA 报告的真实签署与验签冒烟；未新增自动生成器。
 
@@ -464,9 +464,9 @@ Review 日期：2026-12-30
 
 ## 验证
 
-- `go test ./server/flow/artifact/...`：通过（含 iac_plan kind / table / critical-high 门禁）
+- `go test ./server/artifact/...`：通过（含 iac_plan kind / table / critical-high 门禁）
 - 全量 `go test ./...`：通过
-- `go vet ./server/flow/artifact/...`：通过
+- `go vet ./server/artifact/...`：通过
 - `npm --prefix web run type-check`、`build-only`：通过
 - 未执行：外部 IaC 扫描器上报、plan→apply 真实流水线验证。
 
@@ -571,9 +571,9 @@ Review 日期：2026-12-30
 
 ## 验证
 
-- `go test ./server/flow/artifact/...`：通过（含 plugin 阈值 / 插件名隔离）
+- `go test ./server/artifact/...`：通过（含 plugin 阈值 / 插件名隔离）
 - 全量 `go test ./...`：通过
-- `go vet ./server/flow/artifact/...`：通过
+- `go vet ./server/artifact/...`：通过
 - `npm --prefix web run type-check`、`build-only`：通过
 - 未执行：真实 Job 插件通过 `POST /artifact/evidence/plugin` 上报的端到端冒烟。
 
@@ -597,9 +597,9 @@ Review 日期：2026-12-30
 
 ## 验证
 
-- `go test ./server/flow/artifact/...`：通过（manifest 注册 / 白名单 / 禁用校验）
+- `go test ./server/artifact/...`：通过（manifest 注册 / 白名单 / 禁用校验）
 - 全量 `go test ./...`：通过
-- `go vet ./server/flow/artifact/...`：通过
+- `go vet ./server/artifact/...`：通过
 - `npm --prefix web run type-check`、`build-only`：通过
 - 未执行：真实 Job 插件通过 manifest 注册 -> evidence 上报的端到端冒烟。
 
@@ -800,7 +800,7 @@ Review 日期：2026-12-30
 
 ## 验证
 
-- `go test ./server/flow/artifact/...`、全量 Go、前端 type-check / build-only；
+- `go test ./server/artifact/...`、全量 Go、前端 type-check / build-only；
 - MySQL 真实 API：创建/插件证据/SBOM 查询/删除，GC dry-run。
 - 结论：**通过（真实插件证据路径 + 清理修复）**。
 

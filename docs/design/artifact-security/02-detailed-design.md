@@ -56,18 +56,27 @@ Owner（安全团队），其 lifecycle 不同于扫描事实。Assessment 的 k
 ## 4. 目标文件布局（建议，Go 包名在实施时按依赖可行性微调）
 
 ```text
-server/flow/artifact/                 # capability 根（保留原 import path）
-  artifact/              core identity, enums, lifecycle?  (或保留根 package 作为 shared kernel)
-  evidence/
-  sbom/
-  finding/
-  assessment/
-  attestation/
-  policy/
-  query/                 facade/read model orchestrations (security-impact, sbom-security)
-  api/                   HTTP 路由（路径不变，只调用子域服务）
-  impl/                  legacy adapter while migrating (逐渐收缩)
+server/artifact/                 # 顶层领域模块（与 mdeploy 同级；原 server/flow/artifact）
+  *.go                           # shared kernel: identity, enum, EvidenceMeta, request/response types
+  evidence/                      # Evidence subdomain
+  sbom/                          # SBOM subdomain
+  finding/                       # Findings subdomain
+  assessment/                    # Assessment subdomain
+  attestation/                   # Attestation read subdomain
+  policy/                        # Policy/Gate subdomain
+  api/                           # HTTP 路由 / 协议转换（路径不变）
+  impl/                          # legacy artifact.Service facade（兼容层）
+  bootstrap/                     # 仅注册 api/impl，避免 package artifact import cycle
 ```
+
+约束：
+- 顶层模块名 `server/artifact`；原本的子域路径改为 `server/artifact/<subdomain>`。
+- 根 package 仍是 shared kernel；`api`/`impl`/各子域都 import 根 package，因此根 package 不能再 import 这些子域。
+- 旧 `artifact.Service` 保留为 facade/deprecated alias，逐步 delegate 到子域 service，最后再删除（兼容层，不是业务实现）。
+- `/artifact/...` 路径和 JSON 字段不变，不新起 public API prefix；子域不各自暴露 HTTP 路由（仍是 Artifact Security facade）。
+- 现有表名不改；新表采用 `mflow_artifact_<subdomain>_...` 或更清晰前缀，配合迁移。
+- `server/main.go` 导入 `server/artifact/bootstrap`；`server/flow/registry.go` 不再注册 artifact。
+
 
 约束：
 - 若 Go 包循环阻止直接移动，先抽 `sharedkernel`（ArtifactRef/Digest/EvidenceKind/Severity）而不是复制类型；

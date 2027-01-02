@@ -17,7 +17,7 @@
 
 ## P1 实施 Review：SBOM 子域抽取
 
-- 新增 `server/flow/artifact/sbom` 子域包（`Service` + 无状态 `ServiceImpl` + `NewService()`）：
+- 新增 `server/artifact/sbom` 子域包（`Service` + 无状态 `ServiceImpl` + `NewService()`）：
   - `IndexArtifactSBOM`
   - `QuerySBOMComponents`
   - `QueryArtifactSBOMSecurity`
@@ -26,8 +26,8 @@
 - `IndexArtifactSBOM` 不再调用 `ArtifactServiceImpl.DescribeArtifact`，直接按 namespace+id 读 artifact 并返回原有 NotFound/BadRequest。
 - 依赖方向：`artifact/sbom` → `artifact` value types + datasource；**不 import** `artifact/impl`、`artifact/api`、`mdeploy`、`flow/event`。
   新增 `TestSubdomainImportBoundary` 依赖守门测试。
-- 验证：`go test ./server/flow/artifact/...` PASS（含原 SBOM 组件/SBOM 安全/评估测试经 facade）。
-  `go list` 验证根 `artifact` 包 imports 中无 `flow/artifact/sbom`。
+- 验证：`go test ./server/artifact/...` PASS（含原 SBOM 组件/SBOM 安全/评估测试经 facade）。
+  `go list` 验证根 `artifact` 包 imports 中无 `artifact/sbom`。
 - 偏差：未把 `IndexArtifactSBOM`/`QuerySBOMComponents` 从旧 `artifact.Service` 接口删除（过渡期 facade 必须保留），
   未改 HTTP handler；属于计划的“子域实现切片”，不是最终接口收缩。下一步按计划处理 SBOM 规范化/SBOM 相关接口迁移。
 
@@ -52,7 +52,7 @@
     同一 artifact 重复 maven purl → 去重并为不同 npm purl 保留独立 component；all query total=3。
   - `TestBackfillLegacySBOMComponents`：旧行 → 新表，重复调用幂等只 1 link，query 可读。
   - 原 `TestQuerySBOMComponents`、`TestQueryArtifactSBOMSecurity*`、`TestSBOMDispositionLifecycle*` 改用 normalized fixture 后全 PASS。
-  - `go test ./server/flow/artifact/...` PASS。
+  - `go test ./server/artifact/...` PASS。
 - 偏差：为兼容根类型/旧读取，仍保留旧 `ArtifactSBOMComponent` 类型与表，不自动删除；后续 P6 可做兼容 view/删除。
 - 下一步 P3 抽 Assessment 子域。
 
@@ -64,32 +64,32 @@
 
 ## P3 实施 Review：Assessment 子域抽取
 
-- 新增 `server/flow/artifact/assessment`（`Service`、`ServiceImpl`、`NewService`）：
+- 新增 `server/artifact/assessment`（`Service`、`ServiceImpl`、`NewService`）：
   - Create / Query / Approve / Revoke SBOM finding 人工安全评估；
   - 保留 owner/reason/expiry、pending→approved、自审批拒绝、重复校验等全部原行为；
   - 依赖 `artifact/sbom.Service.QueryArtifactSBOMSecurity` 校验 finding 是否属于当前视图，不 import sbom impl。
 - 原 `artifact/impl/sbom_disposition.go` 移入 Assessment；`artifact/impl/sbom_facade.go` 为旧 `artifact.Service`
   保留 4 个同名 facade wrapper（过渡兼容，API handler 未改）。
 - 新增 `assessment/boundary_test.go`：禁止 Assessment import artifact/impl、artifact/api、mdeploy、flow/event。
-- 验证：`go test ./server/flow/artifact/...` PASS（评估生命周期、自审批、effective verdict 等原测试通过）。
+- 验证：`go test ./server/artifact/...` PASS（评估生命周期、自审批、effective verdict 等原测试通过）。
 - 已知待迁（P4/P6）：`sbom.QueryArtifactSBOMSecurity` 仍直接读 `mflow_artifact_sbom_finding_dispositions` 挂
   effective verdict；这是组合安全视图对 Assessment 事实的跨域只读，下一阶段可迁到 query/securityview 层或加只读接口。
 - 偏差：请求/响应类型仍在 artifact root（同 P1 的共享契约策略），仅实现迁入子域；旧 Service 方法保留。
 
 ## P4a 实施 Review：Findings 查询子域起笔
 
-- 新增 `server/flow/artifact/finding`（`Service` / `ServiceImpl` / `NewService`），先迁移
+- 新增 `server/artifact/finding`（`Service` / `ServiceImpl` / `NewService`），先迁移
   `QueryArtifactsByVulnerability`：CVE/OSV/GHSA → 成功 finding snapshot → artifact/digest 命中集。
 - 原 `artifact/impl/security_lookup.go` 移入 finding 子域；`artifact/impl/finding_facade.go` 为旧
   `artifact.Service.QueryArtifactsByVulnerability` 保留 facade wrapper，安全影响查询 API/行为不变。
 - `finding/boundary_test.go`：禁止 import artifact/impl、artifact/api、mdeploy、flow/event。
-- 验证：`go test ./server/flow/artifact/...` PASS；`security_lookup_test.go`（impl 中经 facade）保持通过。
+- 验证：`go test ./server/artifact/...` PASS；`security_lookup_test.go`（impl 中经 facade）保持通过。
 - **P4 未完成**：finding snapshot / baseline / first_seen / applyFindingBaselines 仍在 artifact/impl；
   后续 P4b 继续抽这些内部生命周期（需先设计 Evidence/Quality 端口），本轮只完成只读查询子域。
 
 ## P4b 实施 Review：Findings 生命周期抽取
 
-- 已将 finding snapshot / first-seen / baseline / baseline evaluation 移入 `server/flow/artifact/finding`：
+- 已将 finding snapshot / first-seen / baseline / baseline evaluation 移入 `server/artifact/finding`：
   - `EnsureFindingSnapshot(ctx, *artifact.EvidenceSummary)`（不再依赖 impl 的私有 loadEvidenceMetaByID）
   - `RecordFindingFirstSeen`
   - `CreateFindingBaseline` / `ListFindingBaselines` / `RevokeFindingBaseline`
@@ -101,7 +101,7 @@
 - 兼容：
   - `artifact/impl/finding_facade.go` 保留旧 `artifact.Service` 的 QueryArtifactsByVulnerability / Create/List/Revoke baseline wrapper；
   - 旧 `artifact.Service` 方法签名/API 不变；`finding_snapshot_plugin_test`、`finding_first_seen_test` 适配新 service。
-- 验证：`go test ./server/flow/artifact/...` PASS（含 finding snapshot plugin、first seen、quality eval 相关测试）。
+- 验证：`go test ./server/artifact/...` PASS（含 finding snapshot plugin、first seen、quality eval 相关测试）。
 - 已知留待 P5/P6：Findings 在 snapshot 中直接读 `mflow_artifact_plugin_evidence` / artifact 表，尚无正式 Evidence port；
   assessment/sbom compose 仍读 disposition 表待 query layer 收敛。按当前 design 属于后续跨域读模型整理项。
 
@@ -109,12 +109,12 @@
 
 ## P5a 实施 Review：Policy 子域起笔（quality waiver）
 
-- 新增 `server/flow/artifact/policy`（Service / ServiceImpl / NewService），迁移 quality waiver 生命周期：
+- 新增 `server/artifact/policy`（Service / ServiceImpl / NewService），迁移 quality waiver 生命周期：
   Create / List / Approve / Revoke 与 `ListActiveQualityWaiversForEval`。
 - 删除 `impl/quality_waiver.go`；新增 `impl/policy_facade.go` 保留旧 `artifact.Service` 的 4 个 public wrapper，
   以及 quality eval 使用的 `listActiveQualityWaiversForEval` 内部 wrapper。
 - `policy/boundary_test.go` 依赖守门；无循环依赖，只依赖 artifact root types + datasource。
-- 验证：`go test ./server/flow/artifact/...` PASS；waiver 审批测试（自审批拒绝等）经 facade 通过。
+- 验证：`go test ./server/artifact/...` PASS；waiver 审批测试（自审批拒绝等）经 facade 通过。
 - **P5 未完成**：quality profile / env settings / evaluation / space policy、evidence/attestation 仍未抽入子域。
   后续 P5b/c 继续。
 
@@ -124,7 +124,7 @@
 - 旧 `artifact.Service` 方法保留为 `impl/policy_facade.go` facade wrapper；`quality_eval` 仍通过 wrapper 调用
   `GetQualityProfile` / `loadSpaceQualityPolicy`，行为未变。`Init` 仍调用 `i.ensureQualityProfiles` wrapper。
 - Policy boundary guard 允许 `flow/event`（只经公共事件接口写审计，不 import event impl，也不读其数据库）；这是明确例外。
-- 验证：`go test ./server/flow/artifact/...` PASS；quality profile/space policy/read cache tests 全 PASS。
+- 验证：`go test ./server/artifact/...` PASS；quality profile/space policy/read cache tests 全 PASS。
 - **P5 仍未完成**：`quality_eval.go`（EvaluateQuality/BatchEvaluateQuality/EnvSettings 等）和 Evidence/Attestation
   尚在 impl/root；后续 P5c 继续拆分。P5b 完成后 Policy 只有 waiver + profile + space policy 已入子域。
 
@@ -138,12 +138,12 @@
   `impl/policy_facade.go` 的 EvaluateQuality/BatchEvaluateQuality wrapper 传入 `i`。
 - quality eval 直接通过 finding 子域 service 调用 ApplyFindingBaselines；policy 依赖 sbom/finding 均通过公开 Service。
 - 旧 `artifact.Service` 的 EvaluateQuality/BatchEvaluateQuality/EnvSettings 方法保留 facade wrapper；API 与响应不变。
-- 验证：`go test ./server/flow/artifact/...` PASS（quality eval/read cache/waiver 等测试通过）。
+- 验证：`go test ./server/artifact/...` PASS（quality eval/read cache/waiver 等测试通过）。
 - **P5 仍未完成**：Evidence（上报/读取/plugin）和 Attestation 子域尚未迁移；下一步 P5d。
 
 ## P5d 实施 Review：Evidence 子域抽取
 
-- 新增 `server/flow/artifact/evidence`，迁移 `evidence.go` / `object_storage.go` / `plugin_manifest.go`：
+- 新增 `server/artifact/evidence`，迁移 `evidence.go` / `object_storage.go` / `plugin_manifest.go`：
   - ReportEvidence、ListArtifactEvidence
   - evidence upload URL / report URL / OpenEvidenceReportNamed
   - Register/Query plugin manifests、plugin evidence 校验
@@ -153,12 +153,12 @@
 - Evidence 的 ReportEvidence 索引 SBOM 改由 `sbom.NewService().IndexArtifactSBOM` 直接调用（不 import impl）；
   其余 evidence->artifact 查证走 ArtifactReader；未 import artifact/impl、api、mdeploy、event。
 - 新增 `evidence/boundary_test.go`。
-- 验证：`go test ./server/flow/artifact/...` PASS；旧 evidence/plugin_manifest 相关测试经 facade 通过。
+- 验证：`go test ./server/artifact/...` PASS；旧 evidence/plugin_manifest 相关测试经 facade 通过。
 - **P5 仍未完成**：Attestation 子域尚未抽取（provenance/signature 仍以 evidence kind 存在于 root 类型与 Evidence 中）。
 
 ## P5e 实施 Review：Attestation 只读子域
 
-- 新增 `server/flow/artifact/attestation`：
+- 新增 `server/artifact/attestation`：
   - `Service.Query(ctx, QueryAttestationRequest) (*AttestationView,error)`
   - 以 `EvidenceReader.ListArtifactEvidence` 读取 artifact 最新 evidence bundle；
   - 返回 `provenance` / `signature` EvidenceSummary 指针和 `provenance_verified` / `signature_verified` 布尔值；
@@ -167,7 +167,7 @@
   verified=false（真实 artifact c4d6 smoke：provenance 缺席、signature present verified=false）。
 - 说明/偏差：provenance/signature 的 GORM/领域类型仍留在 artifact root（与 EvidenceMeta/EvidenceKind 共享），
   本轮抽的是 Attestation 的读服务与 API 边界；全量类型搬移会引入 EvidenceMeta 循环依赖，留 P6 整体整理或后续。
-- 验证：`go test ./server/flow/artifact/...` PASS；`go test ./...` PASS；`go vet ./...` PASS。
+- 验证：`go test ./server/artifact/...` PASS；`go test ./...` PASS；`go vet ./...` PASS。
 
 ## P6 整体 Review：边界重构完成
 
@@ -193,3 +193,14 @@
 
 制品安全域已从单一大 `artifact.Service` 拆出 SBOM / Findings / Assessment / Evidence / Policy / Attestation 六个子域，
 保持既有 API/数据兼容与逐步迁移过渡层，测试与边界守门全部通过；剩余是明确的后续整理事项，不是功能缺口。
+
+
+## P7 后续调整：artifact 提升为 `server/artifact` 顶层领域模块
+
+- 按用户要求，将 `server/flow/artifact` 整体迁为 `server/artifact`，与 `mdeploy` / `flow` / `mcenter` 同级；
+  子域继续位于 `server/artifact/{sbom,finding,assessment,evidence,policy,attestation}`。
+- 全仓 Go import 与文档引用已替换；`server/flow/registry.go` 移除 artifact api/impl 注册；
+- 新增 `server/artifact/bootstrap`，由 `server/main.go` 空导入以注册 artifact api/impl（避免根 package import cycle）；
+- 修复 mdeploy 的 relative reader test 从 `../flow/artifact/api/api.go` 改为 `../artifact/api/api.go`。
+- HTTP API prefix `/artifact/...`、DB 表、JSON 字段未改；`server/flow` 不再作为 artifact 的注册父模块。
+- 验证：`go test ./...` PASS、`go vet ./...` PASS、artifact 架构守门 PASS；真实 API smoke 通过（登录 200、artifact 详情 200、sbom-components 200、attestation 200）。

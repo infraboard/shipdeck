@@ -1,11 +1,11 @@
 # 制品安全（Artifact Security）架构重构：概要设计
 
-日期：2027-01-02。状态：**已实施并通过 P1–P6 分阶段 review**（实现与兼容层见 review.md；设计作为基线保留）。
+日期：2027-01-02。状态：**已实施并通过 P1–P6 分阶段 review**；随后提升为 `server/artifact` 顶层领域模块（见 review.md P7）。
 
 ## 1. 结论先行
 
 制品安全是平台一级能力；核心锚点是 artifact digest，覆盖代码 → 构建 → 制品 → 部署 → 运行的全过程。
-当前 `server/flow/artifact` 已经同时承载 Artifact、Evidence、SBOM、Findings、Assessment、Quality/Policy 等多个
+当前 `server/artifact` 已经同时承载 Artifact、Evidence、SBOM、Findings、Assessment、Quality/Policy 等多个
 子域，继续膨胀会变成一个大 Service。建议做**模块化单体的边界重构**，不是重写，也不是立即拆微服务：
 
 - 把 **Artifact Security** 作为 capability；
@@ -16,7 +16,7 @@
 
 ## 2. 为什么现在需要重构
 
-当前 [server/flow/artifact](/Users/yumaojun/Projects/infraboard/shipdeck/server/flow/artifact)：
+当前 [server/artifact](/Users/yumaojun/Projects/infraboard/shipdeck/server/artifact)：
 
 - 约 50 个文件，根包约 6.4k 行，impl 约 5.6k 行，api 约 2.2k 行；
 - `artifact.Service` 有 47 个方法；

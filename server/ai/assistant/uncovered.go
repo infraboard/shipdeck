@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/infraboard/mcube/v2/exception"
-	"github.com/infraboard/shipdeck/server/flow/artifact"
+	"github.com/infraboard/shipdeck/server/artifact"
 )
 
 // ListUncoveredLinesRequest 结构化未覆盖行清单（供 AI 补测，不靠 HTML 截断）。

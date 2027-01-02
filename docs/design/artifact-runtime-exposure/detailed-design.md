@@ -75,7 +75,7 @@
 ### 4.1 包边界
 
 - 新 domain：`artifact_exposure`，提供只读 Service（IOC controller）和 `Query` 方法；实现可以用 `datasource` 拼接跨表 read query（类似 `deploy_stats`），只读，不 import 其他 impl，不写领域表。
-- 处理器仍然挂在 `server/flow/artifact/api`（已有 artifact 路由与 `PermFlowArtifactRead`）：
+- 处理器仍然挂在 `server/artifact/api`（已有 artifact 路由与 `PermFlowArtifactRead`）：
   在 handler 增加 `exposureService` 字段；`Init` 里 `artifact_exposure.GetService()`。
   新增 `runtime_exposure.go`，把 HTTP 参数转为 `QueryRequest`，不带 SQL 细节。
 - 结构：`interface.go`（Service/Query/Response 类型）、`model.go`（视图 DTO）、`impl/impl.go`（IOC 注册）、`impl/query.go`。

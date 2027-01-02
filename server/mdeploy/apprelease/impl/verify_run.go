@@ -10,7 +10,7 @@ import (
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
 	"github.com/infraboard/shipdeck/server/cmdb/environment"
 	"github.com/infraboard/shipdeck/server/flow/application"
-	"github.com/infraboard/shipdeck/server/flow/artifact"
+	"github.com/infraboard/shipdeck/server/artifact"
 	"github.com/infraboard/shipdeck/server/flow/job"
 	"github.com/infraboard/shipdeck/server/flow/secret"
 	"github.com/infraboard/shipdeck/server/flow/task"

@@ -11,7 +11,7 @@ import (
 	"github.com/infraboard/mcube/v2/ioc"
 	"github.com/infraboard/mcube/v2/ioc/config/log"
 	"github.com/infraboard/shipdeck/server/ai/correlate"
-	"github.com/infraboard/shipdeck/server/flow/artifact"
+	"github.com/infraboard/shipdeck/server/artifact"
 	releasesession "github.com/infraboard/shipdeck/server/mdeploy/release_session"
 	"github.com/rs/zerolog"
 )
