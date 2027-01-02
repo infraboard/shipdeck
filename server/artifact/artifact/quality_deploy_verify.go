@@ -7,6 +7,7 @@ func DeployVerifyKinds() []string {
 	return []string{"e2e", "integration", "dast", "loadtest"}
 }
 
+// IsDeployVerifyKind 判断 kind 是否属于部署验证类 evidence。
 func IsDeployVerifyKind(kind string) bool {
 	kind = strings.ToLower(strings.TrimSpace(kind))
 	for _, item := range DeployVerifyKinds() {
@@ -17,10 +18,12 @@ func IsDeployVerifyKind(kind string) bool {
 	return false
 }
 
+// ValidQualityRuleKind 判断质量规则是否允许使用该 evidence kind。
 func ValidQualityRuleKind(kind string) bool {
 	return ValidEvidenceKind(kind) || IsDeployVerifyKind(kind)
 }
 
+// DeployVerifyRuleHasThreshold 判断一条质量规则是否具有可执行阈值。
 func DeployVerifyRuleHasThreshold(rule QualityRule) bool {
 	return rule.MaxFailed != nil || rule.MinPassRate != nil ||
 		rule.MinLineRate != nil || rule.MinBranchRate != nil || rule.MinDiffRate != nil ||

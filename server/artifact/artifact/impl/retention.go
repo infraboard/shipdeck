@@ -16,6 +16,7 @@ import (
 	"gorm.io/gorm"
 )
 
+// GetRetentionPolicy 读取环境制品保留策略。
 func (i *ArtifactServiceImpl) GetRetentionPolicy(ctx context.Context, in *artifact.GetRetentionPolicyRequest) (*artifact.ArtifactRetentionPolicy, error) {
 	if err := in.Validate(); err != nil {
 		return nil, exception.NewBadRequest("%s", err)
@@ -39,6 +40,7 @@ func (i *ArtifactServiceImpl) GetRetentionPolicy(ctx context.Context, in *artifa
 	return pol, nil
 }
 
+// UpdateRetentionPolicy 更新环境制品保留策略。
 func (i *ArtifactServiceImpl) UpdateRetentionPolicy(ctx context.Context, in *artifact.UpdateRetentionPolicyRequest) (*artifact.ArtifactRetentionPolicy, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
@@ -116,6 +118,7 @@ func (i *ArtifactServiceImpl) UpdateRetentionPolicy(ctx context.Context, in *art
 	return pol, nil
 }
 
+// RunGC 执行环境制品清理。
 func (i *ArtifactServiceImpl) RunGC(ctx context.Context, in *artifact.RunGCRequest) (*artifact.RunGCResult, error) {
 	if err := in.Validate(); err != nil {
 		return nil, exception.NewBadRequest("%s", err)

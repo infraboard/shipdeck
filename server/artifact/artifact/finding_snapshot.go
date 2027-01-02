@@ -2,12 +2,16 @@ package artifact
 
 import "time"
 
+// FindingSnapshotStatus 是 finding 快照的计算状态。
 type FindingSnapshotStatus string
 
 const (
-	FINDING_SNAPSHOT_SUCCEEDED   FindingSnapshotStatus = "succeeded"
+	// FINDING_SNAPSHOT_SUCCEEDED 表示 finding 快照已成功生成。
+	FINDING_SNAPSHOT_SUCCEEDED FindingSnapshotStatus = "succeeded"
+	// FINDING_SNAPSHOT_UNSUPPORTED 表示该 evidence kind 暂不支持 finding 快照。
 	FINDING_SNAPSHOT_UNSUPPORTED FindingSnapshotStatus = "unsupported"
-	FINDING_SNAPSHOT_ERROR       FindingSnapshotStatus = "error"
+	// FINDING_SNAPSHOT_ERROR 表示 finding 快照生成失败。
+	FINDING_SNAPSHOT_ERROR FindingSnapshotStatus = "error"
 )
 
 // ArtifactFindingSnapshot 是某条 evidence 报告解析出的 finding 快照。
@@ -30,4 +34,5 @@ type ArtifactFindingSnapshot struct {
 	CreateAt      time.Time             `json:"create_at" gorm:"column:create_at" description:"首次索引时间"`
 }
 
+// TableName 返回 t 的数据库表名。
 func (s *ArtifactFindingSnapshot) TableName() string { return "mflow_artifact_finding_snapshots" }

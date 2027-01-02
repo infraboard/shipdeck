@@ -12,7 +12,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// ensureFindingSnapshot 按 evidence 懒加载 finding 快照。解析或报告错误不返回硬错误：
+// EnsureFindingSnapshot 按 evidence 懒加载 finding 快照。解析或报告错误不返回硬错误：
 // 调用方根据 status 决定是否应用 baseline；门禁评估不能因报告不可读而失败。
 func (i *ServiceImpl) EnsureFindingSnapshot(ctx context.Context, ev *artifact.EvidenceSummary) (*artifact.ArtifactFindingSnapshot, error) {
 	if ev == nil || strings.TrimSpace(ev.Id) == "" {

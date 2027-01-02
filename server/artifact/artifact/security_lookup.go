@@ -13,11 +13,13 @@ type QueryArtifactsByVulnerabilityRequest struct {
 	VulnerabilityId string `json:"vulnerability_id"`
 }
 
+// Normalize 规范化 t 的空白、枚举和缺省值。
 func (r *QueryArtifactsByVulnerabilityRequest) Normalize() {
 	r.Namespace = strings.TrimSpace(r.Namespace)
 	r.VulnerabilityId = strings.TrimSpace(r.VulnerabilityId)
 }
 
+// Validate 校验 t 的必填字段和业务约束。
 func (r *QueryArtifactsByVulnerabilityRequest) Validate() error {
 	if r == nil {
 		return exception.NewBadRequest("request is required")
@@ -45,6 +47,7 @@ type ArtifactVulnerabilityMatch struct {
 	Tool          string        `json:"tool,omitempty"`
 }
 
+// ArtifactVulnerabilityMatchSet 是漏洞反查命中制品的结果集合。
 type ArtifactVulnerabilityMatchSet struct {
 	Total int                           `json:"total"`
 	Items []*ArtifactVulnerabilityMatch `json:"items"`

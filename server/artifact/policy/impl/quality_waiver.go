@@ -143,7 +143,7 @@ func (i *ServiceImpl) RevokeQualityWaiver(ctx context.Context, in *artifact.Revo
 	return &w, nil
 }
 
-// listActiveQualityWaiversForEval 读取当前服务×环境下仍生效的例外。
+// ListActiveQualityWaiversForEval 读取当前服务×环境下仍生效的例外。
 // 结果在 Go 侧按 kind 与可选 artifact_id 匹配，避免把规则判断写进 SQL。
 func (i *ServiceImpl) ListActiveQualityWaiversForEval(ctx context.Context, namespace, serviceID, environmentID string, now time.Time) ([]*artifact.ArtifactQualityWaiver, error) {
 	if strings.TrimSpace(serviceID) == "" || strings.TrimSpace(environmentID) == "" {

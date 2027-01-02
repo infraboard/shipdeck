@@ -90,13 +90,21 @@ func TestArtifactModuleImplBoundaries(t *testing.T) {
 	}
 }
 
-// TestArtifactSubdomainExportDocComments enforces the mcube comment convention
-// for the newly structured domain modules: every exported package-level symbol
-// and interface method must have a Go doc comment (Chinese in this repo).
-// Historical files in the core artifact module are tracked separately.
-func TestArtifactSubdomainExportDocComments(t *testing.T) {
-	domains := []string{"assessment", "attestation", "evidence", "finding", "policy", "sbom"}
+// TestArtifactDomainExportDocComments enforces the mcube comment convention:
+// every exported package-level symbol and interface method in artifact domains
+// must have a Go doc comment starting with its identifier.
+func TestArtifactDomainExportDocComments(t *testing.T) {
+	domains := []string{"artifact", "assessment", "attestation", "evidence", "finding", "policy", "sbom"}
 	fset := token.NewFileSet()
+	check := func(path, name string, doc *ast.CommentGroup) {
+		if doc == nil {
+			t.Errorf("%s: exported %s has no Go doc comment", path, name)
+			return
+		}
+		if text := strings.TrimSpace(doc.Text()); !strings.HasPrefix(text, name) {
+			t.Errorf("%s: Go doc for %s must start with the identifier", path, name)
+		}
+	}
 	for _, domain := range domains {
 		err := filepath.WalkDir(domain, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
@@ -112,8 +120,8 @@ func TestArtifactSubdomainExportDocComments(t *testing.T) {
 			for _, decl := range f.Decls {
 				switch d := decl.(type) {
 				case *ast.FuncDecl:
-					if d.Name.IsExported() && d.Doc == nil {
-						t.Errorf("%s: exported %s has no Go doc comment", path, d.Name.Name)
+					if d.Name.IsExported() {
+						check(path, d.Name.Name, d.Doc)
 					}
 				case *ast.GenDecl:
 					for _, spec := range d.Specs {
@@ -122,20 +130,26 @@ func TestArtifactSubdomainExportDocComments(t *testing.T) {
 							if !s.Name.IsExported() {
 								continue
 							}
-							if s.Doc == nil && d.Doc == nil {
-								t.Errorf("%s: exported type %s has no Go doc comment", path, s.Name.Name)
+							doc := s.Doc
+							if doc == nil {
+								doc = d.Doc
 							}
+							check(path, s.Name.Name, doc)
 							if it, ok := s.Type.(*ast.InterfaceType); ok {
 								for _, m := range it.Methods.List {
-									if len(m.Names) > 0 && m.Names[0].IsExported() && m.Doc == nil {
-										t.Errorf("%s: interface method %s.%s has no Go doc comment", path, s.Name.Name, m.Names[0].Name)
+									if len(m.Names) > 0 && m.Names[0].IsExported() {
+										check(path, m.Names[0].Name, m.Doc)
 									}
 								}
 							}
 						case *ast.ValueSpec:
 							for _, n := range s.Names {
-								if n.IsExported() && s.Doc == nil && d.Doc == nil {
-									t.Errorf("%s: exported value %s has no Go doc comment", path, n.Name)
+								if n.IsExported() {
+									doc := s.Doc
+									if doc == nil {
+										doc = d.Doc
+									}
+									check(path, n.Name, doc)
 								}
 							}
 						}

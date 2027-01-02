@@ -7,8 +7,10 @@ import (
 	"github.com/infraboard/mcube/v2/exception"
 )
 
+// MaxSBOMDispositionDuration 是人工安全评估允许的最长有效期（90 天）。
 const MaxSBOMDispositionDuration = 90 * 24 * time.Hour
 
+// SBOMDispositionDecision 是 finding 人工安全评估的处置枚举。
 type SBOMDispositionDecision string
 
 const (
@@ -19,14 +21,20 @@ const (
 )
 
 const (
-	SBOM_DISPOSITION_APPROVAL_PENDING  = "pending"
+	// SBOM_DISPOSITION_APPROVAL_PENDING 表示人工安全评估待审批。
+	SBOM_DISPOSITION_APPROVAL_PENDING = "pending"
+	// SBOM_DISPOSITION_APPROVAL_APPROVED 表示人工安全评估已审批通过。
 	SBOM_DISPOSITION_APPROVAL_APPROVED = "approved"
 )
 
 const (
+	// SBOM_DISPOSITION_STATUS_PENDING 表示人工安全评估待审批。
 	SBOM_DISPOSITION_STATUS_PENDING = "pending"
-	SBOM_DISPOSITION_STATUS_ACTIVE  = "active"
+	// SBOM_DISPOSITION_STATUS_ACTIVE 表示人工安全评估生效。
+	SBOM_DISPOSITION_STATUS_ACTIVE = "active"
+	// SBOM_DISPOSITION_STATUS_EXPIRED 表示人工安全评估已到期。
 	SBOM_DISPOSITION_STATUS_EXPIRED = "expired"
+	// SBOM_DISPOSITION_STATUS_REVOKED 表示人工安全评估已撤销。
 	SBOM_DISPOSITION_STATUS_REVOKED = "revoked"
 )
 
@@ -59,10 +67,12 @@ type ArtifactSBOMFindingDisposition struct {
 	Status             string                  `json:"status" gorm:"-"`
 }
 
+// TableName 返回 n 的数据库表名。
 func (d *ArtifactSBOMFindingDisposition) TableName() string {
 	return "mflow_artifact_sbom_finding_dispositions"
 }
 
+// FillStatus 根据时间与审批/撤销字段填充 n 的读取状态。
 func (d *ArtifactSBOMFindingDisposition) FillStatus(now time.Time) {
 	switch {
 	case d.RevokedAt != nil:
@@ -76,11 +86,13 @@ func (d *ArtifactSBOMFindingDisposition) FillStatus(now time.Time) {
 	}
 }
 
+// IsActive 判断 n 在给定时间是否仍生效。
 func (d *ArtifactSBOMFindingDisposition) IsActive(now time.Time) bool {
 	return d != nil && d.RevokedAt == nil && d.ExpiresAt.After(now) &&
 		d.ApprovalStatus == SBOM_DISPOSITION_APPROVAL_APPROVED
 }
 
+// CreateSBOMDispositionRequest 是创建 SBOM finding 人工安全评估的请求。
 type CreateSBOMDispositionRequest struct {
 	Namespace          string                  `json:"-"`
 	ArtifactId         string                  `json:"-"`
@@ -93,6 +105,7 @@ type CreateSBOMDispositionRequest struct {
 	CreatedBy          string                  `json:"-"`
 }
 
+// Normalize 规范化 t 的空白、枚举和缺省值。
 func (r *CreateSBOMDispositionRequest) Normalize() {
 	r.Namespace = strings.TrimSpace(r.Namespace)
 	r.ArtifactId = strings.TrimSpace(r.ArtifactId)
@@ -104,6 +117,7 @@ func (r *CreateSBOMDispositionRequest) Normalize() {
 	r.CreatedBy = strings.TrimSpace(r.CreatedBy)
 }
 
+// Validate 校验 t 的必填字段和业务约束。
 func (r *CreateSBOMDispositionRequest) Validate() error {
 	if r == nil {
 		return exception.NewBadRequest("request is required")
@@ -139,17 +153,20 @@ func (r *CreateSBOMDispositionRequest) Validate() error {
 	return nil
 }
 
+// QuerySBOMDispositionsRequest 是 SBOM finding 人工安全评估查询条件。
 type QuerySBOMDispositionsRequest struct {
 	Namespace  string `json:"-"`
 	ArtifactId string `json:"-"`
 	ActiveOnly bool   `json:"active_only" form:"active_only"`
 }
 
+// Normalize 规范化 t 的空白、枚举和缺省值。
 func (r *QuerySBOMDispositionsRequest) Normalize() {
 	r.Namespace = strings.TrimSpace(r.Namespace)
 	r.ArtifactId = strings.TrimSpace(r.ArtifactId)
 }
 
+// Validate 校验 t 的必填字段和业务约束。
 func (r *QuerySBOMDispositionsRequest) Validate() error {
 	if r == nil {
 		return exception.NewBadRequest("request is required")
@@ -160,6 +177,7 @@ func (r *QuerySBOMDispositionsRequest) Validate() error {
 	return nil
 }
 
+// ApproveSBOMDispositionRequest 是审批人工安全评估的请求。
 type ApproveSBOMDispositionRequest struct {
 	Namespace  string `json:"-"`
 	ArtifactId string `json:"-"`
@@ -167,6 +185,7 @@ type ApproveSBOMDispositionRequest struct {
 	ApprovedBy string `json:"-"`
 }
 
+// Normalize 规范化 t 的空白、枚举和缺省值。
 func (r *ApproveSBOMDispositionRequest) Normalize() {
 	r.Namespace = strings.TrimSpace(r.Namespace)
 	r.ArtifactId = strings.TrimSpace(r.ArtifactId)
@@ -174,6 +193,7 @@ func (r *ApproveSBOMDispositionRequest) Normalize() {
 	r.ApprovedBy = strings.TrimSpace(r.ApprovedBy)
 }
 
+// Validate 校验 t 的必填字段和业务约束。
 func (r *ApproveSBOMDispositionRequest) Validate() error {
 	if r == nil || r.Namespace == "" || r.ArtifactId == "" || r.Id == "" || r.ApprovedBy == "" {
 		return exception.NewBadRequest("namespace, artifact_id, id and approved_by are required")
@@ -181,6 +201,7 @@ func (r *ApproveSBOMDispositionRequest) Validate() error {
 	return nil
 }
 
+// RevokeSBOMDispositionRequest 是撤销人工安全评估的请求。
 type RevokeSBOMDispositionRequest struct {
 	Namespace  string `json:"-"`
 	ArtifactId string `json:"-"`
@@ -188,6 +209,7 @@ type RevokeSBOMDispositionRequest struct {
 	RevokedBy  string `json:"-"`
 }
 
+// Normalize 规范化 t 的空白、枚举和缺省值。
 func (r *RevokeSBOMDispositionRequest) Normalize() {
 	r.Namespace = strings.TrimSpace(r.Namespace)
 	r.ArtifactId = strings.TrimSpace(r.ArtifactId)
@@ -195,6 +217,7 @@ func (r *RevokeSBOMDispositionRequest) Normalize() {
 	r.RevokedBy = strings.TrimSpace(r.RevokedBy)
 }
 
+// Validate 校验 t 的必填字段和业务约束。
 func (r *RevokeSBOMDispositionRequest) Validate() error {
 	if r == nil || r.Namespace == "" || r.ArtifactId == "" || r.Id == "" || r.RevokedBy == "" {
 		return exception.NewBadRequest("namespace, artifact_id, id and revoked_by are required")
@@ -202,6 +225,7 @@ func (r *RevokeSBOMDispositionRequest) Validate() error {
 	return nil
 }
 
+// ArtifactSBOMFindingDispositionSet 是人工安全评估查询结果集合。
 type ArtifactSBOMFindingDispositionSet struct {
 	Items []*ArtifactSBOMFindingDisposition `json:"items"`
 }

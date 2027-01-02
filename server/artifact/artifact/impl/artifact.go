@@ -17,6 +17,7 @@ import (
 	"gorm.io/gorm"
 )
 
+// CreateArtifact 创建/补录一条制品。
 func (i *ArtifactServiceImpl) CreateArtifact(ctx context.Context, in *artifact.CreateArtifactRequest) (*artifact.AppArtifact, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
@@ -68,6 +69,7 @@ func (i *ArtifactServiceImpl) CreateArtifact(ctx context.Context, in *artifact.C
 	return ins, nil
 }
 
+// RegisterArtifact 幂等登记构建/推送产生的制品。
 func (i *ArtifactServiceImpl) RegisterArtifact(ctx context.Context, in *artifact.RegisterArtifactRequest) (*artifact.AppArtifact, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
@@ -104,6 +106,7 @@ func (i *ArtifactServiceImpl) RegisterArtifact(ctx context.Context, in *artifact
 	return ins, nil
 }
 
+// UpdateArtifact 更新制品元数据。
 func (i *ArtifactServiceImpl) UpdateArtifact(ctx context.Context, in *artifact.UpdateArtifactRequest) (*artifact.AppArtifact, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
@@ -175,6 +178,7 @@ func (i *ArtifactServiceImpl) UpdateArtifact(ctx context.Context, in *artifact.U
 	return ins, nil
 }
 
+// QueryArtifact 分页查询制品。
 func (i *ArtifactServiceImpl) QueryArtifact(ctx context.Context, in *artifact.QueryArtifactRequest) (*types.Set[*artifact.AppArtifact], error) {
 	if in == nil {
 		in = artifact.NewQueryArtifactRequest()
@@ -259,6 +263,7 @@ func (i *ArtifactServiceImpl) QueryArtifact(ctx context.Context, in *artifact.Qu
 	return set, nil
 }
 
+// DescribeArtifact 读取制品详情。
 func (i *ArtifactServiceImpl) DescribeArtifact(ctx context.Context, in *artifact.DescribeArtifactRequest) (*artifact.AppArtifact, error) {
 	if err := in.Validate(); err != nil {
 		return nil, exception.NewBadRequest("%s", err)
@@ -291,6 +296,7 @@ func (i *ArtifactServiceImpl) DescribeArtifact(ctx context.Context, in *artifact
 	return ins, nil
 }
 
+// DeleteArtifact 删除制品并清理关联证据与派生索引。
 func (i *ArtifactServiceImpl) DeleteArtifact(ctx context.Context, in *artifact.DeleteArtifactRequest) (*artifact.AppArtifact, error) {
 	if err := in.Validate(); err != nil {
 		return nil, exception.NewBadRequest("%s", err)
@@ -315,14 +321,17 @@ func (i *ArtifactServiceImpl) DeleteArtifact(ctx context.Context, in *artifact.D
 	return ins, nil
 }
 
+// DeprecateArtifact 将制品状态标为 deprecated。
 func (i *ArtifactServiceImpl) DeprecateArtifact(ctx context.Context, in *artifact.ChangeStatusRequest) (*artifact.AppArtifact, error) {
 	return i.setStatus(ctx, in, artifact.STATUS_DEPRECATED)
 }
 
+// YankArtifact 将制品状态标为 yanked。
 func (i *ArtifactServiceImpl) YankArtifact(ctx context.Context, in *artifact.ChangeStatusRequest) (*artifact.AppArtifact, error) {
 	return i.setStatus(ctx, in, artifact.STATUS_YANKED)
 }
 
+// PinArtifact 设置或取消钉住制品。
 func (i *ArtifactServiceImpl) PinArtifact(ctx context.Context, in *artifact.PinArtifactRequest) (*artifact.AppArtifact, error) {
 	if err := in.Validate(); err != nil {
 		return nil, exception.NewBadRequest("%s", err)

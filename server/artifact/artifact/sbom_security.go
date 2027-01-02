@@ -14,28 +14,42 @@ import (
 // SBOM 组件安全结论。no_known_finding 只表示「当前已索引的最新 SCA/image_scan snapshot 没匹配到」，
 // 不是「绝对安全」；unassessed 表示没有可用 finding snapshot，安全结论未知。
 const (
-	SBOM_COMPONENT_VERDICT_VULNERABLE       = "vulnerable"
-	SBOM_COMPONENT_VERDICT_ATTENTION        = "attention"
+	// SBOM_COMPONENT_VERDICT_VULNERABLE 表示存在未被评估消除的漏洞风险。
+	SBOM_COMPONENT_VERDICT_VULNERABLE = "vulnerable"
+	// SBOM_COMPONENT_VERDICT_ATTENTION 表示需要关注但不按冲突处理的风险。
+	SBOM_COMPONENT_VERDICT_ATTENTION = "attention"
+	// SBOM_COMPONENT_VERDICT_NO_KNOWN_FINDING 表示当前没有匹配到已知 finding。
 	SBOM_COMPONENT_VERDICT_NO_KNOWN_FINDING = "no_known_finding"
-	SBOM_COMPONENT_VERDICT_UNASSESSED       = "unassessed"
+	// SBOM_COMPONENT_VERDICT_UNASSESSED 表示缺少可用 finding snapshot，尚未评估。
+	SBOM_COMPONENT_VERDICT_UNASSESSED = "unassessed"
 )
 
 const (
-	SBOM_VIEW_CONCLUSION_NO_COMPONENTS      = "no_components"
-	SBOM_VIEW_CONCLUSION_UNASSESSED         = "unassessed"
-	SBOM_VIEW_CONCLUSION_VULNERABLE         = "vulnerable"
-	SBOM_VIEW_CONCLUSION_ATTENTION          = "attention"
+	// SBOM_VIEW_CONCLUSION_NO_COMPONENTS 表示没有 SBOM 组件可评估。
+	SBOM_VIEW_CONCLUSION_NO_COMPONENTS = "no_components"
+	// SBOM_VIEW_CONCLUSION_UNASSESSED 表示还未完成评估。
+	SBOM_VIEW_CONCLUSION_UNASSESSED = "unassessed"
+	// SBOM_VIEW_CONCLUSION_VULNERABLE 表示存在未被评估消除的漏洞风险。
+	SBOM_VIEW_CONCLUSION_VULNERABLE = "vulnerable"
+	// SBOM_VIEW_CONCLUSION_ATTENTION 表示存在需要关注但非阻断的评估结果。
+	SBOM_VIEW_CONCLUSION_ATTENTION = "attention"
+	// SBOM_VIEW_CONCLUSION_PARTIALLY_ASSESSED 表示仅部分 finding 有人工评估。
 	SBOM_VIEW_CONCLUSION_PARTIALLY_ASSESSED = "partially_assessed"
-	SBOM_VIEW_CONCLUSION_NO_KNOWN_FINDING   = "no_known_finding"
-	SBOM_COMPONENT_VERDICT_WARN             = "warn"
-	SBOM_COMPONENT_VERDICT_NOT_AFFECTED     = "not_affected"
+	// SBOM_VIEW_CONCLUSION_NO_KNOWN_FINDING 表示没有已知 finding。
+	SBOM_VIEW_CONCLUSION_NO_KNOWN_FINDING = "no_known_finding"
+	// SBOM_COMPONENT_VERDICT_WARN 表示组件存在告警但不按阻断处理。
+	SBOM_COMPONENT_VERDICT_WARN = "warn"
+	// SBOM_COMPONENT_VERDICT_NOT_AFFECTED 表示经评估组件不受影响。
+	SBOM_COMPONENT_VERDICT_NOT_AFFECTED = "not_affected"
 )
 
+// QueryArtifactSBOMSecurityRequest 是 SBOM 组件安全视图查询请求。
 type QueryArtifactSBOMSecurityRequest struct {
 	ArtifactId string `json:"-" validate:"required" description:"制品 Id"`
 	Namespace  string `json:"-" description:"所属空间 code，由当前会话决定"`
 }
 
+// Normalize 规范化 t 的空白、枚举和缺省值。
 func (r *QueryArtifactSBOMSecurityRequest) Normalize() {
 	if r == nil {
 		return
@@ -44,6 +58,7 @@ func (r *QueryArtifactSBOMSecurityRequest) Normalize() {
 	r.Namespace = strings.TrimSpace(r.Namespace)
 }
 
+// Validate 校验 t 的必填字段和业务约束。
 func (r *QueryArtifactSBOMSecurityRequest) Validate() error {
 	if r == nil {
 		return exception.NewBadRequest("request is required")
@@ -74,6 +89,7 @@ type ArtifactSBOMComponentSecurity struct {
 	Findings         []ArtifactSBOMFindingView `json:"findings,omitempty" description:"与该组件 name+installed_version 匹配的当前 finding"`
 }
 
+// SBOMSecuritySummary 是 SBOM 安全视图的组件计数摘要。
 type SBOMSecuritySummary struct {
 	Total          int `json:"total"`
 	Vulnerable     int `json:"vulnerable"`
@@ -82,6 +98,7 @@ type SBOMSecuritySummary struct {
 	Unassessed     int `json:"unassessed"`
 }
 
+// SBOMFindingSnapshotRef 是 SBOM 安全视图中引用的 finding snapshot 元数据。
 type SBOMFindingSnapshotRef struct {
 	EvidenceId string        `json:"evidence_id"`
 	Kind       EVIDENCE_KIND `json:"kind"`

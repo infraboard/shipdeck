@@ -8,8 +8,6 @@ import (
 	"github.com/infraboard/mcube/v2/exception"
 )
 
-// SBOMComponent 是从 SBOM 产品报告 / CycloneDX / SPDX 归一化出的组件。
-// 它回答“用了哪个包、哪个版本”，不携带漏洞或可达性判断。
 // SBOMComponentsFromPluginMetrics 从 PluginEvidence.metrics["components"] 读取组件数组。
 // 这是 SBOM 解析从核心迁出后的入口：插件提交归一化组件，核心只做类型校验与建索引。
 func SBOMComponentsFromPluginMetrics(metrics map[string]any) ([]SBOMComponent, bool) {
@@ -31,6 +29,8 @@ func SBOMComponentsFromPluginMetrics(metrics map[string]any) ([]SBOMComponent, b
 	return out, true
 }
 
+// SBOMComponent 是从 SBOM 产品报告 / CycloneDX / SPDX 归一化出的组件。
+// 它回答“用了哪个包、哪个版本”，不携带漏洞或可达性判断。
 type SBOMComponent struct {
 	Name     string   `json:"name"`
 	Version  string   `json:"version,omitempty"`
@@ -59,6 +59,7 @@ type ArtifactSBOMComponent struct {
 	IndexedAt     time.Time `json:"indexed_at" gorm:"column:indexed_at" description:"索引时间"`
 }
 
+// TableName 返回 t 的数据库表名。
 func (c *ArtifactSBOMComponent) TableName() string { return "mflow_artifact_sbom_components" }
 
 // SBOMComponentMaster is the canonical component record. Its IdentityHash is the
@@ -79,6 +80,7 @@ type SBOMComponentMaster struct {
 	UpdateAt     time.Time `json:"update_at" gorm:"column:update_at"`
 }
 
+// TableName 返回 r 的数据库表名。
 func (c *SBOMComponentMaster) TableName() string { return "mflow_sbom_components" }
 
 // ArtifactSBOMComponentLink is the artifact × canonical component relation.
@@ -94,6 +96,7 @@ type ArtifactSBOMComponentLink struct {
 	IndexedAt      time.Time `json:"indexed_at" gorm:"column:indexed_at"`
 }
 
+// TableName 返回 k 的数据库表名。
 func (l *ArtifactSBOMComponentLink) TableName() string {
 	return "mflow_artifact_sbom_component_links"
 }
@@ -112,8 +115,10 @@ func SBOMComponentIdentityHash(c SBOMComponent) string {
 	return sha256Hex(key)
 }
 
+// SBOMComponentsSchema 是 SBOM 组件 plugin evidence 的 schema 名。
 const SBOMComponentsSchema = "devsecops/sbom_components@v1"
 
+// QuerySBOMComponentsRequest 是 SBOM 组件查询条件。
 type QuerySBOMComponentsRequest struct {
 	Namespace     string `json:"-" form:"-"`
 	Name          string `json:"name" form:"name"`
@@ -125,6 +130,7 @@ type QuerySBOMComponentsRequest struct {
 	Limit         int    `json:"limit" form:"limit"`
 }
 
+// Normalize 规范化 t 的空白、枚举和缺省值。
 func (r *QuerySBOMComponentsRequest) Normalize() {
 	r.Namespace = strings.TrimSpace(r.Namespace)
 	r.Name = strings.TrimSpace(r.Name)
@@ -141,6 +147,7 @@ func (r *QuerySBOMComponentsRequest) Normalize() {
 	}
 }
 
+// Validate 校验 t 的必填字段和业务约束。
 func (r *QuerySBOMComponentsRequest) Validate() error {
 	if r == nil || r.Namespace == "" {
 		return exception.NewBadRequest("namespace is required")
@@ -151,6 +158,7 @@ func (r *QuerySBOMComponentsRequest) Validate() error {
 	return nil
 }
 
+// SBOMComponentHit 是 SBOM 组件查询命中项。
 type SBOMComponentHit struct {
 	ComponentId   string `json:"component_id,omitempty"`
 	ArtifactId    string `json:"artifact_id"`
@@ -165,21 +173,25 @@ type SBOMComponentHit struct {
 	SBOMComponent
 }
 
+// SBOMComponentHitSet 是 SBOM 组件查询结果集合。
 type SBOMComponentHitSet struct {
 	Total int                 `json:"total"`
 	Items []*SBOMComponentHit `json:"items"`
 }
 
+// IndexArtifactSBOMRequest 是重建 artifact SBOM 组件索引的请求。
 type IndexArtifactSBOMRequest struct {
 	ArtifactId string `json:"id" description:"制品 Id"`
 	Namespace  string `json:"-" description:"所属空间 code，由当前会话决定"`
 }
 
+// Normalize 规范化 t 的空白、枚举和缺省值。
 func (r *IndexArtifactSBOMRequest) Normalize() {
 	r.ArtifactId = strings.TrimSpace(r.ArtifactId)
 	r.Namespace = strings.TrimSpace(r.Namespace)
 }
 
+// Validate 校验 t 的必填字段和业务约束。
 func (r *IndexArtifactSBOMRequest) Validate() error {
 	if r == nil || r.ArtifactId == "" {
 		return exception.NewBadRequest("artifact_id is required")
@@ -190,6 +202,7 @@ func (r *IndexArtifactSBOMRequest) Validate() error {
 	return nil
 }
 
+// SBOMIndexResult 是一次 SBOM 组件索引的结果。
 type SBOMIndexResult struct {
 	ArtifactId     string `json:"artifact_id"`
 	EvidenceId     string `json:"evidence_id"`

@@ -97,7 +97,7 @@ func (i *ServiceImpl) QueryPluginManifests(ctx context.Context, in *artifact.Que
 	return &artifact.PluginManifestSet{Total: int(total), Items: items}, nil
 }
 
-// validatePluginEvidence 校验通用 plugin evidence 的 manifest 与 metrics 键。
+// ValidatePluginEvidence 校验通用 plugin evidence 的 manifest 与 metrics 键。
 // 未注册或已禁用的插件拒绝上报；插件声明了 metrics 白名单时，多出的键拒绝。
 func (i *ServiceImpl) ValidatePluginEvidence(ctx context.Context, in *artifact.ReportEvidenceRequest) error {
 	var m artifact.PluginManifest

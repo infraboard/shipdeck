@@ -23,8 +23,13 @@ type ProvenanceEvidence struct {
 	Verified      bool                 `json:"verified" gorm:"column:verified" description:"来源证明是否已通过验签（由上报方 / 验证器给出）"`
 }
 
+// TableName 返回 e 的数据库表名。
 func (e *ProvenanceEvidence) TableName() string { return "mflow_artifact_provenances" }
-func (e *ProvenanceEvidence) String() string    { return pretty.ToJSON(e) }
+
+// String 返回 e 的可读 JSON 表示，用于日志和调试。
+func (e *ProvenanceEvidence) String() string { return pretty.ToJSON(e) }
+
+// Kind 返回 e 对应的 evidence kind。
 func (e *ProvenanceEvidence) Kind() EVIDENCE_KIND {
 	return EVIDENCE_PROVENANCE
 }

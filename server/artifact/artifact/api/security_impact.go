@@ -67,6 +67,7 @@ func (r *ArtifactSecurityImpactRequest) validate() error {
 	return nil
 }
 
+// ArtifactSecurityImpactMatch 是一条漏洞/组件到运行暴露面的安全影响命中。
 type ArtifactSecurityImpactMatch struct {
 	ArtifactId       string                 `json:"artifact_id"`
 	Digest           string                 `json:"digest,omitempty"`
@@ -80,6 +81,7 @@ type ArtifactSecurityImpactMatch struct {
 	Purl             string                 `json:"purl,omitempty"`
 }
 
+// ArtifactSecurityImpactResponse 是安全影响查询的组合响应。
 type ArtifactSecurityImpactResponse struct {
 	GeneratedAt time.Time                       `json:"generated_at"`
 	Source      string                          `json:"source"`

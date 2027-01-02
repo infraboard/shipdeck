@@ -14,10 +14,13 @@ import (
 type SPACE_QUALITY_MODE string
 
 const (
+	// SPACE_QUALITY_MODE_INHERIT 表示空间沿用系统质量档位。
 	SPACE_QUALITY_MODE_INHERIT SPACE_QUALITY_MODE = "inherit" // 沿用系统四档
-	SPACE_QUALITY_MODE_CUSTOM  SPACE_QUALITY_MODE = "custom"  // 空间自定义（默认仅允许加严）
+	// SPACE_QUALITY_MODE_CUSTOM 表示空间自定义质量档位覆盖。
+	SPACE_QUALITY_MODE_CUSTOM SPACE_QUALITY_MODE = "custom" // 空间自定义（默认仅允许加严）
 )
 
+// ValidSpaceQualityMode 判断空间质量策略模式是否合法。
 func ValidSpaceQualityMode(v string) bool {
 	switch SPACE_QUALITY_MODE(v) {
 	case SPACE_QUALITY_MODE_INHERIT, SPACE_QUALITY_MODE_CUSTOM:
@@ -56,9 +59,13 @@ type SpaceQualityPolicy struct {
 	Persisted      bool                      `json:"persisted" gorm:"-" description:"是否已落库"`
 }
 
+// TableName 返回 y 的数据库表名。
 func (p *SpaceQualityPolicy) TableName() string { return "mflow_space_quality_policies" }
-func (p *SpaceQualityPolicy) String() string    { return pretty.ToJSON(p) }
 
+// String 返回 y 的可读 JSON 表示，用于日志和调试。
+func (p *SpaceQualityPolicy) String() string { return pretty.ToJSON(p) }
+
+// NewEmptySpaceQualityPolicy 构造默认 inherit 的空空间质量策略。
 func NewEmptySpaceQualityPolicy(nsCode string) *SpaceQualityPolicy {
 	return &SpaceQualityPolicy{
 		Namespace: strings.TrimSpace(nsCode),
@@ -67,6 +74,7 @@ func NewEmptySpaceQualityPolicy(nsCode string) *SpaceQualityPolicy {
 	}
 }
 
+// Normalize 规范化 y 的空白、枚举和缺省值。
 func (p *SpaceQualityPolicy) Normalize() {
 	if p == nil {
 		return
@@ -104,6 +112,7 @@ func (p *SpaceQualityPolicy) Normalize() {
 	p.OverrideCount = len(p.Profiles)
 }
 
+// UpsertSpaceQualityPolicyRequest 是创建或更新空间质量策略的请求。
 type UpsertSpaceQualityPolicyRequest struct {
 	Namespace  string                    `json:"namespace" description:"空间编码"`
 	UpdateBy   string                    `json:"update_by" description:"更新人"`
@@ -112,6 +121,7 @@ type UpsertSpaceQualityPolicyRequest struct {
 	AllowRelax bool                      `json:"allow_relax" description:"是否允许改松（默认 false；常规 API 忽略客户端 true）"`
 }
 
+// Normalize 规范化 t 的空白、枚举和缺省值。
 func (r *UpsertSpaceQualityPolicyRequest) Normalize() {
 	if r == nil {
 		return
@@ -127,6 +137,7 @@ func (r *UpsertSpaceQualityPolicyRequest) Normalize() {
 	}
 }
 
+// Validate 校验 t 的必填字段和业务约束。
 func (r *UpsertSpaceQualityPolicyRequest) Validate() error {
 	if r == nil {
 		return exception.NewBadRequest("request required")
@@ -160,6 +171,7 @@ func (r *UpsertSpaceQualityPolicyRequest) Validate() error {
 	return nil
 }
 
+// NewSpaceQualityPolicyID 生成空间质量策略的 id。
 func NewSpaceQualityPolicyID() string { return uuid.NewString() }
 
 // ResolveSpaceQualityProfile 合并系统档与空间策略，得到评估用 profile。
@@ -220,6 +232,7 @@ func ValidateProfilesNotLooserThan(system []*ArtifactQualityProfile, specs []Spa
 	return nil
 }
 
+// ValidateProfileNotLooser 校验空间自定义档位不弱于系统基线（除非显式 allow_relax）。
 func ValidateProfileNotLooser(base *ArtifactQualityProfile, sp *SpaceQualityProfileSpec) error {
 	if base == nil || sp == nil {
 		return nil

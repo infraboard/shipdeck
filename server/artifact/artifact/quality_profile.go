@@ -7,7 +7,6 @@ import (
 	"github.com/infraboard/mcube/v2/tools/pretty"
 )
 
-// QualityRule 单项证据阈值（按 kind）。
 // QualityMetricThreshold 是通用 PluginEvidence 的声明式指标阈值。
 type QualityMetricThreshold struct {
 	Metric string  `json:"metric" description:"metrics 字段，如 critical"`
@@ -15,6 +14,7 @@ type QualityMetricThreshold struct {
 	Value  float64 `json:"value"`
 }
 
+// QualityRule 是按证据类型配置的一项质量门禁规则。
 type QualityRule struct {
 	Kind              EVIDENCE_KIND            `json:"kind" description:"证据类型，如 unit_test|sast|image_scan"`
 	Require           bool                     `json:"require" description:"是否必须具备该类证据"`
@@ -45,9 +45,13 @@ type ArtifactQualityProfile struct {
 	CreateAt    time.Time     `json:"create_at" gorm:"column:create_at" description:"创建时间"`
 }
 
+// TableName 返回 e 的数据库表名。
 func (p *ArtifactQualityProfile) TableName() string { return "mflow_artifact_quality_profiles" }
-func (p *ArtifactQualityProfile) String() string    { return pretty.ToJSON(p) }
 
+// String 返回 e 的可读 JSON 表示，用于日志和调试。
+func (p *ArtifactQualityProfile) String() string { return pretty.ToJSON(p) }
+
+// NewQualityProfile 构造一档质量门禁档位。
 func NewQualityProfile(criticality, name string, rules []QualityRule) *ArtifactQualityProfile {
 	now := time.Now()
 	return &ArtifactQualityProfile{

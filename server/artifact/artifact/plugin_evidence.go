@@ -15,8 +15,13 @@ type PluginEvidence struct {
 	FindingsRef   string         `json:"findings_ref,omitempty" gorm:"column:findings_ref;type:varchar(1024)" description:"结构化 findings 的对象存储引用"`
 }
 
+// TableName 返回 e 的数据库表名。
 func (e *PluginEvidence) TableName() string { return "mflow_artifact_plugin_evidence" }
-func (e *PluginEvidence) String() string    { return pretty.ToJSON(e) }
+
+// String 返回 e 的可读 JSON 表示，用于日志和调试。
+func (e *PluginEvidence) String() string { return pretty.ToJSON(e) }
+
+// Kind 返回 e 对应的 evidence kind。
 func (e *PluginEvidence) Kind() EVIDENCE_KIND {
 	return EVIDENCE_PLUGIN
 }

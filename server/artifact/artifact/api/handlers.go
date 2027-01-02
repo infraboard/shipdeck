@@ -11,6 +11,7 @@ import (
 	"github.com/infraboard/mcube/v2/http/restful/response"
 )
 
+// Catalog 返回制品字典。
 func (h *ArtifactRestfulApiHandler) Catalog(r *restful.Request, w *restful.Response) {
 	out, err := h.svc.Catalog(r.Request.Context())
 	if err != nil {
@@ -20,6 +21,7 @@ func (h *ArtifactRestfulApiHandler) Catalog(r *restful.Request, w *restful.Respo
 	response.Success(w, out)
 }
 
+// QueryAnalytics 查询空间制品质量分析。
 func (h *ArtifactRestfulApiHandler) QueryAnalytics(r *restful.Request, w *restful.Response) {
 	req := &artifact.QueryArtifactAnalyticsRequest{}
 	if err := binding.Query.Bind(r.Request, req); err != nil {
@@ -37,6 +39,7 @@ func (h *ArtifactRestfulApiHandler) QueryAnalytics(r *restful.Request, w *restfu
 	response.Success(w, ins)
 }
 
+// Query 查询制品列表。
 func (h *ArtifactRestfulApiHandler) Query(r *restful.Request, w *restful.Response) {
 	req := artifact.NewQueryArtifactRequest()
 	if err := binding.Query.Bind(r.Request, req); err != nil {
@@ -62,6 +65,7 @@ func (h *ArtifactRestfulApiHandler) Query(r *restful.Request, w *restful.Respons
 	response.Success(w, ArtifactSet{Total: set.Total, Items: set.Items})
 }
 
+// Create 创建/补录制品。
 func (h *ArtifactRestfulApiHandler) Create(r *restful.Request, w *restful.Response) {
 	req := &artifact.CreateArtifactRequest{}
 	if err := r.ReadEntity(req); err != nil {
@@ -82,6 +86,7 @@ func (h *ArtifactRestfulApiHandler) Create(r *restful.Request, w *restful.Respon
 	response.Success(w, out)
 }
 
+// Register 幂等登记制品。
 func (h *ArtifactRestfulApiHandler) Register(r *restful.Request, w *restful.Response) {
 	req := &artifact.RegisterArtifactRequest{}
 	if err := r.ReadEntity(req); err != nil {
@@ -102,6 +107,7 @@ func (h *ArtifactRestfulApiHandler) Register(r *restful.Request, w *restful.Resp
 	response.Success(w, out)
 }
 
+// Describe 读取制品详情。
 func (h *ArtifactRestfulApiHandler) Describe(r *restful.Request, w *restful.Response) {
 	req := artifact.NewDescribeArtifactRequest(r.PathParameter("id"))
 	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
@@ -115,6 +121,7 @@ func (h *ArtifactRestfulApiHandler) Describe(r *restful.Request, w *restful.Resp
 	response.Success(w, out)
 }
 
+// Update 更新制品元数据。
 func (h *ArtifactRestfulApiHandler) Update(r *restful.Request, w *restful.Response) {
 	req := &artifact.UpdateArtifactRequest{}
 	if err := r.ReadEntity(req); err != nil {
@@ -134,6 +141,7 @@ func (h *ArtifactRestfulApiHandler) Update(r *restful.Request, w *restful.Respon
 	response.Success(w, out)
 }
 
+// Delete 删除制品。
 func (h *ArtifactRestfulApiHandler) Delete(r *restful.Request, w *restful.Response) {
 	req := &artifact.DeleteArtifactRequest{ArtifactId: r.PathParameter("id")}
 	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
@@ -148,6 +156,7 @@ func (h *ArtifactRestfulApiHandler) Delete(r *restful.Request, w *restful.Respon
 	response.Success(w, out)
 }
 
+// Deprecate 将制品标为 deprecated。
 func (h *ArtifactRestfulApiHandler) Deprecate(r *restful.Request, w *restful.Response) {
 	req := &artifact.ChangeStatusRequest{ArtifactId: r.PathParameter("id")}
 	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
@@ -162,6 +171,7 @@ func (h *ArtifactRestfulApiHandler) Deprecate(r *restful.Request, w *restful.Res
 	response.Success(w, out)
 }
 
+// Yank 将制品标为 yanked。
 func (h *ArtifactRestfulApiHandler) Yank(r *restful.Request, w *restful.Response) {
 	req := &artifact.ChangeStatusRequest{ArtifactId: r.PathParameter("id")}
 	if tk := token.GetTokenFromCtx(r.Request.Context()); tk != nil {
@@ -176,6 +186,7 @@ func (h *ArtifactRestfulApiHandler) Yank(r *restful.Request, w *restful.Response
 	response.Success(w, out)
 }
 
+// Pin 钉住或取消钉住制品。
 func (h *ArtifactRestfulApiHandler) Pin(r *restful.Request, w *restful.Response) {
 	req := &artifact.PinArtifactRequest{}
 	_ = r.ReadEntity(req)
@@ -192,6 +203,7 @@ func (h *ArtifactRestfulApiHandler) Pin(r *restful.Request, w *restful.Response)
 	response.Success(w, out)
 }
 
+// GetRetention 读取环境制品清理策略。
 func (h *ArtifactRestfulApiHandler) GetRetention(r *restful.Request, w *restful.Response) {
 	req := &artifact.GetRetentionPolicyRequest{
 		EnvironmentId: r.QueryParameter("environment_id"),
@@ -207,6 +219,7 @@ func (h *ArtifactRestfulApiHandler) GetRetention(r *restful.Request, w *restful.
 	response.Success(w, out)
 }
 
+// UpdateRetention 保存环境制品清理策略。
 func (h *ArtifactRestfulApiHandler) UpdateRetention(r *restful.Request, w *restful.Response) {
 	req := &artifact.UpdateRetentionPolicyRequest{}
 	if err := r.ReadEntity(req); err != nil {
@@ -227,6 +240,7 @@ func (h *ArtifactRestfulApiHandler) UpdateRetention(r *restful.Request, w *restf
 	response.Success(w, out)
 }
 
+// RunGC 执行环境制品清理。
 func (h *ArtifactRestfulApiHandler) RunGC(r *restful.Request, w *restful.Response) {
 	req := &artifact.RunGCRequest{}
 	if err := r.ReadEntity(req); err != nil {
@@ -247,6 +261,7 @@ func (h *ArtifactRestfulApiHandler) RunGC(r *restful.Request, w *restful.Respons
 	response.Success(w, out)
 }
 
+// CheckIACApply 执行 IaC apply 前置预检。
 func (h *ArtifactRestfulApiHandler) CheckIACApply(r *restful.Request, w *restful.Response) {
 	req := &artifact.CheckIACApplyRequest{ArtifactId: r.PathParameter("id")}
 	if err := r.ReadEntity(req); err != nil {

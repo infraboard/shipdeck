@@ -26,6 +26,7 @@ type CreateEvidenceUploadURLRequest struct {
 	FacilityRef    string        `json:"facility_ref" description:"可选钉死 object_storage 设施 Id"`
 }
 
+// Normalize 规范化 t 的空白、枚举和缺省值。
 func (r *CreateEvidenceUploadURLRequest) Normalize() {
 	if r == nil {
 		return
@@ -41,6 +42,7 @@ func (r *CreateEvidenceUploadURLRequest) Normalize() {
 	r.FacilityRef = strings.TrimSpace(r.FacilityRef)
 }
 
+// Validate 校验 t 的必填字段和业务约束。
 func (r *CreateEvidenceUploadURLRequest) Validate() error {
 	if r == nil {
 		return exception.NewBadRequest("request is required")
@@ -79,6 +81,7 @@ type GetEvidenceReportURLRequest struct {
 	Name       string `json:"name" description:"报告稳定键；空则打开主报告"`
 }
 
+// Normalize 规范化 t 的空白、枚举和缺省值。
 func (r *GetEvidenceReportURLRequest) Normalize() {
 	if r == nil {
 		return
@@ -89,6 +92,7 @@ func (r *GetEvidenceReportURLRequest) Normalize() {
 	r.Name = strings.ToLower(strings.TrimSpace(r.Name))
 }
 
+// Validate 校验 t 的必填字段和业务约束。
 func (r *GetEvidenceReportURLRequest) Validate() error {
 	if r == nil || r.EvidenceID == "" {
 		return exception.NewBadRequest("evidence_id is required")

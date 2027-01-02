@@ -16,21 +16,29 @@ import (
 type QUALITY_EVAL_RESULT string
 
 const (
+	// QUALITY_EVAL_PASS 表示质量门禁通过。
 	QUALITY_EVAL_PASS QUALITY_EVAL_RESULT = "pass"
+	// QUALITY_EVAL_WARN 表示质量门禁告警但不阻断。
 	QUALITY_EVAL_WARN QUALITY_EVAL_RESULT = "warn"
+	// QUALITY_EVAL_FAIL 表示质量门禁未通过。
 	QUALITY_EVAL_FAIL QUALITY_EVAL_RESULT = "fail"
-	QUALITY_EVAL_OFF  QUALITY_EVAL_RESULT = "off" // 环境未启用门禁
+	// QUALITY_EVAL_OFF 表示环境未启用质量门禁。
+	QUALITY_EVAL_OFF QUALITY_EVAL_RESULT = "off" // 环境未启用门禁
 )
 
 // QUALITY_ON_FAIL 环境失败策略。
 type QUALITY_ON_FAIL string
 
 const (
-	QUALITY_ON_FAIL_OFF   QUALITY_ON_FAIL = "off"
-	QUALITY_ON_FAIL_WARN  QUALITY_ON_FAIL = "warn"
+	// QUALITY_ON_FAIL_OFF 表示质量失败不评估/不阻断。
+	QUALITY_ON_FAIL_OFF QUALITY_ON_FAIL = "off"
+	// QUALITY_ON_FAIL_WARN 表示质量失败只告警。
+	QUALITY_ON_FAIL_WARN QUALITY_ON_FAIL = "warn"
+	// QUALITY_ON_FAIL_BLOCK 表示质量失败阻断。
 	QUALITY_ON_FAIL_BLOCK QUALITY_ON_FAIL = "block"
 )
 
+// ValidQualityOnFail 判断质量门禁失败策略是否合法。
 func ValidQualityOnFail(v string) bool {
 	switch QUALITY_ON_FAIL(v) {
 	case QUALITY_ON_FAIL_OFF, QUALITY_ON_FAIL_WARN, QUALITY_ON_FAIL_BLOCK:
@@ -40,6 +48,7 @@ func ValidQualityOnFail(v string) bool {
 	}
 }
 
+// QualityOnFailOptions 返回质量门禁失败策略的字典选项。
 func QualityOnFailOptions() []*catalog.Option {
 	return []*catalog.Option{
 		catalog.Opt(string(QUALITY_ON_FAIL_WARN), "告警", catalog.Desc("不阻断部署，选版/详情展示警告")),
@@ -60,9 +69,13 @@ type ArtifactQualityEnvSettings struct {
 	CreateAt      time.Time       `json:"create_at" gorm:"column:create_at" description:"创建时间"`
 }
 
+// TableName 返回 s 的数据库表名。
 func (s *ArtifactQualityEnvSettings) TableName() string { return "mflow_artifact_quality_env_settings" }
-func (s *ArtifactQualityEnvSettings) String() string    { return pretty.ToJSON(s) }
 
+// String 返回 s 的可读 JSON 表示，用于日志和调试。
+func (s *ArtifactQualityEnvSettings) String() string { return pretty.ToJSON(s) }
+
+// DefaultQualityEnvSettings 返回环境质量门禁设置的默认值。
 func DefaultQualityEnvSettings(environmentId, namespace string) *ArtifactQualityEnvSettings {
 	now := time.Now()
 	return &ArtifactQualityEnvSettings{
@@ -76,16 +89,19 @@ func DefaultQualityEnvSettings(environmentId, namespace string) *ArtifactQuality
 	}
 }
 
+// GetQualityEnvSettingsRequest 是读取环境质量门禁设置的请求。
 type GetQualityEnvSettingsRequest struct {
 	EnvironmentId string `json:"environment_id" form:"environment_id" description:"环境 Id"`
 	Namespace     string `json:"namespace" form:"namespace" description:"所属空间 code"`
 }
 
+// Normalize 规范化 t 的空白、枚举和缺省值。
 func (r *GetQualityEnvSettingsRequest) Normalize() {
 	r.EnvironmentId = strings.TrimSpace(r.EnvironmentId)
 	r.Namespace = strings.TrimSpace(r.Namespace)
 }
 
+// Validate 校验 t 的必填字段和业务约束。
 func (r *GetQualityEnvSettingsRequest) Validate() error {
 	if r == nil || r.EnvironmentId == "" {
 		return exception.NewBadRequest("environment_id is required")
@@ -93,6 +109,7 @@ func (r *GetQualityEnvSettingsRequest) Validate() error {
 	return nil
 }
 
+// UpdateQualityEnvSettingsRequest 是更新环境质量门禁设置的请求。
 type UpdateQualityEnvSettingsRequest struct {
 	EnvironmentId string          `json:"environment_id" description:"环境 Id"`
 	Namespace     string          `json:"namespace" description:"所属空间 code"`
@@ -101,6 +118,7 @@ type UpdateQualityEnvSettingsRequest struct {
 	OnFail        QUALITY_ON_FAIL `json:"on_fail" description:"失败策略"`
 }
 
+// Normalize 规范化 t 的空白、枚举和缺省值。
 func (r *UpdateQualityEnvSettingsRequest) Normalize() {
 	r.EnvironmentId = strings.TrimSpace(r.EnvironmentId)
 	r.Namespace = strings.TrimSpace(r.Namespace)
@@ -108,6 +126,7 @@ func (r *UpdateQualityEnvSettingsRequest) Normalize() {
 	r.OnFail = QUALITY_ON_FAIL(strings.ToLower(strings.TrimSpace(string(r.OnFail))))
 }
 
+// Validate 校验 t 的必填字段和业务约束。
 func (r *UpdateQualityEnvSettingsRequest) Validate() error {
 	if r == nil || r.EnvironmentId == "" {
 		return exception.NewBadRequest("environment_id is required")
@@ -167,6 +186,7 @@ type ArtifactQualityEval struct {
 	EvaluatedAt      time.Time                `json:"evaluated_at" description:"评估时间"`
 }
 
+// String 返回 l 的可读 JSON 表示，用于日志和调试。
 func (e *ArtifactQualityEval) String() string { return pretty.ToJSON(e) }
 
 // BuildQualityEvalEvidenceRefs 把 latest 证据摘要转为稳定的引用列表（不复制大报告）。
@@ -193,6 +213,7 @@ func BuildQualityEvalEvidenceRefs(latest map[string]*EvidenceSummary) []QualityE
 	return refs
 }
 
+// EvaluateQualityRequest 是质量门禁评估请求。
 type EvaluateQualityRequest struct {
 	ArtifactId    string `json:"artifact_id" description:"制品 Id（路径已带时可省略）"`
 	EnvironmentId string `json:"environment_id" description:"环境 Id；空则用制品所属环境"`
@@ -200,6 +221,7 @@ type EvaluateQualityRequest struct {
 	Namespace     string `json:"namespace" description:"所属空间 code"`
 }
 
+// Normalize 规范化 t 的空白、枚举和缺省值。
 func (r *EvaluateQualityRequest) Normalize() {
 	r.ArtifactId = strings.TrimSpace(r.ArtifactId)
 	r.EnvironmentId = strings.TrimSpace(r.EnvironmentId)
@@ -207,6 +229,7 @@ func (r *EvaluateQualityRequest) Normalize() {
 	r.Namespace = strings.TrimSpace(r.Namespace)
 }
 
+// Validate 校验 t 的必填字段和业务约束。
 func (r *EvaluateQualityRequest) Validate() error {
 	if r == nil || r.ArtifactId == "" {
 		return exception.NewBadRequest("artifact_id is required")
@@ -228,12 +251,14 @@ type QualityEvalSummary struct {
 	WaivedCount int                 `json:"waived_count,omitempty" description:"质量门禁例外豁免的失败项数量"`
 }
 
+// BatchEvaluateQualityRequest 是批量质量门禁评估请求。
 type BatchEvaluateQualityRequest struct {
 	ArtifactIds   []string `json:"artifact_ids" description:"制品 Id 列表"`
 	EnvironmentId string   `json:"environment_id" description:"评估所用环境 Id"`
 	Namespace     string   `json:"namespace" description:"所属空间 code"`
 }
 
+// Normalize 规范化 t 的空白、枚举和缺省值。
 func (r *BatchEvaluateQualityRequest) Normalize() {
 	if r == nil {
 		return
@@ -256,6 +281,7 @@ func (r *BatchEvaluateQualityRequest) Normalize() {
 	r.ArtifactIds = out
 }
 
+// Validate 校验 t 的必填字段和业务约束。
 func (r *BatchEvaluateQualityRequest) Validate() error {
 	if r == nil || len(r.ArtifactIds) == 0 {
 		return exception.NewBadRequest("artifact_ids is required")
@@ -266,6 +292,7 @@ func (r *BatchEvaluateQualityRequest) Validate() error {
 	return nil
 }
 
+// BatchEvaluateQualityResponse 是批量质量门禁评估响应。
 type BatchEvaluateQualityResponse struct {
 	Items []*QualityEvalSummary `json:"items" description:"列表项"`
 }

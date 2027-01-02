@@ -39,6 +39,7 @@ func newEvidenceMeta() EvidenceMeta {
 	}
 }
 
+// UnitTestEvidence 是单元测试证据记录。
 type UnitTestEvidence struct {
 	EvidenceMeta
 	Total      int     `json:"total" gorm:"column:total" description:"总数"`
@@ -49,12 +50,18 @@ type UnitTestEvidence struct {
 	DurationMs int64   `json:"duration_ms" gorm:"column:duration_ms"`
 }
 
+// TableName 返回 e 的数据库表名。
 func (e *UnitTestEvidence) TableName() string { return "mflow_artifact_unit_tests" }
-func (e *UnitTestEvidence) String() string    { return pretty.ToJSON(e) }
+
+// String 返回 e 的可读 JSON 表示，用于日志和调试。
+func (e *UnitTestEvidence) String() string { return pretty.ToJSON(e) }
+
+// Kind 返回 e 对应的 evidence kind。
 func (e *UnitTestEvidence) Kind() EVIDENCE_KIND {
 	return EVIDENCE_UNIT_TEST
 }
 
+// CoverageEvidence 是覆盖率证据记录。
 type CoverageEvidence struct {
 	EvidenceMeta
 	LineRate   float64 `json:"line_rate" gorm:"column:line_rate"`
@@ -62,12 +69,18 @@ type CoverageEvidence struct {
 	DiffRate   float64 `json:"diff_rate" gorm:"column:diff_rate"`
 }
 
+// TableName 返回 e 的数据库表名。
 func (e *CoverageEvidence) TableName() string { return "mflow_artifact_coverage" }
-func (e *CoverageEvidence) String() string    { return pretty.ToJSON(e) }
+
+// String 返回 e 的可读 JSON 表示，用于日志和调试。
+func (e *CoverageEvidence) String() string { return pretty.ToJSON(e) }
+
+// Kind 返回 e 对应的 evidence kind。
 func (e *CoverageEvidence) Kind() EVIDENCE_KIND {
 	return EVIDENCE_COVERAGE
 }
 
+// CodeQualityEvidence 是代码质量证据记录。
 type CodeQualityEvidence struct {
 	EvidenceMeta
 	Score          float64        `json:"score" gorm:"column:score"`
@@ -78,12 +91,18 @@ type CodeQualityEvidence struct {
 	Dimensions     map[string]any `json:"dimensions,omitempty" gorm:"column:dimensions;serializer:json;type:json"`
 }
 
+// TableName 返回 e 的数据库表名。
 func (e *CodeQualityEvidence) TableName() string { return "mflow_artifact_code_qualities" }
-func (e *CodeQualityEvidence) String() string    { return pretty.ToJSON(e) }
+
+// String 返回 e 的可读 JSON 表示，用于日志和调试。
+func (e *CodeQualityEvidence) String() string { return pretty.ToJSON(e) }
+
+// Kind 返回 e 对应的 evidence kind。
 func (e *CodeQualityEvidence) Kind() EVIDENCE_KIND {
 	return EVIDENCE_CODE_QUALITY
 }
 
+// SastEvidence 是 SAST 证据记录。
 type SastEvidence struct {
 	EvidenceMeta
 	Critical      int `json:"critical" gorm:"column:critical"`
@@ -93,12 +112,18 @@ type SastEvidence struct {
 	FindingsCount int `json:"findings_count" gorm:"column:findings_count"`
 }
 
+// TableName 返回 e 的数据库表名。
 func (e *SastEvidence) TableName() string { return "mflow_artifact_sasts" }
-func (e *SastEvidence) String() string    { return pretty.ToJSON(e) }
+
+// String 返回 e 的可读 JSON 表示，用于日志和调试。
+func (e *SastEvidence) String() string { return pretty.ToJSON(e) }
+
+// Kind 返回 e 对应的 evidence kind。
 func (e *SastEvidence) Kind() EVIDENCE_KIND {
 	return EVIDENCE_SAST
 }
 
+// ScaEvidence 是 SCA 依赖漏洞证据记录。
 type ScaEvidence struct {
 	EvidenceMeta
 	Critical       int `json:"critical" gorm:"column:critical"`
@@ -108,12 +133,18 @@ type ScaEvidence struct {
 	ComponentCount int `json:"component_count" gorm:"column:component_count"`
 }
 
+// TableName 返回 e 的数据库表名。
 func (e *ScaEvidence) TableName() string { return "mflow_artifact_scas" }
-func (e *ScaEvidence) String() string    { return pretty.ToJSON(e) }
+
+// String 返回 e 的可读 JSON 表示，用于日志和调试。
+func (e *ScaEvidence) String() string { return pretty.ToJSON(e) }
+
+// Kind 返回 e 对应的 evidence kind。
 func (e *ScaEvidence) Kind() EVIDENCE_KIND {
 	return EVIDENCE_SCA
 }
 
+// ImageScanEvidence 是镜像扫描证据记录。
 type ImageScanEvidence struct {
 	EvidenceMeta
 	Critical    int    `json:"critical" gorm:"column:critical"`
@@ -123,12 +154,18 @@ type ImageScanEvidence struct {
 	TargetImage string `json:"target_image,omitempty" gorm:"column:target_image;type:varchar(512)"`
 }
 
+// TableName 返回 e 的数据库表名。
 func (e *ImageScanEvidence) TableName() string { return "mflow_artifact_image_scans" }
-func (e *ImageScanEvidence) String() string    { return pretty.ToJSON(e) }
+
+// String 返回 e 的可读 JSON 表示，用于日志和调试。
+func (e *ImageScanEvidence) String() string { return pretty.ToJSON(e) }
+
+// Kind 返回 e 对应的 evidence kind。
 func (e *ImageScanEvidence) Kind() EVIDENCE_KIND {
 	return EVIDENCE_IMAGE_SCAN
 }
 
+// SbomEvidence 是 SBOM 证据记录。
 type SbomEvidence struct {
 	EvidenceMeta
 	Format         string `json:"format,omitempty" gorm:"column:format;type:varchar(32)"` // cyclonedx|spdx
@@ -138,12 +175,18 @@ type SbomEvidence struct {
 	SBOMSha256 string `json:"sbom_sha256,omitempty" gorm:"column:sbom_sha256;type:varchar(128)" description:"SBOM 原报告内容 sha256；与 artifact digest 一起绑定不可变引用"`
 }
 
+// TableName 返回 e 的数据库表名。
 func (e *SbomEvidence) TableName() string { return "mflow_artifact_sboms" }
-func (e *SbomEvidence) String() string    { return pretty.ToJSON(e) }
+
+// String 返回 e 的可读 JSON 表示，用于日志和调试。
+func (e *SbomEvidence) String() string { return pretty.ToJSON(e) }
+
+// Kind 返回 e 对应的 evidence kind。
 func (e *SbomEvidence) Kind() EVIDENCE_KIND {
 	return EVIDENCE_SBOM
 }
 
+// SignatureEvidence 是签名/验签证据记录。
 type SignatureEvidence struct {
 	EvidenceMeta
 	Scheme   string `json:"scheme,omitempty" gorm:"column:scheme;type:varchar(64)"` // cosign…
@@ -151,8 +194,13 @@ type SignatureEvidence struct {
 	Verified bool   `json:"verified" gorm:"column:verified"`
 }
 
+// TableName 返回 e 的数据库表名。
 func (e *SignatureEvidence) TableName() string { return "mflow_artifact_signatures" }
-func (e *SignatureEvidence) String() string    { return pretty.ToJSON(e) }
+
+// String 返回 e 的可读 JSON 表示，用于日志和调试。
+func (e *SignatureEvidence) String() string { return pretty.ToJSON(e) }
+
+// Kind 返回 e 对应的 evidence kind。
 func (e *SignatureEvidence) Kind() EVIDENCE_KIND {
 	return EVIDENCE_SIGNATURE
 }
@@ -165,8 +213,13 @@ type MiscEvidence struct {
 	Payload  map[string]any `json:"payload,omitempty" gorm:"column:payload;serializer:json;type:json"`
 }
 
+// TableName 返回 e 的数据库表名。
 func (e *MiscEvidence) TableName() string { return "mflow_artifact_evidence_misc" }
-func (e *MiscEvidence) String() string    { return pretty.ToJSON(e) }
+
+// String 返回 e 的可读 JSON 表示，用于日志和调试。
+func (e *MiscEvidence) String() string { return pretty.ToJSON(e) }
+
+// Kind 返回 e 对应的 evidence kind。
 func (e *MiscEvidence) Kind() EVIDENCE_KIND {
 	return EVIDENCE_MISC
 }
@@ -181,8 +234,10 @@ type EvidenceReport struct {
 	RawRef     string `json:"raw_ref,omitempty" gorm:"column:raw_ref;type:varchar(1024)" description:"对象存储稳定引用"`
 }
 
+// TableName 返回 t 的数据库表名。
 func (e *EvidenceReport) TableName() string { return "mflow_artifact_evidence_reports" }
 
+// NewEvidenceReportID 生成 evidence report 的 id。
 func NewEvidenceReportID() string { return uuid.NewString() }
 
 // EvidenceReportInput 插件上报的一份报告。

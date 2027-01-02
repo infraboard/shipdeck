@@ -19,6 +19,7 @@ type ArtifactFindingFirstSeen struct {
 	CreateAt           time.Time     `json:"create_at" gorm:"column:create_at" description:"创建时间"`
 }
 
+// TableName 返回 n 的数据库表名。
 func (s *ArtifactFindingFirstSeen) TableName() string {
 	return "mflow_artifact_finding_first_seen"
 }

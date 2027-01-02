@@ -15,8 +15,13 @@ type IacPlanEvidence struct {
 	Target        string `json:"target,omitempty" gorm:"column:target;type:varchar(512)" description:"IaC 工作区 / 变更目标"`
 }
 
+// TableName 返回 e 的数据库表名。
 func (e *IacPlanEvidence) TableName() string { return "mflow_artifact_iac_plans" }
-func (e *IacPlanEvidence) String() string    { return pretty.ToJSON(e) }
+
+// String 返回 e 的可读 JSON 表示，用于日志和调试。
+func (e *IacPlanEvidence) String() string { return pretty.ToJSON(e) }
+
+// Kind 返回 e 对应的 evidence kind。
 func (e *IacPlanEvidence) Kind() EVIDENCE_KIND {
 	return EVIDENCE_IAC_PLAN
 }

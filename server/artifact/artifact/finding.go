@@ -36,6 +36,7 @@ type Finding struct {
 	Code string `json:"-"`
 }
 
+// FindingsFromSastPayload 将 SAST 报告 payload 转成规范化 Finding 列表。
 func FindingsFromSastPayload(obj map[string]any, tool string) []Finding {
 	out := make([]Finding, 0)
 	for _, row := range findingRows(obj, "findings", "Findings") {
@@ -60,6 +61,7 @@ func FindingsFromSastPayload(obj map[string]any, tool string) []Finding {
 	return out
 }
 
+// FindingsFromScaPayload 将 SCA 报告 payload 转成规范化 Finding 列表。
 func FindingsFromScaPayload(obj map[string]any, tool string) []Finding {
 	out := make([]Finding, 0)
 	for _, row := range findingRows(obj, "findings", "Findings") {
@@ -105,6 +107,7 @@ func FindingsFromScaPayload(obj map[string]any, tool string) []Finding {
 	return out
 }
 
+// FindingsFromImageScanPayload 将镜像扫描 payload 转成规范化 Finding 列表。
 func FindingsFromImageScanPayload(obj map[string]any, tool string) []Finding {
 	out := make([]Finding, 0)
 	for _, row := range findingRows(obj, "findings", "Findings") {

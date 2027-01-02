@@ -668,7 +668,7 @@ func summarizeMisc(e *artifact.MiscEvidence) *artifact.EvidenceSummary {
 	})
 }
 
-// deleteEvidenceForArtifact 删除制品时清理关联证据：
+// DeleteEvidenceForArtifact 删除制品时清理关联证据：
 // 1) 按 artifact_id；2) 若 digest 全局已无 AppArtifact 引用，再按 digest 清内容级证据。
 func (i *ServiceImpl) DeleteEvidenceForArtifact(ctx context.Context, art *artifact.AppArtifact) {
 	if art == nil {
@@ -735,7 +735,7 @@ func (i *ServiceImpl) deleteEvidenceWhere(db *gorm.DB, query string, args ...any
 	return total
 }
 
-// hardDeleteArtifactRow 物理删除制品行并清理证据（保留策略 / 显式删除共用）。
+// HardDeleteArtifactRow 物理删除制品行并清理证据（保留策略 / 显式删除共用）。
 func (i *ServiceImpl) HardDeleteArtifactRow(ctx context.Context, art *artifact.AppArtifact) {
 	if art == nil || art.Id == "" {
 		return
@@ -744,7 +744,7 @@ func (i *ServiceImpl) HardDeleteArtifactRow(ctx context.Context, art *artifact.A
 	i.DeleteEvidenceForArtifact(ctx, art)
 }
 
-// gcOrphanEvidence 清扫孤儿证据：
+// GCOrphanEvidence 清扫孤儿证据：
 // - artifact_id 非空但制品已不存在；
 // - digest 非空且全局无任何 AppArtifact 引用该 digest。
 func (i *ServiceImpl) GCOrphanEvidence(ctx context.Context, dryRun bool) (int, error) {

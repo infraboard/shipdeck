@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
+// QueryArtifactAnalytics 查询空间制品质量分析结果。
 func (i *ArtifactServiceImpl) QueryArtifactAnalytics(ctx context.Context, in *artifact.QueryArtifactAnalyticsRequest) (*artifact.ArtifactAnalytics, error) {
 	if in == nil {
 		in = &artifact.QueryArtifactAnalyticsRequest{}

@@ -5,21 +5,34 @@ import "github.com/infraboard/shipdeck/server/pkg/catalog"
 // EVIDENCE_KIND 制品关联证据类型。
 type EVIDENCE_KIND string
 
+// String 返回 D 的可读 JSON 表示，用于日志和调试。
 func (k EVIDENCE_KIND) String() string { return string(k) }
 
 const (
-	EVIDENCE_UNIT_TEST    EVIDENCE_KIND = "unit_test"
-	EVIDENCE_COVERAGE     EVIDENCE_KIND = "coverage"
+	// EVIDENCE_UNIT_TEST 表示单元测试证据。
+	EVIDENCE_UNIT_TEST EVIDENCE_KIND = "unit_test"
+	// EVIDENCE_COVERAGE 表示覆盖率证据。
+	EVIDENCE_COVERAGE EVIDENCE_KIND = "coverage"
+	// EVIDENCE_CODE_QUALITY 表示代码质量证据。
 	EVIDENCE_CODE_QUALITY EVIDENCE_KIND = "code_quality"
-	EVIDENCE_SAST         EVIDENCE_KIND = "sast"
-	EVIDENCE_SCA          EVIDENCE_KIND = "sca"
-	EVIDENCE_IMAGE_SCAN   EVIDENCE_KIND = "image_scan"
-	EVIDENCE_SBOM         EVIDENCE_KIND = "sbom"
-	EVIDENCE_SIGNATURE    EVIDENCE_KIND = "signature"
-	EVIDENCE_PROVENANCE   EVIDENCE_KIND = "provenance"
-	EVIDENCE_IAC_PLAN     EVIDENCE_KIND = "iac_plan"
-	EVIDENCE_PLUGIN       EVIDENCE_KIND = "plugin"
-	EVIDENCE_MISC         EVIDENCE_KIND = "misc"
+	// EVIDENCE_SAST 表示 SAST 证据。
+	EVIDENCE_SAST EVIDENCE_KIND = "sast"
+	// EVIDENCE_SCA 表示 SCA 依赖漏洞证据。
+	EVIDENCE_SCA EVIDENCE_KIND = "sca"
+	// EVIDENCE_IMAGE_SCAN 表示镜像扫描证据。
+	EVIDENCE_IMAGE_SCAN EVIDENCE_KIND = "image_scan"
+	// EVIDENCE_SBOM 表示 SBOM 证据。
+	EVIDENCE_SBOM EVIDENCE_KIND = "sbom"
+	// EVIDENCE_SIGNATURE 表示签名/验签证据。
+	EVIDENCE_SIGNATURE EVIDENCE_KIND = "signature"
+	// EVIDENCE_PROVENANCE 表示构建来源证明证据。
+	EVIDENCE_PROVENANCE EVIDENCE_KIND = "provenance"
+	// EVIDENCE_IAC_PLAN 表示 IaC plan 扫描证据。
+	EVIDENCE_IAC_PLAN EVIDENCE_KIND = "iac_plan"
+	// EVIDENCE_PLUGIN 表示通用插件证据。
+	EVIDENCE_PLUGIN EVIDENCE_KIND = "plugin"
+	// EVIDENCE_MISC 表示其它兜底证据。
+	EVIDENCE_MISC EVIDENCE_KIND = "misc"
 )
 
 // EVIDENCE_STATUS 工具执行/上报态（非门禁结论、非业务校验结论）。
@@ -27,10 +40,14 @@ const (
 type EVIDENCE_STATUS string
 
 const (
+	// EVIDENCE_STATUS_SUCCEEDED 表示工具已成功上报/执行。
 	EVIDENCE_STATUS_SUCCEEDED EVIDENCE_STATUS = "succeeded"
-	EVIDENCE_STATUS_FAILED    EVIDENCE_STATUS = "failed"
-	EVIDENCE_STATUS_ERROR     EVIDENCE_STATUS = "error"
-	EVIDENCE_STATUS_SKIPPED   EVIDENCE_STATUS = "skipped"
+	// EVIDENCE_STATUS_FAILED 表示工具执行失败。
+	EVIDENCE_STATUS_FAILED EVIDENCE_STATUS = "failed"
+	// EVIDENCE_STATUS_ERROR 表示执行发生错误。
+	EVIDENCE_STATUS_ERROR EVIDENCE_STATUS = "error"
+	// EVIDENCE_STATUS_SKIPPED 表示执行被跳过。
+	EVIDENCE_STATUS_SKIPPED EVIDENCE_STATUS = "skipped"
 )
 
 // CoreEvidenceKinds 门禁默认六项（不含供应链/长尾）。
@@ -41,6 +58,7 @@ func CoreEvidenceKinds() []EVIDENCE_KIND {
 	}
 }
 
+// ValidEvidenceKind 判断 evidence kind 是否合法。
 func ValidEvidenceKind(k string) bool {
 	switch EVIDENCE_KIND(k) {
 	case EVIDENCE_UNIT_TEST, EVIDENCE_COVERAGE, EVIDENCE_CODE_QUALITY,
@@ -52,6 +70,7 @@ func ValidEvidenceKind(k string) bool {
 	}
 }
 
+// ValidEvidenceStatus 判断 evidence 状态是否合法。
 func ValidEvidenceStatus(s string) bool {
 	switch EVIDENCE_STATUS(s) {
 	case EVIDENCE_STATUS_SUCCEEDED, EVIDENCE_STATUS_FAILED,
@@ -62,6 +81,7 @@ func ValidEvidenceStatus(s string) bool {
 	}
 }
 
+// EvidenceKindOptions 返回 evidence kind 的字典选项。
 func EvidenceKindOptions() []*catalog.Option {
 	return []*catalog.Option{
 		catalog.Opt(string(EVIDENCE_UNIT_TEST), "单元测试"),
@@ -79,6 +99,7 @@ func EvidenceKindOptions() []*catalog.Option {
 	}
 }
 
+// EvidenceStatusOptions 返回 evidence status 的字典选项。
 func EvidenceStatusOptions() []*catalog.Option {
 	return []*catalog.Option{
 		catalog.Opt(string(EVIDENCE_STATUS_SUCCEEDED), "已上报", catalog.Desc("插件已执行并写入证据；不等于门禁通过或校验通过")),
@@ -88,14 +109,18 @@ func EvidenceStatusOptions() []*catalog.Option {
 	}
 }
 
-// Re-export application criticality values for profile unique key (avoid import cycle via string).
 const (
+	// ProfileCriticalityCritical 表示 critical 服务关键级。
 	ProfileCriticalityCritical = "critical"
-	ProfileCriticalityHigh     = "high"
-	ProfileCriticalityMedium   = "medium"
-	ProfileCriticalityLow      = "low"
+	// ProfileCriticalityHigh 表示 high 服务关键级。
+	ProfileCriticalityHigh = "high"
+	// ProfileCriticalityMedium 表示 medium 服务关键级。
+	ProfileCriticalityMedium = "medium"
+	// ProfileCriticalityLow 表示 low 服务关键级。
+	ProfileCriticalityLow = "low"
 )
 
+// ValidProfileCriticality 判断服务关键级是否合法。
 func ValidProfileCriticality(v string) bool {
 	switch v {
 	case ProfileCriticalityCritical, ProfileCriticalityHigh, ProfileCriticalityMedium, ProfileCriticalityLow:

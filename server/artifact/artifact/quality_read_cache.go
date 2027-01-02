@@ -59,6 +59,7 @@ func (c *QualityReadCache) ProfilesEnsured() bool {
 	return c != nil && c.profilesEnsured
 }
 
+// MarkProfilesEnsured 标记本次请求的档位种子和回填已完成。
 func (c *QualityReadCache) MarkProfilesEnsured() {
 	if c != nil {
 		c.profilesEnsured = true
@@ -74,6 +75,7 @@ func (c *QualityReadCache) Profile(criticality string) (*ArtifactQualityProfile,
 	return p, ok
 }
 
+// PutProfile 把质量档位写入请求级只读缓存。
 func (c *QualityReadCache) PutProfile(p *ArtifactQualityProfile) {
 	if c == nil || p == nil {
 		return
@@ -90,6 +92,7 @@ func (c *QualityReadCache) SpacePolicy(ns string) (*SpaceQualityPolicy, bool) {
 	return p, ok
 }
 
+// PutSpacePolicy 把空间质量策略写入请求级只读缓存。
 func (c *QualityReadCache) PutSpacePolicy(ns string, p *SpaceQualityPolicy) {
 	if c == nil {
 		return
@@ -106,6 +109,7 @@ func (c *QualityReadCache) EnvSettings(envID string) (*ArtifactQualityEnvSetting
 	return s, ok
 }
 
+// PutEnvSettings 把环境门禁设置写入请求级只读缓存。
 func (c *QualityReadCache) PutEnvSettings(envID string, s *ArtifactQualityEnvSettings) {
 	if c == nil || s == nil {
 		return
@@ -122,6 +126,7 @@ func (c *QualityReadCache) ServiceCriticality(serviceID string) (string, bool) {
 	return v, ok
 }
 
+// PutServiceCriticality 把服务关键级解析结果写入请求级只读缓存。
 func (c *QualityReadCache) PutServiceCriticality(serviceID, criticality string) {
 	if c == nil {
 		return
@@ -138,6 +143,7 @@ func (c *QualityReadCache) Artifact(id string) (*AppArtifact, bool) {
 	return a, ok
 }
 
+// PutArtifact 把制品详情写入请求级只读缓存。
 func (c *QualityReadCache) PutArtifact(id string, a *AppArtifact) {
 	if c == nil || a == nil {
 		return

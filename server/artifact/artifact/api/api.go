@@ -17,14 +17,17 @@ func init() {
 	ioc.Api().Registry(&ArtifactRestfulApiHandler{})
 }
 
+// ArtifactRestfulApiHandler 是 `/artifact` 顶层 HTTP handler。
 type ArtifactRestfulApiHandler struct {
 	ioc.ObjectImpl
 	svc      artifact.Service
 	exposure artifactexposure.Service
 }
 
+// Name 返回当前组件在 IoC 容器中的名称。
 func (h *ArtifactRestfulApiHandler) Name() string { return artifact.APP_NAME }
 
+// Init 初始化 artifact 核心服务、数据库迁移与幂等种子。
 func (h *ArtifactRestfulApiHandler) Init() error {
 	h.svc = artifact.GetService()
 	h.exposure = artifactexposure.GetService()
@@ -614,6 +617,7 @@ func (h *ArtifactRestfulApiHandler) Init() error {
 	return nil
 }
 
+// ArtifactSet 是制品列表响应集合。
 type ArtifactSet struct {
 	Total int64                   `json:"total" description:"总数"`
 	Items []*artifact.AppArtifact `json:"items" description:"列表项"`

@@ -14,12 +14,14 @@ type CheckIACApplyRequest struct {
 	Namespace  string `json:"-" description:"所属空间 code，由当前会话决定"`
 }
 
+// Normalize 规范化 t 的空白、枚举和缺省值。
 func (r *CheckIACApplyRequest) Normalize() {
 	r.ArtifactId = strings.TrimSpace(r.ArtifactId)
 	r.PlanDigest = strings.TrimSpace(r.PlanDigest)
 	r.Namespace = strings.TrimSpace(r.Namespace)
 }
 
+// Validate 校验 t 的必填字段和业务约束。
 func (r *CheckIACApplyRequest) Validate() error {
 	if r == nil || r.ArtifactId == "" {
 		return exception.NewBadRequest("artifact_id is required")

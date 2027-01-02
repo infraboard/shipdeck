@@ -10,6 +10,7 @@ import (
 	"github.com/infraboard/mcube/v2/tools/pretty"
 )
 
+// NewAppArtifact 根据登记信息构造 AppArtifact。
 func NewAppArtifact(spec CreateAppArtifactSpec) *AppArtifact {
 	now := time.Now()
 	return &AppArtifact{
@@ -38,9 +39,13 @@ type AppArtifact struct {
 	EnvironmentName string `json:"environment_name,omitempty" gorm:"-" description:"环境名称（详情装配）"`
 }
 
+// TableName 返回 t 的数据库表名。
 func (a *AppArtifact) TableName() string { return "mflow_app_artifacts" }
-func (a *AppArtifact) String() string    { return pretty.ToJSON(a) }
 
+// String 返回 t 的可读 JSON 表示，用于日志和调试。
+func (a *AppArtifact) String() string { return pretty.ToJSON(a) }
+
+// CreateAppArtifactSpec 是创建/登记制品时的业务归属和内容信息。
 type CreateAppArtifactSpec struct {
 	Namespace     string `json:"namespace" gorm:"column:namespace;type:varchar(100);index" validate:"required" description:"所属空间 code"`
 	CreateBy      string `json:"create_by" gorm:"column:create_by;type:varchar(60)" description:"创建人（服务账号/用户名）"`
@@ -71,6 +76,7 @@ type CreateAppArtifactSpec struct {
 	Remark     string            `json:"remark" gorm:"column:remark;type:varchar(512)" description:"备注"`
 }
 
+// Validate 校验 c 的必填字段和业务约束。
 func (r *CreateAppArtifactSpec) Validate() error {
 	if err := validator.Validate(r); err != nil {
 		return err
@@ -87,6 +93,7 @@ func (r *CreateAppArtifactSpec) Validate() error {
 	return nil
 }
 
+// Normalize 规范化 c 的空白、枚举和缺省值。
 func (r *CreateAppArtifactSpec) Normalize() {
 	if r == nil {
 		return
@@ -167,6 +174,7 @@ func buildURI(repo, tag, digest string) string {
 	return repo
 }
 
+// IsDeployable 返回该制品是否可部署。
 func IsDeployable(a *AppArtifact) bool {
 	if a == nil {
 		return false
@@ -184,6 +192,7 @@ func IsDeployable(a *AppArtifact) bool {
 
 // --- Retention policy ---
 
+// DefaultRetentionPolicy 返回指定环境的默认制品保留策略。
 func DefaultRetentionPolicy(environmentId string) *ArtifactRetentionPolicy {
 	return &ArtifactRetentionPolicy{
 		Id:                   uuid.NewString(),
@@ -217,9 +226,13 @@ type ArtifactRetentionPolicy struct {
 	VariantOverrides     map[string]int `json:"variant_overrides" gorm:"column:variant_overrides;serializer:json;type:json" description:"变体覆盖"`
 }
 
+// TableName 返回 y 的数据库表名。
 func (p *ArtifactRetentionPolicy) TableName() string { return "mflow_artifact_retention_policies" }
-func (p *ArtifactRetentionPolicy) String() string    { return pretty.ToJSON(p) }
 
+// String 返回 y 的可读 JSON 表示，用于日志和调试。
+func (p *ArtifactRetentionPolicy) String() string { return pretty.ToJSON(p) }
+
+// Normalize 规范化 y 的空白、枚举和缺省值。
 func (p *ArtifactRetentionPolicy) Normalize() {
 	if p == nil {
 		return
@@ -247,6 +260,7 @@ func (p *ArtifactRetentionPolicy) Normalize() {
 	}
 }
 
+// KeepLastForVariant 返回该环境/槽位/变体/平台是否仅保留最新若干件的策略。
 func (p *ArtifactRetentionPolicy) KeepLastForVariant(variant string) int {
 	if p == nil {
 		return 30
@@ -261,6 +275,7 @@ func (p *ArtifactRetentionPolicy) KeepLastForVariant(variant string) int {
 	return 30
 }
 
+// Validate 校验 y 的必填字段和业务约束。
 func (p *ArtifactRetentionPolicy) Validate() error {
 	if p == nil || strings.TrimSpace(p.EnvironmentId) == "" {
 		return exception.NewBadRequest("environment_id is required")

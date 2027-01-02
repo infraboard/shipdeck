@@ -27,8 +27,10 @@ type PluginManifest struct {
 	UpdatedAt     *time.Time        `json:"updated_at,omitempty" gorm:"column:updated_at"`
 }
 
+// TableName 返回 t 的数据库表名。
 func (m *PluginManifest) TableName() string { return "mflow_artifact_plugin_manifests" }
 
+// RegisterPluginManifestRequest 是注册或更新 plugin manifest 的请求。
 type RegisterPluginManifestRequest struct {
 	PluginName    string            `json:"plugin_name"`
 	Schema        string            `json:"schema"`
@@ -42,6 +44,7 @@ type RegisterPluginManifestRequest struct {
 	CreatedBy     string            `json:"-"`
 }
 
+// Normalize 规范化 t 的空白、枚举和缺省值。
 func (r *RegisterPluginManifestRequest) Normalize() {
 	r.PluginName = strings.TrimSpace(r.PluginName)
 	r.Schema = strings.TrimSpace(r.Schema)
@@ -65,6 +68,7 @@ func (r *RegisterPluginManifestRequest) Normalize() {
 	r.Scopes = normalizedStringSet(r.Scopes)
 }
 
+// Validate 校验 t 的必填字段和业务约束。
 func (r *RegisterPluginManifestRequest) Validate() error {
 	if r == nil {
 		return exception.NewBadRequest("request is required")
@@ -114,6 +118,7 @@ func normalizedStringSet(items []string) []string {
 	return out
 }
 
+// QueryPluginManifestsRequest 是 plugin manifest 查询条件。
 type QueryPluginManifestsRequest struct {
 	PluginName string `json:"plugin_name"`
 	Schema     string `json:"schema"`
@@ -121,6 +126,7 @@ type QueryPluginManifestsRequest struct {
 	Limit      int    `json:"limit"`
 }
 
+// Normalize 规范化 t 的空白、枚举和缺省值。
 func (r *QueryPluginManifestsRequest) Normalize() {
 	r.PluginName = strings.TrimSpace(r.PluginName)
 	r.Schema = strings.TrimSpace(r.Schema)
@@ -132,11 +138,13 @@ func (r *QueryPluginManifestsRequest) Normalize() {
 	}
 }
 
+// PluginManifestSet 是 plugin manifest 查询结果集合。
 type PluginManifestSet struct {
 	Total int               `json:"total"`
 	Items []*PluginManifest `json:"items"`
 }
 
+// MetricType 返回 manifest 中指定 metric 的声明类型。
 func (m *PluginManifest) MetricType(name string) string {
 	if m == nil || m.MetricTypes == nil {
 		return ""
@@ -144,6 +152,7 @@ func (m *PluginManifest) MetricType(name string) string {
 	return strings.ToLower(strings.TrimSpace(m.MetricTypes[name]))
 }
 
+// AllowsMetric 判断 manifest 是否允许指定 metric 键。
 func (m *PluginManifest) AllowsMetric(name string) bool {
 	if len(m.Metrics) == 0 {
 		return true

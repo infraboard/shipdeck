@@ -8,15 +8,20 @@ import (
 	"github.com/infraboard/mcube/v2/exception"
 )
 
-// 质量门禁例外的最长有效期。到期后自动失效，不保留永久豁免。
+// MaxQualityWaiverDuration 是质量 waiver 的最长有效期（90 天）；到期后自动失效，不保留永久豁免。
 const MaxQualityWaiverDuration = 90 * 24 * time.Hour
 
+// QualityWaiverStatus 是质量 waiver 读取时计算出的状态。
 type QualityWaiverStatus string
 
 const (
+	// QUALITY_WAIVER_STATUS_PENDING 表示质量 waiver 待审批。
 	QUALITY_WAIVER_STATUS_PENDING QualityWaiverStatus = "pending"
-	QUALITY_WAIVER_STATUS_ACTIVE  QualityWaiverStatus = "active"
+	// QUALITY_WAIVER_STATUS_ACTIVE 表示质量 waiver 生效。
+	QUALITY_WAIVER_STATUS_ACTIVE QualityWaiverStatus = "active"
+	// QUALITY_WAIVER_STATUS_REVOKED 表示质量 waiver 已撤销。
 	QUALITY_WAIVER_STATUS_REVOKED QualityWaiverStatus = "revoked"
+	// QUALITY_WAIVER_STATUS_EXPIRED 表示质量 waiver 已到期。
 	QUALITY_WAIVER_STATUS_EXPIRED QualityWaiverStatus = "expired"
 )
 
@@ -24,8 +29,11 @@ const (
 type QualityWaiverApprovalStatus string
 
 const (
-	QUALITY_WAIVER_APPROVAL_PENDING  QualityWaiverApprovalStatus = "pending"
+	// QUALITY_WAIVER_APPROVAL_PENDING 表示质量 waiver 待审批。
+	QUALITY_WAIVER_APPROVAL_PENDING QualityWaiverApprovalStatus = "pending"
+	// QUALITY_WAIVER_APPROVAL_APPROVED 表示质量 waiver 已审批通过。
 	QUALITY_WAIVER_APPROVAL_APPROVED QualityWaiverApprovalStatus = "approved"
+	// QUALITY_WAIVER_APPROVAL_REJECTED 表示质量 waiver 已驳回。
 	QUALITY_WAIVER_APPROVAL_REJECTED QualityWaiverApprovalStatus = "rejected"
 )
 
@@ -55,8 +63,10 @@ type ArtifactQualityWaiver struct {
 	Status         QualityWaiverStatus         `json:"status" gorm:"-" description:"active|revoked|expired（读取时计算）"`
 }
 
+// TableName 返回 r 的数据库表名。
 func (w *ArtifactQualityWaiver) TableName() string { return "mflow_artifact_quality_waivers" }
 
+// IsApproved 判断 r 是否已审批通过（兼容空状态）。
 func (w *ArtifactQualityWaiver) IsApproved() bool {
 	if w == nil {
 		return false
@@ -64,10 +74,12 @@ func (w *ArtifactQualityWaiver) IsApproved() bool {
 	return w.ApprovalStatus == "" || w.ApprovalStatus == QUALITY_WAIVER_APPROVAL_APPROVED
 }
 
+// IsActive 判断 r 在给定时间是否仍生效。
 func (w *ArtifactQualityWaiver) IsActive(now time.Time) bool {
 	return w != nil && w.IsApproved() && w.RevokedAt == nil && w.ExpiresAt.After(now)
 }
 
+// FillStatus 根据时间与审批/撤销字段填充 r 的读取状态。
 func (w *ArtifactQualityWaiver) FillStatus(now time.Time) {
 	if w == nil {
 		return
@@ -86,6 +98,7 @@ func (w *ArtifactQualityWaiver) FillStatus(now time.Time) {
 	}
 }
 
+// CreateArtifactQualityWaiverRequest 是创建质量 waiver 的请求。
 type CreateArtifactQualityWaiverRequest struct {
 	Namespace     string        `json:"-" description:"所属空间 code，由当前会话决定"`
 	ServiceId     string        `json:"service_id" description:"服务 Id"`
@@ -99,6 +112,7 @@ type CreateArtifactQualityWaiverRequest struct {
 	CreatedBy     string        `json:"-" description:"创建人，由当前会话决定"`
 }
 
+// Normalize 规范化 t 的空白、枚举和缺省值。
 func (r *CreateArtifactQualityWaiverRequest) Normalize() {
 	r.Namespace = strings.TrimSpace(r.Namespace)
 	r.ServiceId = strings.TrimSpace(r.ServiceId)
@@ -111,6 +125,7 @@ func (r *CreateArtifactQualityWaiverRequest) Normalize() {
 	r.CreatedBy = strings.TrimSpace(r.CreatedBy)
 }
 
+// Validate 校验 t 的必填字段和业务约束。
 func (r *CreateArtifactQualityWaiverRequest) Validate() error {
 	if r == nil {
 		return exception.NewBadRequest("request is required")
@@ -146,6 +161,7 @@ func (r *CreateArtifactQualityWaiverRequest) Validate() error {
 	return nil
 }
 
+// QueryArtifactQualityWaiversRequest 是质量 waiver 查询条件。
 type QueryArtifactQualityWaiversRequest struct {
 	Namespace     string        `json:"-"`
 	ServiceId     string        `json:"service_id" form:"service_id"`
@@ -154,6 +170,7 @@ type QueryArtifactQualityWaiversRequest struct {
 	ActiveOnly    bool          `json:"active_only" form:"active_only"`
 }
 
+// Normalize 规范化 t 的空白、枚举和缺省值。
 func (r *QueryArtifactQualityWaiversRequest) Normalize() {
 	r.Namespace = strings.TrimSpace(r.Namespace)
 	r.ServiceId = strings.TrimSpace(r.ServiceId)
@@ -161,6 +178,7 @@ func (r *QueryArtifactQualityWaiversRequest) Normalize() {
 	r.Kind = EVIDENCE_KIND(strings.ToLower(strings.TrimSpace(string(r.Kind))))
 }
 
+// Validate 校验 t 的必填字段和业务约束。
 func (r *QueryArtifactQualityWaiversRequest) Validate() error {
 	if r == nil {
 		return exception.NewBadRequest("request is required")
@@ -174,18 +192,21 @@ func (r *QueryArtifactQualityWaiversRequest) Validate() error {
 	return nil
 }
 
+// ApproveArtifactQualityWaiverRequest 是审批质量 waiver 的请求。
 type ApproveArtifactQualityWaiverRequest struct {
 	Id         string `json:"id"`
 	Namespace  string `json:"-"`
 	ApprovedBy string `json:"-"`
 }
 
+// Normalize 规范化 t 的空白、枚举和缺省值。
 func (r *ApproveArtifactQualityWaiverRequest) Normalize() {
 	r.Id = strings.TrimSpace(r.Id)
 	r.Namespace = strings.TrimSpace(r.Namespace)
 	r.ApprovedBy = strings.TrimSpace(r.ApprovedBy)
 }
 
+// Validate 校验 t 的必填字段和业务约束。
 func (r *ApproveArtifactQualityWaiverRequest) Validate() error {
 	if r == nil || r.Id == "" {
 		return exception.NewBadRequest("id is required")
@@ -199,18 +220,21 @@ func (r *ApproveArtifactQualityWaiverRequest) Validate() error {
 	return nil
 }
 
+// RevokeArtifactQualityWaiverRequest 是撤销质量 waiver 的请求。
 type RevokeArtifactQualityWaiverRequest struct {
 	Id        string `json:"id" description:"例外 Id"`
 	Namespace string `json:"-" description:"所属空间 code，由当前会话决定"`
 	RevokedBy string `json:"-" description:"撤销人，由当前会话决定"`
 }
 
+// Normalize 规范化 t 的空白、枚举和缺省值。
 func (r *RevokeArtifactQualityWaiverRequest) Normalize() {
 	r.Id = strings.TrimSpace(r.Id)
 	r.Namespace = strings.TrimSpace(r.Namespace)
 	r.RevokedBy = strings.TrimSpace(r.RevokedBy)
 }
 
+// Validate 校验 t 的必填字段和业务约束。
 func (r *RevokeArtifactQualityWaiverRequest) Validate() error {
 	if r == nil || r.Id == "" {
 		return exception.NewBadRequest("id is required")
@@ -221,6 +245,7 @@ func (r *RevokeArtifactQualityWaiverRequest) Validate() error {
 	return nil
 }
 
+// ArtifactQualityWaiverSet 是质量 waiver 查询结果集合。
 type ArtifactQualityWaiverSet struct {
 	Items []*ArtifactQualityWaiver `json:"items" description:"质量门禁例外列表"`
 }
@@ -269,6 +294,7 @@ func ApplyQualityWaivers(results []QualityEvalReason, waivers []*ArtifactQuality
 	return waived
 }
 
+// NewArtifactQualityWaiver 根据请求构造处于 pending 状态的质量 waiver。
 func NewArtifactQualityWaiver(in *CreateArtifactQualityWaiverRequest) *ArtifactQualityWaiver {
 	now := time.Now()
 	return &ArtifactQualityWaiver{

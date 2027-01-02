@@ -100,6 +100,7 @@ type ReportEvidenceRequest struct {
 	Payload  map[string]any `json:"payload" description:"杂项扩展载荷"`
 }
 
+// Normalize 规范化 t 的空白、枚举和缺省值。
 func (r *ReportEvidenceRequest) Normalize() {
 	if r == nil {
 		return
@@ -156,6 +157,7 @@ func (r *ReportEvidenceRequest) Normalize() {
 	}
 }
 
+// Validate 校验 t 的必填字段和业务约束。
 func (r *ReportEvidenceRequest) Validate() error {
 	if r == nil {
 		return exception.NewBadRequest("request is required")
@@ -249,6 +251,7 @@ func validObjectRef(ref string) bool {
 	return strings.HasPrefix(ref, "osf://") || strings.HasPrefix(ref, "s3://")
 }
 
+// ApplyMeta 把请求中的公共证据元数据回填到 EvidenceMeta。
 func (r *ReportEvidenceRequest) ApplyMeta(m *EvidenceMeta) {
 	*m = newEvidenceMeta()
 	m.Digest = r.Digest
@@ -312,18 +315,22 @@ func SelectReportRawRef(primary string, reports []EvidenceReport, name string) (
 	return "", exception.NewNotFound("没有名为 %s 的报告", name)
 }
 
+// ListArtifactEvidenceRequest 是 artifact 证据查询请求。
 type ListArtifactEvidenceRequest struct {
 	ArtifactId string `json:"artifact_id" validate:"required" description:"制品 Id"`
 	Namespace  string `json:"namespace" description:"所属空间 code"`
 	History    bool   `json:"history"` // true 返回多条历史；默认只要 latest
 }
 
+// ListQualityProfilesRequest 是质量档位列表查询的兼容请求类型。
 type ListQualityProfilesRequest struct{}
 
+// GetQualityProfileRequest 是读取质量档位的兼容请求类型。
 type GetQualityProfileRequest struct {
 	Criticality string `json:"criticality" validate:"required" description:"业务关键级"`
 }
 
+// UpdateQualityProfileRequest 是更新质量档位的请求。
 type UpdateQualityProfileRequest struct {
 	Criticality string        `json:"criticality" validate:"required" description:"档位：critical|high|medium|low"`
 	Name        string        `json:"name" description:"档位显示名"`
@@ -332,12 +339,14 @@ type UpdateQualityProfileRequest struct {
 	UpdateBy    string        `json:"update_by" description:"更新人"`
 }
 
+// Normalize 规范化 t 的空白、枚举和缺省值。
 func (r *UpdateQualityProfileRequest) Normalize() {
 	r.Criticality = strings.ToLower(strings.TrimSpace(r.Criticality))
 	r.Name = strings.TrimSpace(r.Name)
 	r.UpdateBy = strings.TrimSpace(r.UpdateBy)
 }
 
+// Validate 校验 t 的必填字段和业务约束。
 func (r *UpdateQualityProfileRequest) Validate() error {
 	if !ValidProfileCriticality(r.Criticality) {
 		return exception.NewBadRequest("invalid criticality: %s", r.Criticality)

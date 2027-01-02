@@ -8,6 +8,7 @@ import (
 	"github.com/infraboard/shipdeck/server/pkg/catalog"
 )
 
+// CatalogResponse 是制品字典与枚举选项的响应。
 type CatalogResponse struct {
 	Types             []*catalog.Option `json:"types" description:"类型枚举"`
 	Statuses          []*catalog.Option `json:"statuses" description:"状态枚举"`
@@ -26,6 +27,7 @@ type CatalogResponse struct {
 	DeployVerifyKinds []*catalog.Option `json:"deploy_verify_kinds" description:"生产门禁可选的发布验证"`
 }
 
+// DefaultCatalog 返回制品枚举、证据类型和评估选项的默认字典。
 func DefaultCatalog() *CatalogResponse {
 	return &CatalogResponse{
 		Types:             TypeOptions(),
@@ -46,11 +48,13 @@ func DefaultCatalog() *CatalogResponse {
 	}
 }
 
+// DeployVerifyKindOptions 返回部署验证类证据的可选值。
 func DeployVerifyKindOptions() []*catalog.Option {
 	// 验证轨报告在发版单阶段上。生产门禁不再提供这些可选项。
 	return nil
 }
 
+// EvalResultOptions 返回质量门禁评估结论的可选值。
 func EvalResultOptions() []*catalog.Option {
 	return []*catalog.Option{
 		catalog.Opt(string(QUALITY_EVAL_PASS), "门禁通过"),
@@ -60,6 +64,7 @@ func EvalResultOptions() []*catalog.Option {
 	}
 }
 
+// VulnFilterOptions 返回漏洞筛选条件的可选值。
 func VulnFilterOptions() []*catalog.Option {
 	return []*catalog.Option{
 		catalog.Opt("1", "严重 ≥ 1"),
@@ -69,12 +74,17 @@ func VulnFilterOptions() []*catalog.Option {
 }
 
 const (
-	VulnHistZero  = "0"
-	VulnHist1to4  = "1"
-	VulnHist5to9  = "5"
+	// VulnHistZero 是漏洞历史统计中 critical=0 的桶名。
+	VulnHistZero = "0"
+	// VulnHist1to4 是漏洞历史统计中 critical 为 1–4 的桶名。
+	VulnHist1to4 = "1"
+	// VulnHist5to9 是漏洞历史统计中 critical 为 5–9 的桶名。
+	VulnHist5to9 = "5"
+	// VulnHistGte10 是漏洞历史统计中 critical>=10 的桶名。
 	VulnHistGte10 = "10"
 )
 
+// VulnHistOptions 返回漏洞历史统计窗口的可选值。
 func VulnHistOptions() []*catalog.Option {
 	return []*catalog.Option{
 		catalog.Opt(VulnHistZero, "无严重"),
@@ -84,6 +94,7 @@ func VulnHistOptions() []*catalog.Option {
 	}
 }
 
+// VulnHistKind 将 critical 数量映射为漏洞历史统计桶名。
 func VulnHistKind(critical int) string {
 	if critical <= 0 {
 		return VulnHistZero
@@ -97,6 +108,7 @@ func VulnHistKind(critical int) string {
 	return VulnHistGte10
 }
 
+// VulnHistMinCritical 返回漏洞历史统计桶的下界。
 func VulnHistMinCritical(kind string) int {
 	switch strings.TrimSpace(kind) {
 	case VulnHist1to4:
@@ -110,6 +122,7 @@ func VulnHistMinCritical(kind string) int {
 	}
 }
 
+// CoreEvidenceKindOptions 返回六项核心证据类型的字典选项。
 func CoreEvidenceKindOptions() []*catalog.Option {
 	out := []*catalog.Option{}
 	for _, k := range CoreEvidenceKinds() {

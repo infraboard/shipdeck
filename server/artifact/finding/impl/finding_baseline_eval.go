@@ -9,7 +9,7 @@ import (
 	"github.com/infraboard/shipdeck/server/artifact/artifact"
 )
 
-// applyFindingBaselines 将有 active baseline 的 sast / sca 证据的有效计数替换为“未接受的新增数量”。
+// ApplyFindingBaselines 将有 active baseline 的 sast / sca 证据的有效计数替换为“未接受的新增数量”。
 // 失败（无快照、解析失败、计数明显不足）时不减少原计数，并在摘要 warning 中说明。
 func (i *ServiceImpl) ApplyFindingBaselines(
 	ctx context.Context,

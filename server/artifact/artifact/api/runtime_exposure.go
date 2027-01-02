@@ -39,6 +39,7 @@ func runtimeExposureQueryList(r *restful.Request, key string) []string {
 	return out
 }
 
+// RuntimeExposures 查询单个制品的运行时暴露面。
 func (h *ArtifactRestfulApiHandler) RuntimeExposures(r *restful.Request, w *restful.Response) {
 	ctx := r.Request.Context()
 	tk := token.GetTokenFromCtx(ctx)
@@ -79,6 +80,7 @@ func (h *ArtifactRestfulApiHandler) RuntimeExposures(r *restful.Request, w *rest
 	response.Success(w, out)
 }
 
+// RuntimeExposuresBatch 批量查询制品运行时暴露面。
 func (h *ArtifactRestfulApiHandler) RuntimeExposuresBatch(r *restful.Request, w *restful.Response) {
 	ctx := r.Request.Context()
 	tk := token.GetTokenFromCtx(ctx)
@@ -158,6 +160,7 @@ func (h *ArtifactRestfulApiHandler) RuntimeExposuresBatch(r *restful.Request, w 
 	response.Success(w, out)
 }
 
+// recordRuntimeExposureAudit 是 HTTP handler。
 func (h *ArtifactRestfulApiHandler) recordRuntimeExposureAudit(
 	ctx context.Context,
 	q *artifactexposure.QueryRequest,

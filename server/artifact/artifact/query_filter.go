@@ -61,6 +61,7 @@ func evidenceMatchSQL(alias string) string {
 		")"
 }
 
+// ApplyArtifactListSQL 将制品列表的筛选与排序条件应用到查询。
 func ApplyArtifactListSQL(query *gorm.DB, in *QueryArtifactRequest) *gorm.DB {
 	if in == nil {
 		return query
@@ -113,6 +114,7 @@ func applyVulnFloor(query *gorm.DB, minCritical, minHigh int) *gorm.DB {
 	return query.Where("("+strings.Join(parts, " OR ")+")", args...)
 }
 
+// ValidEvalResult 判断质量门禁评估结果值是否合法。
 func ValidEvalResult(v string) bool {
 	switch QUALITY_EVAL_RESULT(strings.ToLower(strings.TrimSpace(v))) {
 	case QUALITY_EVAL_PASS, QUALITY_EVAL_WARN, QUALITY_EVAL_FAIL, QUALITY_EVAL_OFF:

@@ -247,3 +247,12 @@
   值和接口方法必须有 doc comment；未覆盖的旧 core artifact 是存量注释债（约 345 个导出声明/41 文件），
   已记入后续清理项，不隐藏为“已完成”。
 - 验证：`go test ./server/artifact/...` PASS；`go test ./...` PASS；`go vet ./...` PASS。
+
+## P11 续：旧 core 注释债清零
+
+- 继续补齐 `server/artifact/artifact` 旧 core 约 345 个导出声明（类型、枚举常量、请求/响应、Service 方法、API 与 impl）的中文 Go doc。
+- 修正迁移遗留问题：`QualityRule`/`QualityMetricThreshold` 的错位注释、`SBOMComponent` 与
+  `SBOMComponentsFromPluginMetrics` 的错位注释、旧小写函数名残留在导出方法 Doc 中。
+- `TestArtifactDomainExportDocComments` 的检查范围扩展到 core + 六个子域，并新增“Doc 必须以 identifier 名开头”校验；
+  现在该守门覆盖全 `server/artifact` 的导出声明与接口方法，全部通过。
+- 验证：`go test ./server/artifact/...`、`go test ./...`、`go vet ./...` 全部通过。
