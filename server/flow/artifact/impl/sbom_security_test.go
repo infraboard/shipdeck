@@ -18,7 +18,7 @@ func sbomSecurityTestCtx(t *testing.T) context.Context {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&artifact.AppArtifact{}, &artifact.ArtifactSBOMComponent{}, &artifact.ArtifactFindingSnapshot{}, &artifact.SbomEvidence{}); err != nil {
+	if err := db.AutoMigrate(&artifact.AppArtifact{}, &artifact.ArtifactSBOMComponent{}, &artifact.ArtifactFindingSnapshot{}, &artifact.SbomEvidence{}, &artifact.ArtifactSBOMFindingDisposition{}); err != nil {
 		t.Fatal(err)
 	}
 	return datasource.WithTransactionCtx(context.Background(), db)
@@ -108,5 +108,92 @@ func TestQueryArtifactSBOMSecurityUnassessedWithoutSnapshot(t *testing.T) {
 	}
 	if view.Conclusion != artifact.SBOM_VIEW_CONCLUSION_UNASSESSED {
 		t.Fatalf("conclusion = %s", view.Conclusion)
+	}
+}
+
+func TestSBOMDispositionLifecycleAndEffectiveVerdict(t *testing.T) {
+	ctx := sbomSecurityTestCtx(t)
+	addSBOMSecurityArtifact(t, ctx, "art-3")
+	addSBOMSecurityComponent(t, ctx, "c-4", "art-3", "openssl", "3.0.7", "pkg:generic/openssl@3.0.7")
+	snap := &artifact.ArtifactFindingSnapshot{
+		EvidenceId: "find-ev-3", Namespace: "ns", ArtifactId: "art-3", Kind: artifact.EVIDENCE_IMAGE_SCAN,
+		Status: artifact.FINDING_SNAPSHOT_SUCCEEDED, RecordedAt: time.Now(),
+		Findings: []artifact.Finding{{Fingerprint: "fp-1", Kind: artifact.EVIDENCE_IMAGE_SCAN, Severity: "CRITICAL", RuleId: "CVE-3", Package: "openssl", InstalledVersion: "3.0.7", CveIds: []string{"CVE-3"}}},
+	}
+	if err := datasource.DBFromCtx(ctx).Create(snap).Error; err != nil {
+		t.Fatal(err)
+	}
+	svc := &ArtifactServiceImpl{}
+	view, err := svc.QueryArtifactSBOMSecurity(ctx, &artifact.QueryArtifactSBOMSecurityRequest{ArtifactId: "art-3", Namespace: "ns"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Components[0].EffectiveVerdict != artifact.SBOM_COMPONENT_VERDICT_VULNERABLE {
+		t.Fatalf("raw effective = %s", view.Components[0].EffectiveVerdict)
+	}
+	d, err := svc.CreateSBOMDisposition(ctx, &artifact.CreateSBOMDispositionRequest{
+		Namespace: "ns", ArtifactId: "art-3", FindingFingerprint: "fp-1", Decision: artifact.SBOM_DISPOSITION_WARN,
+		Owner: "alice", Reason: "reachability review pending", ExpiresAt: time.Now().Add(24 * time.Hour), CreatedBy: "alice",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Status != artifact.SBOM_DISPOSITION_STATUS_PENDING || d.ComponentName != "openssl" || d.VulnerabilityId != "CVE-3" {
+		t.Fatalf("disposition = %+v", d)
+	}
+	view, _ = svc.QueryArtifactSBOMSecurity(ctx, &artifact.QueryArtifactSBOMSecurityRequest{ArtifactId: "art-3", Namespace: "ns"})
+	if view.Components[0].Findings[0].Disposition == nil || view.Components[0].Findings[0].Disposition.Status != artifact.SBOM_DISPOSITION_STATUS_PENDING {
+		t.Fatal("pending disposition must be visible")
+	}
+	if _, err := svc.CreateSBOMDisposition(ctx, &artifact.CreateSBOMDispositionRequest{
+		Namespace: "ns", ArtifactId: "art-3", FindingFingerprint: "fp-1", Decision: artifact.SBOM_DISPOSITION_WARN,
+		Owner: "alice", Reason: "duplicate", ExpiresAt: time.Now().Add(24 * time.Hour), CreatedBy: "alice",
+	}); err == nil {
+		t.Fatal("duplicate pending disposition must be rejected")
+	}
+	if view.Components[0].EffectiveVerdict != artifact.SBOM_COMPONENT_VERDICT_VULNERABLE {
+		t.Fatalf("pending disposition must not change verdict: %s", view.Components[0].EffectiveVerdict)
+	}
+	if _, err := svc.ApproveSBOMDisposition(ctx, &artifact.ApproveSBOMDispositionRequest{Namespace: "ns", ArtifactId: "art-3", Id: d.Id, ApprovedBy: "alice"}); err == nil {
+		t.Fatal("creator self approval must fail")
+	}
+	if _, err := svc.ApproveSBOMDisposition(ctx, &artifact.ApproveSBOMDispositionRequest{Namespace: "ns", ArtifactId: "art-3", Id: d.Id, ApprovedBy: "bob"}); err != nil {
+		t.Fatal(err)
+	}
+	view, _ = svc.QueryArtifactSBOMSecurity(ctx, &artifact.QueryArtifactSBOMSecurityRequest{ArtifactId: "art-3", Namespace: "ns"})
+	if view.Components[0].EffectiveVerdict != artifact.SBOM_COMPONENT_VERDICT_WARN {
+		t.Fatalf("approved warn effective = %s", view.Components[0].EffectiveVerdict)
+	}
+	if view.Components[0].Findings[0].EffectiveVerdict != artifact.SBOM_COMPONENT_VERDICT_WARN {
+		t.Fatal("finding effective must be warn")
+	}
+	listed, err := svc.QuerySBOMDispositions(ctx, &artifact.QuerySBOMDispositionsRequest{Namespace: "ns", ArtifactId: "art-3", ActiveOnly: true})
+	if err != nil || len(listed.Items) != 1 || listed.Items[0].Status != artifact.SBOM_DISPOSITION_STATUS_ACTIVE {
+		t.Fatalf("active list = %+v, %v", listed, err)
+	}
+	if _, err := svc.RevokeSBOMDisposition(ctx, &artifact.RevokeSBOMDispositionRequest{Namespace: "ns", ArtifactId: "art-3", Id: d.Id, RevokedBy: "bob"}); err != nil {
+		t.Fatal(err)
+	}
+	listed, err = svc.QuerySBOMDispositions(ctx, &artifact.QuerySBOMDispositionsRequest{Namespace: "ns", ArtifactId: "art-3", ActiveOnly: true})
+	if err != nil || len(listed.Items) != 0 {
+		t.Fatalf("active list after revoke = %+v, %v", listed, err)
+	}
+	view, _ = svc.QueryArtifactSBOMSecurity(ctx, &artifact.QueryArtifactSBOMSecurityRequest{ArtifactId: "art-3", Namespace: "ns"})
+	if view.Components[0].EffectiveVerdict != artifact.SBOM_COMPONENT_VERDICT_VULNERABLE {
+		t.Fatal("revoked disposition must restore raw verdict")
+	}
+	d2, err := svc.CreateSBOMDisposition(ctx, &artifact.CreateSBOMDispositionRequest{
+		Namespace: "ns", ArtifactId: "art-3", FindingFingerprint: "fp-1", Decision: artifact.SBOM_DISPOSITION_NOT_AFFECTED,
+		Owner: "alice", Reason: "verified not reachable", ExpiresAt: time.Now().Add(24 * time.Hour), CreatedBy: "alice",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ApproveSBOMDisposition(ctx, &artifact.ApproveSBOMDispositionRequest{Namespace: "ns", ArtifactId: "art-3", Id: d2.Id, ApprovedBy: "bob"}); err != nil {
+		t.Fatal(err)
+	}
+	view, _ = svc.QueryArtifactSBOMSecurity(ctx, &artifact.QueryArtifactSBOMSecurityRequest{ArtifactId: "art-3", Namespace: "ns"})
+	if view.Components[0].EffectiveVerdict != artifact.SBOM_COMPONENT_VERDICT_NOT_AFFECTED {
+		t.Fatalf("not_affected effective = %s", view.Components[0].EffectiveVerdict)
 	}
 }

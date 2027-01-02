@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/infraboard/mcube/v2/exception"
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
@@ -85,10 +86,25 @@ func (i *ArtifactServiceImpl) QueryArtifactSBOMSecurity(
 		}
 	}
 
+	now := time.Now()
+	var dispositions []artifact.ArtifactSBOMFindingDisposition
+	if err := db.Where("namespace = ? AND artifact_id = ?", in.Namespace, art.Id).
+		Order("create_at DESC").Find(&dispositions).Error; err != nil {
+		return nil, err
+	}
+	dispositionByFinding := map[string]*artifact.ArtifactSBOMFindingDisposition{}
+	for idx := range dispositions {
+		dispositions[idx].FillStatus(now)
+		if _, ok := dispositionByFinding[dispositions[idx].FindingFingerprint]; !ok {
+			dispositionByFinding[dispositions[idx].FindingFingerprint] = &dispositions[idx]
+		}
+	}
+
 	componentValues := make([]artifact.SBOMComponent, 0, len(hits.Items))
 	for _, hit := range hits.Items {
 		c := artifact.ArtifactSBOMComponentSecurity{SBOMComponent: hit.SBOMComponent}
 		seenFinding := map[string]struct{}{}
+		rawFindings := make([]artifact.Finding, 0)
 		for _, snap := range latest {
 			for _, f := range snap.Findings {
 				if !artifact.FindingMatchesSBOMComponent(f, hit.SBOMComponent) {
@@ -99,14 +115,25 @@ func (i *ArtifactServiceImpl) QueryArtifactSBOMSecurity(
 					continue
 				}
 				seenFinding[key] = struct{}{}
-				c.Findings = append(c.Findings, f)
+				rawFindings = append(rawFindings, f)
+				fv := artifact.ArtifactSBOMFindingView{Finding: f}
+				fv.EffectiveVerdict, _ = artifact.SBOMVerdictForFindings([]artifact.Finding{f})
+				if disp := dispositionByFinding[f.Fingerprint]; disp != nil {
+					d := *disp
+					fv.Disposition = &d
+					if disp.IsActive(now) {
+						fv.EffectiveVerdict = string(disp.Decision)
+					}
+				}
+				c.Findings = append(c.Findings, fv)
 			}
 		}
 		if len(latest) == 0 {
 			c.Verdict = artifact.SBOM_COMPONENT_VERDICT_UNASSESSED
 		} else {
-			c.Verdict, c.HighestSeverity = artifact.SBOMVerdictForFindings(c.Findings)
+			c.Verdict, c.HighestSeverity = artifact.SBOMVerdictForFindings(rawFindings)
 		}
+		c.EffectiveVerdict = effectiveSBOMComponentVerdict(c.Verdict, c.Findings)
 		view.Summary.Total++
 		switch c.Verdict {
 		case artifact.SBOM_COMPONENT_VERDICT_VULNERABLE:
@@ -154,4 +181,42 @@ func (i *ArtifactServiceImpl) QueryArtifactSBOMSecurity(
 			strings.Join([]string{cb.Name, cb.Version, cb.Purl}, "\x00")
 	})
 	return view, nil
+}
+
+// effectiveSBOMComponentVerdict 在保留原始 verdict 的同时计算处置后的聚合结论。
+// 仅 active 的 disposition 会影响 finding 的 EffectiveVerdict；pending/expired/revoked 不生效。
+func effectiveSBOMComponentVerdict(raw string, findings []artifact.ArtifactSBOMFindingView) string {
+	if raw == artifact.SBOM_COMPONENT_VERDICT_UNASSESSED || raw == artifact.SBOM_COMPONENT_VERDICT_NO_KNOWN_FINDING {
+		return raw
+	}
+	if len(findings) == 0 {
+		return raw
+	}
+	hasAttention, hasWarn, allNotAffected := false, false, true
+	for _, f := range findings {
+		switch f.EffectiveVerdict {
+		case artifact.SBOM_COMPONENT_VERDICT_VULNERABLE:
+			return artifact.SBOM_COMPONENT_VERDICT_VULNERABLE
+		case artifact.SBOM_COMPONENT_VERDICT_ATTENTION:
+			hasAttention = true
+		case artifact.SBOM_COMPONENT_VERDICT_WARN:
+			hasWarn = true
+		case artifact.SBOM_COMPONENT_VERDICT_NOT_AFFECTED:
+		default:
+			hasAttention = true
+		}
+		if f.EffectiveVerdict != artifact.SBOM_COMPONENT_VERDICT_NOT_AFFECTED {
+			allNotAffected = false
+		}
+	}
+	if hasAttention {
+		return artifact.SBOM_COMPONENT_VERDICT_ATTENTION
+	}
+	if hasWarn {
+		return artifact.SBOM_COMPONENT_VERDICT_WARN
+	}
+	if allNotAffected {
+		return artifact.SBOM_COMPONENT_VERDICT_NOT_AFFECTED
+	}
+	return raw
 }

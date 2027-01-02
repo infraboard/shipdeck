@@ -364,6 +364,45 @@ func (h *ArtifactRestfulApiHandler) Init() error {
 		Writes(artifact.SBOMComponentHitSet{}).
 		Returns(200, "OK", artifact.SBOMComponentHitSet{}))
 
+	ws.Route(ws.GET("/{id}/sbom-dispositions").To(h.QuerySBOMDispositions).
+		Doc("查询 SBOM finding 人工处置").
+		Notes("列出当前 artifact 的 SBOM finding 处置（pending/active/expired/revoked）；active_only=true 只回 active。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("id", "制品 Id")).
+		Param(restful.QueryParameter("active_only", "仅生效处置").DataType("boolean")).
+		Writes(artifact.ArtifactSBOMFindingDispositionSet{}).
+		Returns(200, "OK", artifact.ArtifactSBOMFindingDispositionSet{}))
+	ws.Route(ws.POST("/{id}/sbom-dispositions").To(h.CreateSBOMDisposition).
+		Doc("申请 SBOM finding 人工处置").
+		Notes("对具体 artifact × component × finding_fingerprint 申请 warn 或 not_affected；需 owner/reason/expires_at，须另一名空间管理员审批后才生效。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactManage)).
+		Metadata(middleware.OpenAPI(true)).
+		Reads(artifact.CreateSBOMDispositionRequest{}).
+		Writes(artifact.ArtifactSBOMFindingDisposition{}).
+		Returns(200, "OK", artifact.ArtifactSBOMFindingDisposition{}))
+	ws.Route(ws.POST("/{id}/sbom-dispositions/{disposition_id}/approve").To(h.ApproveSBOMDisposition).
+		Doc("审批 SBOM finding 处置").
+		Notes("仅另一名空间管理员可审批；审批后 active disposition 才影响 effective_verdict。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMcenterNamespaceManage)).
+		Metadata(middleware.OpenAPI(true)).
+		Writes(artifact.ArtifactSBOMFindingDisposition{}).
+		Returns(200, "OK", artifact.ArtifactSBOMFindingDisposition{}))
+	ws.Route(ws.POST("/{id}/sbom-dispositions/{disposition_id}/revoke").To(h.RevokeSBOMDisposition).
+		Doc("撤销 SBOM finding 处置").
+		Notes("撤销后立即不再影响 effective_verdict。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermMcenterNamespaceManage)).
+		Metadata(middleware.OpenAPI(true)).
+		Writes(artifact.ArtifactSBOMFindingDisposition{}).
+		Returns(200, "OK", artifact.ArtifactSBOMFindingDisposition{}))
 	ws.Route(ws.GET("/{id}/sbom-security").To(h.SBOMSecurity).
 		Doc("制品 SBOM 组件安全结论").
 		Notes("返回当前 SBOM 组件列表、基于最新 SCA/image_scan finding snapshot 的组件级 verdict、finding 明细、sbom_sha256 与 components_sha256；没有 snapshot 的组件为 unassessed。").

@@ -17,7 +17,7 @@
 - 不隐藏/改写原始 finding：原始 `verdict`、`severity`、`findings` 永远保留。
 - 本轮只做展示/评估结论生效；尚未把 component `effective_verdict` 接入部署质量门禁 block 决策。
 - 不接外部漏洞平台、不自动评估可达性；处置必须由人工填写 owner、reason、expires_at，并经过另一名空间管理员审批。
-- 不新增全局权限码；创建/审批/撤销采用既有 `mcenter.namespace:manage`，查看用 `flow.artifact:read`。
+- 不新增全局权限码；查看用 `flow.artifact:read`；创建申请用 `flow.artifact:manage`，审批/撤销用 `mcenter.namespace:manage`。
 
 ## 约束
 

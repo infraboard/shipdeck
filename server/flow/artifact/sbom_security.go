@@ -27,6 +27,8 @@ const (
 	SBOM_VIEW_CONCLUSION_ATTENTION          = "attention"
 	SBOM_VIEW_CONCLUSION_PARTIALLY_ASSESSED = "partially_assessed"
 	SBOM_VIEW_CONCLUSION_NO_KNOWN_FINDING   = "no_known_finding"
+	SBOM_COMPONENT_VERDICT_WARN             = "warn"
+	SBOM_COMPONENT_VERDICT_NOT_AFFECTED     = "not_affected"
 )
 
 type QueryArtifactSBOMSecurityRequest struct {
@@ -55,12 +57,21 @@ func (r *QueryArtifactSBOMSecurityRequest) Validate() error {
 	return nil
 }
 
+// ArtifactSBOMFindingView 是带 disposition 的 finding 视图。
+// Finding 内嵌后原有 severity/cve_ids/rule_id 等 JSON 字段保持扁平；disposition 仅绑定该 finding 和当前 artifact。
+type ArtifactSBOMFindingView struct {
+	Finding
+	Disposition      *ArtifactSBOMFindingDisposition `json:"disposition,omitempty"`
+	EffectiveVerdict string                          `json:"effective_verdict,omitempty" description:"处置后的 finding 结论"`
+}
+
 // ArtifactSBOMComponentSecurity 是组件索引 + 当前 finding snapshot 推导出的安全结论。
 type ArtifactSBOMComponentSecurity struct {
 	SBOMComponent
-	Verdict         string    `json:"verdict" description:"vulnerable|attention|no_known_finding|unassessed"`
-	HighestSeverity string    `json:"highest_severity,omitempty" description:"最高 finding 严重级（如 CRITICAL）"`
-	Findings        []Finding `json:"findings,omitempty" description:"与该组件 name+installed_version 匹配的当前 finding"`
+	Verdict          string                    `json:"verdict" description:"原始 finding verdict：vulnerable|attention|no_known_finding|unassessed"`
+	EffectiveVerdict string                    `json:"effective_verdict" description:"应用 active disposition 后的 verdict；可能有 warn / not_affected"`
+	HighestSeverity  string                    `json:"highest_severity,omitempty" description:"最高 finding 严重级（如 CRITICAL）"`
+	Findings         []ArtifactSBOMFindingView `json:"findings,omitempty" description:"与该组件 name+installed_version 匹配的当前 finding"`
 }
 
 type SBOMSecuritySummary struct {

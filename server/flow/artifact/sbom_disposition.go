@@ -1,0 +1,206 @@
+package artifact
+
+import (
+	"strings"
+	"time"
+
+	"github.com/infraboard/mcube/v2/exception"
+)
+
+const MaxSBOMDispositionDuration = 90 * 24 * time.Hour
+
+type SBOMDispositionDecision string
+
+const (
+	// SBOM_DISPOSITION_WARN：评估后保留告警，但不按 block 级风险处理。
+	SBOM_DISPOSITION_WARN SBOMDispositionDecision = "warn"
+	// SBOM_DISPOSITION_NOT_AFFECTED：评估后确认该 finding 对当前制品无影响。
+	SBOM_DISPOSITION_NOT_AFFECTED SBOMDispositionDecision = "not_affected"
+)
+
+const (
+	SBOM_DISPOSITION_APPROVAL_PENDING  = "pending"
+	SBOM_DISPOSITION_APPROVAL_APPROVED = "approved"
+)
+
+const (
+	SBOM_DISPOSITION_STATUS_PENDING = "pending"
+	SBOM_DISPOSITION_STATUS_ACTIVE  = "active"
+	SBOM_DISPOSITION_STATUS_EXPIRED = "expired"
+	SBOM_DISPOSITION_STATUS_REVOKED = "revoked"
+)
+
+// ArtifactSBOMFindingDisposition 是对「具体 artifact × component × finding」的人工安全处置。
+// 不挂到全局 component 上：同一组件在不同制品/环境的风险上下文不同，全局 bypass 会影响所有使用者。
+type ArtifactSBOMFindingDisposition struct {
+	Id                 string                  `json:"id" gorm:"column:id;type:varchar(64);primaryKey"`
+	Namespace          string                  `json:"namespace" gorm:"column:namespace;type:varchar(100);index;not null"`
+	ArtifactId         string                  `json:"artifact_id" gorm:"column:artifact_id;type:varchar(64);index;not null"`
+	ArtifactDigest     string                  `json:"artifact_digest,omitempty" gorm:"column:artifact_digest;type:varchar(256)"`
+	ComponentName      string                  `json:"component_name" gorm:"column:component_name;type:varchar(512);not null"`
+	ComponentVersion   string                  `json:"component_version,omitempty" gorm:"column:component_version;type:varchar(255)"`
+	ComponentPurl      string                  `json:"component_purl,omitempty" gorm:"column:component_purl;type:varchar(1024)"`
+	FindingFingerprint string                  `json:"finding_fingerprint" gorm:"column:finding_fingerprint;type:varchar(128);index;not null"`
+	VulnerabilityId    string                  `json:"vulnerability_id,omitempty" gorm:"column:vulnerability_id;type:varchar(128)"`
+	Severity           string                  `json:"severity,omitempty" gorm:"column:severity;type:varchar(32)"`
+	Decision           SBOMDispositionDecision `json:"decision" gorm:"column:decision;type:varchar(32);not null"`
+	Owner              string                  `json:"owner" gorm:"column:owner;type:varchar(100);not null"`
+	Reason             string                  `json:"reason" gorm:"column:reason;type:varchar(1000);not null"`
+	Ticket             string                  `json:"ticket,omitempty" gorm:"column:ticket;type:varchar(255)"`
+	ExpiresAt          time.Time               `json:"expires_at" gorm:"column:expires_at;not null;index"`
+	ApprovalStatus     string                  `json:"approval_status" gorm:"column:approval_status;type:varchar(16);not null;default:'pending'"`
+	CreatedBy          string                  `json:"created_by" gorm:"column:created_by;type:varchar(60)"`
+	CreateAt           time.Time               `json:"created_at" gorm:"column:create_at"`
+	ApprovedBy         string                  `json:"approved_by,omitempty" gorm:"column:approved_by;type:varchar(60)"`
+	ApprovedAt         *time.Time              `json:"approved_at,omitempty" gorm:"column:approved_at"`
+	RevokedBy          string                  `json:"revoked_by,omitempty" gorm:"column:revoked_by;type:varchar(60)"`
+	RevokedAt          *time.Time              `json:"revoked_at,omitempty" gorm:"column:revoked_at"`
+	Status             string                  `json:"status" gorm:"-"`
+}
+
+func (d *ArtifactSBOMFindingDisposition) TableName() string {
+	return "mflow_artifact_sbom_finding_dispositions"
+}
+
+func (d *ArtifactSBOMFindingDisposition) FillStatus(now time.Time) {
+	switch {
+	case d.RevokedAt != nil:
+		d.Status = SBOM_DISPOSITION_STATUS_REVOKED
+	case !d.ExpiresAt.After(now):
+		d.Status = SBOM_DISPOSITION_STATUS_EXPIRED
+	case d.ApprovalStatus == SBOM_DISPOSITION_APPROVAL_PENDING:
+		d.Status = SBOM_DISPOSITION_STATUS_PENDING
+	default:
+		d.Status = SBOM_DISPOSITION_STATUS_ACTIVE
+	}
+}
+
+func (d *ArtifactSBOMFindingDisposition) IsActive(now time.Time) bool {
+	return d != nil && d.RevokedAt == nil && d.ExpiresAt.After(now) &&
+		d.ApprovalStatus == SBOM_DISPOSITION_APPROVAL_APPROVED
+}
+
+type CreateSBOMDispositionRequest struct {
+	Namespace          string                  `json:"-"`
+	ArtifactId         string                  `json:"-"`
+	FindingFingerprint string                  `json:"finding_fingerprint"`
+	Decision           SBOMDispositionDecision `json:"decision"`
+	Owner              string                  `json:"owner"`
+	Reason             string                  `json:"reason"`
+	Ticket             string                  `json:"ticket,omitempty"`
+	ExpiresAt          time.Time               `json:"expires_at"`
+	CreatedBy          string                  `json:"-"`
+}
+
+func (r *CreateSBOMDispositionRequest) Normalize() {
+	r.Namespace = strings.TrimSpace(r.Namespace)
+	r.ArtifactId = strings.TrimSpace(r.ArtifactId)
+	r.FindingFingerprint = strings.TrimSpace(r.FindingFingerprint)
+	r.Decision = SBOMDispositionDecision(strings.ToLower(strings.TrimSpace(string(r.Decision))))
+	r.Owner = strings.TrimSpace(r.Owner)
+	r.Reason = strings.TrimSpace(r.Reason)
+	r.Ticket = strings.TrimSpace(r.Ticket)
+	r.CreatedBy = strings.TrimSpace(r.CreatedBy)
+}
+
+func (r *CreateSBOMDispositionRequest) Validate() error {
+	if r == nil {
+		return exception.NewBadRequest("request is required")
+	}
+	if r.Namespace == "" || r.ArtifactId == "" {
+		return exception.NewBadRequest("namespace and artifact_id are required")
+	}
+	if r.FindingFingerprint == "" {
+		return exception.NewBadRequest("finding_fingerprint is required")
+	}
+	if len(r.FindingFingerprint) > 128 {
+		return exception.NewBadRequest("finding_fingerprint max 128")
+	}
+	if r.Decision != SBOM_DISPOSITION_WARN && r.Decision != SBOM_DISPOSITION_NOT_AFFECTED {
+		return exception.NewBadRequest("decision must be warn or not_affected")
+	}
+	if r.Owner == "" || r.Reason == "" {
+		return exception.NewBadRequest("owner and reason are required")
+	}
+	if r.ExpiresAt.IsZero() {
+		return exception.NewBadRequest("expires_at is required")
+	}
+	now := time.Now()
+	if !r.ExpiresAt.After(now) {
+		return exception.NewBadRequest("expires_at must be in the future")
+	}
+	if r.ExpiresAt.After(now.Add(MaxSBOMDispositionDuration)) {
+		return exception.NewBadRequest("expires_at cannot exceed 90 days")
+	}
+	if r.CreatedBy == "" {
+		return exception.NewBadRequest("created_by is required")
+	}
+	return nil
+}
+
+type QuerySBOMDispositionsRequest struct {
+	Namespace  string `json:"-"`
+	ArtifactId string `json:"-"`
+	ActiveOnly bool   `json:"active_only" form:"active_only"`
+}
+
+func (r *QuerySBOMDispositionsRequest) Normalize() {
+	r.Namespace = strings.TrimSpace(r.Namespace)
+	r.ArtifactId = strings.TrimSpace(r.ArtifactId)
+}
+
+func (r *QuerySBOMDispositionsRequest) Validate() error {
+	if r == nil {
+		return exception.NewBadRequest("request is required")
+	}
+	if r.Namespace == "" || r.ArtifactId == "" {
+		return exception.NewBadRequest("namespace and artifact_id are required")
+	}
+	return nil
+}
+
+type ApproveSBOMDispositionRequest struct {
+	Namespace  string `json:"-"`
+	ArtifactId string `json:"-"`
+	Id         string `json:"id"`
+	ApprovedBy string `json:"-"`
+}
+
+func (r *ApproveSBOMDispositionRequest) Normalize() {
+	r.Namespace = strings.TrimSpace(r.Namespace)
+	r.ArtifactId = strings.TrimSpace(r.ArtifactId)
+	r.Id = strings.TrimSpace(r.Id)
+	r.ApprovedBy = strings.TrimSpace(r.ApprovedBy)
+}
+
+func (r *ApproveSBOMDispositionRequest) Validate() error {
+	if r == nil || r.Namespace == "" || r.ArtifactId == "" || r.Id == "" || r.ApprovedBy == "" {
+		return exception.NewBadRequest("namespace, artifact_id, id and approved_by are required")
+	}
+	return nil
+}
+
+type RevokeSBOMDispositionRequest struct {
+	Namespace  string `json:"-"`
+	ArtifactId string `json:"-"`
+	Id         string `json:"id"`
+	RevokedBy  string `json:"-"`
+}
+
+func (r *RevokeSBOMDispositionRequest) Normalize() {
+	r.Namespace = strings.TrimSpace(r.Namespace)
+	r.ArtifactId = strings.TrimSpace(r.ArtifactId)
+	r.Id = strings.TrimSpace(r.Id)
+	r.RevokedBy = strings.TrimSpace(r.RevokedBy)
+}
+
+func (r *RevokeSBOMDispositionRequest) Validate() error {
+	if r == nil || r.Namespace == "" || r.ArtifactId == "" || r.Id == "" || r.RevokedBy == "" {
+		return exception.NewBadRequest("namespace, artifact_id, id and revoked_by are required")
+	}
+	return nil
+}
+
+type ArtifactSBOMFindingDispositionSet struct {
+	Items []*ArtifactSBOMFindingDisposition `json:"items"`
+}

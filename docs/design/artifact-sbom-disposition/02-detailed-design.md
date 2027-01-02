@@ -31,7 +31,7 @@ RevokeSBOMDisposition(ctx, *RevokeSBOMDispositionRequest) (*ArtifactSBOMFindingD
 ## API
 
 - `GET /api/devops-server/v1/artifact/{id}/sbom-dispositions?active_only=true|false`（flow.artifact:read）
-- `POST /api/devops-server/v1/artifact/{id}/sbom-dispositions`（mcenter.namespace:manage）
+- `POST /api/devops-server/v1/artifact/{id}/sbom-dispositions`（flow.artifact:manage）
   - body：`finding_fingerprint`, `decision`, `owner`, `reason`, `ticket`, `expires_at`；created_by 来自 token。
 - `POST .../{disposition_id}/approve`（namespace manage；approved_by 来自 token）
 - `POST .../{disposition_id}/revoke`（namespace manage；revoked_by 来自 token）

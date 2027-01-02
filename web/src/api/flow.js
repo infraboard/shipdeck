@@ -397,6 +397,14 @@ const FLOW_API = {
     client.get('/api/devops-server/v1/artifact/sbom-components', { params }),
   ArtifactSBOMSecurity: (id) =>
     client.get(`/api/devops-server/v1/artifact/${id}/sbom-security`),
+  ArtifactSBOMDispositions: (id, params) =>
+    client.get(`/api/devops-server/v1/artifact/${id}/sbom-dispositions`, { params }),
+  ArtifactSBOMDispositionCreate: (id, data) =>
+    client.post(`/api/devops-server/v1/artifact/${id}/sbom-dispositions`, data || {}),
+  ArtifactSBOMDispositionApprove: (id, dispositionId) =>
+    client.post(`/api/devops-server/v1/artifact/${id}/sbom-dispositions/${dispositionId}/approve`, {}),
+  ArtifactSBOMDispositionRevoke: (id, dispositionId) =>
+    client.post(`/api/devops-server/v1/artifact/${id}/sbom-dispositions/${dispositionId}/revoke`, {}),
   ArtifactPluginManifests: (params) =>
     client.get('/api/devops-server/v1/artifact/plugin-manifests', { params }),
   ArtifactQualityWaiverRevoke: (id) =>

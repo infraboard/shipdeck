@@ -52,6 +52,7 @@ func (i *ArtifactServiceImpl) Init() error {
 			&artifact.ArtifactFindingBaseline{},
 			&artifact.ArtifactFindingFirstSeen{},
 			&artifact.ArtifactSBOMComponent{},
+			&artifact.ArtifactSBOMFindingDisposition{},
 		); err != nil {
 			i.log.Error().Msgf("auto migrate error, %s", err)
 			return err
