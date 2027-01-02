@@ -1,4 +1,4 @@
-package impl
+package finding
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 
 // QueryArtifactsByVulnerability 只读查询已成功索引的 finding snapshot。
 // 注意：不会懒生成 snapshot，未索引的 evidence 不会出现在结果中（由 API 响应 warning 明示）。
-func (i *ArtifactServiceImpl) QueryArtifactsByVulnerability(
+func (i *ServiceImpl) QueryArtifactsByVulnerability(
 	ctx context.Context,
 	in *artifact.QueryArtifactsByVulnerabilityRequest,
 ) (*artifact.ArtifactVulnerabilityMatchSet, error) {

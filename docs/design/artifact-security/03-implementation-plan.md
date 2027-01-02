@@ -57,4 +57,5 @@
 - P1 SBOM 子域抽取：**完成**（见 review.md P1）。旧 `artifact.Service` SBOM 方法暂为 facade wrapper。
 - P2 SBOM 规范化：**完成**（见 review.md P2）。
 - P3 Assessment 子域：**完成**（见 review.md P3）。
-- P4 及以后：待做。
+- P4 Findings：**进行中**（P4a 查询子域已迁移；snapshot/baseline/first_seen 待 P4b）。
+- P5 及以后：待做。

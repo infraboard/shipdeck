@@ -75,3 +75,14 @@
 - 已知待迁（P4/P6）：`sbom.QueryArtifactSBOMSecurity` 仍直接读 `mflow_artifact_sbom_finding_dispositions` 挂
   effective verdict；这是组合安全视图对 Assessment 事实的跨域只读，下一阶段可迁到 query/securityview 层或加只读接口。
 - 偏差：请求/响应类型仍在 artifact root（同 P1 的共享契约策略），仅实现迁入子域；旧 Service 方法保留。
+
+## P4a 实施 Review：Findings 查询子域起笔
+
+- 新增 `server/flow/artifact/finding`（`Service` / `ServiceImpl` / `NewService`），先迁移
+  `QueryArtifactsByVulnerability`：CVE/OSV/GHSA → 成功 finding snapshot → artifact/digest 命中集。
+- 原 `artifact/impl/security_lookup.go` 移入 finding 子域；`artifact/impl/finding_facade.go` 为旧
+  `artifact.Service.QueryArtifactsByVulnerability` 保留 facade wrapper，安全影响查询 API/行为不变。
+- `finding/boundary_test.go`：禁止 import artifact/impl、artifact/api、mdeploy、flow/event。
+- 验证：`go test ./server/flow/artifact/...` PASS；`security_lookup_test.go`（impl 中经 facade）保持通过。
+- **P4 未完成**：finding snapshot / baseline / first_seen / applyFindingBaselines 仍在 artifact/impl；
+  后续 P4b 继续抽这些内部生命周期（需先设计 Evidence/Quality 端口），本轮只完成只读查询子域。
