@@ -1,4 +1,4 @@
-package impl
+package sbom
 
 import (
 	"context"
@@ -15,7 +15,7 @@ import (
 
 // QueryArtifactSBOMSecurity 组合现有 SBOM 组件索引、最新 finding snapshot 与 SBOM evidence hash。
 // 只读；不懒创建 snapshot。没有 snapshot 时显式返回 unassessed，不能把无匹配当作安全。
-func (i *ArtifactServiceImpl) QueryArtifactSBOMSecurity(
+func (i *ServiceImpl) QueryArtifactSBOMSecurity(
 	ctx context.Context,
 	in *artifact.QueryArtifactSBOMSecurityRequest,
 ) (*artifact.ArtifactSBOMSecurityView, error) {

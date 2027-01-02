@@ -50,3 +50,9 @@
 - 依赖守门全通过；文档、README、context map 与 code 对齐。
 - `go test ./...`、`go vet ./...`、web type-check/build；真实 API smoke。
 - 最终 review 对照：API/表兼容、循环依赖、隐藏所有权、文档同步。
+
+## 进度
+
+- P0 设计冻结：设计文档已提交（`34887fd`），Review 记录中。
+- P1 SBOM 子域抽取：**完成**（见 review.md P1）。旧 `artifact.Service` SBOM 方法暂为 facade wrapper。
+- P2 及以后：待做。

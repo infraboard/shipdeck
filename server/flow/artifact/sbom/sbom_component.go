@@ -1,4 +1,4 @@
-package impl
+package sbom
 
 import (
 	"context"
@@ -16,7 +16,7 @@ const sbomReportMaxBytes = 12 << 20
 
 // IndexArtifactSBOM 读取制品最新成功 sbom evidence 的报告，重建该制品的组件索引。
 // 它只替换已成功解析的索引；解析失败时保留旧索引并返回 error。
-func (i *ArtifactServiceImpl) IndexArtifactSBOM(ctx context.Context, in *artifact.IndexArtifactSBOMRequest) (*artifact.SBOMIndexResult, error) {
+func (i *ServiceImpl) IndexArtifactSBOM(ctx context.Context, in *artifact.IndexArtifactSBOMRequest) (*artifact.SBOMIndexResult, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
 	}
@@ -24,11 +24,16 @@ func (i *ArtifactServiceImpl) IndexArtifactSBOM(ctx context.Context, in *artifac
 	if err := in.Validate(); err != nil {
 		return nil, err
 	}
-	art, err := i.DescribeArtifact(ctx, &artifact.DescribeArtifactRequest{
-		ArtifactId: in.ArtifactId,
-		Namespace:  in.Namespace,
-	})
-	if err != nil {
+	db := datasource.DBFromCtx(ctx)
+	var art artifact.AppArtifact
+	aq := db.Where("id = ?", in.ArtifactId)
+	if in.Namespace != "" {
+		aq = aq.Where("namespace = ?", in.Namespace)
+	}
+	if err := aq.First(&art).Error; err != nil {
+		if err == gorm.ErrRecordNotFound {
+			return nil, exception.NewNotFound("artifact %s not found", in.ArtifactId)
+		}
 		return nil, err
 	}
 	var pluginEv artifact.PluginEvidence
@@ -45,11 +50,11 @@ func (i *ArtifactServiceImpl) IndexArtifactSBOM(ctx context.Context, in *artifac
 	if !ok {
 		return nil, exception.NewBadRequest("SBOM components plugin evidence has no valid components metric")
 	}
-	return i.replaceSBOMComponents(ctx, art, pluginEv.Id, components)
+	return i.replaceSBOMComponents(ctx, &art, pluginEv.Id, components)
 }
 
 // replaceSBOMComponents 在事务里替换某制品的组件索引；调用方已经确认 components 解析成功。
-func (i *ArtifactServiceImpl) replaceSBOMComponents(ctx context.Context, art *artifact.AppArtifact, evidenceID string, components []artifact.SBOMComponent) (*artifact.SBOMIndexResult, error) {
+func (i *ServiceImpl) replaceSBOMComponents(ctx context.Context, art *artifact.AppArtifact, evidenceID string, components []artifact.SBOMComponent) (*artifact.SBOMIndexResult, error) {
 	now := time.Now()
 	rows := make([]*artifact.ArtifactSBOMComponent, 0, len(components))
 	for _, c := range components {
@@ -85,7 +90,7 @@ func (i *ArtifactServiceImpl) replaceSBOMComponents(ctx context.Context, art *ar
 	return &artifact.SBOMIndexResult{ArtifactId: art.Id, EvidenceId: evidenceID, ComponentCount: len(rows)}, nil
 }
 
-func (i *ArtifactServiceImpl) QuerySBOMComponents(ctx context.Context, in *artifact.QuerySBOMComponentsRequest) (*artifact.SBOMComponentHitSet, error) {
+func (i *ServiceImpl) QuerySBOMComponents(ctx context.Context, in *artifact.QuerySBOMComponentsRequest) (*artifact.SBOMComponentHitSet, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
 	}
