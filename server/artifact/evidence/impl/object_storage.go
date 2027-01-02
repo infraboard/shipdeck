@@ -14,6 +14,7 @@ import (
 	"gorm.io/gorm"
 )
 
+// CreateEvidenceUploadURL 为证据报告对象生成上传预签名 URL。
 func (i *ServiceImpl) CreateEvidenceUploadURL(ctx context.Context, in *artifact.CreateEvidenceUploadURLRequest) (*artifact.CreateEvidenceUploadURLResponse, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
@@ -181,6 +182,7 @@ func (i *ServiceImpl) resolveAccessForRawRef(ctx context.Context, rawRef, fallba
 	return access, bucket, key, nil
 }
 
+// GetEvidenceReportURL 返回证据报告的短时读取 URL。
 func (i *ServiceImpl) GetEvidenceReportURL(ctx context.Context, in *artifact.GetEvidenceReportURLRequest) (*artifact.EvidenceReportURLResponse, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")

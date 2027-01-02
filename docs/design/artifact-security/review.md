@@ -236,3 +236,14 @@
 - 顶层 [server/artifact/README.md](/Users/yumaojun/Projects/infraboard/shipdeck/server/artifact/README.md) 增加领域文档索引。
 - architecture guard 现在强制每个领域存在 README.md、interface.go、api/、impl/；后续领域扩展同步更新该模块 README。
 - 文档只描述已实现语义，不新增 API/数据行为。
+
+## P10 注释 review（对照 mcube-app-dev references/comments.md）
+
+- 发现问题：上一轮拆分出的六个领域模块中，新导出的 `APP_NAME` / `GetService` / `Service` / Reader / Handler /
+  NewHandler / ServiceImpl / NewService、接口方法及约 30 个 API handler 缺少 Go doc；属于本轮遗漏，不是规范允许的例外。
+- 已修复：给六个子域的 interface/api/impl 所有导出声明补充中文 Go doc（以标识符名开头，说明契约/用途）；
+  包注释改为中文；补 `server/artifact/artifact/doc.go` 核心包说明；core API 委托 wrapper 也补充了中文 Go doc。
+- 回归守门：`TestArtifactSubdomainExportDocComments` 用 go/ast 检查六个子域（递归 api/impl）的导出函数、类型、
+  值和接口方法必须有 doc comment；未覆盖的旧 core artifact 是存量注释债（约 345 个导出声明/41 文件），
+  已记入后续清理项，不隐藏为“已完成”。
+- 验证：`go test ./server/artifact/...` PASS；`go test ./...` PASS；`go vet ./...` PASS。

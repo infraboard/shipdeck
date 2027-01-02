@@ -11,6 +11,7 @@ import (
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
 )
 
+// EnsureQualityProfiles 幂等生成并回填四档系统质量档位。
 func (i *ServiceImpl) EnsureQualityProfiles(ctx context.Context) error {
 	db := datasource.DBFromCtx(ctx)
 	for _, p := range artifact.DefaultQualityProfiles() {
@@ -87,6 +88,7 @@ func (i *ServiceImpl) ensureQualityProfilesOnce(ctx context.Context) error {
 	return nil
 }
 
+// ListQualityProfiles 列出系统质量门禁档位。
 func (i *ServiceImpl) ListQualityProfiles(ctx context.Context) ([]*artifact.ArtifactQualityProfile, error) {
 	if err := i.ensureQualityProfilesOnce(ctx); err != nil {
 		return nil, err
@@ -110,6 +112,7 @@ func (i *ServiceImpl) ListQualityProfiles(ctx context.Context) ([]*artifact.Arti
 	return items, nil
 }
 
+// GetQualityProfile 按服务关键级读取质量档位。
 func (i *ServiceImpl) GetQualityProfile(ctx context.Context, criticality string) (*artifact.ArtifactQualityProfile, error) {
 	criticality = strings.ToLower(strings.TrimSpace(criticality))
 	if !artifact.ValidProfileCriticality(criticality) {
@@ -135,6 +138,7 @@ func (i *ServiceImpl) GetQualityProfile(ctx context.Context, criticality string)
 	return p, nil
 }
 
+// UpdateQualityProfile 更新质量档位阈值。
 func (i *ServiceImpl) UpdateQualityProfile(ctx context.Context, in *artifact.UpdateQualityProfileRequest) (*artifact.ArtifactQualityProfile, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")

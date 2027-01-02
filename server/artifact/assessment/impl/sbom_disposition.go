@@ -13,6 +13,7 @@ import (
 	artifactsbom "github.com/infraboard/shipdeck/server/artifact/sbom"
 )
 
+// CreateSBOMDisposition 为当前 SBOM finding fingerprint 创建 pending 状态的人工安全评估。
 func (i *ServiceImpl) CreateSBOMDisposition(ctx context.Context, in *artifact.CreateSBOMDispositionRequest) (*artifact.ArtifactSBOMFindingDisposition, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
@@ -94,6 +95,7 @@ func findingVulnerability(f artifact.Finding) string {
 	return strings.TrimSpace(f.RuleId)
 }
 
+// QuerySBOMDispositions 查询 artifact 的人工安全评估记录。
 func (i *ServiceImpl) QuerySBOMDispositions(ctx context.Context, in *artifact.QuerySBOMDispositionsRequest) (*artifact.ArtifactSBOMFindingDispositionSet, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
@@ -118,6 +120,7 @@ func (i *ServiceImpl) QuerySBOMDispositions(ctx context.Context, in *artifact.Qu
 	return &artifact.ArtifactSBOMFindingDispositionSet{Items: items}, nil
 }
 
+// ApproveSBOMDisposition 审批通过人工安全评估，使 active 评估生效。
 func (i *ServiceImpl) ApproveSBOMDisposition(ctx context.Context, in *artifact.ApproveSBOMDispositionRequest) (*artifact.ArtifactSBOMFindingDisposition, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
@@ -155,6 +158,7 @@ func (i *ServiceImpl) ApproveSBOMDisposition(ctx context.Context, in *artifact.A
 	return &d, nil
 }
 
+// RevokeSBOMDisposition 撤销一条人工安全评估。
 func (i *ServiceImpl) RevokeSBOMDisposition(ctx context.Context, in *artifact.RevokeSBOMDispositionRequest) (*artifact.ArtifactSBOMFindingDisposition, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")

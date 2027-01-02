@@ -13,10 +13,13 @@ import (
 	"github.com/infraboard/shipdeck/server/mcenter/token"
 )
 
+// Handler 是该领域的 HTTP 适配器，只做请求解析、调用 Service 和响应转换。
 type Handler struct{ svc assessment.Service }
 
+// NewHandler 构造该领域的 HTTP handler。
 func NewHandler(svc assessment.Service) *Handler { return &Handler{svc: svc} }
 
+// QuerySBOMDispositions 查询 artifact 的人工安全评估记录。
 func (h *Handler) QuerySBOMDispositions(r *restful.Request, w *restful.Response) {
 	ctx := r.Request.Context()
 	tk := token.GetTokenFromCtx(ctx)
@@ -35,6 +38,7 @@ func (h *Handler) QuerySBOMDispositions(r *restful.Request, w *restful.Response)
 	response.Success(w, out)
 }
 
+// CreateSBOMDisposition 为当前 SBOM finding fingerprint 创建 pending 状态的人工安全评估。
 func (h *Handler) CreateSBOMDisposition(r *restful.Request, w *restful.Response) {
 	ctx := r.Request.Context()
 	tk := token.GetTokenFromCtx(ctx)
@@ -58,6 +62,7 @@ func (h *Handler) CreateSBOMDisposition(r *restful.Request, w *restful.Response)
 	response.Success(w, out)
 }
 
+// ApproveSBOMDisposition 审批通过人工安全评估，使 active 评估生效。
 func (h *Handler) ApproveSBOMDisposition(r *restful.Request, w *restful.Response) {
 	ctx := r.Request.Context()
 	tk := token.GetTokenFromCtx(ctx)
@@ -76,6 +81,7 @@ func (h *Handler) ApproveSBOMDisposition(r *restful.Request, w *restful.Response
 	response.Success(w, out)
 }
 
+// RevokeSBOMDisposition 撤销一条人工安全评估。
 func (h *Handler) RevokeSBOMDisposition(r *restful.Request, w *restful.Response) {
 	ctx := r.Request.Context()
 	tk := token.GetTokenFromCtx(ctx)

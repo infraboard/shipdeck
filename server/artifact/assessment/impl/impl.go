@@ -20,6 +20,8 @@ type ServiceImpl struct {
 	sbomSvc artifactsbom.Service
 }
 
+// Name 返回当前组件在 IoC 容器中的名称。
 func (i *ServiceImpl) Name() string { return assessment.APP_NAME }
 
+// NewService 构造脱离 IoC 的领域实现，供测试或显式装配使用。
 func NewService() assessment.Service { return &ServiceImpl{} }

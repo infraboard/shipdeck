@@ -11,6 +11,7 @@ import (
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
 )
 
+// CreateQualityWaiver 为质量门禁失败项创建 pending 的有时限 waiver。
 func (i *ServiceImpl) CreateQualityWaiver(ctx context.Context, in *artifact.CreateArtifactQualityWaiverRequest) (*artifact.ArtifactQualityWaiver, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
@@ -41,6 +42,7 @@ func (i *ServiceImpl) CreateQualityWaiver(ctx context.Context, in *artifact.Crea
 	return w, nil
 }
 
+// ListQualityWaivers 查询当前空间的质量门禁 waiver。
 func (i *ServiceImpl) ListQualityWaivers(ctx context.Context, in *artifact.QueryArtifactQualityWaiversRequest) (*artifact.ArtifactQualityWaiverSet, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
@@ -76,6 +78,7 @@ func (i *ServiceImpl) ListQualityWaivers(ctx context.Context, in *artifact.Query
 	return &artifact.ArtifactQualityWaiverSet{Items: items}, nil
 }
 
+// ApproveQualityWaiver 审批 waiver，使 active waiver 生效。
 func (i *ServiceImpl) ApproveQualityWaiver(ctx context.Context, in *artifact.ApproveArtifactQualityWaiverRequest) (*artifact.ArtifactQualityWaiver, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
@@ -112,6 +115,7 @@ func (i *ServiceImpl) ApproveQualityWaiver(ctx context.Context, in *artifact.App
 	return &w, nil
 }
 
+// RevokeQualityWaiver 撤销 waiver。
 func (i *ServiceImpl) RevokeQualityWaiver(ctx context.Context, in *artifact.RevokeArtifactQualityWaiverRequest) (*artifact.ArtifactQualityWaiver, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")

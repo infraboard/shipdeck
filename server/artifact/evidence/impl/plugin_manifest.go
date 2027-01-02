@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
+// RegisterPluginManifest 创建或更新插件 evidence 的 manifest 契约。
 func (i *ServiceImpl) RegisterPluginManifest(ctx context.Context, in *artifact.RegisterPluginManifestRequest) (*artifact.PluginManifest, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
@@ -69,6 +70,7 @@ func (i *ServiceImpl) RegisterPluginManifest(ctx context.Context, in *artifact.R
 	return &m, nil
 }
 
+// QueryPluginManifests 按插件名、schema 等条件查询 manifest。
 func (i *ServiceImpl) QueryPluginManifests(ctx context.Context, in *artifact.QueryPluginManifestsRequest) (*artifact.PluginManifestSet, error) {
 	if in == nil {
 		in = &artifact.QueryPluginManifestsRequest{}

@@ -12,13 +12,16 @@ func init() {
 
 var _ policy.Service = (*ServiceImpl)(nil)
 
+// ServiceImpl 是该领域的 IoC 控制器实现。
 type ServiceImpl struct {
 	ioc.ObjectImpl
 	artifactReader policy.ArtifactReader
 }
 
+// Name 返回当前组件在 IoC 容器中的名称。
 func (i *ServiceImpl) Name() string { return policy.APP_NAME }
 
+// NewService 构造脱离 IoC 的领域实现，供测试或显式装配使用。
 func NewService() policy.Service { return &ServiceImpl{} }
 
 func (i *ServiceImpl) reader() policy.ArtifactReader {

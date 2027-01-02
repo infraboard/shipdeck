@@ -115,6 +115,7 @@ func payloadString(payload map[string]any, key string) string {
 	return strings.TrimSpace(s)
 }
 
+// GetQualityEnvSettings 读取环境质量门禁设置；未配置时返回默认值。
 func (i *ServiceImpl) GetQualityEnvSettings(ctx context.Context, in *artifact.GetQualityEnvSettingsRequest) (*artifact.ArtifactQualityEnvSettings, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
@@ -147,6 +148,7 @@ func (i *ServiceImpl) GetQualityEnvSettings(ctx context.Context, in *artifact.Ge
 	return &row, nil
 }
 
+// UpdateQualityEnvSettings 创建或更新环境质量门禁设置。
 func (i *ServiceImpl) UpdateQualityEnvSettings(ctx context.Context, in *artifact.UpdateQualityEnvSettingsRequest) (*artifact.ArtifactQualityEnvSettings, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
@@ -186,6 +188,7 @@ func (i *ServiceImpl) UpdateQualityEnvSettings(ctx context.Context, in *artifact
 	return &row, nil
 }
 
+// EvaluateQuality 计算单个 artifact 的质量门禁评估结果。
 func (i *ServiceImpl) EvaluateQuality(ctx context.Context, in *artifact.EvaluateQualityRequest) (*artifact.ArtifactQualityEval, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
@@ -349,6 +352,7 @@ func (i *ServiceImpl) EvaluateQuality(ctx context.Context, in *artifact.Evaluate
 	return eval, nil
 }
 
+// BatchEvaluateQuality 批量评估多个 artifact 的质量门禁。
 func (i *ServiceImpl) BatchEvaluateQuality(ctx context.Context, in *artifact.BatchEvaluateQualityRequest) (*artifact.BatchEvaluateQualityResponse, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")

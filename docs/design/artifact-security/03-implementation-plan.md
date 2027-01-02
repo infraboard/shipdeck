@@ -66,3 +66,5 @@
 - P8 完成：各子域按 mcube 组件规范补齐 interface.go / api / impl；IoC 组件名 artifact_<domain>。
 
 - P9 文档：各领域 README 业务设计基线已补齐，顶层 README 增加领域文档索引。
+
+- P10 注释 review：六个子域新增导出声明的中文 Go doc 补齐，并新增 AST 守门测试。

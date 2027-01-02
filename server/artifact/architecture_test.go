@@ -1,6 +1,7 @@
 package artifact
 
 import (
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -86,5 +87,65 @@ func TestArtifactModuleImplBoundaries(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestArtifactSubdomainExportDocComments enforces the mcube comment convention
+// for the newly structured domain modules: every exported package-level symbol
+// and interface method must have a Go doc comment (Chinese in this repo).
+// Historical files in the core artifact module are tracked separately.
+func TestArtifactSubdomainExportDocComments(t *testing.T) {
+	domains := []string{"assessment", "attestation", "evidence", "finding", "policy", "sbom"}
+	fset := token.NewFileSet()
+	for _, domain := range domains {
+		err := filepath.WalkDir(domain, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+			f, perr := parser.ParseFile(fset, path, nil, parser.ParseComments)
+			if perr != nil {
+				return perr
+			}
+			for _, decl := range f.Decls {
+				switch d := decl.(type) {
+				case *ast.FuncDecl:
+					if d.Name.IsExported() && d.Doc == nil {
+						t.Errorf("%s: exported %s has no Go doc comment", path, d.Name.Name)
+					}
+				case *ast.GenDecl:
+					for _, spec := range d.Specs {
+						switch s := spec.(type) {
+						case *ast.TypeSpec:
+							if !s.Name.IsExported() {
+								continue
+							}
+							if s.Doc == nil && d.Doc == nil {
+								t.Errorf("%s: exported type %s has no Go doc comment", path, s.Name.Name)
+							}
+							if it, ok := s.Type.(*ast.InterfaceType); ok {
+								for _, m := range it.Methods.List {
+									if len(m.Names) > 0 && m.Names[0].IsExported() && m.Doc == nil {
+										t.Errorf("%s: interface method %s.%s has no Go doc comment", path, s.Name.Name, m.Names[0].Name)
+									}
+								}
+							}
+						case *ast.ValueSpec:
+							for _, n := range s.Names {
+								if n.IsExported() && s.Doc == nil && d.Doc == nil {
+									t.Errorf("%s: exported value %s has no Go doc comment", path, n.Name)
+								}
+							}
+						}
+					}
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 }

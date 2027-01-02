@@ -186,6 +186,7 @@ type sbomComponentJoinRow struct {
 	EnvironmentId  string   `gorm:"column:environment_id"`
 }
 
+// QuerySBOMComponents 按名称、版本、purl、artifact 等条件查询 SBOM 组件命中。
 func (i *ServiceImpl) QuerySBOMComponents(ctx context.Context, in *artifact.QuerySBOMComponentsRequest) (*artifact.SBOMComponentHitSet, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")

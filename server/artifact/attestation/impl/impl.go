@@ -15,17 +15,21 @@ func init() {
 
 var _ attestation.Service = (*ServiceImpl)(nil)
 
+// ServiceImpl 是该领域的 IoC 控制器实现。
 type ServiceImpl struct {
 	ioc.ObjectImpl
 	evidence attestation.EvidenceReader
 }
 
+// Name 返回当前组件在 IoC 容器中的名称。
 func (i *ServiceImpl) Name() string { return attestation.APP_NAME }
 
+// NewService 构造脱离 IoC 的领域实现，供测试或显式装配使用。
 func NewService(evidence attestation.EvidenceReader) attestation.Service {
 	return &ServiceImpl{evidence: evidence}
 }
 
+// Query 查询 artifact 最新的 provenance / signature 验证状态。
 func (i *ServiceImpl) Query(ctx context.Context, in *attestation.QueryAttestationRequest) (*attestation.AttestationView, error) {
 	if in == nil || in.ArtifactId == "" {
 		return nil, exception.NewBadRequest("artifact_id is required")

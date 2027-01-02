@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
+// ReportEvidence 幂等上报并存储一类制品证据。
 func (i *ServiceImpl) ReportEvidence(ctx context.Context, in *artifact.ReportEvidenceRequest) (*artifact.EvidenceSummary, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
@@ -286,6 +287,7 @@ func loadEvidenceReports(db *gorm.DB, items []*artifact.EvidenceSummary) error {
 	return nil
 }
 
+// ListArtifactEvidence 通过 Evidence 子域读取 artifact 证据聚合。
 func (i *ServiceImpl) ListArtifactEvidence(ctx context.Context, in *artifact.ListArtifactEvidenceRequest) (*artifact.ArtifactEvidenceBundle, error) {
 	if in == nil || strings.TrimSpace(in.ArtifactId) == "" {
 		return nil, exception.NewBadRequest("artifact_id is required")

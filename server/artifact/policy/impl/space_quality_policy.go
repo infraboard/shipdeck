@@ -16,6 +16,7 @@ import (
 	"gorm.io/gorm"
 )
 
+// DescribeSpaceQualityPolicy 读取空间 quality policy 及合并后的生效视图。
 func (i *ServiceImpl) DescribeSpaceQualityPolicy(ctx context.Context, nsCode string) (*artifact.SpaceQualityPolicy, error) {
 	nsCode = strings.TrimSpace(nsCode)
 	if nsCode == "" {
@@ -44,6 +45,7 @@ func (i *ServiceImpl) DescribeSpaceQualityPolicy(ctx context.Context, nsCode str
 	return &row, nil
 }
 
+// UpsertSpaceQualityPolicy 创建或更新空间 quality policy。
 func (i *ServiceImpl) UpsertSpaceQualityPolicy(ctx context.Context, in *artifact.UpsertSpaceQualityPolicyRequest) (*artifact.SpaceQualityPolicy, error) {
 	if err := in.Validate(); err != nil {
 		return nil, err
@@ -126,6 +128,7 @@ func (i *ServiceImpl) attachSpaceQualityViews(p *artifact.SpaceQualityPolicy, sy
 	}
 }
 
+// LoadSpaceQualityPolicy 读取空间 quality policy 原始记录；无记录返回 nil。
 func (i *ServiceImpl) LoadSpaceQualityPolicy(ctx context.Context, nsCode string) (*artifact.SpaceQualityPolicy, error) {
 	nsCode = strings.TrimSpace(nsCode)
 	if nsCode == "" {

@@ -12,6 +12,7 @@ import (
 	"gorm.io/gorm"
 )
 
+// CreateFindingBaseline 基于来源 artifact 的证据创建有期限的存量 finding baseline。
 func (i *ServiceImpl) CreateFindingBaseline(ctx context.Context, in *artifact.CreateFindingBaselineRequest) (*artifact.ArtifactFindingBaseline, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
@@ -88,6 +89,7 @@ func (i *ServiceImpl) CreateFindingBaseline(ctx context.Context, in *artifact.Cr
 	return b, nil
 }
 
+// ListFindingBaselines 查询当前空间下的 finding baseline。
 func (i *ServiceImpl) ListFindingBaselines(ctx context.Context, in *artifact.QueryFindingBaselinesRequest) (*artifact.ArtifactFindingBaselineSet, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
@@ -121,6 +123,7 @@ func (i *ServiceImpl) ListFindingBaselines(ctx context.Context, in *artifact.Que
 	return &artifact.ArtifactFindingBaselineSet{Items: items}, nil
 }
 
+// RevokeFindingBaseline 撤销指定 finding baseline。
 func (i *ServiceImpl) RevokeFindingBaseline(ctx context.Context, in *artifact.RevokeFindingBaselineRequest) (*artifact.ArtifactFindingBaseline, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
