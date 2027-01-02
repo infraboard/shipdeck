@@ -282,7 +282,7 @@ func (i *ArtifactServiceImpl) EvaluateQuality(ctx context.Context, in *artifact.
 	}
 
 	now := eval.EvaluatedAt
-	effectiveLatest, baselineSummaries, appliedBaselines, berr := i.applyFindingBaselines(ctx, art, envID, latest, now)
+	effectiveLatest, baselineSummaries, appliedBaselines, berr := artifactFindingService.ApplyFindingBaselines(ctx, art, envID, latest, now)
 	if berr != nil {
 		return nil, berr
 	}

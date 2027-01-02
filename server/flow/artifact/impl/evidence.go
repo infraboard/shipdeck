@@ -567,6 +567,7 @@ func baseSummary(kind artifact.EVIDENCE_KIND, m artifact.EvidenceMeta, metrics m
 		ArtifactId:     m.ArtifactId,
 		BuildId:        m.BuildId,
 		PipelineTaskId: m.PipelineTaskId,
+		Namespace:      m.Namespace,
 		Tool:           m.Tool,
 		Status:         m.Status,
 		Summary:        m.Summary,

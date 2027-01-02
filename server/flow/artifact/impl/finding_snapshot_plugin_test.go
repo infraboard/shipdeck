@@ -23,7 +23,7 @@ func newFindingSnapshotTestDB(t *testing.T) *gorm.DB {
 		&artifact.UnitTestEvidence{}, &artifact.CoverageEvidence{}, &artifact.CodeQualityEvidence{},
 		&artifact.SastEvidence{}, &artifact.ScaEvidence{}, &artifact.ImageScanEvidence{}, &artifact.SbomEvidence{},
 		&artifact.ProvenanceEvidence{}, &artifact.IacPlanEvidence{}, &artifact.PluginEvidence{}, &artifact.SignatureEvidence{}, &artifact.MiscEvidence{},
-		&artifact.ArtifactFindingSnapshot{}, &artifact.ArtifactFindingFirstSeen{},
+		&artifact.ArtifactFindingSnapshot{}, &artifact.ArtifactFindingFirstSeen{}, &artifact.AppArtifact{},
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -48,8 +48,8 @@ func TestEnsureFindingSnapshotUsesPluginEvidence(t *testing.T) {
 	if err := db.Create(pev).Error; err != nil {
 		t.Fatal(err)
 	}
-	svc := &ArtifactServiceImpl{}
-	snap, err := svc.ensureFindingSnapshot(ctx, "ev1")
+	summary := &artifact.EvidenceSummary{Id: "ev1", Kind: artifact.EVIDENCE_SAST, ArtifactId: "art1", Namespace: "ns", ServiceId: "svc", Status: artifact.EVIDENCE_STATUS_SUCCEEDED, RecordedAt: now}
+	snap, err := artifactFindingService.EnsureFindingSnapshot(ctx, summary)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,8 +77,8 @@ func TestEnsureFindingSnapshotRejectsStalePluginEvidence(t *testing.T) {
 	if err := db.Create(pev).Error; err != nil {
 		t.Fatal(err)
 	}
-	svc := &ArtifactServiceImpl{}
-	snap, err := svc.ensureFindingSnapshot(ctx, "ev1")
+	summary := &artifact.EvidenceSummary{Id: "ev1", Kind: artifact.EVIDENCE_SAST, ArtifactId: "art1", Namespace: "ns", ServiceId: "svc", Status: artifact.EVIDENCE_STATUS_SUCCEEDED, RecordedAt: now}
+	snap, err := artifactFindingService.EnsureFindingSnapshot(ctx, summary)
 	if err != nil {
 		t.Fatal(err)
 	}

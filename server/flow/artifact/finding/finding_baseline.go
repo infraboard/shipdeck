@@ -1,4 +1,4 @@
-package impl
+package finding
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func (i *ArtifactServiceImpl) CreateFindingBaseline(ctx context.Context, in *artifact.CreateFindingBaselineRequest) (*artifact.ArtifactFindingBaseline, error) {
+func (i *ServiceImpl) CreateFindingBaseline(ctx context.Context, in *artifact.CreateFindingBaselineRequest) (*artifact.ArtifactFindingBaseline, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
 	}
@@ -42,7 +42,10 @@ func (i *ArtifactServiceImpl) CreateFindingBaseline(ctx context.Context, in *art
 		return nil, exception.NewBadRequest("source artifact does not belong to this service and environment")
 	}
 
-	bundle, err := i.ListArtifactEvidence(ctx, &artifact.ListArtifactEvidenceRequest{
+	if i.evidence == nil {
+		return nil, exception.NewBadRequest("finding evidence reader unavailable")
+	}
+	bundle, err := i.evidence.ListArtifactEvidence(ctx, &artifact.ListArtifactEvidenceRequest{
 		ArtifactId: art.Id,
 		Namespace:  art.Namespace,
 	})
@@ -53,7 +56,7 @@ func (i *ArtifactServiceImpl) CreateFindingBaseline(ctx context.Context, in *art
 	if latest == nil || latest.Status != artifact.EVIDENCE_STATUS_SUCCEEDED {
 		return nil, exception.NewBadRequest("source artifact has no successful %s evidence", in.Kind)
 	}
-	snap, err := i.ensureFindingSnapshot(ctx, latest.Id)
+	snap, err := i.EnsureFindingSnapshot(ctx, latest)
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +91,7 @@ func (i *ArtifactServiceImpl) CreateFindingBaseline(ctx context.Context, in *art
 	return b, nil
 }
 
-func (i *ArtifactServiceImpl) ListFindingBaselines(ctx context.Context, in *artifact.QueryFindingBaselinesRequest) (*artifact.ArtifactFindingBaselineSet, error) {
+func (i *ServiceImpl) ListFindingBaselines(ctx context.Context, in *artifact.QueryFindingBaselinesRequest) (*artifact.ArtifactFindingBaselineSet, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
 	}
@@ -121,7 +124,7 @@ func (i *ArtifactServiceImpl) ListFindingBaselines(ctx context.Context, in *arti
 	return &artifact.ArtifactFindingBaselineSet{Items: items}, nil
 }
 
-func (i *ArtifactServiceImpl) RevokeFindingBaseline(ctx context.Context, in *artifact.RevokeFindingBaselineRequest) (*artifact.ArtifactFindingBaseline, error) {
+func (i *ServiceImpl) RevokeFindingBaseline(ctx context.Context, in *artifact.RevokeFindingBaselineRequest) (*artifact.ArtifactFindingBaseline, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
 	}
@@ -148,7 +151,7 @@ func (i *ArtifactServiceImpl) RevokeFindingBaseline(ctx context.Context, in *art
 	return &b, nil
 }
 
-func (i *ArtifactServiceImpl) activeFindingBaseline(ctx context.Context, namespace, serviceID, environmentID string, kind artifact.EVIDENCE_KIND, now time.Time) (*artifact.ArtifactFindingBaseline, error) {
+func (i *ServiceImpl) activeFindingBaseline(ctx context.Context, namespace, serviceID, environmentID string, kind artifact.EVIDENCE_KIND, now time.Time) (*artifact.ArtifactFindingBaseline, error) {
 	var b artifact.ArtifactFindingBaseline
 	err := datasource.DBFromCtx(ctx).
 		Where("namespace = ? AND service_id = ? AND environment_id = ? AND kind = ? AND revoked_at IS NULL AND expires_at > ?",

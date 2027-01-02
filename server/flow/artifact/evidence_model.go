@@ -202,6 +202,7 @@ type EvidenceSummary struct {
 	BuildId        string           `json:"build_id,omitempty" description:"构建 Id"`
 	PipelineTaskId string           `json:"pipeline_task_id,omitempty" description:"流水线任务 Id"`
 	ServiceId      string           `json:"service_id,omitempty" description:"服务 Id"`
+	Namespace      string           `json:"namespace,omitempty" description:"所属空间 code"`
 	Tool           string           `json:"tool,omitempty" description:"采集工具"`
 	Status         EVIDENCE_STATUS  `json:"status" description:"状态"`
 	Summary        string           `json:"summary,omitempty" description:"汇总"`

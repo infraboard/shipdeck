@@ -1,4 +1,4 @@
-package impl
+package finding
 
 import (
 	"context"
@@ -14,40 +14,31 @@ import (
 
 // ensureFindingSnapshot 按 evidence 懒加载 finding 快照。解析或报告错误不返回硬错误：
 // 调用方根据 status 决定是否应用 baseline；门禁评估不能因报告不可读而失败。
-func (i *ArtifactServiceImpl) ensureFindingSnapshot(ctx context.Context, evidenceID string) (*artifact.ArtifactFindingSnapshot, error) {
-	evidenceID = strings.TrimSpace(evidenceID)
-	if evidenceID == "" {
-		return nil, exception.NewBadRequest("evidence_id is required")
+func (i *ServiceImpl) EnsureFindingSnapshot(ctx context.Context, ev *artifact.EvidenceSummary) (*artifact.ArtifactFindingSnapshot, error) {
+	if ev == nil || strings.TrimSpace(ev.Id) == "" {
+		return nil, exception.NewBadRequest("evidence is required")
 	}
 	db := datasource.DBFromCtx(ctx)
 	var existing artifact.ArtifactFindingSnapshot
-	if err := db.Where("evidence_id = ?", evidenceID).First(&existing).Error; err == nil {
+	if err := db.Where("evidence_id = ?", ev.Id).First(&existing).Error; err == nil {
 		return &existing, nil
 	} else if err != gorm.ErrRecordNotFound {
 		return nil, err
 	}
 
-	row, err := i.loadEvidenceMetaByID(ctx, evidenceID)
-	if err != nil {
-		return nil, err
-	}
 	now := time.Now()
 	snap := &artifact.ArtifactFindingSnapshot{
-		EvidenceId:    row.Meta.Id,
-		Namespace:     row.Meta.Namespace,
-		ArtifactId:    row.Meta.ArtifactId,
-		ServiceId:     row.Meta.ServiceId,
-		EnvironmentId: "", // 环境从证据所关联的制品补齐，保证 baseline 作用范围一致。
-		Kind:          row.Kind,
-		Tool:          row.Meta.Tool,
-		RecordedAt:    row.Meta.RecordedAt,
-		CreateAt:      now,
-		IndexedAt:     now,
+		EvidenceId: ev.Id, Namespace: ev.Namespace, ArtifactId: ev.ArtifactId, ServiceId: ev.ServiceId,
+		EnvironmentId: "", Kind: ev.Kind, Tool: ev.Tool, RecordedAt: ev.RecordedAt, CreateAt: now, IndexedAt: now,
 	}
-	if art, e := i.DescribeArtifact(ctx, artifact.NewDescribeArtifactRequest(row.Meta.ArtifactId)); e == nil && art != nil {
+	var art artifact.AppArtifact
+	if e := db.Where("id = ? AND namespace = ?", ev.ArtifactId, ev.Namespace).First(&art).Error; e == nil {
 		snap.EnvironmentId = art.EnvironmentId
+		if snap.Namespace == "" {
+			snap.Namespace = art.Namespace
+		}
 	}
-	if row.Kind != artifact.EVIDENCE_SAST && row.Kind != artifact.EVIDENCE_SCA && row.Kind != artifact.EVIDENCE_IMAGE_SCAN {
+	if ev.Kind != artifact.EVIDENCE_SAST && ev.Kind != artifact.EVIDENCE_SCA && ev.Kind != artifact.EVIDENCE_IMAGE_SCAN {
 		snap.Status = artifact.FINDING_SNAPSHOT_UNSUPPORTED
 		snap.Error = "finding snapshot currently supports sast, sca and image_scan only"
 		if err := db.Save(snap).Error; err != nil {
@@ -57,13 +48,13 @@ func (i *ArtifactServiceImpl) ensureFindingSnapshot(ctx context.Context, evidenc
 	}
 
 	// Job 插件优先：finding normalizer 提交结构化 findings + schema；核心只计算指纹和判断 baseline。
-	if schema := artifact.FindingsSchemaForKind(row.Kind); schema != "" {
+	if schema := artifact.FindingsSchemaForKind(ev.Kind); schema != "" {
 		var pev artifact.PluginEvidence
 		perr := db.Where("artifact_id = ? AND `schema` = ? AND status = ? AND recorded_at >= ?",
-			row.Meta.ArtifactId, schema, artifact.EVIDENCE_STATUS_SUCCEEDED, row.Meta.RecordedAt).
+			ev.ArtifactId, schema, artifact.EVIDENCE_STATUS_SUCCEEDED, ev.RecordedAt).
 			Order("recorded_at DESC").First(&pev).Error
 		if perr == nil {
-			if findings, ok := artifact.FindingsFromPluginMetrics(row.Kind, pev.Metrics); ok {
+			if findings, ok := artifact.FindingsFromPluginMetrics(ev.Kind, pev.Metrics); ok {
 				snap.Tool = pev.Tool
 				snap.Findings = findings
 				snap.Status = artifact.FINDING_SNAPSHOT_SUCCEEDED
@@ -73,9 +64,7 @@ func (i *ArtifactServiceImpl) ensureFindingSnapshot(ctx context.Context, evidenc
 				if err := db.Save(snap).Error; err != nil {
 					return nil, err
 				}
-				if err := i.recordFindingFirstSeen(ctx, snap, snap.RecordedAt); err != nil && i.log != nil {
-					i.log.Warn().Err(err).Str("evidence_id", snap.EvidenceId).Msg("record finding first seen failed")
-				}
+				_ = i.RecordFindingFirstSeen(ctx, snap, snap.RecordedAt)
 				return snap, nil
 			}
 		}

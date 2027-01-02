@@ -1,4 +1,4 @@
-package impl
+package finding
 
 import (
 	"context"
@@ -19,7 +19,7 @@ type findingFirstSeenKey struct {
 // recordFindingFirstSeen 在 snapshot 成功索引后记录 fingerprint 的首见 / 最近出现时间。
 // observedAt 用 evidence.recorded_at（不是索引时间），所以先索引旧证据也能得到更早的首见时间。
 // 这是辅助追溯，失败只由调用方记日志，不影响质量门禁结论。
-func (i *ArtifactServiceImpl) recordFindingFirstSeen(ctx context.Context, snap *artifact.ArtifactFindingSnapshot, observedAt time.Time) error {
+func (i *ServiceImpl) RecordFindingFirstSeen(ctx context.Context, snap *artifact.ArtifactFindingSnapshot, observedAt time.Time) error {
 	if snap == nil || len(snap.Findings) == 0 {
 		return nil
 	}
@@ -102,7 +102,7 @@ func (i *ArtifactServiceImpl) recordFindingFirstSeen(ctx context.Context, snap *
 }
 
 // findingFirstSeenTimes 返回 scope 下 fingerprint → 最早发现时间，供 baseline entries 展示。
-func (i *ArtifactServiceImpl) findingFirstSeenTimes(ctx context.Context, namespace, serviceID, environmentID string, kind artifact.EVIDENCE_KIND) (map[findingFirstSeenKey]time.Time, error) {
+func (i *ServiceImpl) findingFirstSeenTimes(ctx context.Context, namespace, serviceID, environmentID string, kind artifact.EVIDENCE_KIND) (map[findingFirstSeenKey]time.Time, error) {
 	var rows []artifact.ArtifactFindingFirstSeen
 	err := datasource.DBFromCtx(ctx).
 		Where("namespace = ? AND service_id = ? AND environment_id = ? AND kind = ?",

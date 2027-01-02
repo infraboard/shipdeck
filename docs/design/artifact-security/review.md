@@ -86,3 +86,23 @@
 - 验证：`go test ./server/flow/artifact/...` PASS；`security_lookup_test.go`（impl 中经 facade）保持通过。
 - **P4 未完成**：finding snapshot / baseline / first_seen / applyFindingBaselines 仍在 artifact/impl；
   后续 P4b 继续抽这些内部生命周期（需先设计 Evidence/Quality 端口），本轮只完成只读查询子域。
+
+## P4b 实施 Review：Findings 生命周期抽取
+
+- 已将 finding snapshot / first-seen / baseline / baseline evaluation 移入 `server/flow/artifact/finding`：
+  - `EnsureFindingSnapshot(ctx, *artifact.EvidenceSummary)`（不再依赖 impl 的私有 loadEvidenceMetaByID）
+  - `RecordFindingFirstSeen`
+  - `CreateFindingBaseline` / `ListFindingBaselines` / `RevokeFindingBaseline`
+  - `ApplyFindingBaselines`（quality eval 通过 finding service 调用）
+  - `activeFindingBaseline` / `findingFirstSeenTimes` 等内部 helper 随子域迁移。
+- 依赖端口：Finding 定义 `EvidenceReader`（`ListArtifactEvidence`）；impl 的基线 facade 构造 `NewServiceWithEvidence(i)`。
+- 为移除 snapshot 对私有 evidence loader 的依赖，`EvidenceSummary` additive 增加 `namespace` 字段（baseSummary 填充）；
+  `EnsureFindingSnapshot` 在 artifact 表补 EnvironmentId，找不到时保持原容错逻辑（不把 snapshot 变成硬 error）。
+- 兼容：
+  - `artifact/impl/finding_facade.go` 保留旧 `artifact.Service` 的 QueryArtifactsByVulnerability / Create/List/Revoke baseline wrapper；
+  - 旧 `artifact.Service` 方法签名/API 不变；`finding_snapshot_plugin_test`、`finding_first_seen_test` 适配新 service。
+- 验证：`go test ./server/flow/artifact/...` PASS（含 finding snapshot plugin、first seen、quality eval 相关测试）。
+- 已知留待 P5/P6：Findings 在 snapshot 中直接读 `mflow_artifact_plugin_evidence` / artifact 表，尚无正式 Evidence port；
+  assessment/sbom compose 仍读 disposition 表待 query layer 收敛。按当前 design 属于后续跨域读模型整理项。
+
+- Findings 子域迁移至此完成（查询 + snapshot/baseline/first_seen/apply）；P4 完成。P5 继续 Evidence/Attestation/Policy 子域。

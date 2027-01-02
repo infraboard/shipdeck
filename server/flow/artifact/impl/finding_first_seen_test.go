@@ -22,13 +22,12 @@ func TestRecordFindingFirstSeenUsesEvidenceRecordedAt(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := datasource.WithTransactionCtx(context.Background(), db)
-	svc := &ArtifactServiceImpl{}
 	base := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	snap := &artifact.ArtifactFindingSnapshot{
 		Namespace: "ns", ServiceId: "svc", EnvironmentId: "env", Kind: artifact.EVIDENCE_SAST,
 		Findings: []artifact.Finding{{Fingerprint: "fp1", FingerprintVersion: artifact.FindingFingerprintVersion, Kind: artifact.EVIDENCE_SAST, Severity: "HIGH"}},
 	}
-	if err := svc.recordFindingFirstSeen(ctx, snap, base); err != nil {
+	if err := artifactFindingService.RecordFindingFirstSeen(ctx, snap, base); err != nil {
 		t.Fatal(err)
 	}
 	var row artifact.ArtifactFindingFirstSeen
@@ -39,7 +38,7 @@ func TestRecordFindingFirstSeenUsesEvidenceRecordedAt(t *testing.T) {
 		t.Fatalf("unexpected first/last: %v / %v", row.FirstSeenAt, row.LastSeenAt)
 	}
 
-	if err := svc.recordFindingFirstSeen(ctx, snap, base.Add(24*time.Hour)); err != nil {
+	if err := artifactFindingService.RecordFindingFirstSeen(ctx, snap, base.Add(24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.First(&row).Error; err != nil {
@@ -49,7 +48,7 @@ func TestRecordFindingFirstSeenUsesEvidenceRecordedAt(t *testing.T) {
 		t.Fatalf("later snapshot should only move last_seen: %v / %v", row.FirstSeenAt, row.LastSeenAt)
 	}
 
-	if err := svc.recordFindingFirstSeen(ctx, snap, base.Add(-time.Hour)); err != nil {
+	if err := artifactFindingService.RecordFindingFirstSeen(ctx, snap, base.Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.First(&row).Error; err != nil {
