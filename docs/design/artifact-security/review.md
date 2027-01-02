@@ -155,3 +155,16 @@
 - 新增 `evidence/boundary_test.go`。
 - 验证：`go test ./server/flow/artifact/...` PASS；旧 evidence/plugin_manifest 相关测试经 facade 通过。
 - **P5 仍未完成**：Attestation 子域尚未抽取（provenance/signature 仍以 evidence kind 存在于 root 类型与 Evidence 中）。
+
+## P5e 实施 Review：Attestation 只读子域
+
+- 新增 `server/flow/artifact/attestation`：
+  - `Service.Query(ctx, QueryAttestationRequest) (*AttestationView,error)`
+  - 以 `EvidenceReader.ListArtifactEvidence` 读取 artifact 最新 evidence bundle；
+  - 返回 `provenance` / `signature` EvidenceSummary 指针和 `provenance_verified` / `signature_verified` 布尔值；
+  - 只读，不执行验签；跨域依赖为接口（artifact.Service）；不 import Evidence impl。
+- 新 API `GET /artifact/{id}/attestation`（flow.artifact:read）通过 attestation.Read service 读取；返回 200，未验签时
+  verified=false（真实 artifact c4d6 smoke：provenance 缺席、signature present verified=false）。
+- 说明/偏差：provenance/signature 的 GORM/领域类型仍留在 artifact root（与 EvidenceMeta/EvidenceKind 共享），
+  本轮抽的是 Attestation 的读服务与 API 边界；全量类型搬移会引入 EvidenceMeta 循环依赖，留 P6 整体整理或后续。
+- 验证：`go test ./server/flow/artifact/...` PASS；`go test ./...` PASS；`go vet ./...` PASS。

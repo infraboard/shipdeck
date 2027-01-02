@@ -2,6 +2,7 @@ package api
 
 import (
 	"github.com/infraboard/shipdeck/server/flow/artifact"
+	artifactattestation "github.com/infraboard/shipdeck/server/flow/artifact/attestation"
 	"github.com/infraboard/shipdeck/server/mcenter/permission"
 	"github.com/infraboard/shipdeck/server/mcenter/token/middleware"
 	artifactexposure "github.com/infraboard/shipdeck/server/mdeploy/artifact_exposure"
@@ -403,6 +404,16 @@ func (h *ArtifactRestfulApiHandler) Init() error {
 		Metadata(middleware.OpenAPI(true)).
 		Writes(artifact.ArtifactSBOMFindingDisposition{}).
 		Returns(200, "OK", artifact.ArtifactSBOMFindingDisposition{}))
+	ws.Route(ws.GET("/{id}/attestation").To(h.AttestationStatus).
+		Doc("查询制品来源与签名验证状态").
+		Notes("返回最新 provenance / signature evidence summary 与 verified 布尔值。这是只读 attestation 状态，不进行验签。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("id", "制品 Id")).
+		Writes(artifactattestation.AttestationView{}).
+		Returns(200, "OK", artifactattestation.AttestationView{}))
 	ws.Route(ws.GET("/{id}/sbom-security").To(h.SBOMSecurity).
 		Doc("制品 SBOM 组件安全结论").
 		Notes("返回当前 SBOM 组件列表、基于最新 SCA/image_scan finding snapshot 的组件级 verdict、finding 明细、sbom_sha256 与 components_sha256；没有 snapshot 的组件为 unassessed。").
