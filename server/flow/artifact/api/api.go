@@ -364,6 +364,16 @@ func (h *ArtifactRestfulApiHandler) Init() error {
 		Writes(artifact.SBOMComponentHitSet{}).
 		Returns(200, "OK", artifact.SBOMComponentHitSet{}))
 
+	ws.Route(ws.GET("/{id}/sbom-security").To(h.SBOMSecurity).
+		Doc("制品 SBOM 组件安全结论").
+		Notes("返回当前 SBOM 组件列表、基于最新 SCA/image_scan finding snapshot 的组件级 verdict、finding 明细、sbom_sha256 与 components_sha256；没有 snapshot 的组件为 unassessed。").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Metadata(middleware.Auth(true)).
+		Metadata(middleware.RequiredPerm(permission.PermFlowArtifactRead)).
+		Metadata(middleware.OpenAPI(true)).
+		Param(restful.PathParameter("id", "制品 Id")).
+		Writes(artifact.ArtifactSBOMSecurityView{}).
+		Returns(200, "OK", artifact.ArtifactSBOMSecurityView{}))
 	ws.Route(ws.POST("/{id}/sbom-index").To(h.IndexArtifactSBOM).
 		Doc("重建制品 SBOM 组件索引").
 		Notes("按最新成功的 SBOM components Job 插件证据（schema devsecops/sbom_components@v1）重建该制品组件索引。没有插件证据时返回 400；不读原报告解析。需制品管理权限。").

@@ -755,29 +755,12 @@
                   </a-spin>
                 </div>
               </a-tab-pane>
-              <a-tab-pane key="sbom" title="SBOM 组件">
-                <div class="page-panel">
-                  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px">
-                    <span class="muted">
-                      来自 SBOM components Job 插件 · 显示 {{ sbomComponents.length }} / {{ sbomTotal }} 个组件
-                    </span>
-                    <a-button size="small" :loading="sbomLoading" @click="loadSBOM">刷新</a-button>
-                  </div>
-                  <a-spin :loading="sbomLoading">
-                    <a-empty v-if="!sbomComponents.length" description="暂无 SBOM 组件索引，请先运行 shipdeck-sbom-components Job" />
-                    <div v-else class="waiver-list">
-                      <div
-                        v-for="c in sbomComponents"
-                        :key="c.purl || `${c.name}:${c.version || ''}`"
-                        class="waiver-row"
-                      >
-                        <span class="waiver-kind">{{ c.name }}</span>
-                        <span class="waiver-meta">{{ c.version || '-' }} · {{ c.type || '-' }}</span>
-                        <span class="waiver-reason">{{ c.purl || c.supplier || '' }}</span>
-                      </div>
-                    </div>
-                  </a-spin>
-                </div>
+              <a-tab-pane key="sbom" title="SBOM 与安全结论">
+                <AppArtifactSBOMSecurityPanel
+                  :view="sbomSecurity"
+                  :loading="sbomLoading"
+                  @refresh="loadSBOM"
+                />
               </a-tab-pane>
               <a-tab-pane key="exposure" title="运行暴露面">
                 <AppArtifactRuntimeExposurePanel
@@ -1004,6 +987,7 @@ import UnitTestDrawer from '@/components/UnitTestDrawer.vue'
 import CodeQualityDrawer from '@/components/CodeQualityDrawer.vue'
 import SbomDrawer from '@/components/SbomDrawer.vue'
 import AppArtifactRuntimeExposurePanel from '@/pages/develop/AppArtifactRuntimeExposurePanel.vue'
+import AppArtifactSBOMSecurityPanel from '@/pages/develop/AppArtifactSBOMSecurityPanel.vue'
 import { useAssistant } from '@/composables/useAssistant'
 import { useFootprintBack } from '@/composables/useFootprintBack'
 import { useTabAnchor } from '@/composables/useTabAnchor'
@@ -1125,8 +1109,7 @@ const evidenceBundle = ref(null)
 const evalResult = ref(null)
 const activeWaivers = ref([])
 const pendingWaivers = ref([])
-const sbomComponents = ref([])
-const sbomTotal = ref(0)
+const sbomSecurity = ref(null)
 const sbomLoading = ref(false)
 const exposureReport = ref(null)
 const exposureLoading = ref(false)
@@ -1364,17 +1347,15 @@ async function loadQualityWaivers() {
 async function loadSBOM() {
   const art = detail.value
   if (!art?.id) {
-    sbomComponents.value = []
-    sbomTotal.value = 0
+    sbomSecurity.value = null
     return
   }
   sbomLoading.value = true
   try {
-    const resp = await API.flow.ArtifactSBOMComponents({ artifact_id: art.id, limit: 200 })
-    sbomComponents.value = resp?.items || []
-    sbomTotal.value = resp?.total || 0
+    sbomSecurity.value = await API.flow.ArtifactSBOMSecurity(art.id)
   } catch (e) {
-    Message.error(e?.message || '加载 SBOM 组件失败')
+    sbomSecurity.value = null
+    Message.error(e?.message || '加载 SBOM 安全结论失败')
   } finally {
     sbomLoading.value = false
   }
@@ -1945,8 +1926,7 @@ watch(
     evalResult.value = null
     activeWaivers.value = []
     pendingWaivers.value = []
-    sbomComponents.value = []
-    sbomTotal.value = 0
+    sbomSecurity.value = null
     exposureReport.value = null
     exposureIncludeInstances.value = false
     detail.value = null

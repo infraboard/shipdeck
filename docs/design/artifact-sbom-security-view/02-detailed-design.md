@@ -3,7 +3,7 @@
 ## 数据/接口
 
 - `artifact.SbomEvidence` 新增 `SBOMSha256 string`（gorm column `sbom_sha256`，JSON `sbom_sha256`，可空）。
-- `artifact.ReportEvidenceRequest` 新增 `SBOMSha256`；Normalize trim/小写；Validate 只接受 `sha256:<64 hex>`；
+- `artifact.ReportEvidenceRequest` 新增 `SBOMSha256`；Normalize trim/小写并接受裸 64-hex（补 `sha256:` 前缀）；Validate 只接受 `sha256:<64 hex>`；
   非 SBOM 或空值不校验；写入 SBOM 行，并进入 `summarizeSbom` metrics。
 - 新 `GET /api/devops-server/v1/artifact/{id}/sbom-security`，权限 `flow.artifact:read`（与 SBOM 查询一致）。
 - 新请求 `QueryArtifactSBOMSecurityRequest{ArtifactId,Namespace}`；新服务方法

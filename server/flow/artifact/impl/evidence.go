@@ -97,6 +97,7 @@ func (i *ArtifactServiceImpl) ReportEvidence(ctx context.Context, in *artifact.R
 		in.ApplyMeta(&row.EvidenceMeta)
 		row.Format = in.Format
 		row.ComponentCount = in.ComponentCount
+		row.SBOMSha256 = in.SBOMSha256
 		if err := upsertEvidence(db, row, row.Id, in.IdempotencyKey, in.Reports); err != nil {
 			return nil, err
 		}
@@ -620,7 +621,7 @@ func summarizeImageScan(e *artifact.ImageScanEvidence) *artifact.EvidenceSummary
 
 func summarizeSbom(e *artifact.SbomEvidence) *artifact.EvidenceSummary {
 	return baseSummary(artifact.EVIDENCE_SBOM, e.EvidenceMeta, map[string]any{
-		"format": e.Format, "component_count": e.ComponentCount,
+		"format": e.Format, "component_count": e.ComponentCount, "sbom_sha256": e.SBOMSha256,
 	})
 }
 

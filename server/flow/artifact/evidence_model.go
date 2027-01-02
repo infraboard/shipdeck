@@ -133,6 +133,9 @@ type SbomEvidence struct {
 	EvidenceMeta
 	Format         string `json:"format,omitempty" gorm:"column:format;type:varchar(32)"` // cyclonedx|spdx
 	ComponentCount int    `json:"component_count" gorm:"column:component_count"`
+	// SBOMSha256 是上传方声明的原始 SBOM 报告内容 SHA-256（sha256:<64hex>），用于和 digest 一起做不可变绑定。
+	// 为空表示未绑定；不能把平台生成的组件索引摘要冒充原始报告 hash。
+	SBOMSha256 string `json:"sbom_sha256,omitempty" gorm:"column:sbom_sha256;type:varchar(128)" description:"SBOM 原报告内容 sha256；与 artifact digest 一起绑定不可变引用"`
 }
 
 func (e *SbomEvidence) TableName() string { return "mflow_artifact_sboms" }

@@ -1,6 +1,7 @@
 package artifact
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -67,7 +68,8 @@ type ReportEvidenceRequest struct {
 	TargetImage    string `json:"target_image" description:"扫描目标镜像（image_scan）"`
 
 	// sbom
-	Format string `json:"format" description:"SBOM 格式，如 spdx|cyclonedx"`
+	Format     string `json:"format" description:"SBOM 格式，如 spdx|cyclonedx"`
+	SBOMSha256 string `json:"sbom_sha256,omitempty" description:"SBOM 原报告内容 SHA-256（sha256:<64hex>）；与 digest 共同做不可变绑定，空则未绑定"`
 
 	// signature
 	Scheme   string `json:"scheme" description:"签名方案"`
@@ -130,6 +132,7 @@ func (r *ReportEvidenceRequest) Normalize() {
 	r.GateStatus = strings.TrimSpace(r.GateStatus)
 	r.TargetImage = strings.TrimSpace(r.TargetImage)
 	r.Format = strings.ToLower(strings.TrimSpace(r.Format))
+	r.SBOMSha256 = normalizeSHA256Binding(r.SBOMSha256)
 	r.Scheme = strings.TrimSpace(r.Scheme)
 	r.Identity = strings.TrimSpace(r.Identity)
 	r.SubjectDigest = strings.TrimSpace(r.SubjectDigest)
@@ -179,6 +182,9 @@ func (r *ReportEvidenceRequest) Validate() error {
 		if r.Schema == "" {
 			return exception.NewBadRequest("schema is required for kind=plugin")
 		}
+	}
+	if r.Kind == EVIDENCE_SBOM && r.SBOMSha256 != "" && !isSHA256Binding(r.SBOMSha256) {
+		return exception.NewBadRequest("sbom_sha256 must be sha256:<64 lowercase hex>")
 	}
 	if err := r.validateReports(); err != nil {
 		return err
@@ -359,4 +365,31 @@ func DecodeReportEvidence(kind EVIDENCE_KIND, raw []byte) (*ReportEvidenceReques
 		return nil, err
 	}
 	return req, nil
+}
+
+// normalizeSHA256Binding 接受 "sha256:<64hex>" 或裸 64-hex（补前缀），统一小写；非法输入原样返回由 Validate 报错。
+func normalizeSHA256Binding(v string) string {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if v == "" {
+		return ""
+	}
+	if len(v) == 64 && isHex64(v) {
+		return "sha256:" + v
+	}
+	return v
+}
+
+func isSHA256Binding(v string) bool {
+	if !strings.HasPrefix(v, "sha256:") {
+		return false
+	}
+	return isHex64(strings.TrimPrefix(v, "sha256:"))
+}
+
+func isHex64(v string) bool {
+	if len(v) != 64 {
+		return false
+	}
+	_, err := hex.DecodeString(v)
+	return err == nil
 }
