@@ -1,4 +1,4 @@
-package impl
+package policy
 
 import (
 	"context"
@@ -11,7 +11,7 @@ import (
 	"github.com/infraboard/mcube/v2/ioc/config/datasource"
 )
 
-func (i *ArtifactServiceImpl) CreateQualityWaiver(ctx context.Context, in *artifact.CreateArtifactQualityWaiverRequest) (*artifact.ArtifactQualityWaiver, error) {
+func (i *ServiceImpl) CreateQualityWaiver(ctx context.Context, in *artifact.CreateArtifactQualityWaiverRequest) (*artifact.ArtifactQualityWaiver, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
 	}
@@ -41,7 +41,7 @@ func (i *ArtifactServiceImpl) CreateQualityWaiver(ctx context.Context, in *artif
 	return w, nil
 }
 
-func (i *ArtifactServiceImpl) ListQualityWaivers(ctx context.Context, in *artifact.QueryArtifactQualityWaiversRequest) (*artifact.ArtifactQualityWaiverSet, error) {
+func (i *ServiceImpl) ListQualityWaivers(ctx context.Context, in *artifact.QueryArtifactQualityWaiversRequest) (*artifact.ArtifactQualityWaiverSet, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
 	}
@@ -76,7 +76,7 @@ func (i *ArtifactServiceImpl) ListQualityWaivers(ctx context.Context, in *artifa
 	return &artifact.ArtifactQualityWaiverSet{Items: items}, nil
 }
 
-func (i *ArtifactServiceImpl) ApproveQualityWaiver(ctx context.Context, in *artifact.ApproveArtifactQualityWaiverRequest) (*artifact.ArtifactQualityWaiver, error) {
+func (i *ServiceImpl) ApproveQualityWaiver(ctx context.Context, in *artifact.ApproveArtifactQualityWaiverRequest) (*artifact.ArtifactQualityWaiver, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
 	}
@@ -112,7 +112,7 @@ func (i *ArtifactServiceImpl) ApproveQualityWaiver(ctx context.Context, in *arti
 	return &w, nil
 }
 
-func (i *ArtifactServiceImpl) RevokeQualityWaiver(ctx context.Context, in *artifact.RevokeArtifactQualityWaiverRequest) (*artifact.ArtifactQualityWaiver, error) {
+func (i *ServiceImpl) RevokeQualityWaiver(ctx context.Context, in *artifact.RevokeArtifactQualityWaiverRequest) (*artifact.ArtifactQualityWaiver, error) {
 	if in == nil {
 		return nil, exception.NewBadRequest("request is required")
 	}
@@ -141,7 +141,7 @@ func (i *ArtifactServiceImpl) RevokeQualityWaiver(ctx context.Context, in *artif
 
 // listActiveQualityWaiversForEval 读取当前服务×环境下仍生效的例外。
 // 结果在 Go 侧按 kind 与可选 artifact_id 匹配，避免把规则判断写进 SQL。
-func (i *ArtifactServiceImpl) listActiveQualityWaiversForEval(ctx context.Context, namespace, serviceID, environmentID string, now time.Time) ([]*artifact.ArtifactQualityWaiver, error) {
+func (i *ServiceImpl) ListActiveQualityWaiversForEval(ctx context.Context, namespace, serviceID, environmentID string, now time.Time) ([]*artifact.ArtifactQualityWaiver, error) {
 	if strings.TrimSpace(serviceID) == "" || strings.TrimSpace(environmentID) == "" {
 		return nil, nil
 	}

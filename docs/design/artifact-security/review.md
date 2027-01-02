@@ -106,3 +106,14 @@
   assessment/sbom compose 仍读 disposition 表待 query layer 收敛。按当前 design 属于后续跨域读模型整理项。
 
 - Findings 子域迁移至此完成（查询 + snapshot/baseline/first_seen/apply）；P4 完成。P5 继续 Evidence/Attestation/Policy 子域。
+
+## P5a 实施 Review：Policy 子域起笔（quality waiver）
+
+- 新增 `server/flow/artifact/policy`（Service / ServiceImpl / NewService），迁移 quality waiver 生命周期：
+  Create / List / Approve / Revoke 与 `ListActiveQualityWaiversForEval`。
+- 删除 `impl/quality_waiver.go`；新增 `impl/policy_facade.go` 保留旧 `artifact.Service` 的 4 个 public wrapper，
+  以及 quality eval 使用的 `listActiveQualityWaiversForEval` 内部 wrapper。
+- `policy/boundary_test.go` 依赖守门；无循环依赖，只依赖 artifact root types + datasource。
+- 验证：`go test ./server/flow/artifact/...` PASS；waiver 审批测试（自审批拒绝等）经 facade 通过。
+- **P5 未完成**：quality profile / env settings / evaluation / space policy、evidence/attestation 仍未抽入子域。
+  后续 P5b/c 继续。
